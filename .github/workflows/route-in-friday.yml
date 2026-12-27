@@ -19,8 +19,8 @@ jobs:
       - name: Olduğu gibi
         shell: bash
         run: |
-          for how in "" "FRIDAY_NO_RHI=1" "QTWEBENGINE_CHROMIUM_FLAGS=--enable-unsafe-swiftshader"; do
-            echo "=== $how"
-            env $how python tools/verify_route_in_friday.py 2 2>&1 | grep -v "yutulan" | tail -60
-            echo "çıkış kodu: ${PIPESTATUS[0]}"
-          done
+          try() { echo "=== $1 | $2"; QTWEBENGINE_CHROMIUM_FLAGS="$1" timeout 400 python tools/verify_route_in_friday.py $2 2>&1 | grep -v "yutulan\|pynvml" | cut -c1-400 | tail -45; echo "çıkış kodu: ${PIPESTATUS[0]}"; }
+          try "--ignore-gpu-blocklist" "1"
+          try "--ignore-gpu-blocklist --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader" "1"
+          try "--ignore-gpu-blocklist" "0 --kart gpucrash"
+          try "--ignore-gpu-blocklist" "0 --kart gpukill"

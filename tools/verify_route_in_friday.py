@@ -61,6 +61,12 @@ def main() -> int:
             pump(1)
             shown = win._hud_cam_stack.currentWidget() is panel
             print(f"{turn} {origin} → {target}: {said[0][:70]!r} · küre {state} · Dünya önde: {shown} · donma {worst} ms", flush=True)
+    if "--kart" in sys.argv:                                  # the graphics card's side breaks: what is left of FRIDAY?
+        from PyQt6.QtCore import QUrl
+        from PyQt6.QtWebEngineCore import QWebEnginePage
+        broken = QWebEnginePage(win)
+        broken.load(QUrl("chrome://" + sys.argv[sys.argv.index("--kart") + 1]))
+        print("ekran kartı bozuldu, donma", pump(15), "ms; FRIDAY duruyor", flush=True)
     panel.start.setText("Girne")
     panel.end.setText("Güzelyurt")
     panel.find_way()
