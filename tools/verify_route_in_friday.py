@@ -134,7 +134,9 @@ def main() -> int:
         print("tekerlek", before, "→", near, "· sürükleme", place, "→", ask("JSON.stringify(fridayEarth.centre())"), "· klavye FRIDAY'de:", win.isActiveWindow(), flush=True)
         good = good and near < before
     import psutil
-    psutil.Process(panel.view._proc.proc.pid).suspend()        # it hangs, as a card's driver can
+    page = psutil.Process(panel.view._proc.proc.pid)
+    for one in [page, *page.children(recursive=True)]:         # in a .venv the real one is a child
+        one.suspend()        # it hangs, as a card's driver can
     print("küre dondu; FRIDAY'in en uzun donması", pump(45), "ms;", died[-1:], flush=True)
     good = good and len(died) == 1 and picture("2-donmadan-sonra") > 8
     panel.view._proc.proc.kill()                               # it ends, as when a card's driver fails
