@@ -1,8 +1,7 @@
 """Diagnose windows that flash briefly while FRIDAY is running.
 
 Windows only. This does not open an extra GUI or capture screen contents.
-Qt widgets are observed on the Qt thread; native console windows are observed
-via SetWinEventHook in a daemon thread. We record only FRIDAY windows, FRIDAY child
+Every window, FRIDAY's own too, is observed via SetWinEventHook in a daemon thread. We record only FRIDAY windows, FRIDAY child
 process windows, or a brief Windows console seen while FRIDAY is on screen.
 
 No clipboard content, passwords, full process command lines or unrelated
@@ -12,6 +11,7 @@ from __future__ import annotations
 from core.swallowed import note as _swallowed
 
 import os
+import re
 from pathlib import Path
 import sys
 import threading
@@ -21,6 +21,7 @@ _MAX_BYTES = 96_000
 _MAX_DURATION = 3.0
 _MIN_DURATION = .035
 _LATEST = 30
+_OWN_SHORT = re.compile("ToolTip|Popup|DropShadow|Tray|Theme|Clipboard|Screen", re.I)      # Qt's helpers and what is meant to be brief
 _monitor = None
 _guard = threading.Lock()
 
@@ -109,41 +110,13 @@ def start(app, window, notify=None):
         return None
     if _monitor is not None:
         return _monitor
-    from PyQt6.QtCore import QObject, QEvent, QTimer
-    from PyQt6.QtWidgets import QWidget
+    from PyQt6.QtCore import QTimer
 
+    # FRIDAY's own windows are seen by the same Windows hook as the others. They used to be watched with an event filter on the
+    # whole application: some five hundred calls into Python a second, and PyQt fell over objects just being built or taken
+    # down there, which ended FRIDAY without a word (27.12.2026).
     recorder = FlashRecorder(notify=notify)
-
-    class QtWindows(QObject):
-        def eventFilter(self, obj, event):
-            try:
-                if not isinstance(obj, QWidget) or obj is window:
-                    return False
-                kind = event.type()
-                if kind not in (QEvent.Type.Show, QEvent.Type.Hide):
-                    return False
-                widget_type = type(obj).__name__
-                # Track top-level popups and FRIDAY overlays, never ordinary
-                # labels or controls that repaint on each frame.
-                if not (obj.isWindow() or any(
-                        word in widget_type.lower()
-                        for word in ("overlay", "popup", "dialog", "banner"))):
-                    return False
-                if not window.isVisible() or window.isMinimized():
-                    return False
-                label = "FRIDAY paneli: " + widget_type
-                key = ("qt", id(obj))
-                if kind == QEvent.Type.Show:
-                    recorder.show(key, label)
-                else:
-                    recorder.hide(key)
-            except (RuntimeError, AttributeError, TypeError) as _swallowed_exc:
-                _swallowed(_swallowed_exc)
-            return False
-
-    monitor = QtWindows(app)
-    _monitor = (monitor, recorder)
-    app.installEventFilter(monitor)
+    _monitor = recorder
 
     def begin_native():
         try:
@@ -185,6 +158,8 @@ def _start_native(recorder: FlashRecorder, main_hwnd: int) -> None:
     user32.IsWindowVisible.argtypes = (wintypes.HWND,)
     user32.IsWindowVisible.restype = wintypes.BOOL
     user32.IsIconic.argtypes = (wintypes.HWND,)
+    user32.GetAncestor.argtypes = (wintypes.HWND, wintypes.UINT)
+    user32.GetAncestor.restype = wintypes.HWND
     user32.IsIconic.restype = wintypes.BOOL
     user32.GetMessageW.argtypes = (
         ctypes.POINTER(wintypes.MSG), wintypes.HWND,
@@ -212,8 +187,13 @@ def _start_native(recorder: FlashRecorder, main_hwnd: int) -> None:
                     pid_out = wintypes.DWORD()
                     user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid_out))
                     pid = int(pid_out.value)
-                    if not pid or pid == current_pid:
-                        return   # Qt widgets already handled on Qt thread.
+                    if not pid:
+                        return
+                    if pid == current_pid:
+                        if key != main_hwnd and user32.GetAncestor(hwnd, 2) == hwnd and not _OWN_SHORT.search(class_name):
+                            pending[key] = "FRIDAY penceresi"
+                            recorder.show(("win", key), pending[key])
+                        return
                     is_console = class_name in {
                         "ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS",
                         "VirtualConsoleClass",
@@ -244,7 +224,7 @@ def _start_native(recorder: FlashRecorder, main_hwnd: int) -> None:
         callback = callback_type(window_event)  # keep alive for the hook's life
         hook = user32.SetWinEventHook(
             0x8001, 0x8003, None, callback, 0, 0,
-            0x0000 | 0x0002,  # OUTOFCONTEXT | SKIPOWNPROCESS
+            0x0000,           # OUTOFCONTEXT
         )
         if not hook:
             try:

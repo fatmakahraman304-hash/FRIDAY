@@ -54,12 +54,40 @@ def route(start: dict, end: dict, way: str = "car", stops: list[dict] | None = N
     length, seconds = float(got["distance"]), float(got["duration"])
     if not all(math.isfinite(v) and v >= 0 for v in (length, seconds)):
         raise ValueError("Yolun uzunluğu okunamadı.")
-    if len(points) > 4000:                                  # enough for the eye, light for the page
-        step = len(points) // 4000 + 1
-        points = points[::step] + [points[-1]]
+    points = _light(points)
     legs = [(float(x.get("distance") or 0), float(x.get("duration") or 0)) for x in got.get("legs") or [] if isinstance(x, dict)]
     return {"points": points, "legs": legs, "distance": length, "duration": seconds, "start": _short(start["name"]), "end": _short(end["name"]), "way": way,
             "words": f"{distance(length)}, {WAYS[way][0]} {duration(seconds)}"}
+
+
+def _light(points: list, most: int = 1500) -> list:
+    """The same line for the eye with far fewer points: what lies within a few metres of the straight way between its neighbours
+    goes, more generously until few enough are left. Every bend stays, unlike with "every third point"."""
+    if len(points) <= 400:
+        return points
+    if len(points) > 6000:
+        step = len(points) // 6000 + 1
+        points = points[::step] + [points[-1]]
+    wide = max(max(p[0] for p in points) - min(p[0] for p in points), max(p[1] for p in points) - min(p[1] for p in points))
+    near = max(2e-5, wide / 12000)
+    while True:
+        keep, todo = {0, len(points) - 1}, [(0, len(points) - 1)]
+        while todo:
+            a, b = todo.pop()
+            (x0, y0), (x1, y1) = points[a][:2], points[b][:2]
+            dx, dy = x1 - x0, y1 - y0
+            size, far, at = math.hypot(dx, dy), 0.0, 0
+            for i in range(a + 1, b):
+                x, y = points[i][0] - x0, points[i][1] - y0
+                d = abs(dx * y - dy * x) / size if size else math.hypot(x, y)
+                if d > far:
+                    far, at = d, i
+            if far > near:
+                keep.add(at)
+                todo += [(a, at), (at, b)]
+        if len(keep) <= most:
+            return [points[i] for i in sorted(keep)]
+        near *= 1.6
 
 
 def _short(name: str) -> str:

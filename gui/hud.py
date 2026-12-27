@@ -10,7 +10,7 @@ import threading
 import time
 
 from PyQt6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
-from PyQt6.QtGui import QBrush, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
+from PyQt6.QtGui import QBrush, QFont, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
 from gui.theme import (
@@ -143,10 +143,7 @@ class HudCanvas(QWidget):
 
         self._tick       = 0
         self._step_t     = time.time()
-        self._blink      = True
-        self._blink_tick = 0
-
-        # Repaint throttle counter (idle frames drop to ~20 Hz — see _step()).
+        # Which of two steps is painted (see _step()).
         self._paint_tick = 0
 
         # Live audio reactivity: _live_amp is written from the audio threads
@@ -161,6 +158,7 @@ class HudCanvas(QWidget):
         self._vis_i = None        # first schedule frame not yet handed to the mouth
 
         self._tmr = QTimer(self)
+        self._tmr.setTimerType(Qt.TimerType.PreciseTimer)      # the coarse one comes at uneven moments: that is seen as a stutter
         self._tmr.timeout.connect(self._step)
         self._tmr.start(250)  # no 60 Hz animation work before the canvas is visible
 
@@ -301,10 +299,11 @@ class HudCanvas(QWidget):
         self._reactor.set_kind(kind)
         self.update()
 
-    # Full 60 Hz only while FRIDAY is speaking, listening or thinking; a resting head
-    # breathes just as smoothly at 30, and after two quiet minutes at 15. On battery
-    # it never goes above 30. Motion is time-based (dt), so only smoothness changes —
-    # this is where an always-on 60 Hz painter was costing a laptop its CPU.
+    # Her motion is computed 60 times a second while FRIDAY speaks, listens or thinks (every second time it is
+    # painted: 30 pictures), else 30 times, and 15 after two quiet minutes. On battery never above 30. While the
+    # user works in another program she only needs 15: the rest of the computer's time is that program's.
+    # Every picture that is not computed at 60 is painted: once two brakes stood one after the other here, and on
+    # battery a listening FRIDAY showed ten pictures a second.
     ACTIVE_STATES = frozenset({"SPEAKING", "LISTENING", "THINKING", "PROCESSING", "WORKING"})
 
     still = False                             # something heavy goes on beside it: one picture a second is enough
@@ -321,7 +320,15 @@ class HudCanvas(QWidget):
         ms = 16 if quiet < 3 or self.opening() else 33 if quiet < 120 else 66
         if ms == 16 and self._on_battery():
             ms = 33
-        return ms
+        if ms < 66 and not self.opening() and not self.speaking and self._visemes is None and not self._in_front():
+            ms = 66
+        return max(ms, min(66, round(self._reactor.cost * 2000))) if ms != 16 else ms
+
+    @staticmethod
+    def _in_front() -> bool:
+        """Is the user in FRIDAY, or in another program beside or over it?"""
+        app = QGuiApplication.instance()
+        return app is None or app.applicationState() == Qt.ApplicationState.ApplicationActive
 
     def _on_battery(self) -> bool:
         now = time.time()
@@ -427,25 +434,9 @@ class HudCanvas(QWidget):
             if self._reactor.progress >= 1.0:
                 self.end_opening()
 
-        self._blink_tick += 1
-        if self._blink_tick >= 38:
-            self._blink = not self._blink
-            self._blink_tick = 0
-            _blinked = True
-        else:
-            _blinked = False
-
-        # Repaint throttling — advancing the animation state above is cheap at
-        # 60 Hz, but the paint is heavy. Active (speaking, audio, thinking) runs
-        # at ~30 Hz, which is the frame rate animation has used for talking
-        # characters forever and is indistinguishable here; idle drops to ~20 Hz
-        # so a sleeping HUD stops pinning a CPU core. The visuals stay smooth
-        # either way because the animation state keeps stepping at 60 Hz.
-        self._paint_tick = (self._paint_tick + 1) % 6
-        active = (self.speaking or amp > 0.02
-                  or self.state in ("THINKING", "PROCESSING"))
-        if _blinked or (self._paint_tick % 2 == 0 if active
-                        else self._paint_tick % 3 == 0):
+        # Evenly: every second step at 60 Hz, else every step. The timer has slowed down already (_frame_interval).
+        self._paint_tick = (self._paint_tick + 1) % 2
+        if want != 16 or self._paint_tick == 0:
             # Nothing is on screen when the window is hidden or minimised, so
             # rendering the avatar into it is pure waste — and this app is meant
             # to sit running all day. The entry guard pauses hidden animation;

@@ -29,8 +29,8 @@ PLUGIN = {
     "description": (
         "Do a whole task in the web browser by itself, step by step, like a person using the "
         "mouse and keyboard: open sites, search, click, fill in, scroll, read, compare, and keep "
-        "going until it is done. USE THIS for any multi-step job on websites: 'YouTube'da X'i aç "
-        "ve oynat', 'Trendyol'da en ucuz X'i bul', 'şu formu doldur', 'Gmail'de son maili aç', "
+        "going until it is done. USE THIS for any multi-step job on websites (NOT for opening or playing a video: "
+        "'YouTube'da X'i aç' is youtube_video action=play): 'Trendyol'da en ucuz X'i bul', 'şu formu doldur', 'Gmail'de son maili aç', "
         "'hava durumu sitesinden bak', 'X'i araştır ve özetle'. action=start with goal = the "
         "user's request in their own words (url optional); it works in the user's OWN Chrome (their sign-ins) when the FRIDAY Köprüsü is connected. action=stop to stop it, "
         "action=status to ask how it is going. It asks the user on the HUD before buying, "

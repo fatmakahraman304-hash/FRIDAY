@@ -143,7 +143,31 @@ def install(directory: Path | None = None) -> Path:
         write(f"ÇÖKME ({args.thread.name if args.thread else 'thread'}):\n"
               + "".join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback)))
     threading.excepthook = thread_hook
+    _watch_hard_crashes(d)
     return _path
+
+
+_crash_file = None
+
+
+def _watch_hard_crashes(d: Path) -> None:
+    """A crash below Python (a graphics driver, Qt) ends FRIDAY without a line in any log. The place in the code goes to its own
+    file at that moment; the next start moves it into the logbook. Windows also reports errors there that some program part
+    handled itself, so it is only called a crash when that run did not end properly."""
+    global _crash_file
+    import faulthandler
+    file = d / "cokme.log"
+    try:
+        old = file.read_text(encoding="utf-8", errors="replace").strip() if file.exists() else ""
+        if old:
+            from core import session_record
+            rows = session_record.previous_run()[1]
+            if rows and not session_record.closed_properly(rows):
+                write("ÇÖKME (önceki açılış, Python'un altında):\n" + old[-6000:])
+        _crash_file = open(file, "w", encoding="utf-8")
+        faulthandler.enable(file=_crash_file, all_threads=True)
+    except (OSError, ValueError, RuntimeError) as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 _PROBLEM = re.compile(r"(Traceback|Error\b|Exception|ÇÖKME|❌|failed|crashed|Hata|başarısız|yapılamadı)", re.I)
