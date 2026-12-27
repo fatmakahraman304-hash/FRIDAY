@@ -534,6 +534,15 @@ def t_scan_research():
 
 
 # ── mimari stüdyo ve AutoCAD ──────────────────────────────────────────────────
+def _apart(name: str):
+    """In a process of its own: drawing a whole set computes for seconds, and inside FRIDAY it held up her window (core/audit_apart.py)."""
+    def run():
+        from core import audit_apart
+        return audit_apart.run("core.function_tests_real", name)
+    run.__name__ = name
+    return run
+
+
 def t_architect():
     """The whole drawing set of the sample building, made in a throw-away folder and read back."""
     from plugins import architect
@@ -1195,9 +1204,9 @@ def tests():
         ("Uygulama öğrenme", "Kod ajanı", t_app_learning),
         ("FRIDAY'in kendi Chrome'u (görünmez)", "Tarayıcı ve Gemini", t_friday_chrome),
         ("Gemini açılıyor, oturum açık", "Tarayıcı ve Gemini", t_gemini_page),
-        ("Mimari çizim seti", "Mimari ve AutoCAD", t_architect),
-        ("L / U / eğri binalar, teras, U merdiven", "Mimari ve AutoCAD", t_architect_shapes),
-        ("Proje klasörü, sürümler, vaziyet / mobilya / tavan / elektrik paftaları", "Mimari ve AutoCAD", t_arch_project),
+        ("Mimari çizim seti", "Mimari ve AutoCAD", _apart("t_architect")),
+        ("L / U / eğri binalar, teras, U merdiven", "Mimari ve AutoCAD", _apart("t_architect_shapes")),
+        ("Proje klasörü, sürümler, vaziyet / mobilya / tavan / elektrik paftaları", "Mimari ve AutoCAD", _apart("t_arch_project")),
         ("Ödev metninden proje", "Mimari ve AutoCAD", t_arch_from_brief),
         ("Elle çizilmiş krokiden proje", "Mimari ve AutoCAD", t_arch_from_sketch),
         ("Blender'da mobilyalı bina ve arsa", "Blender", t_blender_building),

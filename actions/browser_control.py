@@ -16,7 +16,7 @@ import subprocess
 import threading
 import webbrowser
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote_plus, urlsplit
 from core.identity import profiles_home
 from typing import TYPE_CHECKING, Optional
 
@@ -408,6 +408,7 @@ def _detect_default_browser() -> str:
 
 _SEARCH_ENGINES: dict[str, str] = {
     "google":     "https://www.google.com/search?q=",
+    "youtube":    "https://www.youtube.com/results?search_query=",
     "bing":       "https://www.bing.com/search?q=",
     "duckduckgo": "https://duckduckgo.com/?q=",
     "yandex":     "https://yandex.com/search/?text=",
@@ -981,7 +982,7 @@ class _BrowserSession:
 
     async def search(self, query: str, engine: str = "google") -> str:
         base = _SEARCH_ENGINES.get(engine.lower(), _SEARCH_ENGINES["google"])
-        return await self.go_to(base + query.replace(" ", "+"))
+        return await self.go_to(base + quote_plus(query))
 
     async def click(self, selector: str = None, text: str = None) -> str:
         page = await self._get_page()
@@ -1326,6 +1327,21 @@ def _bridge_ok(browser) -> bool:
         return False
 
 
+def _in_own_chrome(url: str, browser) -> str:
+    """In the Chrome window the owner has open, in the tab that shows the site already when there is one. '' when that cannot be done."""
+    url = _normalize_url(url) if url and url.strip() else ""
+    if not url.startswith(("http://", "https://")) or not _bridge_ok(browser):
+        return ""
+    from core import chrome_bridge
+    got = chrome_bridge.show_page(url)
+    if not got:
+        return ""
+    if not got.get("loaded"):
+        return outcome.unverified("browser_control", "the page is still loading in the user's Chrome; not confirmed open", url=url)
+    return outcome.done("browser_control", opened=True, reused_tab=bool(got.get("reused")), url=got.get("url") or url,
+                        detail="opened in the user's own Chrome window; whether it is the right page is not checked")
+
+
 def _own_chrome_only(browser) -> bool:
     if browser and str(browser).lower().strip() not in ("chrome", "google chrome", "google-chrome", "default", ""):
         return False
@@ -1456,11 +1472,11 @@ def _browser_control(
         if action == "search":
             base    = _SEARCH_ENGINES.get(params.get("engine", "google").lower(),
                                           _SEARCH_ENGINES["google"])
-            nav_url = base + params.get("query", "").replace(" ", "+")
+            nav_url = base + quote_plus(params.get("query", ""))
         else:
             nav_url = params.get("url", "").strip()
 
-        result = _open_native(nav_url, browser)
+        result = _in_own_chrome(nav_url, browser) or _open_native(nav_url, browser)
         # Remembered unless it outright FAILED. `unverified` is now the normal
         # answer for a native open - the browser does not report back - and
         # treating that as a problem would stop the automation session ever
@@ -1689,7 +1705,7 @@ TOOL = {
             },
             "engine": {
                 "type": "STRING",
-                "description": "Search engine: google | bing | duckduckgo | yandex (default: google)"
+                "description": "Search engine: google | youtube | bing | duckduckgo | yandex (default: google)"
             },
             "selector": {
                 "type": "STRING",

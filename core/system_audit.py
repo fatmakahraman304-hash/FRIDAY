@@ -729,11 +729,21 @@ def code_hints():
     return _r(OK, "Denetimin ve araçların bütün 'Ayarlar → …' tarifleri var olan sayfaları gösteriyor")
 
 
+def _apart(module: str, name: str):
+    """The same check in a process of its own. These compute for seconds without a pause, and done inside FRIDAY they held her
+    window: a picture a second, clicks a second late (core/audit_apart.py)."""
+    def run():
+        from core import audit_apart
+        return audit_apart.run(module, name)
+    run.__name__ = name
+    return run
+
+
 OWN_TESTS = "FRIDAY'ın kendi testleri (2.000+, temiz kopyada)"
-CODE = (("Bütün kod derleniyor", code_compile), ("Bütün araçlar yükleniyor", code_tools),
-        ("Sohbete teknik satır düşmüyor", chat_lines),
+CODE = (("Bütün kod derleniyor", _apart("core.system_audit", "code_compile")), ("Bütün araçlar yükleniyor", code_tools),
+        ("Sohbete teknik satır düşmüyor", _apart("core.system_audit", "chat_lines")),
         (OWN_TESTS, lambda: __import__("core.self_tests", fromlist=["x"]).audit_row()),
-        ("Yol tarifleri güncel", code_hints))
+        ("Yol tarifleri güncel", _apart("core.system_audit", "code_hints")))
 
 
 # ── AÇILIŞTAN KAPANIŞA ────────────────────────────────────────────────────────
@@ -966,7 +976,7 @@ def plan(registry=None, components=True, devices=True, jobs=True):
     return out
 
 
-def run(progress=None, registry=None, components=True, timeout=3600.0, workers=3, items=None) -> list[dict]:
+def run(progress=None, registry=None, components=True, timeout=3600.0, workers=2, items=None) -> list[dict]:
     """Run every check, at most `workers` at once — few, so that the computer stays usable beside it. `progress(row)` is
     called as each finishes. After audit_mode.stop() nothing new starts and the run ends within a moment."""
     from core import audit_mode, full_authority
