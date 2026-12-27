@@ -727,8 +727,9 @@ def _youtube_footage(tmp):
         for more in ({"folder": "kliplerim"}, {"format": "gercek"}):
             use("youtube_studio", {"action": "create", "text": text, "kids": False, "shorts": True, **more}, Screen())
             need(_until(lambda: ys._job["state"] != "running", 60) and ys._job["state"] == "done", f"film çıkmadı: {ys._job}")
+        about = ys._book()["films"][-1]["description"]
     said = " ".join(x["text"] for s in films[0]["scenes"] for x in s["lines"])
     need(said == text, f"metin değişti: {said}")
     need(films[0]["scenes"][0]["clips"][0]["file"] == "klip1.mp4" and films[1]["scenes"][0]["clips"][0]["file"].startswith("pexels-"), "görüntüler karıştı")
-    need("Pexels (Ayşe)" in ys._book()["films"][-1]["description"], "görüntüyü çeken yazılmadı")
+    need("Pexels (Ayşe)" in about, "görüntüyü çeken yazılmadı")
     return True, "hazır metin tek kelimesi değişmeden okundu; bir kez kendi klasöründen, bir kez stoktan görüntüyle; çeken açıklamada yazılı"
