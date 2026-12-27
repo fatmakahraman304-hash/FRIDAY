@@ -51,11 +51,11 @@
       terrainProvider:new Cesium.EllipsoidTerrainProvider(),animation:false,timeline:false,
       navigationHelpButton:false,homeButton:false,sceneModePicker:false,fullscreenButton:false,
       infoBox:false,selectionIndicator:false,requestRenderMode:true,maximumRenderTimeChange:Infinity,
-      contextOptions:{webgl:{alpha:false,preserveDrawingBuffer:true}},skyBox:false});
+      msaaSamples:1,contextOptions:{webgl:{alpha:false}},skyBox:false});
     const scene=viewer.scene;
     viewer.targetFrameRate=30;
     viewer.resolutionScale=Math.min(1,1.5/(window.devicePixelRatio||1));
-    scene.globe.maximumScreenSpaceError=2;
+    scene.globe.maximumScreenSpaceError=2.6;          // a third fewer map pictures while it flies; the eye sees no difference
     scene.globe.tileCacheSize=100;
     scene.globe.enableLighting=false;
     scene.globe.baseColor=Cesium.Color.fromCssColorString("#1b1f24");

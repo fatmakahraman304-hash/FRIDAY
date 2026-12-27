@@ -158,16 +158,19 @@ class LogWidget(QTextEdit):
         self._fmt.setForeground(QBrush(text_col))
         self.setTextCursor(cur)
         self.ensureCursorVisible()
-        self._tmr.start(6)
+        self._tmr.start(20)
 
     def _step(self):
         if self._pos < len(self._text):
             cur = self.textCursor()
             cur.movePosition(cur.MoveOperation.End)
-            cur.insertText(self._text[self._pos], self._fmt)
+            # A letter every 6 ms laid the whole page out 160 times a second while she was speaking. Now a few letters at a
+            # time, more when much is waiting, so a long answer never lags behind and the window stays free.
+            n = max(3, (len(self._text) - self._pos) // 25, 40 * len(self._queue))
+            cur.insertText(self._text[self._pos:self._pos + n], self._fmt)
             self.setTextCursor(cur)
             self.ensureCursorVisible()
-            self._pos += 1
+            self._pos += n
         else:
             self._tmr.stop()
             QTimer.singleShot(20, self._next)

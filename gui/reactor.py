@@ -154,7 +154,7 @@ class ArcReactor:
         self._sprites: dict = {}
         self._img: QImage | None = None
         self.most = MOST            # smaller on a computer that cannot keep up (`_pace`)
-        self._cost = 0.0
+        self.cost = 0.0             # what a picture costs lately, in seconds
         self._low: list[QImage] = []
         if ArcReactor._shapes is None:
             ArcReactor._shapes = _Shapes()
@@ -517,10 +517,11 @@ class ArcReactor:
         return img
 
     def _pace(self, took: float) -> None:
-        """A frame that keeps costing more than 22 ms is drawn smaller; she must never slow the voice down."""
-        self._cost += (took - self._cost) * .06
-        if self._cost > .022 and self.most > 420:
-            self.most, self._cost = self.most - 110, .012
+        """A frame that keeps costing more than 15 ms is drawn smaller: at 30 a second she then leaves half of the window's
+        time to clicks, writing and the voice."""
+        self.cost += (took - self.cost) * .06
+        if self.cost > .015 and self.most > 420:
+            self.most, self.cost = self.most - 110, .010
 
     def paint(self, p: QPainter, cx: float, cy: float, r: float, main: QColor | None = None, acc: QColor | None = None,
               white: QColor | None = None, amp: float = 0.0, live: bool = False, name: str = "", muted: bool = False,

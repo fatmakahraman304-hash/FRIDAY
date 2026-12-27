@@ -119,6 +119,15 @@ LONGEST = ("test_trials", "test_feature_catalog", "test_ui_tour", "test_video_st
 
 def _workers() -> int:
     """Side by side on a big computer, one after the other on a small one (Blender and Chrome want room too)."""
+    try:
+        import psutil
+        battery = psutil.sensors_battery()
+    except Exception as exc:                                   # noqa: BLE001 - a computer that does not say
+        from core.swallowed import note
+        note(exc)
+        battery = None
+    if battery is not None and not battery.power_plugged:      # it runs slower there, and the owner sits in front of it
+        return 1
     return max(1, min(MOST_WORKERS, (os.cpu_count() or 1) // 4))
 
 

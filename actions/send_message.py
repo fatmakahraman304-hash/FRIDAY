@@ -122,8 +122,11 @@ def _open_app(app_name: str) -> bool:
 
 def _open_browser_url(url: str) -> bool:
     import webbrowser
+
+    from core import chrome_bridge
     try:
-        webbrowser.open(url)
+        if not chrome_bridge.show_page(url):
+            webbrowser.open(url)
         time.sleep(4.0) 
         return True
     except Exception as e:

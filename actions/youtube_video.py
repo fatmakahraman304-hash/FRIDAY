@@ -50,6 +50,9 @@ def _get_api_key() -> str:
 
 
 def _open_url(url: str) -> None:
+    from core import chrome_bridge
+    if chrome_bridge.show_page(url):                 # in the Chrome window that is open, in the YouTube tab when there is one
+        return
     try:
         if is_mac():
             subprocess.Popen(["open", url])

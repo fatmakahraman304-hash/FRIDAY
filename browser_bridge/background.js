@@ -17,6 +17,60 @@ const URL_ = 'ws://127.0.0.1:47115/bridge';
 let ws = null;
 let trusted = false;         // FRIDAY proved it holds the same secret on THIS connection
 let windows = {};            // job name -> window id (FRIDAY's own windows only)
+let jobTabs = {};            // job name -> {id, mine}: a tab in the owner's own window; mine: FRIDAY opened it
+// Chrome puts this worker to sleep and starts it again; without this it forgot its windows and opened new ones.
+const remembered = chrome.storage.session.get(['windows', 'jobTabs']).then(k => {
+  windows = {...(k.windows || {}), ...windows}; jobTabs = {...(k.jobTabs || {}), ...jobTabs};
+}).catch(() => {});
+const remember = () => chrome.storage.session.set({windows, jobTabs}).catch(() => {});
+
+// The window the owner browses in: the one used last, never one of FRIDAY's own and never a private one.
+async function ownerWindow() {
+  const own = new Set(Object.values(windows));
+  const all = (await chrome.windows.getAll({windowTypes: ['normal']})).filter(w => !own.has(w.id) && !w.incognito);
+  let last = null;
+  try { last = await chrome.windows.getLastFocused({windowTypes: ['normal']}); } catch (e) {}
+  return all.find(w => last && w.id === last.id) || all.find(w => w.state !== 'minimized') || all[0] || null;
+}
+// In front, at the size it has: only a minimised window is opened up, a full-screen one stays full.
+async function front(tab) {
+  await chrome.tabs.update(tab.id, {active: true});
+  const w = await chrome.windows.get(tab.windowId);
+  await chrome.windows.update(w.id, w.state === 'minimized' ? {state: 'normal', focused: true} : {focused: true});
+}
+const plainHost = u => hostOf(u).replace(/^(www|m)\./, '');
+// Pages one replaces by the next: a video by another video, a search by another search. Nothing half written is lost there.
+const flows = (u) => { try { const x = new URL(u), h = plainHost(u);
+  return h === 'youtube.com' ? 'youtube' : /^google\.[a-z.]+$/.test(h) && x.pathname === '/search' ? 'google' : ''; } catch (e) { return ''; } };
+// A page for the owner to see, in the window they already have: the tab it is open in, else a new tab there.
+async function ownerTab(url, home) {
+  const own = new Set(Object.values(windows));
+  const tabs = (await chrome.tabs.query({})).filter(t => !own.has(t.windowId) && !t.incognito);
+  const recent = (a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0);
+  const pick = f => tabs.filter(f).sort(recent)[0];
+  const bare = home && new URL(url).pathname === '/' && !new URL(url).search;
+  let t = pick(x => x.url === url) || (bare && pick(x => plainHost(x.url || '') === plainHost(url)));
+  if (t) return {tab: t, mine: false, reused: true};
+  t = flows(url) && pick(x => flows(x.url || '') === flows(url));
+  if (t) return {tab: await chrome.tabs.update(t.id, {url}), mine: false, reused: true};
+  const w = await ownerWindow();
+  if (w) return {tab: await chrome.tabs.create({windowId: w.id, url, active: true}), mine: true, reused: false};
+  return {tab: (await chrome.windows.create({url, focused: true})).tabs[0], mine: true, reused: false};
+}
+// A messaging page FRIDAY follows: a quiet tab in the owner's window; a minimised window only when they have none.
+async function quietTab(job, url) {
+  const w = await ownerWindow();
+  let tab;
+  if (w) {
+    tab = await chrome.tabs.create({windowId: w.id, url, active: false});
+    jobTabs[job] = {id: tab.id, mine: true};
+  } else {
+    const n = await chrome.windows.create({url, focused: false, state: 'minimized'});
+    windows[job] = n.id; tab = n.tabs[0];
+  }
+  await remember();
+  return tab;
+}
 
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 async function pairingSecret() {
@@ -167,6 +221,9 @@ async function tabOf(job) {
     if (!/^https?:/.test(t.url || '')) throw new Error('bu sekmede çalışılamaz: ' + (t.url || '').slice(0, 40));
     return t;
   }
+  if (jobTabs[job]) {
+    try { return await chrome.tabs.get(jobTabs[job].id); } catch (e) { delete jobTabs[job]; await remember(); }
+  }
   const wid = windows[job];
   if (wid === undefined) throw new Error('pencere yok: ' + job);
   const tabs = await chrome.tabs.query({windowId: wid});
@@ -190,38 +247,63 @@ async function inPage(tabId, func, args) {
 }
 
 async function handle(msg) {
+  await remembered;
   const job = String(msg.job || 'default');
   switch (msg.op) {
     case 'ping':
       return {version: chrome.runtime.getManifest().version};
-    case 'open': {                      // a minimised window of FRIDAY's own, or reuse it
+    case 'go': {                        // a page the owner asked to see
       if (!allowedUrl(msg.url)) throw new Error('yalnız http(s) adresleri');
+      const got = await ownerTab(new URL(msg.url).href, true);
+      await front(got.tab);
+      const t = await waitLoaded(got.tab.id, msg.timeout || 15000);
+      return {url: t.url, title: t.title || '', loaded: t.status === 'complete', reused: got.reused};
+    }
+    case 'open': {                      // a minimised window of FRIDAY's own, or reuse it; with `show` a tab the owner sees
+      if (!allowedUrl(msg.url)) throw new Error('yalnız http(s) adresleri');
+      if (msg.show && windows[job] === undefined) {
+        let t = null;
+        if (jobTabs[job]) { try { t = await chrome.tabs.update((await tabOf(job)).id, {url: msg.url}); } catch (e) { t = null; } }
+        if (!t) {
+          const got = await ownerTab(new URL(msg.url).href, false);
+          t = got.tab; jobTabs[job] = {id: t.id, mine: got.mine};
+          await remember();
+          await front(t);
+        }
+        t = await waitLoaded(t.id, msg.timeout || 45000);
+        return {url: t.url};
+      }
+      if (jobTabs[job]) { delete jobTabs[job]; await remember(); }      // shown before; from here on it works out of sight
       if (windows[job] !== undefined) {
         try {
           const tab = await tabOf(job);
           await chrome.tabs.update(tab.id, {url: msg.url});
+          if (msg.show) await front(tab);
           const t = await waitLoaded(tab.id, msg.timeout || 45000);
           return {url: t.url};
-        } catch (e) { delete windows[job]; }
+        } catch (e) { delete windows[job]; await remember(); }
       }
-      const w = await chrome.windows.create({url: msg.url, focused: false, state: msg.show ? 'normal' : 'minimized'});
+      const w = await chrome.windows.create({url: msg.url, focused: false, state: 'minimized'});
       windows[job] = w.id;
+      await remember();
       const t = await waitLoaded(w.tabs[0].id, msg.timeout || 45000);
       return {url: t.url};
     }
     case 'show': {
-      const tab = await tabOf(job);
-      await chrome.windows.update(tab.windowId, {state: 'normal', focused: true});
+      await front(await tabOf(job));
       return true;
     }
     case 'hide': {
+      if (jobTabs[job]) return true;                       // the owner's own window is theirs to put away
       const tab = await tabOf(job);
       await chrome.windows.update(tab.windowId, {state: 'minimized'});
       return true;
     }
     case 'close': {
-      const wid = windows[job];
-      delete windows[job];
+      const wid = windows[job], mineTab = jobTabs[job];
+      delete windows[job]; delete jobTabs[job];
+      await remember();
+      if (mineTab && mineTab.mine) { try { await chrome.tabs.remove(mineTab.id); } catch (e) {} }
       if (wid !== undefined) { try { await chrome.windows.remove(wid); } catch (e) {} }
       return true;
     }
@@ -265,10 +347,9 @@ async function handle(msg) {
         if (t.discarded) { await chrome.tabs.reload(t.id); await waitLoaded(t.id, 45000); }
         return {reused: true};
       } catch (e) { /* none yet */ }
-      const w = await chrome.windows.create({url: 'https://web.whatsapp.com/', focused: false, state: 'minimized'});
-      windows.whatsapp = w.id;
-      await waitLoaded(w.tabs[0].id, msg.timeout || 45000);
-      try { await chrome.tabs.update(w.tabs[0].id, {autoDiscardable: false}); } catch (e) {}
+      const tab = await quietTab('whatsapp', 'https://web.whatsapp.com/');
+      await waitLoaded(tab.id, msg.timeout || 45000);
+      try { await chrome.tabs.update(tab.id, {autoDiscardable: false}); } catch (e) {}
       return {reused: false};
     }
     case 'wa_leave':                    // last resort: a call that will not close its window ends with the page
@@ -279,16 +360,13 @@ async function handle(msg) {
         if (t.discarded) { await chrome.tabs.reload(t.id); await waitLoaded(t.id, 45000); }
         return {reused: true};
       } catch (e) { /* none yet */ }
-      const w = await chrome.windows.create({url: 'https://web.telegram.org/k/', focused: false, state: 'minimized'});
-      windows.telegram = w.id;
-      await waitLoaded(w.tabs[0].id, msg.timeout || 45000);
-      try { await chrome.tabs.update(w.tabs[0].id, {autoDiscardable: false}); } catch (e) {}
+      const tab = await quietTab('telegram', 'https://web.telegram.org/k/');
+      await waitLoaded(tab.id, msg.timeout || 45000);
+      try { await chrome.tabs.update(tab.id, {autoDiscardable: false}); } catch (e) {}
       return {reused: false};
     }
     case 'tg_show': {
-      const t = await tgTab();
-      await chrome.windows.update(t.windowId, {state: 'normal', focused: true});
-      await chrome.tabs.update(t.id, {active: true});
+      await front(await tgTab());
       return true;
     }
     case 'tg':
@@ -302,9 +380,7 @@ async function handle(msg) {
       return inPage(t.id, opSkeleton, []);
     }
     case 'wa_show': {
-      const t = await waTab();
-      await chrome.windows.update(t.windowId, {state: 'normal', focused: true});
-      await chrome.tabs.update(t.id, {active: true});
+      await front(await waTab());
       return true;
     }
     case 'wa_phone': {                  // a contact with no chat yet: WhatsApp's own link, digits only

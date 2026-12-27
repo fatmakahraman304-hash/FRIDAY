@@ -162,7 +162,8 @@ class SettingsPage(QWidget):
         words.setSpacing(3)
         words.addWidget(label(name, 15, P.TEXT, wrap=True))
         note = label(about, 13, P.DIM, wrap=True)
-        note.setVisible(bool(about))
+        if not about:                                        # never setVisible(True) here: without a parent yet it would open as a window of its own
+            note.hide()
         words.addWidget(note)
         lay.addLayout(words, 1)
         for c in control if isinstance(control, (list, tuple)) else [control] if control is not None else []:
