@@ -14,7 +14,12 @@ def live(panel, js, wait, capture):
     """The free services as they answer today: earthquakes, aircraft, events and the way from one town to the next."""
     from core import world_live
     from plugins import _map_route
-    quakes, events = world_live.quakes(), world_live.events()
+    quakes = world_live.quakes()
+    try:
+        events = world_live.events()
+    except Exception as exc:                                # noqa: BLE001 - NASA is away: the drawing of a row is still tried
+        print("::warning::NASA EONET did not answer, a made-up event is drawn instead:", type(exc).__name__, exc)
+        events = [{"id": "x", "kind": "wildfires", "lat": 36.0, "lon": 33.0, "title": "Deneme", "lines": ["örnek"]}]
     planes = world_live.planes(50.0, 8.6)                   # over Frankfurt there is always somebody
     print("Live:", len(quakes), "earthquakes,", len(events), "events,", len(planes), "aircraft;", quakes[0]["title"], quakes[0]["lines"], planes[0]["title"], planes[0]["lines"])
     try:

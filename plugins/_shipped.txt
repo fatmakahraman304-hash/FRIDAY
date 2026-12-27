@@ -97,3 +97,4 @@ wiz_light.py
 work_plan.py
 work_status.py
 workspace_mode.py
+youtube_studio.py

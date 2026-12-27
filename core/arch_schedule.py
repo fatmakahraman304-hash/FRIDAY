@@ -71,7 +71,7 @@ def read(plan: dict) -> dict:
     for prefix in ("K", "P"):
         rows = sorted(((k, v) for k, v in kinds.items() if k[0] == prefix), key=lambda t: (t[0][1] != "entrance", t[0][1], -t[1]["count"], t[0][2:5]))
         for i, ((_p, kind, wide, high, sill, leaf), v) in enumerate(rows, 1):
-            name = {"entrance": "Giriş kapısı", "balcony": "Balkon kapısı", "door": "İç kapı", "window": "Pencere"}.get(kind, kind)
+            name = {"entrance": "Giriş kapısı", "balcony": "Teras / balkon kapısı", "garage": "Garaj kapısı", "door": "İç kapı", "window": "Pencere"}.get(kind, kind)
             openings.append({"code": f"{prefix}{i}", "name": name, "width": wide, "height": high, "sill": sill, "leaf": LEAF.get(leaf, ""), "count": v["count"], "where": ", ".join(f"{f}: {n}" for f, n in v["where"].items())})
     gross = sum(abs(area2(p)) / 2 for p in b.polys)
     top = abs(area2(b.eave)) / 2

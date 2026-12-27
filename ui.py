@@ -338,9 +338,10 @@ class FridayUI:
 
     def holo_desk_command(self, parameters: dict) -> dict:
         """Thread-safe, bounded acknowledgement; never opens a camera."""
-        request={"params":dict(parameters),"event":threading.Event()}
+        report=parameters.get("report")          # called later, on the Qt thread, when a thing that was asked for stands on the table
+        request={"params":{k:v for k,v in parameters.items() if k!="report"},"event":threading.Event(),"report":report}
         self._win._holo_desk_sig.emit(request)
-        if not request["event"].wait(1.0):
+        if not request["event"].wait(4.0 if parameters.get("mode") not in (None,"open","close","status") else 1.0):
             return {"status":"unverified","reason":"Qt işlem sonucu zamanında alınamadı."}
         return request["result"]
 
@@ -378,7 +379,7 @@ class FridayUI:
             done.wait(wait)
 
     def debate(self, command: str, data: dict | None = None) -> None:
-        """Thread-safe: Tartışma Odası — open | say | continue | summary | stop | close | voice_on | voice_off."""
+        """Thread-safe: Tartışma Odası — open | say | hear | note | continue | summary | stop | close | voice_on | voice_off."""
         self._win._debate_sig.emit(str(command), dict(data or {}))
 
     @property
@@ -388,6 +389,10 @@ class FridayUI:
             return bool(self._win.debate_is_open())
         except Exception:
             return False
+
+    def youtube(self, command: str = "open") -> None:
+        """Thread-safe: the YouTube screen — open | close."""
+        self._win._youtube_sig.emit(str(command))
 
     def show_hud(self, card: dict) -> None:
         """Thread-safe: put one HUD card on screen (see core/hud_cards.py)."""

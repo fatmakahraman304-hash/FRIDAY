@@ -160,6 +160,21 @@ class Microphone(unittest.TestCase):
         self.assertEqual(sent, [0, 1, 2, 3, 4, 5])
         self.assertGreater(live._duck_until, time.monotonic())
 
+    def test_talking_over_the_debate_room(self):
+        """JARVIS or ULTRON is talking: he is softer at the first doubt, stops when it is certain, and the whole sentence is sent."""
+        from core import debate
+        room = mock.Mock(voice=mock.Mock(duck_until=0.0))
+        with mock.patch.object(debate, "_on_screen", [room]), mock.patch.object(debate, "is_speaking", side_effect=[True] * 6 + [False]):
+            _live, sent = self.run_blocks(["", "", "", "maybe", "maybe", "yes"], _is_speaking=False, _out_latency=0.1)
+            room.cut_in.assert_called_once()
+            self.assertEqual(sent, [0, 1, 2, 3, 4, 5])
+            self.assertGreater(room.voice.duck_until, time.monotonic())
+            room.cut_in.reset_mock()
+            debate.is_speaking.side_effect = [True] * 20
+            _live, sent = self.run_blocks([""] * 20, _is_speaking=False, _out_latency=0.1)
+            room.cut_in.assert_not_called()
+            self.assertEqual(sent, [])
+
     def test_her_echo_is_not_sent(self):
         live, sent = self.run_blocks([""] * 20)
         live.interrupt.assert_not_called()

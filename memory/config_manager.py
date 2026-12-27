@@ -286,6 +286,7 @@ AVAILABLE_VOICES = ["Aoede", "Charon"]
 DEFAULT_VOICE    = "Aoede"
 FRIDAY_VOICE     = "Aoede"
 JARVIS_VOICE     = "Charon"
+ULTRON_VOICE     = "Algenib"          # heard only in the debate room; never FRIDAY's own
 
 
 def get_voice() -> str:

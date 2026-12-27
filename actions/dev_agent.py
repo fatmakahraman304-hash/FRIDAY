@@ -57,6 +57,10 @@ def _outcome(s, first: int) -> tuple[str, str, list]:
     end = next((i for i in reversed(items) if i["kind"] == "end"), {})
     said = next((i["text"] for i in reversed(items) if i["kind"] in ("error", "assistant") and i.get("text")), "")
     files = [f["path"] for f in end.get("files") or []]
+    waits = next((i for i in reversed(items) if i["kind"] in ("design", "choice") and not i.get("past")), None)
+    if waits:                                                # the turn ended with something for the user to answer
+        said = " ".join(x for x in (said, f"Kod Ajanı soruyor: {waits['text']} ({', '.join(waits['options'])})" if waits["kind"] == "choice" else
+                                    "Tasarım Kod Ajanı ekranında yanda açık: beğendin mi, neyi değiştireyim? Kullanıcının cevabını aynı klasöre improve ile, kendi sözleriyle ilet.") if x)
     if any(i["kind"] == "error" for i in items):
         return "başarısız", said, files
     if end.get("stopped"):

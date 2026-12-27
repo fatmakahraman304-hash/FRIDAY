@@ -48,11 +48,17 @@ PLUGIN = {
         "TAKS/KAKS, yol, kuzey) projeyi kurar — dosya sohbet paneline bırakılır ya da path verilir, 'kameradan' "
         "denirse kamerayla okur; arsa varsa vaziyet planı da çizilir — her proje IFC (Revit/ArchiCAD), "
         "SketchUp betiği, OBJ (Lumion/D5), DXF, PDF ile 01_Referanslar…08_Final klasörlerinde, her değişiklik yeni "
-        "sürüm olarak kaydedilir; versions sürümler; final son sürümü 08_Final'e kopyalar."),
+        "sürüm olarak kaydedilir; versions sürümler; final son sürümü 08_Final'e kopyalar. "
+        "L, U, avlulu, konsollu ev; garaj, pergola, baca, güneş paneli, ışıklık, bahçe duvarı, cam korkuluk; modern, minimal, japandi, Akdeniz, "
+        "brütalist, İskandinav, endüstriyel, dağ evi üslupları design/edit ile çizilir ve her paftada, her 3B modelde aynıdır. "
+        "options aynı istek için birbirinden farklı 3 tasarım seçeneği ('bana birkaç alternatif sun', 'seçenek göster'), pick seçileni projeye çevirir ('ikinciyi seç'); "
+        "details 1/20 detaylar: sistem kesiti, merdiven, ıslak hacim açılımları ('detayları çiz', 'banyo detayı'); board A1 sunum paftası ('sunum paftası hazırla', 'jüri paftası'); "
+        "renders Blender'da render seti: ön, bahçe, kuş bakışı, akşam, salon, mutfak ('renderları al', 'iç mekân renderı'); cost yaklaşık maliyet, "
+        "birim fiyatı kullanıcı söyler ('metrekaresi 30 bin liradan maliyeti ne')."),
     "parameters": {"type": "OBJECT", "properties": {
         "action": {"type": "STRING", "description": "design | edit | show | blender | from_blender | autocad | check | "
                                                     "accept | areas | teach | rules | acad | list | sample | status | env | "
-                                                    "open | versions | final | sketch | brief | schedule"},
+                                                    "open | versions | final | sketch | brief | schedule | options | pick | details | board | renders | cost"},
         "app": {"type": "STRING", "description": "open: revit | archicad | sketchup | lumion | d5 | autocad | photoshop"},
         "path": {"type": "STRING", "description": "sketch/brief: the file (photo, scan, PDF, DXF of the parcel or a plan, KML / GeoJSON from TKGM, Word, Excel, text); empty = the "
                                                   "file dropped on FRIDAY's panel"},
@@ -174,7 +180,7 @@ def office_defaults(plan: dict, request: str = "") -> dict:
         plan["wall"], plan["inner_wall"] = 0.25, 0.10
     if not re.search(r"doseme|kat yuksekli|tavan yuksekli|\d\s*(?:m|metre|cm)\s*(?:kat )?yuksek", said):
         plan["slab"], plan["floor_height"] = 0.15, 2.94
-    if not re.search(r"cati|kirma|besik|kiremit|teras", said):
+    if not plan.get("house_style") and not re.search(r"cati|kirma|besik|kiremit|teras", said):          # a named style brings its own roof
         plan["roof"] = {"type": "flat"}
     return plan
 
@@ -441,7 +447,9 @@ def _architect_name() -> str:
 def _own_plan(request: str, why: Exception) -> dict:
     """No model gave a plan: the one FRIDAY composes itself — when the words give a size or a number of rooms to compose it from."""
     from plugins import _arch_templates as ready
-    if not (ready.size_in(request) or ready.beds_in(request)):
+    from plugins import _arch_modern as modern
+    w = modern.wishes(request)
+    if not (ready.size_in(request) or ready.beds_in(request) or w["form"] or w["garage"] or w["style"]):
         raise why
     plan = office_defaults(ready.fallback_plan(request), request)
     plan.setdefault("notes", []).append("Şu an hiçbir model plan veremedi; ölçü, kat ve oda sayısını sözünden alıp planı kendim kurdum: "
@@ -486,6 +494,8 @@ def new_project(request: str, plan: dict | None = None) -> tuple[Path, dict, dic
                 plan = better
         if request:
             plan.setdefault("brief", request)
+        if plan.get("door_rule") == 2:
+            plan.setdefault("window_rule", 2)
         plan.setdefault("module", 0.05)                                     # windows on whole 5 cm steps, in the drawings and in 3D
     folder = ROOT / f"{time.strftime('%Y%m%d-%H%M')}-{_slug(plan.get('name') or request)}"
     n = 2
@@ -525,7 +535,7 @@ def edit_project(folder: Path, instruction: str) -> tuple[Path, dict, dict]:
         if len(verify.edit_problems(instruction, plan, again)) < len(wrong):
             new = again
     new.setdefault("user_rules", plan.get("user_rules") or [])
-    for key in ("module", "axes", "columns", "permit"):                     # how it is drawn does not change with what is changed
+    for key in ("module", "window_rule", "axes", "columns", "permit"):                     # how it is drawn does not change with what is changed
         if key in plan:
             new.setdefault(key, plan[key])
     history = list(plan.get("history") or []) + [instruction]
@@ -538,6 +548,7 @@ def edit_project(folder: Path, instruction: str) -> tuple[Path, dict, dict]:
         raise
     snap.commit(f"mimari değişiklik: {instruction}")
     files["self_check"] = verify.lines(instruction, new, before=plan)[1]
+    files["new_notes"] = [str(n) for n in new.get("notes") or [] if n not in (plan.get("notes") or []) and not str(n).startswith("Yerleşim:")]
     _remember(folder, instruction, new, "değişiklik")
     return folder, new, files
 
@@ -547,8 +558,9 @@ def _summary(folder: Path, plan: dict, files: dict) -> str:
     b = ad.Building(plan)
     lines = [f"{plan.get('name', 'Proje')} — sürüm {files.get('version', 1)}: {b.floors} kat, {b.W:g} × {b.D:g} m, "
              f"kat yüksekliği {b.fh:g} m, "
-             f"{'kırma' if b.roof_type == 'hip' else 'beşik' if b.roof_type == 'gable' else 'teras'} çatı.",
-             *([plan["notes"][-1]] if plan.get("fallback") and plan.get("notes") else []),
+             f"{'kırma' if b.roof_type == 'hip' else 'beşik' if b.roof_type == 'gable' else 'tek eğimli' if b.roof_type == 'shed' else 'teras'} çatı.",
+             *([n for n in plan.get("notes") or [] if str(n).startswith("Şu an hiçbir model")][:1] if plan.get("fallback") and files.get("version", 1) == 1 else []),
+             *(files.get("new_notes") or []),
              *(line for line in (files.get("self_check"), critic_line(critique(plan, folder))) if line),
              "Çizimler: " + ", ".join(t for t, _p in files["pngs"]) + ".",
              *(["Paftalar (ofis standardında): " + ", ".join(files["sheets"]) + "."] if files.get("sheets") else []),
@@ -947,6 +959,204 @@ def latest_blender_plan() -> dict | None:
         return None
 
 
+# ── options, details, presentation, pictures, cost ──────────────────────────
+OPTIONS = "_secenekler"                                       # beside the projects; no plan.json at its top, so it is not one
+
+
+def make_options(request: str, player=None, n: int = 3) -> str:
+    """Different schemes for one brief, side by side on the screen; `pick` makes one of them a project."""
+    from core import arch_present, corrections, statefile
+    from plugins import _arch_modern as modern
+    own = " ".join(dict.fromkeys(rules() + corrections.rules("architect")))
+    found = modern.options(request, n)
+    if not found:
+        return "Bu istekle tutan bir seçenek kuramadım; ölçüyü ya da oda sayısını değiştirip yeniden söyler misin?"
+    for o in found:                                            # the office's walls, slab and storey, as in every project
+        o["plan"] = office_defaults(o["plan"], request)
+    folder = ROOT / OPTIONS
+    folder.mkdir(parents=True, exist_ok=True)
+    if not statefile.write(folder / "son.json", {"request": request, "options": found}):
+        raise OSError(f"seçenekler kaydedilemedi: {folder}")
+    png = arch_present.options_sheet(found, folder / f"secenekler_{time.strftime('%Y%m%d-%H%M%S')}.png", request)
+    if player is not None and hasattr(player, "show_image"):
+        player.show_image(str(png), "TASARIM SEÇENEKLERİ")
+    lines = [f"{len(found)} seçenek hazır: " + "; ".join(f"{i}) {o['title']}" for i, o in enumerate(found, 1)) + ". Hangisini istediğini söyle, bütün çizimlerini çıkarayım."]
+    for i, o in enumerate(found, 1):
+        q = arch_present.figures(o["plan"])
+        miss = modern.unmet(request, o["plan"])
+        lines.append(f"{i}) {o['title']}: {q['gross']:.0f} m² toplam, {q['floors']} kat, {q['beds']} yatak odası. {o['why']}" + (f" Uyuşmayan: {'; '.join(miss)}." if miss else ""))
+    if own:
+        lines.append("Öğrettiğin kurallar seçeneklere tek tek uygulanmadı, seçtiğinde söylersen uygularım.")
+    lines.append(f"Resim: {png}")
+    return "\n".join(lines)
+
+
+def _which_number(text: str) -> int | None:
+    from core.turkish import fold
+    t = fold(text)
+    for i, rx in enumerate((r"\b(?:1|bir|birinci\w*|ilk\w*)\b", r"\b(?:2|iki|ikinci\w*)\b", r"\b(?:3|uc|ucuncu\w*)\b", r"\b(?:4|dort|dorduncu\w*)\b"), 1):
+        if re.search(rx, t):
+            return i
+    return None
+
+
+def pick_option(words: str, player=None) -> str:
+    path = ROOT / OPTIONS / "son.json"
+    if not path.is_file():
+        return "Önce seçenek hazırlamam gerek: 'bana üç alternatif sun' de."
+    kept = json.loads(path.read_text(encoding="utf-8"))
+    found = kept["options"]
+    from core.turkish import fold
+    t = fold(words)
+    n = len(found) if re.search(r"\bson(?:uncu)?\w*\b", t) else _which_number(words)
+    if n is None:
+        by_name = [i for i, o in enumerate(found, 1) if any(len(w) > 3 and w in t for w in fold(o["title"]).replace(",", " ").split())]
+        n = by_name[0] if len(by_name) == 1 else None
+    if n is None or not 1 <= n <= len(found):
+        return "Hangisi olsun? " + "; ".join(f"{i}) {o['title']}" for i, o in enumerate(found, 1)) + "."
+    plan = dict(found[n - 1]["plan"], module=0.05)
+    folder, plan, files = new_project("", plan)
+    _remember(folder, f"{kept['request']} — {n}. seçenek: {found[n - 1]['title']}", plan, "tarif")
+    _show(player, files, "plan")
+    return f"{n}. seçenek proje oldu: {found[n - 1]['title']}.\n" + _summary(folder, plan, files)
+
+
+def _fresh(path: Path) -> Path:
+    n, out = 2, path
+    while out.exists():
+        out = path.with_name(f"{path.stem}-{n}{path.suffix}")
+        n += 1
+    return out
+
+
+def _base(folder: Path, plan: dict) -> str:
+    return _files_of(folder).get("base") or _file_slug(plan.get("name") or folder.name)
+
+
+def draw_details(plan: dict, folder: Path, which: str = "", player=None) -> str:
+    """The 1/20 sheets as DXF, PDF and pictures beside the project's own."""
+    from core import arch_details, office_sheets as sheet
+    from core.turkish import fold
+    drawings = arch_details.details(plan)
+    said = fold(which)
+    kinds = [k for rx, k in ((r"sistem|duvar|temel|cati|parapet", "SİSTEM"), (r"merdiven|basamak", "MERDİVEN"), (r"banyo|islak|\bwc\b|tuvalet|dus", "ıslak")) if re.search(rx, said)]
+    if kinds:
+        chosen = [d for d in drawings if any((k == "ıslak" and not d.title.startswith(("SİSTEM", "MERDİVEN"))) or d.title.startswith(k) for k in kinds)]
+        if not chosen:
+            return f"Bu projede istediğin detayın konusu yok. Çizebildiklerim: {', '.join(d.title for d in drawings)}."
+        drawings = chosen
+    base = _base(folder, plan)
+    for name in ("03_AutoCAD", "07_Sunum"):
+        (folder / name).mkdir(exist_ok=True)
+    pages = sheet.sheets(plan, drawings, {"architect": _architect_name()})
+    dxf = sheet.write_dxf(pages, _fresh(folder / "03_AutoCAD" / f"{base}_detaylar.dxf"))
+    pdf = sheet.write_pdf(pages, _fresh(folder / "07_Sunum" / f"{base}_detaylar.pdf"))
+    pngs = [(d.title, sheet.write_png(d, _fresh(folder / "07_Sunum" / f"{base}_detay-{_file_slug(d.title)}.png"), 400)) for d in drawings]
+    if player is not None and hasattr(player, "show_image"):
+        player.show_image(str(pngs[0][1] if len(pngs) == 1 else _together([p for _t, p in pngs[:4]])), "1/20 DETAYLAR")
+    return (f"1/20 detaylar çizildi: {', '.join(d.title for d in drawings)}.\nKatmanlar ofis standardından; ısı ve su yalıtımı benim önerim, U değeri hesabı ve ürün seçimiyle sen kesinleştirirsin.\n"
+            f"AutoCAD: {dxf.name}, PDF: {pdf.name}.\nKlasör: {folder}")
+
+
+VIEWS = (("on", "Ön cephe", {"view": "eye", "yaw": -30, "time": "day"}, r"\bon\b|cephe|disari|dis "), ("bahce", "Bahçe tarafı", {"view": "eye", "yaw": 150, "sun": 150, "time": "day"}, r"bahce|arka"),
+         ("kus-bakisi", "Kuş bakışı", {"view": "aerial", "yaw": -35, "pitch": 32, "time": "morning"}, r"kus|ust|havadan"), ("aksam", "Akşam", {"view": "eye", "yaw": 28, "sun": 40, "time": "dusk", "interior_lights": True}, r"aksam|gece|gun bat"),
+         ("salon", "Salon", {"view": "interior", "room": "Salon", "time": "day"}, r"salon|ic mekan|iceri"), ("mutfak", "Mutfak", {"view": "interior", "room": "Mutfak", "time": "day"}, r"mutfak|ic mekan|iceri"),
+         ("yatak", "Yatak odası", {"view": "interior", "room": "", "time": "morning"}, r"yatak|ic mekan"))
+
+
+def views_for(plan: dict, words: str = "") -> list:
+    """[(file name, title, render settings)]: the pictures asked for by name, else the whole set."""
+    from core.turkish import fold
+    from plugins._arch_layout import Building
+    b = Building(plan)
+    said = fold(words)
+    chosen = [v for v in VIEWS if re.search(v[3], said)] or list(VIEWS)
+    # the garden side as the plan has it: where the house opens
+    own = plan.get("render") or {}
+    out = []
+    for slug, name, spec, _rx in chosen:
+        spec = dict(spec)
+        if slug == "bahce" and own.get("yaw") is not None and abs(float(own["yaw"])) > 90:
+            spec.update({k: own[k] for k in ("view", "yaw", "pitch", "sun") if k in own})
+        if spec["view"] == "interior":
+            rx = {"salon": LIVING, "mutfak": re.compile(r"mutfak|kitchen", re.I), "yatak": re.compile(r"yatak(?!.*banyo)|bedroom", re.I)}[slug]
+            room = next(((f.level, str(r.get("name"))) for f in b.levels for r in f.rooms if rx.search(str(r.get("name")))), None)
+            if room is None:
+                continue
+            spec.update(floor=room[0], room=room[1])
+            name = room[1]
+        out.append((slug, name, spec))
+    return out
+
+
+def render_set(plan: dict, folder: Path, words: str = "", player=None) -> str:
+    """The building pictured in Blender from each side the architect needs; every picture is kept in 06_Render."""
+    from plugins import blender_studio as bs
+    try:
+        binary = bs.executable()
+    except ValueError as exc:
+        return f"Render alamadım: {exc}"
+    (folder / "06_Render").mkdir(exist_ok=True)
+    base, made, failed = _base(folder, plan), [], []
+    views = views_for(plan, words)
+    for i, (slug, name, spec) in enumerate(views, 1):
+        _log(player, f"🟧 Render {i}/{len(views)}: {name}")
+        try:
+            bs.ROOT.mkdir(parents=True, exist_ok=True)
+            work = Path(tempfile.mkdtemp(prefix="render-", dir=bs.ROOT))
+            try:
+                bs.building_project(binary, work, str(plan.get("brief") or plan.get("name") or "bina"), plan=dict(plan, render=spec))
+                bs.invoke(binary, work / "scene.blend", work, "render")
+                shot = work / "render.png"
+                if not shot.is_file() or not shot.stat().st_size:
+                    raise ValueError("resim dosyası oluşmadı")
+                out = _fresh(folder / "06_Render" / f"{base}_{slug}.png")
+                shutil.copy2(shot, out)
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
+            made.append((name, out))
+            if player is not None and hasattr(player, "show_image"):
+                player.show_image(str(out), f"RENDER · {name}")
+        except Exception as exc:
+            from core.jobs import Cancelled
+            if isinstance(exc, Cancelled):
+                failed.append(f"{name}: durduruldu")
+                break
+            failed.append(f"{name}: {_short_error(exc)}")
+    if not made:
+        raise ValueError("hiçbir render alınamadı: " + "; ".join(failed[:3]))
+    return (f"{len(made)} render hazır: {', '.join(n for n, _p in made)}." + (f" Olmayanlar: {'; '.join(failed)}." if failed else "") +
+            f"\nKlasör: {folder / '06_Render'}\n'Sunum paftası hazırla' dersen bunları A1 paftaya yerleştiririm.")
+
+
+def draw_board(plan: dict, folder: Path, player=None) -> str:
+    """The A1 presentation sheet, with the renders of this version when there are any."""
+    from core import arch_present
+    (folder / "07_Sunum").mkdir(exist_ok=True)
+    base = _base(folder, plan)
+    shots = [p for slug, *_ in VIEWS for p in sorted((folder / "06_Render").glob(f"{base}_{slug}*.png"))[-1:]] if (folder / "06_Render").is_dir() else []
+    png, pdf = arch_present.board(plan, _fresh(folder / "07_Sunum" / f"{base}_sunum-paftasi.png"), shots, _architect_name())
+    if player is not None and hasattr(player, "show_image"):
+        player.show_image(str(png), "SUNUM PAFTASI")
+    return (f"A1 sunum paftası hazır: {pdf.name}. " + (f"İçinde {min(4, len(shots))} render var." if shots else "Bu sürümün render'ı yok, yerine renkli ön görünüş koydum; 'renderları al' dersen paftayı onlarla yenilerim.")
+            + f"\nKlasör: {folder / '07_Sunum'}")
+
+
+def cost(plan: dict, words: str = "") -> str:
+    """Area × the unit price the user says. No price is ever supplied from memory: they change every year."""
+    from core import arch_present
+    q = arch_present.figures(plan)
+    t = words.lower().replace("\u0307", "")
+    m = re.search(r"(\d{1,3}(?:[.\s]\d{3})+|\d+(?:,\d+)?)\s*(bin|milyon)?", re.sub(r"\d+\s*(?:m2|m²|metrekare)\b", " ", t))
+    if not m:
+        return f"Toplam inşaat alanı {q['gross']:.1f} m². Metrekare birim maliyetini söyle (güncel Bakanlık tebliği ya da kendi piyasa fiyatın), çarpıp söyleyeyim; fiyatı kendim uydurmam."
+    unit = float(m[1].replace(".", "").replace(" ", "").replace(",", ".")) * {"bin": 1e3, "milyon": 1e6}.get(m[2] or "", 1)
+    if unit < 100:
+        return f"{unit:g} TL/m² çok düşük görünüyor; birim maliyeti tam söyler misin (örneğin 'metrekaresi 30 bin lira')?"
+    tr = lambda v: f"{v:,.0f}".replace(",", ".")                                # noqa: E731
+    return f"Yaklaşık maliyet: {q['gross']:.1f} m² × {tr(unit)} TL = {tr(q['gross'] * unit)} TL. Birim fiyat senin söylediğin; arsa, proje, harç ve KDV içinde değil."
+
+
 # ── the tool ────────────────────────────────────────────────────────────────
 def _log(player, text):
     if player is not None and hasattr(player, "write_log"):
@@ -1062,6 +1272,13 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 return "\n".join(head) + "\n" + _summary(folder, plan, files)
             return _background(player, "Krokiden / ödevden proje", work)
 
+        if action in ("options", "alternatives", "secenek", "seçenek"):
+            if not request:
+                return "Ne için seçenek hazırlayayım? Kat sayısı, oda sayısı, alan ve istediklerini söyle."
+            return _background(player, "Tasarım seçenekleri", lambda: make_options(request, player))
+        if action in ("pick", "sec", "seç"):
+            return _background(player, "Seçilen tasarım", lambda: pick_option(f"{request} {which}", player))
+
         if action == "design":
             if not request:
                 return "Nasıl bir bina çizeyim? Kat sayısı, oda programı, ölçüler, çatı… ne istiyorsan söyle."
@@ -1119,6 +1336,14 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             if player is not None and callable(getattr(player, "show_content", None)):
                 player.show_content("ÇİZELGELER", text)
             return text + f"\nExcel: {path}"
+        if action in ("details", "detail", "detay"):
+            return _background(player, "1/20 detaylar", lambda: draw_details(plan, folder, f"{which} {request}", player))
+        if action in ("board", "sunum"):
+            return _background(player, "Sunum paftası", lambda: draw_board(plan, folder, player))
+        if action in ("renders", "render"):
+            return _background(player, "Render seti", lambda: render_set(plan, folder, f"{which} {request}", player))
+        if action in ("cost", "maliyet"):
+            return cost(plan, f"{request} {which}")
         if action == "check":
             notes = critique(plan, folder)
             return ("Teknik kontrol:\n- " + "\n- ".join(notes)) if notes else "Teknik kontrolde sorun görülmedi."

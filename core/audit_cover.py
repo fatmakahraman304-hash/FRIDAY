@@ -30,6 +30,7 @@ NOT_HERE: dict[str, str] = {
     "core/function_tests_session.py": _AUDIT, "core/self_tests.py": _AUDIT, "core/testing.py": _AUDIT,
     "core/sandbox/windows.py": "yalnız Windows'ta ayrı süreçte çalışır",
     **({"core/sandbox/posix.py": "yalnız Linux ve macOS'ta çalışır"} if sys.platform == "win32" else {}), "core/sandbox/worker.py": "yalıtılmış ayrı süreçte çalışır",
+    "gui/globe_page.py": "küreyi FRIDAY'in yanında, ayrı süreçte çizer",
     "plugins/_blender_arch.py": _BLENDER, "plugins/_blender_kit.py": _BLENDER, "plugins/_blender_live_addon.py": _BLENDER,
     "plugins/_blender_modern.py": _BLENDER, "plugins/_blender_scene.py": _BLENDER, "plugins/_blender_world.py": _BLENDER,
     "code_chat/__main__.py": "Kod Ajanı'nı FRIDAY olmadan tek başına açan başlangıç dosyası",

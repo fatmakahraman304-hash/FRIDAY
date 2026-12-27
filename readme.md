@@ -25,7 +25,7 @@ Bütün özelliklerin listesi: [docs/FRIDAY_OZELLIKLER.md](docs/FRIDAY_OZELLIKLE
 | **Mimarlık** — plan, kesit, görünüş, AutoCAD, Revit, SketchUp, Blender | "Bu arsaya iki katlı villa çiz" |
 | **Mesaj ve arama** — WhatsApp ve öteki uygulamalar | "Ahmet'e geç kalacağımı yaz" |
 | **Kod Ajanı** — proje yazar, düzeltir, dener ([belge](docs/kod-ajani.md)) | "Kod ajanını aç" |
-| **Holo Masa** — 3D modelleri ellerle döndürür ([belge](docs/holo-masa-tr.md)) | "Holo masayı aç" |
+| **Holo Masa** — ne istersen gerçek 3D modeliyle gelir; parçala, kesit al, ölç, ellerinle çevir ([belge](docs/holo-masa-tr.md)) | "Masaya bir uçak motoru getir" |
 | **Rutin, hatırlatma, takvim, harcama, notlar** | "Her cuma 17:00'de raporu hatırlat" |
 
 Görünüm (üç çekirdek, hologram yüz, HUD kartları) ve sistem denetimi: [docs/gorunum-ve-denetim.md](docs/gorunum-ve-denetim.md).

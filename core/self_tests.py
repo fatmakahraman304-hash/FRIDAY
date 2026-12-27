@@ -114,7 +114,7 @@ BATCH = 6                                    # test files per process: few start
 MOST_WORKERS = 2
 IN_THE_AUDIT = ("test_trials", "test_feature_catalog")      # they run every trial again, which the audit does in rows of its own
 LONGEST = ("test_trials", "test_feature_catalog", "test_ui_tour", "test_video_studio", "test_web_hardening", "test_smart_home", "test_talk_over",
-           "test_assistant_eight", "test_whatsapp_call", "test_smart_web_browser", "test_arch_doors")
+           "test_assistant_eight", "test_whatsapp_call", "test_smart_web_browser", "test_arch_doors", "test_arch_modern")
 
 
 def _workers() -> int:

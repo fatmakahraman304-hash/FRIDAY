@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-339 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+375 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -28,7 +28,7 @@
 - Özel adları öğretme (proje, yer, kişi): doğru anlar, doğru yazar — `hearing/word, hearing/words, hearing/forget_word`
 - Ses seviyesi, gece modu — `voice_volume/night_on`
 - Kendi sesini yeniden duymama (yankı)
-- Yalnız iki ses: FRIDAY ve JARVIS
+- Yalnız FRIDAY, JARVIS ve ULTRON sesleri
 - Sözü kesilince hemen kısılıp susma
 - Yeniden açılınca ilk cümlede de sözünün kesilebilmesi (odanın yankısını hatırlar)
 - Sözden sonuca kadar: araç, soru, sözlü evet ya da hayır, ne olduğunun söylenmesi
@@ -72,8 +72,14 @@
 - Skydive: “bunu özetle, açıkla, çevir” deyince boş bir kart açılır, cevap içine yazılır; kopyalar, imlecin yerine yazar
 - Skydive: kartı Word dosyası olarak kaydetme, önceki karta dönme
 - Skydive: fareyle çizer ve boyar, resim yapıp yapıştırır, FRIDAY'in öteki araçlarını kullanır
-- Skydive sınavı: on dört işi gerçek bir sayfada yapar; kararı sayfa verir, süresiyle — `skydive/exam`
-- Skydive: onay sormaz, sözün izindir; söylemediğin gönderme, ödeme ve silmeye dokunmaz
+- Skydive sınavı: on altı işi gerçek bir sayfada yapar; kararı sayfa verir, süresiyle — `skydive/exam`
+- Skydive: ödeme, silme, gönderme, kurma ve sistem ayarında bir kez onay ister, söylemediğine dokunmaz; “onay sorma” deyince yalnız ödemeyi sorar — `skydive/approval`
+- Skydive: ekranı canlı izler: açılan ve kapanan pencereler, yüklemenin yüzdesi, hareket; “bitince” deyince modele sormadan bekler — `skydive/eyes`
+- Skydive: “yaptığını geri al”: alan, kutu, liste, yazı ve çizim eski haline döner; geri alınamayanı söyler — `skydive/undo`
+- Skydive: şifre, kart numarası ve doğrulama kodu modele gitmez: listeden çıkar, görüntüde karartılır; kart numarasını yazmaz
+- Skydive: internet kesilince işi saklar, gelince sürdürür; kapanıp açılınca “devam et” ile sürer
+- Skydive: kontrol göstermeyen pencerede yazıyı bu bilgisayar kendisi okur, yerini bilir
+- Skydive: bu bilgisayardaki modelle (Ollama) çalışma; model sayısı, gecikme, kare hızı, işlemci ve bellek ölçümü — `skydive/brain`
 - Skydive: hız, kalıcı istekler, iki Esc ile durma, fareyi alınca bekleme — `skydive/speed, skydive/rule, skydive/forget_rule`
 
 ## F. İnternet ve tarayıcı
@@ -228,6 +234,10 @@
 
 ## P. Hologram ve 3D masa
 - Holo Masa aç / kapat / nesne / sıfırla — `holo_desk/open, holo_desk/object, holo_desk/reset`
+- Ne istenirse masaya: açık kütüphanelerden gerçek model, yapay zekâ üretimi, parça parça çizim — `holo_desk/show, holo_desk/next`
+- Olmayan bir şeyi sözle tasarlama: tarif et, çizilsin; konuşa konuşa değiştir, geri al — `holo_desk/make, holo_desk/change, holo_desk/undo`
+- Masadakini inceleme: parçala / birleştir, parça seç, kesit, ölç, röntgen, çalıştır — `holo_desk/explode, holo_desk/section, holo_desk/isolate, holo_desk/explain`
+- Kendi dosyan masada: GLB, OBJ, STL, FBX, Blender, DXF plan, resim — `holo_desk/file, holo_desk/blender`
 - Kameradaki nesneden 3D model — `holo_desk/scan3d`
 - OBJ aç / kaydet
 - El hareketleri (MediaPipe)
@@ -248,6 +258,13 @@
 ## S. Video ve medya
 - Yapay zekâyla video / animasyon (Remotion) — `video_studio/create`
 - Kendi resimlerinden video: yavaş kamera, yumuşak geçiş, başlık; yatay, dik ya da kare — `video_studio/slides`
+- YouTube stüdyosu: çizgi film, anlatım, liste, bilmece, belgesel; kendi senaryosu, sesi, müziği ve kapağıyla — `youtube_studio/create, youtube_studio/templates, youtube_studio/ideas`
+- YouTube ekranı: konuyu yaz, adımları izle, filmi seyret, değiştir, beğenirsen yükle; kütüphane, analiz, kurulum — `youtube_studio/open, youtube_studio/change, youtube_studio/analyze, youtube_studio/engine`
+- Konuya özel el çizimi sahneler: çizer, bakar, düzeltir, kütüphanesine koyar — `youtube_studio/create`
+- Gerçek görüntülü video: ücretsiz stok ya da kendi klasörün; kendi metnini okuma; aynı konuda birkaç video — `youtube_studio/create`
+- Çocuk kanalı: aynı karakterli özgün dizi, oyunla öğrenme, bölüm bölüm uzun senaryo, yarım kalana devam — `youtube_studio/series, youtube_studio/resume`
+- YouTube kanalına yükleme, her gün kendiliğinden video — `youtube_studio/connect, youtube_studio/upload, youtube_studio/daily`
+- YouTube takibi: izlenme, abone, yorumlar, yoruma cevap — `youtube_studio/stats, youtube_studio/comments, youtube_studio/reply`
 - Video oynatıcı: oynat, duraklat, sar, sessiz — `video_player/pause, video_player/seek_to`
 - Videonun hızını değiştirme — `video_player/speed`
 
@@ -275,6 +292,13 @@
 - İç kapılar: köşeye, merdivenden uzağa; “banyo kapısı sürgülü olsun” ile değişir
 - Oda geçişleri: yalnız başka odadan girilen, kapısız kalan oda söylenir — `architect/check`
 - Model cevap vermezse planı sözden kurma: ölçü, kat, oda sayısı
+- Modern ev tasarımı: L, U / avlulu, konsollu; garaj, 8 üslup; yapılamayan söylenir — `architect/design`
+- Saçak, kaplama, lamel, pergola, baca, güneş paneli, ışıklık, bahçe duvarı: her paftada ve her 3B dosyada aynı
+- “10 güneş paneli koy”, “pergolayı kaldır”, “çatıyı tek eğimli yap”: model beklemeden — `architect/edit`
+- Aynı istek için tasarım seçenekleri, seçileni projeye çevirme — `architect/options, architect/pick`
+- 1/20 detaylar: sistem kesiti, merdiven, ıslak hacim açılımı — `architect/details`
+- A1 sunum paftası ve yaklaşık maliyet — `architect/board, architect/cost`
+- Render seti: cephe, bahçe, kuş bakışı, akşam, iç mekânlar — `architect/renders`
 - Krokiden ve ödev metninden tasarım — `architect/sketch, architect/brief`
 - Arsayı yazıldığı gibi okuma: kenar, çekme, TAKS, KAKS, yükseklik; modelin yanlış okuduğunu düzeltme
 - Başkasının DXF çizimi: parsel köşeleri, alanlar, ölçüler, yazılar, resmi; arsasına tasarım — `architect/brief`
@@ -312,6 +336,17 @@
 - Kod Ajanı: neyi değiştirdiğini söyleme, son işini sesle geri alma — `dev_agent/changes, dev_agent/undo`
 - Kod Ajanı: resim ve dosya ekleme
 - Kod Ajanı: eklentiler (SKILL.md) ve bağlantılar (MCP, uygulamalar)
+- Kod Ajanı: tasarımı yanında canlı gösterme, beğendim / değiştir / baştan yap
+- Kod Ajanı: dosya ve projeyi indirme; Word, Excel, sunum, PDF
+- Kod Ajanı: internette arama, resim çizme, uygulamayı açık tutma, seçenekli soru
+- Kod Ajanı: dosya ağacı, sekmeli kod editörü, projede arama
+- Kod Ajanı: gerçek terminal (PowerShell, cmd, bash)
+- Kod Ajanı: değişiklikleri dosya dosya, parça parça kabul ya da reddetme
+- Kod Ajanı: proje haritası, işlev bulma, kullanılmayan ve riskli kod
+- Kod Ajanı: projenin kendi testleriyle denetim, hatanın yerini gösterme
+- Kod Ajanı: proje proje kalıcı hafıza
+- Kod Ajanı: aynı anda çalışan uzman ajanlar
+- Kod Ajanı: sayfayı tıklayarak ve form doldurarak deneme
 - Kod Ajanı onayı: komut, gönderme ve bağlantıdan önce sorar
 - GitHub: hazırla, geliştir, test, yayınla, birleştir — `github_develop/develop, github_develop/test, github_develop/merge`
 - Web sitesi / oyun tasarlama (Arena) — `web_studio/create, web_studio/edit`
@@ -353,7 +388,8 @@
 - Tek programın süresi, önceki haftayla karşılaştırma, günlük sınır (dolunca söyler, kapatmaz) — `screen_time/limit`
 
 ## AA. Medya ve eğlence
-- Tartışma odası (FRIDAY + JARVIS) — `debate_room/open, debate_room/summary`
+- Tartışma odası (JARVIS + ULTRON) — `debate_room/open, debate_room/summary`
+- Tartışma masası: plan, resim, belge koyma; iddiayı kaynağıyla araştırma; eski tartışmaya dönme — `debate_room/show, debate_room/proof, debate_room/last`
 - Odak modu, gece vardiyası — `focus_mode/start, night_shift/schedule`
 - Haftanın odak süresi, işlere göre — `focus_mode/stats`
 

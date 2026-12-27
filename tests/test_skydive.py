@@ -94,6 +94,15 @@ class Hearing(unittest.TestCase):
         self.assertEqual(whole[1:], [("Word'ü aç ve yeni sayfa ekle, başlık yaz", True)])
 
 
+def panel(asked: list, yes=True):
+    """The owner in front of the panel: every question is written down and answered by pressing the button. yes=None: he does not answer."""
+    def show(title, _detail, token):
+        asked.append(title)
+        if yes is not None:
+            threading.Timer(0.03, confirm.press, (yes, token)).start()
+    confirm.bind(show, lambda: None)
+
+
 class Work(unittest.TestCase):
     def setUp(self):
         self.addCleanup(confirm.bind, None, None)
@@ -110,8 +119,17 @@ class Work(unittest.TestCase):
             d = self.desk([label], {"actions": [{"action": "click", "element": 1, "risky": True}, {"action": "done"}]})
             d.s.tell(words)
             d.idle()
+            pays = label in ("Siparişi onayla", "Öde")
+            if pays:                                          # with "onay sorma" too: paying is never done without the button
+                self.assertEqual(d.hands.did, [], words)
+                d = self.desk([label], {"actions": [{"action": "click", "element": 1, "risky": True}, {"action": "done"}]})
+                panel(asked := [])
+                d.s.tell(words)
+                d.idle()
+                confirm.bind(None, None)
+                self.assertEqual(asked, [label + "?"])
             self.assertEqual(d.hands.did, [("click", label)], words)
-            self.assertNotIn("asking", [x.get("state") for _n, x in d.shown])
+            self.assertEqual("asking" in [x.get("state") for _n, x in d.shown], pays)
 
     def test_what_he_did_not_say_is_left_alone_and_evet_does_it(self):
         for label, words in (("Gönder", "maili yaz ama gönderme"), ("Öde", "sepete bir bakıver"), ("Sil", "silindir çizer misin"), ("Siparişi onayla", "ödeme yapma, yalnız bak"),
@@ -121,9 +139,12 @@ class Work(unittest.TestCase):
             d.idle()
             self.assertEqual(d.hands.did, [], words)
             self.assertIn("basmadım", d.said[-1])
+            panel(asked := [])
             d.s.tell("evet")
             d.idle()
+            confirm.bind(None, None)
             self.assertEqual(d.hands.did, [("click", label)], words)
+            self.assertEqual(asked, [label + "?"] if label in ("Öde", "Siparişi onayla") else [], words)
 
     def test_the_last_word_counts(self):
         for stem, said, want in (("gonder", "gonder yok gonderme", False), ("gonder", "gonderme dur tamam gonder", True), ("sil", "silindir", False), ("sil", "siler misin", True),
@@ -140,6 +161,7 @@ class Work(unittest.TestCase):
                 got[0].app, got[0].title = app, title
                 return got
             d.s.pilot.look = look
+            panel([])
             d.s.tell(words)
             d.idle()
             return len(d.hands.did)

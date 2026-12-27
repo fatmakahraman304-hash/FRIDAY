@@ -889,7 +889,7 @@ def _scan_at_once(hwnd: Any, scale: float, deadline: float) -> list[Element]:
     from comtypes import COMError
     from pywinauto.uia_defines import IUIA
     ids = {"rect": 30001, "type": 30003, "name": 30005, "focus": 30008, "enabled": 30010, "secret": 30019, "off": 30022, "value": 30045,
-           "can_toggle": 30041, "toggle": 30086, "can_select": 30036, "selected": 30079, "can_open": 30028, "open": 30070}
+           "can_toggle": 30041, "toggle": 30086, "can_select": 30036, "selected": 30079, "can_open": 30028, "open": 30070, "part": 30047, "most": 30050}
     uia = _patient_uia(max(200, int((deadline - time.monotonic()) * 1000)))
     ask = uia.CreateCacheRequest()
     for i in ids.values():
@@ -922,6 +922,10 @@ def _scan_at_once(hwnd: Any, scale: float, deadline: float) -> list[Element]:
             value = ""
             if not secret and role in _TEXTUAL_ROLES:
                 value = str(node.GetCachedPropertyValue(ids["value"]) or "").replace("\ufffc", "")[:_UIA_TEXT_LIMIT]
+            if role == ROLE_PROGRESS:                          # how far it is, as a percentage
+                part, most = node.GetCachedPropertyValue(ids["part"]), node.GetCachedPropertyValue(ids["most"])
+                if isinstance(part, (int, float)) and isinstance(most, (int, float)) and most > 0:
+                    value = f"%{min(100, max(0, round(100 * part / most)))}"
             if off and name and w >= MIN_SIZE_PX and h >= MIN_SIZE_PX and len(out.away) < 300 and role not in (ROLE_OTHER, ROLE_GROUP, ROLE_WINDOW):
                 out.away.append(Element(eid=AWAY_ID + len(out.away), role=role, name=name, value=value, left=int(round(r.left * scale)), top=int(round(r.top * scale)),
                                         width=int(round(w * scale)), height=int(round(h * scale)), enabled=bool(node.CachedIsEnabled), depth=depth, protected=secret))

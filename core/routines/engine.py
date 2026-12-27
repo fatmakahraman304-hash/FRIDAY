@@ -47,6 +47,8 @@ from core.routines import rules as R
 
 KINDS = ("say", "prompt", "task", "builtin")
 GRACE = {"say": 2 * 3600, "prompt": 45 * 60, "builtin": 45 * 60, "task": 6 * 3600}
+UNHEARD = ("night_review", "night_briefing", "youtube_daily")      # built-in work that needs nobody listening
+LATE = {"youtube_daily": 14 * 3600}      # the day's film is still made in the evening when the computer was off in the morning
 LATE_ONCE_LIMIT = 7 * 24 * 3600   # a missed one-time reminder is still worth hearing within a week
 STARTUP_WINDOW = 3 * 60     # a startup routine that could not speak by then is skipped
 CALM_SECONDS = 10           # a timed routine does not cut into what the user is saying
@@ -375,7 +377,7 @@ class RoutineEngine:
                 return                                   # it has no next time, or one far away: said when the quiet hours end, never dropped
             self._advance(r["id"], dt, note="held back by quiet hours")
             return
-        if late > GRACE[r["kind"]]:
+        if late > LATE.get(r.get("builtin") or "", GRACE[r["kind"]]):
             # A one-time reminder that came due while the computer was off or
             # asleep used to be deleted without a word — the user never heard
             # it at all. Within a week it is said late, saying so, once the
@@ -391,7 +393,7 @@ class RoutineEngine:
                 return
             self._advance(r["id"], dt, note=f"missed by {late / 60:.0f} min")
             return
-        if r["kind"] != "task" and r.get("builtin") not in ("night_review", "night_briefing") and not ready:
+        if r["kind"] != "task" and r.get("builtin") not in UNHEARD and not ready:
             return                                   # wait for the assistant, within grace
         self._fire(r)
         self._advance(r["id"], dt)

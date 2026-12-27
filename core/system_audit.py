@@ -264,6 +264,17 @@ def wish_hands():
     return _r(OK, "Holo Masa masaüstü arayüzünün içinde; el takibi kurulu (çimdik: tut, iki el: büyüt)")
 
 
+def wish_holo_table():
+    """The full 3D table: its picture can be drawn here, and the open model libraries answer."""
+    from importlib.util import find_spec
+
+    from core import holo_engine
+    if find_spec("PyQt6.QtWebEngineWidgets") is None:
+        return _r(WARN, "Gerçekçi Holo Masa için PyQt6-WebEngine kurulu değil; şimdilik sade görünüm açılır", "Komut: python -m pip install PyQt6-WebEngine")
+    status, detail = holo_engine.health()
+    return _r(status, detail, "" if status == OK else "Hazır modeller, kendi dosyaların ve parça parça çizim internet kütüphaneleri olmadan da çalışır; bağlantıyı kontrol edip yeniden dene.")
+
+
 def wish_realistic_3d():
     from core import holo_model
     status, detail = holo_model.check()
@@ -313,14 +324,14 @@ def wish_designer():
 
 
 def wish_two_voices():
-    """Only FRIDAY's and JARVIS's own voices; never a clone of a real person's voice."""
+    """Only FRIDAY's own voice and those of JARVIS and ULTRON in the debate room; never a clone of a real person's voice."""
     from memory import config_manager as cm
     from core import debate
     allowed = {cm.FRIDAY_VOICE, cm.JARVIS_VOICE}
-    extra = sorted(set(cm.AVAILABLE_VOICES) - allowed) + sorted(set(debate.VOICES.values()) - allowed)
+    extra = sorted(set(cm.AVAILABLE_VOICES) - allowed) + sorted(set(debate.VOICES.values()) - allowed - {cm.ULTRON_VOICE})
     if extra:
-        return _r(FAIL, "FRIDAY ve JARVIS dışında ses tanımlı: " + ", ".join(extra))
-    return _r(OK, f"Yalnız iki ses: FRIDAY ({cm.FRIDAY_VOICE}) ve JARVIS ({cm.JARVIS_VOICE})")
+        return _r(FAIL, "FRIDAY, JARVIS ve ULTRON dışında ses tanımlı: " + ", ".join(extra))
+    return _r(OK, f"FRIDAY hep kendi sesiyle ({cm.FRIDAY_VOICE}); JARVIS ({cm.JARVIS_VOICE}) ve ULTRON ({cm.ULTRON_VOICE}) yalnız tartışma odasında")
 
 
 MIC_SECONDS = 0.6
@@ -355,9 +366,9 @@ def wish_debate():
     from core import debate
     brain = debate.jarvis_brain()
     if getattr(brain, "stand_in", False):
-        return _r(WARN, "Tartışma odası çalışır ama JARVIS de FRIDAY gibi Gemini'yle konuşuyor (farklı model yok)",
+        return _r(WARN, "Tartışma odası çalışır ama JARVIS de ULTRON gibi Gemini'yle konuşuyor (farklı model yok)",
                   "Ücretsiz NVIDIA Build anahtarını Ayarlar → Zekâ → Beyinler'e gir: JARVIS farklı bir modelle tartışır.")
-    return _r(OK, f"Tartışma odası: FRIDAY Gemini'yle, JARVIS farklı bir modelle ({brain.label}) tartışıyor")
+    return _r(OK, f"Tartışma odası: ULTRON Gemini'yle, JARVIS farklı bir modelle ({brain.label}) tartışıyor")
 
 
 def _chrome_installed() -> str:
@@ -462,11 +473,12 @@ WISHES = (
     ("Aboneliksiz kod yazma", wish_coding),
     ("HY320 projeksiyon kontrolü", wish_projector),
     ("Hologram · elle kontrol (Holo Masa)", wish_hands),
+    ("Holo Masa · 3D kütüphaneler", wish_holo_table),
     ("Hologram · gerçekçi 3D (Hugging Face)", wish_realistic_3d),
     ("Blender'da büyük yapılar", wish_blender),
     ("Blender'da tasarımcı sensin", wish_designer),
     ("Görev mi, sohbet mi?", wish_intent),
-    ("Yalnız iki ses: FRIDAY ve JARVIS", wish_two_voices),
+    ("Yalnız FRIDAY, JARVIS ve ULTRON sesleri", wish_two_voices),
     ("Mikrofon gerçekten duyuyor", wish_mic_live),
     ("Tartışma odası · farklı modeller", wish_debate),
     ("Yalnız Chrome, Edge asla", wish_chrome),
@@ -847,11 +859,12 @@ _WISH_AREA = {
     "Aboneliksiz kod yazma": "Kod ajanı",
     "HY320 projeksiyon kontrolü": "Projeksiyon ve TV",
     "Hologram · elle kontrol (Holo Masa)": "Hologram ve Holo Masa",
+    "Holo Masa · 3D kütüphaneler": "Hologram ve Holo Masa",
     "Hologram · gerçekçi 3D (Hugging Face)": "Hologram ve Holo Masa",
     "Blender'da büyük yapılar": "Blender",
     "Blender'da tasarımcı sensin": "Blender",
     "Görev mi, sohbet mi?": "Ses ve konuşma",
-    "Yalnız iki ses: FRIDAY ve JARVIS": "Ses ve konuşma",
+    "Yalnız FRIDAY, JARVIS ve ULTRON sesleri": "Ses ve konuşma",
     "Mikrofon gerçekten duyuyor": "Ses ve konuşma",
     "Tartışma odası · farklı modeller": "Tartışma odası",
     "Yalnız Chrome, Edge asla": "Tarayıcı ve Gemini",

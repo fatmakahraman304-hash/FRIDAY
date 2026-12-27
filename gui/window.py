@@ -82,8 +82,8 @@ from gui.widgets import (CommandFrame, DataRow, DockBar, HeaderBar,
                          StateChip, StatusStrip, TaskRow)
 
 
-def _ready_for_the_globe(parent: QWidget) -> None:
-    """The first web page (Dünya, a preview) is drawn by the graphics card, and Qt can only do that in a window made for it:
+def _ready_for_web_pages(parent: QWidget) -> None:
+    """The first web page (Holo Masa, the code page, a preview) is drawn by the graphics card, and Qt can only do that in a window made for it:
     it took FRIDAY's window away and built it anew, which looked like FRIDAY closing (27.12.2026). One dot of that kind, there
     from the beginning, makes the window the right one at once."""
     if QApplication.platformName() not in ("windows", "xcb", "wayland", "cocoa") or os.environ.get("FRIDAY_NO_RHI") == "1":
@@ -135,6 +135,7 @@ class MainWindow(QMainWindow):
     _skydive_sig    = pyqtSignal(str, object)      # Skydive's panel and marks: command, data (gui/skydive.py)
     _agent_window_sig = pyqtSignal(bool)     # screen agent working: step out of its way (True) / come back
     _agent_overlay_sig = pyqtSignal(str, object)   # screen agent: status | ring | hide (gui/agent_overlay.py)
+    _youtube_sig    = pyqtSignal(str)          # YouTube stüdyosu: "open" | "close" (gui/youtube_page.py)
     _debate_sig     = pyqtSignal(str, object)  # Tartışma Odası: command, data (gui/debate_room.py)
     _reconfig_sig   = pyqtSignal()           # trigger setup overlay from any thread
     _camera_sig     = pyqtSignal(bytes)      # show camera frame preview (small overlay)
@@ -213,7 +214,7 @@ class MainWindow(QMainWindow):
         # The centre takes the whole width. Conversation and systems are plates that float beside it,
         # an open page stands on a plate of its own at the right with the core small at its left, and
         # the buttons float at the bottom. _fit_side_columns puts everything in its place.
-        _ready_for_the_globe(central)
+        _ready_for_web_pages(central)
         body = QHBoxLayout()
         self._body_lay = body
         body.setContentsMargins(18, 0, 18, self._DOCK_H + 28)
@@ -450,6 +451,7 @@ class MainWindow(QMainWindow):
         self._code_chat_sig.connect(self._code_chat_command)
         self._hud_card_sig.connect(self._show_hud_card)
         self._debate_sig.connect(self._debate_command)
+        self._youtube_sig.connect(self._youtube_command)
         self._agent_window_sig.connect(self._step_aside)
         self._skydive_sig.connect(self._skydive_cmd)
         self._agent_overlay_sig.connect(self._agent_overlay_cmd)
@@ -1893,11 +1895,11 @@ class MainWindow(QMainWindow):
         self._rose_settings_btn.setToolTip("Ayarlar")
         self._rose_settings_btn.clicked.connect(self._toggle_settings_page)
         self._rose_nav = [(b, b.toolTip().split(" — ")[0]) for b in (
-            self._chat_btn, self._draw_btn, self._code_btn, self._earth_btn, self._holo_btn,
+            self._chat_btn, self._draw_btn, self._code_btn, self._tube_btn, self._earth_btn, self._holo_btn,
             self._cc_btn)]
         self._nav_extras = [self._audit_btn, self._rose_settings_btn]   # the UI tour presses these too
         left = (self._chat_btn, self._draw_btn, self._code_btn, self._earth_btn, self._holo_btn)
-        right = (self._skydive_btn, self._cc_btn, self._audit_btn, self._rose_settings_btn)
+        right = (self._tube_btn, self._skydive_btn, self._cc_btn, self._audit_btn, self._rose_settings_btn)
         row = self._dock_row
         row.addStretch(1)
         for b in left:
@@ -1908,7 +1910,7 @@ class MainWindow(QMainWindow):
             row.addWidget(b)
         row.addStretch(1)
         for b in left[1:] + right[1:]:
-            b.setCheckable(b is not self._code_btn)
+            b.setCheckable(b not in (self._code_btn, self._tube_btn))
         for b in left + right:
             b.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             b.setAccessibleName(b.toolTip().split(" — ")[0])
@@ -2058,9 +2060,12 @@ class MainWindow(QMainWindow):
         code = getattr(self, "_code_chat", None)
         if code is not None and not code.isHidden():
             out.append(("Kod Ajanı", lambda: self._code_chat_command("close", {})))
+        tube = getattr(self, "_youtube", None)
+        if tube is not None and not tube.isHidden():
+            out.append(("YouTube stüdyosu", lambda: self._youtube_command("close")))
         debate = getattr(self, "_debate", None)
         if debate is not None and not debate.isHidden():
-            out.append(("Tartışma odası", lambda: self._debate_command("close", {})))
+            out.append(("Masadaki çizim", debate.step_back) if debate.looking_closely() else ("Tartışma odası", debate.step_back))
         if getattr(self, "_video_on", False) or getattr(self, "_video_kind", ""):
             out.append(("Video / resim", self._on_video_close))
         quiz = getattr(self, "_quiz_panel", None)
@@ -2140,6 +2145,8 @@ class MainWindow(QMainWindow):
         self.hud.still = self._side_core.still = bool(on)
         if not on:
             return
+        if hasattr(self, "_earth_explorer"):
+            self._earth_explorer.rest()
         try:
             from PyQt6.QtWebEngineCore import QWebEnginePage
             from PyQt6.QtWebEngineWidgets import QWebEngineView
@@ -2207,7 +2214,7 @@ class MainWindow(QMainWindow):
             self._net_panel.setVisible(card_h >= 640)
         self._sync_header()
         self._sync_cc_btn()
-        whole = [getattr(self, name, None) for name in ("_debate", "_code_chat")]
+        whole = [getattr(self, name, None) for name in ("_debate", "_code_chat", "_youtube")]
         over = next((c for c in cw.children() if c in whole and not c.isHidden()), None)      # the lowest screen that covers the whole window
         for wdg in (self._left_panel, self._right_panel, self._dock):
             wdg.raise_()
@@ -2584,6 +2591,8 @@ class MainWindow(QMainWindow):
         self._draw_btn = icon("plan", "Çizimler — çizdiği projeler", lambda: self._set_drawings(not self._page_open("_drawings")))
         self._code_btn = icon("code", "Kod Ajanı — bütün kodlama burada", lambda: self._code_chat_command(
             "close" if getattr(self, "_code_chat", None) is not None and not self._code_chat.isHidden() else "open", {}))
+        self._tube_btn = icon("film", "YouTube stüdyosu — video üret, izle, yükle, analiz et", lambda: self._youtube_command(
+            "close" if getattr(self, "_youtube", None) is not None and not self._youtube.isHidden() else "open"))
         self._earth_btn = icon("globe", "Dünya: depremler, uçaklar, yol tarifi, uydu ve sokak haritası  [Ctrl+Shift+O]",
                                lambda: self._show_world_map(not self._page_open("_earth_explorer", "_city_explorer")))
         self._holo_btn = icon("cube", "Holo masa — el hareketleri, yüzen paneller ve 3D nesneler  [Ctrl+Shift+H]",
@@ -2658,6 +2667,14 @@ class MainWindow(QMainWindow):
         if self._earth_explorer.view is not None:
             self._earth_explorer.show_route(result)
             return
+        self._flat_route(result)
+
+    def _flat_instead(self, route):
+        """The globe gave up on this graphics card: the way that was on it goes on on the flat map."""
+        if route and self._hud_cam_stack.currentWidget() is self._earth_explorer:
+            self._flat_route(route)
+
+    def _flat_route(self, result):
         self._explore_city_map()
         self._large_city_map.set_route(result['points'])
         self._map_place_label.setText(f"{result['start']} → {result['end']}\n{result['words']}, canlı trafik hesaba katılmadan")
@@ -2693,9 +2710,25 @@ class MainWindow(QMainWindow):
         self._earth_explorer.set_layer(name, True)
 
     def _holo_desk_command(self, request):
+        later=False
         try:
+            from core.holo_desk import BRINGS,STAGE
             params=request.get("params",{})
             mode=params.get("mode","open")
+            if mode in STAGE or mode in BRINGS:
+                if mode!="state":self._holo_desk_command({"params":{"mode":"open"}})     # what it is asked for must be seen
+                desk=getattr(self,"_holo_desk",None)
+                if desk is None:raise ValueError("Holo Masa kapalı.")
+                if mode in BRINGS:
+                    why=desk.bring(params,request.get("report"))
+                    request["result"]={"status":"failed","error":why} if why else {"status":"started","mode":mode}
+                    return
+                later=True
+                def answered(r):
+                    request["result"]={"status":"done" if r.get("ok") else "failed",**r}
+                    if request.get("event") is not None:request["event"].set()
+                desk.order({**params,"do":mode},answered)
+                return
             if mode not in {"open","close","reset","object","status","scan3d"}:
                 raise ValueError("Bilinmeyen Holo Masa işlemi")
             if mode=="scan3d":
@@ -2717,7 +2750,8 @@ class MainWindow(QMainWindow):
                     "camera_thread_alive":bool(desk and desk._thread and desk._thread.is_alive()),
                     "hand_control_paused":bool(desk and desk._control_paused),
                     "awaiting_hand_release":bool(desk and desk._await_release),
-                    "hands":len(desk.canvas.hands) if desk else 0}
+                    "hands":len(desk.canvas.hands) if desk else 0,
+                    "table":dict(desk.stage.state) if desk and desk.stage else {},"bringing":(desk._bringing or "") if desk else ""}
                 return
             if mode=="close":
                 desk=getattr(self,"_holo_desk",None)
@@ -2727,29 +2761,26 @@ class MainWindow(QMainWindow):
             else:
                 if not hasattr(self,"_holo_desk"):
                     from gui.holo_desk import HoloDesk
-                    self._holo_desk=HoloDesk(self)
+                    self._holo_desk=HoloDesk(self,web=True)
                     self._holo_desk.back_requested.connect(lambda:self._holo_desk_command({"params":{"mode":"close"}}))
                     self._hud_cam_stack.addWidget(self._holo_desk)
                     self._wide_pages.append(self._holo_desk)
                 self._cam_stop.set();self._gesture_stop.set()
                 self._hud_cam_stack.setCurrentWidget(self._holo_desk)
-                if mode=="reset":self._holo_desk.canvas.reset_view()
+                if mode=="reset":self._holo_desk.reset_view()
                 elif mode=="object":
                     text=params.get("text")
-                    if text is not None:
-                        from core.holo_desk import parse_obj
-                        vertices,faces=parse_obj(text)
-                        self._holo_desk.canvas.vertices,self._holo_desk.canvas.faces=vertices,faces
-                        self._holo_desk.canvas.reset_view()
+                    if text is not None:self._holo_desk.show_obj_text(text)
                     else:self._holo_desk.set_shape(params.get("shape","Küp"))
             if mode=="close" and desk and desk._thread and desk._thread.is_alive():
                 request["result"]={"status":"unverified","reason":"Panel kapatıldı; kamera aygıtının bırakılması sürüyor."}
             else:request["result"]={"status":"done","mode":mode,"camera_started":False}
         except Exception as exc:
+            later=False
             request["result"]={"status":"failed","error":str(exc)}
             self._log.append_log(f"HOLO MASA: {exc}")
         finally:
-            if request.get("event") is not None:request["event"].set()
+            if not later and request.get("event") is not None:request["event"].set()
 
     def _show_world_map(self, visible):
         if visible:
@@ -2757,6 +2788,7 @@ class MainWindow(QMainWindow):
                 from gui.earth_panel import EarthPanel
                 self._earth_explorer = EarthPanel(self)
                 self._earth_explorer.back_requested.connect(lambda: self._show_world_map(False))
+                self._earth_explorer.globe_gone.connect(self._flat_instead)
                 self._earth_explorer.normal_map_requested.connect(lambda: self._explore_city_map(world=True))
                 self._hud_cam_stack.addWidget(self._earth_explorer)
             self._hud_cam_stack.setCurrentWidget(self._earth_explorer)
@@ -2973,7 +3005,7 @@ class MainWindow(QMainWindow):
         self._reveal_below_hud(self._content_panel, 220)
 
     def _fit_whole_screens(self):
-        for name in ("_debate", "_code_chat"):
+        for name in ("_debate", "_code_chat", "_youtube"):
             view = getattr(self, name, None)
             if view is not None and not view.isHidden():
                 view.setGeometry(self.centralWidget().rect())
@@ -3099,6 +3131,30 @@ class MainWindow(QMainWindow):
         self._code_chat_command("open", {})
         self._code_chat.show_settings()
 
+    def _youtube_command(self, command: str):
+        """Slot — Qt main thread. The YouTube screen: open or close. Closing leaves the film being made."""
+        view = getattr(self, "_youtube", None)
+        if command == "close":
+            if view is not None:
+                view.hide()
+            return
+        if view is None:
+            from gui.youtube_page import YoutubePage
+            view = self._youtube = YoutubePage(self.centralWidget())
+            view.hide()
+            view.closed.connect(view.hide)
+            self.centralWidget().installEventFilter(self)
+        hidden = view.isHidden()
+        view.setGeometry(self.centralWidget().rect())
+        view.show()
+        view.raise_()
+        confirm = getattr(self, "_confirm_overlay", None)
+        if confirm is not None and confirm.isVisible():
+            confirm.raise_()
+        if hidden:
+            from gui.click_fx import reveal
+            reveal(view)
+
     def _debate_view(self):
         view = getattr(self, "_debate", None)
         if view is None:
@@ -3106,11 +3162,17 @@ class MainWindow(QMainWindow):
             view = self._debate = DebateRoomView(self.centralWidget())
             view.hide()
             view.closed.connect(view.hide)
+            view.to_friday.connect(self._debate_asks_friday)
             self.centralWidget().installEventFilter(self)
         return view
 
+    def _debate_asks_friday(self, text: str) -> None:
+        """Written in the room, but to FRIDAY."""
+        if self.on_text_command:
+            threading.Thread(target=self.on_text_command, args=(text,), daemon=True).start()
+
     def _debate_command(self, command: str, data):
-        """Slot — Qt main thread. open | say | continue | summary | stop | close | voice_on | voice_off."""
+        """Slot — Qt main thread. open | say | hear | note | continue | summary | stop | close | voice_on | voice_off."""
         data = data if isinstance(data, dict) else {}
         if command == "open":
             view = self._debate_view()
@@ -3127,8 +3189,10 @@ class MainWindow(QMainWindow):
         view = getattr(self, "_debate", None)
         if view is None or view.isHidden():
             return
-        if command == "say":
-            view.say(str(data.get("text") or ""))
+        if command in ("say", "hear", "note"):
+            getattr(view, command)(str(data.get("text") or ""))
+        elif command == "show":
+            view.put(str(data.get("file") or ""))
         else:
             view.command(command)
 

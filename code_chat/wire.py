@@ -24,6 +24,11 @@ def sees(name: str) -> bool:
     return bool(_SEES.search(name or "")) and "gpt-oss" not in (name or "").lower()      # "openai/gpt-oss" reads words only
 
 
+def quick(name: str) -> bool:
+    """A small model that answers fast."""
+    return bool(re.search(r"flash|(?<!ge)mini|haiku|instant|lite|small|nano|(?<!\d)(?:[1-9]|1\d|20)b\b", name or "", re.I))
+
+
 def model_name(name: str) -> tuple[str, str]:
     """"NVIDIA (z-ai/glm-5.3)" → ("glm-5.3", "NVIDIA")"""
     m = re.match(r"(.*?)\s*\((.+)\)$", name)
