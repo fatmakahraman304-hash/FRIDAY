@@ -343,3 +343,61 @@ def _devices(_tmp):
         need(ad.resolve("Çıkarılmış Kulaklık", "input") is None, "takılı olmayan aygıtta ısrar ediyor")
         need(ad.resolve("", "output") is None, "seçim yokken sistem aygıtı kullanılmıyor")
     return True, "aygıtlar listelendi; çıkarılan kulaklıkta sistem aygıtına döndü"
+
+
+@trial("line_breaks", "sahte bağlantı ve ses")
+def _line_breaks(_tmp):
+    """The line goes in the middle of a sentence: the next one hears that sentence, once; a quiet microphone is raised on the way."""
+    import asyncio
+    import time
+
+    import numpy as np
+
+    from core.trials.deep import _session
+    _main, live = _session()
+    sent = []
+
+    class Line:
+        async def send_realtime_input(self, audio=None, **_k):
+            if audio is not None:
+                sent.append(audio.data)
+    voice = [(3000 * np.sin(np.arange(1024) * (.05 + i / 900))).astype(np.int16).tobytes() for i in range(14)]
+    live._awake, live.session = True, Line()
+    live.ui.muted = False
+
+    async def talk(blocks, again=False):
+        live.out_queue = asyncio.Queue(maxsize=200)
+        if again:
+            live._say_again()
+        for b in blocks:
+            live.out_queue.put_nowait({"data": b, "mime_type": "audio/pcm"})
+        task = asyncio.create_task(live._send_realtime())
+        while not live.out_queue.empty():
+            await asyncio.sleep(.01)
+        await asyncio.sleep(.02)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    live._last_words.answered()
+    asyncio.run(talk([bytes(2048)] * 12 + voice))
+    sent.clear()
+    asyncio.run(talk([], again=True))
+    need([b for b in sent if b in voice] == voice, f"yarım kalan söz yeniden gitmedi: {len(sent)} parça")
+    sent.clear()
+    asyncio.run(talk([], again=True))
+    need(not sent, "aynı söz ikinci kez gönderildi; komut iki kez çalışabilirdi")
+    asyncio.run(talk([bytes(2048)] * 12 + voice))
+    live._last_words.answered()
+    sent.clear()
+    asyncio.run(talk([], again=True))
+    need(not sent and time.monotonic(), "cevaplanmış söz yeniden gönderildi")
+    return True, "bağlantı koparken söylenen cümle yenisine bir kez iletildi; cevaplanan söz yinelenmedi"
+
+
+@trial("own_names", "geçici ayar")
+def _own_names(_tmp):
+    from core import mic_tone, my_words
+    need("öğrendim" in use("hearing", {"action": "word", "word": "Saklıkent", "heard": "sıklıkent"}), "adı öğrenmedi")
+    need("Saklıkent" in use("hearing", {"action": "words"}) and my_words.fix("sıklıkent'i aç") == "Saklıkent'i aç", "adı düzeltmedi")
+    need("unuttum" in use("hearing", {"action": "forget_word", "word": "saklıkent"}) and "Henüz" in use("hearing", {"action": "words"}), "adı unutmadı")
+    need("duymadım" in use("hearing", {"action": "mic"}) or mic_tone.current().line(), "mikrofonu anlatmadı")
+    return True, "özel adı öğrendi, yanlış yazılanı düzeltti, isteyince unuttu; mikrofonun durumunu söyledi"

@@ -28,7 +28,7 @@ class Fallback(unittest.TestCase):
 
             def text(self, query, max_results=6, backend="auto", region="", timelimit=None):
                 return answers(backend)
-        return patch.object(ws, "_get_ddgs", return_value=DDGS)
+        return patch.multiple(ws, _get_ddgs=lambda: DDGS, _bing_feed=lambda *_a: [])
 
     def test_other_engines_are_tried_when_the_first_are_limited(self):
         calls = []

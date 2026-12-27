@@ -72,6 +72,12 @@ def _cover(text: str, wanted: list[str]) -> float:
     return sum(any(w.startswith(s) for w in words) for s in wanted) / len(wanted)
 
 
+def about(row: dict, query: str) -> bool:
+    """Does the result speak of the question at all? An engine that knows nothing sometimes answers with anything."""
+    wanted = stems(query)
+    return not wanted or _cover(f"{row.get('title', '')} {row.get('snippet', '')} {row.get('url', '')}", wanted) >= min(0.5, 1 / len(wanted) + 0.01 if len(wanted) > 3 else 0.3)
+
+
 def merge(lists: list[list[dict]], query: str, most: int) -> list[dict]:
     """Several engines' answers as one list. A page that stands high in more than one comes first; the same page is there once, a site twice at most."""
     wanted, rows, score = stems(query), OrderedDict(), {}

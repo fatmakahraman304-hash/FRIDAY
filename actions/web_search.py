@@ -148,7 +148,7 @@ def _get_ddgs():
 
 # Asked at the same moment, each on its own; the first proper answer wins. ddgs' own "auto" waits for whichever engine it
 # drew, and measured on 27.12.2026 that was 8.6 s for what one of these gives in 0.4 s: one engine that hangs held every search.
-FIRST_ENGINES = ("yahoo", "duckduckgo", "brave", "startpage")
+FIRST_ENGINES = ("yahoo", "bing-feed", "duckduckgo", "brave", "startpage")
 LAST_ENGINES = ("auto", "mojeek")
 ENOUGH, GRACE_S = 4, 0.5                         # so many real links end the race; how long the others may still add theirs
 _resting: dict[str, float] = {}                   # engine -> when it is asked again
@@ -157,8 +157,24 @@ _resting: dict[str, float] = {}                   # engine -> when it is asked a
 SPAN = {"day": "d", "week": "w", "month": "m", "year": "y"}
 
 
+def _bing_feed(query: str, most: int, want: dict) -> list[dict]:
+    """Bing's own results as a feed: no key, no page to take apart."""
+    import requests
+    from lxml import etree
+    tr = want.get("region") == "tr-tr"
+    fresh = {"d": "ez1", "w": "ez2", "m": "ez3"}.get(want.get("timelimit", ""))
+    r = requests.get("https://www.bing.com/search", params={"q": query, "format": "rss", "count": most, **({"cc": "TR", "setlang": "tr", "mkt": "tr-TR"} if tr else {"mkt": "en-US"}),
+                                                            **({"filters": f'ex1:"{fresh}"'} if fresh else {})},
+                     headers={"User-Agent": "Mozilla/5.0 (compatible; FRIDAY-assistant/1.0)"}, timeout=6)
+    r.raise_for_status()
+    return [{"title": (i.findtext("title") or "").strip(), "snippet": re.sub(r"<[^>]+>", " ", i.findtext("description") or "").strip(), "url": (i.findtext("link") or "").strip(), "date": ""}
+            for i in etree.fromstring(r.content[:2_000_000], etree.XMLParser(resolve_entities=False, no_network=True, recover=True)).iter("item")]
+
+
 def _engine(name: str, query: str, most: int, want: dict) -> list[dict]:
     """One engine's answer; links that lead nowhere outside it are left out."""
+    if name == "bing-feed":
+        return [r for r in _bing_feed(query, most, want) if r["url"].startswith(("http://", "https://")) and web_find.about(r, query)]
     DDGS = _get_ddgs()
     try:
         asker = DDGS(timeout=6)
@@ -200,7 +216,7 @@ def _race(names, query: str, most: int, want: dict, seconds: float) -> list[list
         else:
             if why and "No results" not in why:
                 print(f"[WebSearch] {name}: {why}")
-            _resting[name] = time.monotonic() + (300 if re.search(r"(?i)rate ?limit|\\b(?:202|403|429)\\b", why) else 60)
+            _resting[name] = time.monotonic() + (300 if re.search(r"(?i)rate ?limit|\b(?:202|403|429)\b", why) else 60)
     if not got:                                           # hung engines rest too; after a good answer nobody knows whether the others were slow or a moment late
         for name in left:
             _resting[name] = time.monotonic() + 120
@@ -515,7 +531,7 @@ def _price(query: str) -> str:
     """Check actual current price listings, not an LLM's remembered amount."""
     this_year = datetime.now().year
     ask = f"{query} fiyat {this_year}" if web_find.turkish(query) or not re.search(r"(?i)\b(?:price|buy|cost)\b", query) else f"{query} {this_year}"
-    results = web_find.merge([_asked(ask, 9)], query, 8)
+    results = web_find.merge([_asked(ask, 9)], query, 8) or web_find.merge([_asked(f"{query} fiyatı", 9)], query, 8)
     if results:
         _read_pages(results, f"{query} fiyat", 4, READ_S + 1.5, 700)
         for r in results:

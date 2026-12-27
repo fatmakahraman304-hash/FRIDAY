@@ -261,3 +261,30 @@ def _coding(tmp):
         for s in list(hub._live.values()):
             hub.forget(s.id)
     return True, "neyi değiştirdiğini satırıyla söyledi, dosyayı tam eski hâline döndürdü"
+
+
+@trial("model_exam", "sahte modeller")
+def _model_exam(tmp):
+    """The exam through the tool: every model asked once, the best one first from then on, and back again by word."""
+    from core import gemini, model_watch as mw
+    from plugins import model_check as mc
+    asked = []
+    marks = {"gemini-3.5-flash-lite": (3, 0.6, ""), "gemini-3.8-flash": (5, 2.0, "")}
+
+    def ask(model, _key):
+        asked.append(model)
+        return marks.get(model, (0, 0.0, "kotası dolu"))
+    scr = Screen()
+    with patch.object(gemini, "api_key", lambda *_a: "anahtar"), patch.object(mw.exam, "__defaults__", (mw.exam.__defaults__[0], ask, None)), patch("core.brains.specs", lambda _j: []):
+        need("STARTED" in use("model_check", {"action": "test"}, scr), "sınav başlamadı")
+        need(_until(lambda: not mc._busy(), 20), "sınav bitmedi")
+        need(len(asked) == len(set(asked)) and gemini.LIVE not in asked, f"bir modele iki kez soruldu: {asked}")
+        row = mw.ladder(gemini.SMART, gemini._LADDERS[gemini.SMART])
+        need(row[0] == gemini.LIVE and row[1] == "gemini-3.8-flash", f"en iyisi öne geçmedi: {row[:3]}")
+        need("Zekâ sınavı bitti" in str(scr.said) and "gemini-3.8-flash" in use("model_check", {"action": "status"}, scr), f"sonucu söylemedi: {scr.said}")
+        use("model_check", {"action": "reset"}, scr)
+        need(mw.ladder(gemini.SMART, gemini._LADDERS[gemini.SMART])[1] != "gemini-3.8-flash", "eski sıraya dönmedi")
+        need("yok" in use("model_check", {"action": "stop"}, scr), "çalışmayan sınavı durdurdu")
+        with patch.object(gemini, "client", lambda **_k: (_ for _ in ()).throw(OSError("ağ yok"))):
+            need("ulaşamadım" in use("model_check", {"action": "news"}, scr), "listeyi görmeden haber verdi")
+    return True, "her modele bir kez sordu, en iyi cevaplayanı öne aldı, sonucu söyledi, isteyince eski sıraya döndü"

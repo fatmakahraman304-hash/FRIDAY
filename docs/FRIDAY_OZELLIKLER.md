@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-330 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+336 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -12,6 +12,8 @@
 - Günü, saati, sayıyı, ölçüyü ve adı söylendiği gibi anlama (bilgisayarda ve telefonda)
 - Olmayan bir adım söylenince hiçbir iş başlamaz
 - Beyinler: ücretsiz servisler senin sıranla; biri yanıt vermezse sıradaki (Ayarlar → Zekâ)
+- Modellerin durumu: kim ne kadar sürede cevap veriyor, kim ne zamana kadar dinleniyor; açılışta yeniden denemez — `model_check/status`
+- Yeni çıkan modeli kendi bulma; zekâ sınavıyla en iyisini öne alma — `model_check/test, model_check/news`
 - Ne yapabildiğini anlatma — `capabilities, assistant_help`
 
 ## B. Sesli asistan ve konuşma
@@ -21,6 +23,9 @@
 - Ses giriş / çıkış cihazı seçme, mikrofon ve hoparlör testi
 - Kulak sınavı: altı cümleni bütün canlı modellere dinletir, seni en iyi anlayana geçer — `hearing/test`
 - Hızlı cevap: sustuğun an cevaba başlar, yarım kalan cümlede bekler, senin duraklamana alışır
+- Bağlantı koparsa yarım kalan sözünü yenisine iletme
+- Kısık mikrofonu kendiliğinden yükseltme; mikrofonun nasıl geldiğini söyleme — `hearing/mic`
+- Özel adları öğretme (proje, yer, kişi): doğru anlar, doğru yazar — `hearing/word, hearing/words, hearing/forget_word`
 - Ses seviyesi, gece modu — `voice_volume/night_on`
 - Kendi sesini yeniden duymama (yankı)
 - Yalnız iki ses: FRIDAY ve JARVIS
@@ -76,6 +81,7 @@
 - Sekme yönetimi — `browser_control/new_tab, browser_control/close_tab`
 - Web sayfasını okuma: Türkçe harfleri, tablosu, yazarı ve tarihiyle; menü, reklam ve yorumlar ayrılır, duyuru listesi eksiksiz
 - Web araması, haber, fiyat, karşılaştırma — `web_search/news, web_search/price, web_search/compare`
+- Sonuçların sayfalarını açıp okuma, araştırmada birkaç açıdan arama, söylenen adresi ya da siteyi okuma — `web_search/read`
 - Çok adımlı web ajanı — `web_agent/start`
 - Kullanıcının kendi Chrome'u (eklenti köprüsü) — `chrome_bridge/status`
 - Chrome köprüsü eşleştirmesi: iki yönlü doğrulama, sahte bağlantı reddi

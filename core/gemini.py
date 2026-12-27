@@ -220,7 +220,13 @@ def ears(model: str):
     known = getattr(types.AudioTranscriptionConfig, "model_fields", {})
     out = {"language_codes": ["tr-TR", "en-US"]} if "language_codes" in known else {}
     if new_ears(model) and "custom_vocabulary" in known:
-        out["custom_vocabulary"] = list(WORDS)
+        try:
+            from core import my_words
+            mine = my_words.words()
+        except Exception as exc:
+            _swallowed(exc)
+            mine = []
+        out["custom_vocabulary"] = list(dict.fromkeys([*mine[-80:], *WORDS]))
     return types.AudioTranscriptionConfig(**out)
 
 # The Live model to use for one-shot calls. main.py owns the real one; this is
@@ -290,13 +296,36 @@ _gone: set[str] = set()
 _cool_lock = threading.Lock()
 
 
-def _cool(model: str, seconds: float = _COOLDOWN_SECONDS) -> None:
+def _cool(model: str, seconds: float = _COOLDOWN_SECONDS, *, gone: bool = False, keep: bool = True) -> None:
     with _cool_lock:
         _cooldown[model] = time.monotonic() + seconds
-        if seconds >= _GONE_SECONDS:
+        if gone or seconds == _GONE_SECONDS:
             _gone.add(model)
         else:
             _gone.discard(model)
+    if keep:
+        from core import model_watch
+        model_watch.rested(model, seconds)
+
+
+def note_failure(model: str, msg: str, exc: BaseException | None = None) -> str:
+    """Put a model aside for as long as its refusal lasts; what kind it was: quota | gone | silent | other."""
+    from core import model_watch
+    model_watch.failed(model)
+    if is_quota_error(msg):
+        rest = model_watch.quota_rest(msg, _COOLDOWN_SECONDS)
+        _cool(model, rest)
+        print(f"[Gemini] {model}: out of quota — skipping it for " + (f"{rest / 3600:.0f} hours" if rest > 5400 else f"{max(1, rest / 60):.0f} minutes"))
+        return "quota"
+    if is_gone_error(msg):
+        _cool(model, _GONE_SECONDS)
+        print(f"[Gemini] {model}: unavailable to this key — set aside")
+        return "gone"
+    if isinstance(exc, TimeoutError) or "timeout" in type(exc).__name__.lower() or is_unavailable_error(msg):
+        _cool(model, _UNAVAILABLE_SECONDS)
+        print(f"[Gemini] {model}: not answering — resting it for {_UNAVAILABLE_SECONDS // 60} minutes")
+        return "silent"
+    return "other"
 
 
 def usable_rungs(ladder) -> list:
@@ -372,7 +401,11 @@ def live_model() -> str:
     for m in order:
         if not _cooling(m):
             return m
-    return order[0]
+    with _cool_lock:                                      # all of them rest: the one that is back first, not one that is gone for this key
+        return min((m for m in order if m not in _gone), key=lambda m: _cooldown.get(m, 0.0), default=order[0])
+
+
+_live_down: list = ["", 0, 0.0]                           # (model, times in a row, when): the server's own trouble, not the line's
 
 
 def note_live_failure(model: str, err: str) -> bool:
@@ -383,15 +416,26 @@ def note_live_failure(model: str, err: str) -> bool:
     those would work through every model and reach the same wall four times.
     """
     if is_quota_error(err):
-        _cool(model, _COOLDOWN_SECONDS)
+        from core import model_watch
+        rest = model_watch.quota_rest(err, _COOLDOWN_SECONDS)
+        _cool(model, rest)
         print(f"[Gemini] Live model {model} is out of quota — "
-              f"switching for {_COOLDOWN_SECONDS // 60} minutes.")
+              f"switching for {max(1, rest / 60):.0f} minutes.")
         return True
     if is_gone_error(err):
         _cool(model, _GONE_SECONDS)
         print(f"[Gemini] Live model {model} is unavailable to this key — "
               f"setting it aside.")
         return True
+    if re.search(r"\b(?:1011|500|503)\b|(?i:internal error|overloaded|unavailable)", err) and not re.search(r"(?i)getaddrinfo|name resolution|unreachable|no route", err):
+        # The model's own server is in trouble. Once is nothing; the third time within five minutes the next one speaks.
+        now = time.monotonic()
+        _live_down[:] = [model, _live_down[1] + 1 if _live_down[0] == model and now - _live_down[2] < 300 else 1, now]
+        if _live_down[1] >= 3:
+            _live_down[:] = ["", 0, 0.0]
+            _cool(model, _COOLDOWN_SECONDS)
+            print(f"[Gemini] Live model {model} keeps failing — the next one speaks for {_COOLDOWN_SECONDS // 60} minutes.")
+            return True
     return False
 
 
@@ -422,6 +466,8 @@ def api_key(refresh: bool = False) -> str:
             with _cool_lock:
                 _cooldown.clear()
                 _gone.clear()
+            from core import model_watch
+            model_watch.new_key(new_key)
         _cached_key = new_key
         return _cached_key
 
@@ -766,9 +812,12 @@ def call(contents, tier: str = FAST, config=None,
     # honoured, and a user's choice that is having an outage still degrades to
     # something that answers instead of to nothing.
     contents = normalize_media(contents)        # a picture reaches every rung, never only the first
+    from core import model_watch
     ladder = _LADDERS.get(tier)
     if ladder is None:
-        ladder = (tier,) + tuple(m for m in _LADDERS[SMART] if m != tier)
+        ladder = (tier,) + tuple(m for m in model_watch.ladder(SMART, _LADDERS[SMART]) if m != tier)
+    else:
+        ladder = model_watch.ladder(tier, tuple(ladder))
 
     # The user's connected services: words go to them first, a picture only when no Gemini model answers and only to
     # one that said it can see. Grounded search needs Google's own sources, so it never leaves Google.
@@ -809,14 +858,18 @@ def call(contents, tier: str = FAST, config=None,
     for model in tried:
         if key_refused and not model.startswith(PROVIDER_PREFIX):
             continue                     # same key, same answer — a provider does not use it
+        began = time.monotonic()
         try:
             if model == LIVE:
                 reply = _live_call(contents, config, timeout_ms, resolved_key)
                 if reply is not None:
+                    model_watch.took(model, time.monotonic() - began)
                     return reply
                 raise RuntimeError("the Live turn came back empty")
             if model.startswith(PROVIDER_PREFIX):
-                return _provider_call(model, contents, config, timeout_ms)
+                reply = _provider_call(model, contents, config, timeout_ms)
+                model_watch.took(model, time.monotonic() - began)
+                return reply
             if cl is None:
                 cl = client(timeout_ms=timeout_ms, key=resolved_key)
             kwargs = {"model": model, "contents": contents}
@@ -829,6 +882,7 @@ def call(contents, tier: str = FAST, config=None,
                 # could have answered; try that one instead.
                 print(f"[Gemini] {model}: empty reply — trying the next model")
                 continue
+            model_watch.took(model, time.monotonic() - began)
             return resp
         except Exception as e:
             msg = str(e)
@@ -838,18 +892,7 @@ def call(contents, tier: str = FAST, config=None,
                 else:
                     key_refused = True        # the GEMINI key; other services use their own
                 print(f"[Gemini] {model}: authentication failed")
-            elif is_quota_error(msg):
-                _cool(model)
-                print(f"[Gemini] {model}: out of quota — skipping it for "
-                      f"{_COOLDOWN_SECONDS // 60} minutes")
-            elif is_gone_error(msg):
-                _cool(model, _GONE_SECONDS)
-                print(f"[Gemini] {model}: unavailable to this key — set aside")
-            elif isinstance(e, TimeoutError) or "timeout" in type(e).__name__.lower() or is_unavailable_error(msg):
-                _cool(model, _UNAVAILABLE_SECONDS)
-                print(f"[Gemini] {model}: not answering — resting it for "
-                      f"{_UNAVAILABLE_SECONDS // 60} minutes")
-            else:
+            elif note_failure(model, msg, e) == "other":
                 connect = isinstance(e, ConnectionError) or "connect" in type(e).__name__.lower()
                 if connect and model.startswith(PROVIDER_PREFIX):
                     _cool(model, _UNAVAILABLE_SECONDS)    # nothing listening there (FreeLLMAPI closed): rest it
@@ -952,7 +995,9 @@ def stream(contents, tier: str = FAST, config=None, timeout_ms: int = DEFAULT_TI
     in one piece. Yields nothing when nobody answered; never raises for a model's failure."""
     contents = normalize_media(contents)
     secret = key or api_key()
-    names = [m for m in _LADDERS.get(tier, (tier,)) if m != LIVE and not _cooling(m)][:4] if secret else []
+    from core import model_watch
+    row = _LADDERS.get(tier)
+    names = [m for m in (model_watch.ladder(tier, tuple(row)) if row else (tier,)) if m != LIVE and not _cooling(m)][:4] if secret else []
     cl = None
     for model in names:
         said, reason = False, ""
@@ -972,7 +1017,7 @@ def stream(contents, tier: str = FAST, config=None, timeout_ms: int = DEFAULT_TI
             if reason == "auth":
                 break
             if reason == "quota":
-                _cool(model)
+                _cool(model, model_watch.quota_rest(msg, _COOLDOWN_SECONDS))
             elif reason == "gone":
                 _cool(model, _GONE_SECONDS)
             elif late or is_unavailable_error(msg):

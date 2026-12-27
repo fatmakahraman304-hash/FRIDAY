@@ -35,7 +35,7 @@ GROUPS = [
     ("Plan ve rutin", ["meeting_notes", "reminder", "routines", "todo_list", "deadlines", "day_report", "background_tasks", "protocol", "proactive", "timers", "special_days", "expenses", "flashcards", "habits", "calendar_days"]),
     ("Kod ve geliştirme", ["dev_agent", "github_develop", "application_learning"]),
     ("Oyun", ["web_studio", "game_updater"]),
-    ("FRIDAY'ın kendisi", ["self_check", "self_update", "work_status", "job_control", "status_report", "capabilities"]),
+    ("FRIDAY'ın kendisi", ["self_check", "model_check", "self_update", "work_status", "job_control", "status_report", "capabilities"]),
 ]
 
 EXAMPLES = {
@@ -86,6 +86,7 @@ EXAMPLES = {
     "background_tasks": ["Arka planda elektrikli arabalar hakkında rapor hazırla"],
     "dev_agent": ["Kendine şu özelliği ekle", "Bu hatayı düzelt", "Kod ajanı neyi değiştirdi?", "Yaptığını geri al"],
     "self_check": ["Kendini kontrol et", "Son hataları göster"],
+    "model_check": ["Hangi modeller çalışıyor?", "Zekâ sınavı yap"],
     "self_update": ["Yeni sürüm var mı?", "Kendini güncelle"],
     "work_status": ["Bitti mi?", "Ne yaptın?"],
     "job_control": ["Dur", "Blender'daki işi iptal et"],

@@ -23,10 +23,11 @@ def main() -> int:
         "arazi": (lambda: around.ground_told(around.ground(35.28, 33.42), "Beşparmaklar"), "alçalıyor"),
         "yol": (lambda: _map_route.start({"origin": "Gazimağusa", "destination": "Girne", "stops": "Lefkoşa", "arrive": "10:00", "fuel_price": 45}), "gibi çık"),
         "arama": (lambda: web_search._search("KKTC imar yönetmeliği merdiven genişliği")[:900], "From the page itself"),
+        "bing": (lambda: str([(r["title"], r["url"]) for r in web_search._bing_feed("KKTC imar yönetmeliği merdiven genişliği", 6, {"region": "tr-tr"})]), "http"),
         "haber": (lambda: web_search._news("Kıbrıs", "week")[:500], "Published:"),
         "haber akışı": (lambda: str(web_search._feed_news("Gazimağusa", 3)), "source"),
         "fiyat": (lambda: web_search._price("gazbeton 20 cm"), "Prices shown there"),
-        "sayfa": (lambda: web_search._page("https://tr.wikipedia.org/wiki/Betonarme", "donatı")[:400], "Betonarme"),
+        "sayfa": (lambda: web_search._page("https://www.iana.org/help/example-domains")[:400], "Title:"),
         "hız": (lambda: network_check.speed_line(network_check._rate("down", 3), network_check._rate("up", 3)), "yükleme"),
     }
     from core import tls

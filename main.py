@@ -151,7 +151,8 @@ from core                      import undo as undo_stack
 from core                      import confirm as confirm_gate
 from core                      import audio_devices
 from core.action_loader        import discover_actions
-from core import echo as core_echo, pace as core_pace
+from core import echo as core_echo, mic_tone, my_words, pace as core_pace
+from core.last_words import LastWords
 from core.echo                 import EchoGuard
 from core.viseme               import VisemeStream
 from core.wake_word            import (
@@ -1780,6 +1781,7 @@ class FridayLive:
             print(f"[UserNow] {exc}")
         try:
             from core import manner
+            mem_str += my_words.prompt_block()
             mem_str += manner.note()                  # habits counted in her own last replies, to change now
         except Exception as exc:
             print(f"[Manner] {exc}")
@@ -3135,8 +3137,23 @@ class FridayLive:
             )
             # The sentence is over: say so, and the server answers now instead of after its own 0.8 s of silence.
             # While she only writes down, a pause for thought is not the end of anything.
-            if pace.feed(msg["data"]) and get_quick_reply_enabled() and not dictation.on():
+            before = pace.open
+            over = pace.feed(msg["data"])
+            if not msg.get("again"):
+                self._last_words.sent(msg["data"], pace.open or before, last)
+            if over and get_quick_reply_enabled() and not dictation.on():
                 await self.session.send_realtime_input(audio_stream_end=True)
+
+    _last_words = LastWords()                    # one conversation in this process
+
+    def _say_again(self) -> None:
+        """The line broke in the middle of a sentence, or before its answer: the new one hears that sentence first."""
+        said = self._last_words.take(time.monotonic())
+        if not said or not self._awake or self.ui.muted or dictation.on() or skydive.on():
+            return
+        for block in said[-(self.out_queue.maxsize - 20):]:
+            self.out_queue.put_nowait({"data": block, "mime_type": "audio/pcm", "again": True})       # said once more, never a third time
+        print("[FRIDAY] 🔁 Kopan bağlantıda yarım kalan söz yeniden gönderildi")
 
     _mic_tap = None
 
@@ -3153,6 +3170,7 @@ class FridayLive:
         # the beginning of the sentence is still here to be sent.
         speech_blocks: deque[bytes] = deque(maxlen=12)      # ~0.8 s
         interruption_pending = False
+        tone = mic_tone.of(get_input_device())               # a quiet microphone, raised on its way out
 
         def cut_in(blocks):
             nonlocal interruption_pending
@@ -3171,7 +3189,7 @@ class FridayLive:
                     if turn_finished:
                         self._interrupted = False
                 for block in blocks:
-                    self._queue_mic_audio(mic_queue, {"data": block, "mime_type": "audio/pcm"})
+                    self._queue_mic_audio(mic_queue, {"data": tone.apply(block), "mime_type": "audio/pcm"})
             finally:
                 interruption_pending = False
 
@@ -3245,14 +3263,14 @@ class FridayLive:
                 # sent, a quick answer lost its beginning ("yapma" came through as "ma").
                 for block in tuple(speech_blocks)[-7:]:
                     loop.call_soon_threadsafe(self._queue_mic_audio, mic_queue,
-                                              {"data": block, "mime_type": "audio/pcm"})
+                                              {"data": tone.apply(block), "mime_type": "audio/pcm"})
             elif self._echo.playing:
                 self._echo.reset()
             speech_blocks.clear()
 
             loop.call_soon_threadsafe(
                 self._queue_mic_audio, mic_queue,
-                {"data": indata.tobytes(), "mime_type": "audio/pcm"},
+                {"data": tone.apply(indata.tobytes()), "mime_type": "audio/pcm"},
             )
             try:
                 self.ui.set_audio_level(_pcm_level(indata))
@@ -3462,6 +3480,9 @@ class FridayLive:
                             self.interrupt()
                         out_buf.clear()
 
+                    if response.data or response.tool_call or (response.server_content and response.server_content.turn_complete):
+                        self._last_words.answered()
+
                     if response.data:
                         if skydive.on() and self._sky_turn and in_buf:
                             skydive.over()                    # she has begun to answer: the sentence is over
@@ -3514,7 +3535,7 @@ class FridayLive:
                                 # Niyet koruması, tekrarsız konuşma metnini kullanır.
                                 # The server may end a turn while the user is still talking: the rest belongs to its beginning.
                                 begun, at = self._unanswered
-                                self._last_user_text = combined_text(in_buf)
+                                self._last_user_text = my_words.fix(combined_text(in_buf))
                                 if begun and self._in_started - at < 2.5:
                                     self._last_user_text = f"{begun} {self._last_user_text}"
                                 self._last_user_at = self._last_user_speech
@@ -3526,7 +3547,9 @@ class FridayLive:
                         if sc.turn_complete:
                             if core_pace.mine().changed:
                                 self._keep_task(asyncio.create_task(asyncio.to_thread(core_pace.keep, core_pace.mine())))
-                            user_text = " ".join(in_buf).strip()
+                            user_text = my_words.fix(" ".join(in_buf).strip())
+                            if mic_tone.current().changed:
+                                self._keep_task(asyncio.create_task(asyncio.to_thread(mic_tone.keep)))
                             if dictation.on():               # written, not answered and not obeyed — before any command is looked for
                                 in_buf, out_buf = [], []
                                 self._interrupted = False
@@ -3591,7 +3614,7 @@ class FridayLive:
                                 self._visemes.reset()
                                 continue
 
-                            full_in = " ".join(in_buf).strip()
+                            full_in = user_text if in_buf else ""
                             if full_in or out_buf:
                                 self._unanswered = ("" if out_buf else full_in, time.monotonic())
                             if full_in:
@@ -4190,6 +4213,10 @@ class FridayLive:
         # for host-API enumeration on the Qt thread.
         audio_devices.prefetch()
 
+        # Which thinking models rest, which exist: kept over a restart, looked up once a day.
+        from core import model_watch
+        model_watch.start(self.ui.write_log)
+
         # Commands from the owner's other devices, for the whole run and not only while a session is open
         self._remote_commands = asyncio.Queue()
         self._keep_task(asyncio.create_task(self._process_remote_commands()))
@@ -4443,6 +4470,7 @@ class FridayLive:
                     tg.create_task(self._guarded(self._watch_habits))
                     tg.create_task(self._guarded(self._watch_initiative))
                     self._start_watchers()
+                    self._say_again()
                     tg.create_task(self._send_realtime())
                     tg.create_task(self._listen_audio())
                     tg.create_task(self._receive_audio())
@@ -4520,10 +4548,9 @@ class FridayLive:
                 if _gemini.note_live_failure(live_model, err_str):
                     nxt = _gemini.live_model()
                     self.ui.write_log(
-                        f"SYS: Switching to {nxt.split('/')[-1]} — the previous "
-                        f"model is out of quota."
+                        f"SYS: Ses modeli {nxt.split('/')[-1]} oldu; öncekinin kotası doldu ya da sunucusu arızalı."
                         if nxt != live_model else
-                        "SYS: Every live model is rate-limited — retrying.")
+                        "SYS: Bütün ses modellerinin kotası dolu; yeniden deniyorum.")
                     self._conn_backoff = 0 if nxt != live_model else 15
                     if nxt == live_model:
                         await asyncio.sleep(self._conn_backoff)

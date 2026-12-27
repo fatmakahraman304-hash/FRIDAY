@@ -48,6 +48,7 @@ learned_rules.py
 mcp_servers.py
 meeting_notes.py
 message_assistant.py
+model_check.py
 my_documents.py
 network_check.py
 night_shift.py
