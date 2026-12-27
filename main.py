@@ -3140,15 +3140,15 @@ class FridayLive:
             before = pace.open
             over = pace.feed(msg["data"])
             if not msg.get("again"):
-                self._last_words.sent(msg["data"], pace.open or before, last)
+                self._last_sound.sent(msg["data"], pace.open or before, last)
             if over and get_quick_reply_enabled() and not dictation.on():
                 await self.session.send_realtime_input(audio_stream_end=True)
 
-    _last_words = LastWords()                    # one conversation in this process
+    _last_sound = LastWords()                    # one conversation in this process
 
     def _say_again(self) -> None:
         """The line broke in the middle of a sentence, or before its answer: the new one hears that sentence first."""
-        said = self._last_words.take(time.monotonic())
+        said = self._last_sound.take(time.monotonic())
         if not said or not self._awake or self.ui.muted or dictation.on() or skydive.on():
             return
         for block in said[-(self.out_queue.maxsize - 20):]:
@@ -3481,7 +3481,7 @@ class FridayLive:
                         out_buf.clear()
 
                     if response.data or response.tool_call or (response.server_content and response.server_content.turn_complete):
-                        self._last_words.answered()
+                        self._last_sound.answered()
 
                     if response.data:
                         if skydive.on() and self._sky_turn and in_buf:
@@ -4171,6 +4171,18 @@ class FridayLive:
     # ── main loop ───────────────────────────────────────────────────────────
 
     @asynccontextmanager
+    async def _wait_for_line(self, seconds: float) -> None:
+        """Up to `seconds`, but no longer than the internet is away: when it is back, nobody waits for a long pause to end."""
+        end = time.monotonic() + seconds
+        await asyncio.sleep(min(seconds, 3))
+        while time.monotonic() < end:
+            try:
+                _r, w = await asyncio.wait_for(asyncio.open_connection("generativelanguage.googleapis.com", 443), 2)
+                w.close()
+                return
+            except (OSError, TimeoutError):
+                await asyncio.sleep(min(1.5, max(0.0, end - time.monotonic())))
+
     async def _open_session(self, live_model: str, config):
         """The Gemini Live conversation; the client is built anew on every reconnect."""
         client = genai.Client(
@@ -4394,6 +4406,7 @@ class FridayLive:
                     self._goaway_pending       = False
 
                     lifecycle_phase = "ready"
+                    self._ready_at, self._conn_backoff = time.monotonic(), 0
                     self._publish_engine_status(lifecycle_phase)
                     print("[FRIDAY] Connected.")
                     if _resumed_with:
@@ -4515,6 +4528,7 @@ class FridayLive:
                     self._conn_backoff = 0
                     continue
 
+                lifecycle_was_ready = lifecycle_phase == "ready"
                 lifecycle_phase = "error"
                 self._publish_engine_status(lifecycle_phase)
 
@@ -4609,12 +4623,11 @@ class FridayLive:
                 if is_net_err:
                     _conn_backoff = min(getattr(self, "_conn_backoff", 3) * 2, 60)
                     self._conn_backoff = _conn_backoff
-                    self.ui.write_log(
-                        f"NET: Connection failed — retrying in {_conn_backoff}s. "
-                        "(a VPN may be required)"
-                    )
+                    self.ui.write_log("NET: İnternete ulaşamıyorum; gelince kendim bağlanırım.")
                 else:
-                    self._conn_backoff = 3
+                    # A line that had held and then broke is taken up at once; one that breaks every time gets a rest.
+                    lived = time.monotonic() - getattr(self, "_ready_at", -1e9)
+                    self._conn_backoff = 0.3 if lifecycle_was_ready and lived > 30 else 3
             finally:
                 self.session = None
                 if lifecycle_phase in ("connecting", "ready"):
@@ -4626,7 +4639,7 @@ class FridayLive:
             delay = getattr(self, "_conn_backoff", 3)
             self._publish_engine_status("retry")
             print(f"[FRIDAY] Reconnecting in {delay}s...")
-            await asyncio.sleep(delay)
+            await self._wait_for_line(delay)
 
 def _exit_process(code: int = 0) -> None:
     """End the process on purpose, after the atexit handlers.

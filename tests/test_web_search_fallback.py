@@ -28,7 +28,7 @@ class Fallback(unittest.TestCase):
 
             def text(self, query, max_results=6, backend="auto", region="", timelimit=None):
                 return answers(backend)
-        return patch.multiple(ws, _get_ddgs=lambda: DDGS, _bing_feed=lambda *_a: [])
+        return patch.object(ws, "_get_ddgs", return_value=DDGS)
 
     def test_other_engines_are_tried_when_the_first_are_limited(self):
         calls = []
@@ -44,6 +44,14 @@ class Fallback(unittest.TestCase):
         self.assertEqual(got[0]["url"], "https://example.org/ankara")
         self.assertEqual({n: calls.count(n) for n in ("yahoo", "auto")}, {"yahoo": 2, "auto": 2})       # rested: only asked again with the last ones
 
+    def test_an_answer_about_something_else_is_none(self):
+        def answers(name):
+            if name == "yahoo":
+                return [{"title": "Pilavcı menüsü", "body": "Şişli", "href": f"https://{i}.test/"} for i in range(6)]
+            return [{"title": "Merdiven genişliği", "body": "yönetmelik", "href": "https://yonetmelik.test/"}] if name == "duckduckgo" else []
+        with self.engines(answers):
+            self.assertEqual([r["url"] for r in ws._ddg_search("merdiven genişliği yönetmelik")], ["https://yonetmelik.test/"])
+
     def test_an_engine_that_hangs_holds_nobody_up(self):
         gone = threading.Event()
 
@@ -52,7 +60,7 @@ class Fallback(unittest.TestCase):
                 gone.wait(20)
             if name == "brave":
                 return [{"title": "x", "body": "", "href": "/go/v1/AbC"}] * 8          # its own links, of no use outside
-            return [{"title": f"{name} {i}", "body": "", "href": f"https://{i}.test/{name}"} for i in range(5)]
+            return [{"title": f"çelik kiriş {name} {i}", "body": "", "href": f"https://{i}.test/{name}"} for i in range(5)]
         begin = time.monotonic()
         with self.engines(answers):
             got = ws._ddg_search("çelik kiriş", 8)

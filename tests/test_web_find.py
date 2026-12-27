@@ -66,12 +66,12 @@ class Finding(unittest.TestCase):
             def text(self, query, **k):
                 asked.append(k)
                 return [{"title": f"{query} {i}", "body": "y", "href": f"https://{i}.test/"} for i in range(5)]
-        with patch.object(ws, "_get_ddgs", return_value=DDGS), patch.object(ws, "_bing_feed", return_value=[]):
+        with patch.object(ws, "_get_ddgs", return_value=DDGS):
             ws._ddg_search("emsal nedir", 5, "month")
             ws._ddg_search("emsal nedir", 5, "month")
             ws._ddg_search("steel beam span", 5)
         self.assertEqual({(k["region"], k.get("timelimit")) for k in asked}, {("tr-tr", "m"), ("us-en", None)})
-        self.assertEqual(len(asked), 2 * (len(ws.FIRST_ENGINES) - 1))
+        self.assertEqual(len(asked), 2 * len(ws.FIRST_ENGINES))
 
     def test_todays_news_leaves_the_old_ones_out(self):
         now = datetime.now(timezone.utc)

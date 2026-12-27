@@ -148,7 +148,7 @@ def _get_ddgs():
 
 # Asked at the same moment, each on its own; the first proper answer wins. ddgs' own "auto" waits for whichever engine it
 # drew, and measured on 27.12.2026 that was 8.6 s for what one of these gives in 0.4 s: one engine that hangs held every search.
-FIRST_ENGINES = ("yahoo", "bing-feed", "duckduckgo", "brave", "startpage")
+FIRST_ENGINES = ("yahoo", "duckduckgo", "brave", "startpage")
 LAST_ENGINES = ("auto", "mojeek")
 ENOUGH, GRACE_S = 4, 0.5                         # so many real links end the race; how long the others may still add theirs
 _resting: dict[str, float] = {}                   # engine -> when it is asked again
@@ -157,24 +157,8 @@ _resting: dict[str, float] = {}                   # engine -> when it is asked a
 SPAN = {"day": "d", "week": "w", "month": "m", "year": "y"}
 
 
-def _bing_feed(query: str, most: int, want: dict) -> list[dict]:
-    """Bing's own results as a feed: no key, no page to take apart."""
-    import requests
-    from lxml import etree
-    tr = want.get("region") == "tr-tr"
-    fresh = {"d": "ez1", "w": "ez2", "m": "ez3"}.get(want.get("timelimit", ""))
-    r = requests.get("https://www.bing.com/search", params={"q": query, "format": "rss", "count": most, **({"cc": "TR", "setlang": "tr", "mkt": "tr-TR"} if tr else {"mkt": "en-US"}),
-                                                            **({"filters": f'ex1:"{fresh}"'} if fresh else {})},
-                     headers={"User-Agent": "Mozilla/5.0 (compatible; FRIDAY-assistant/1.0)"}, timeout=6)
-    r.raise_for_status()
-    return [{"title": (i.findtext("title") or "").strip(), "snippet": re.sub(r"<[^>]+>", " ", i.findtext("description") or "").strip(), "url": (i.findtext("link") or "").strip(), "date": ""}
-            for i in etree.fromstring(r.content[:2_000_000], etree.XMLParser(resolve_entities=False, no_network=True, recover=True)).iter("item")]
-
-
 def _engine(name: str, query: str, most: int, want: dict) -> list[dict]:
     """One engine's answer; links that lead nowhere outside it are left out."""
-    if name == "bing-feed":
-        return [r for r in _bing_feed(query, most, want) if r["url"].startswith(("http://", "https://")) and web_find.about(r, query)]
     DDGS = _get_ddgs()
     try:
         asker = DDGS(timeout=6)
@@ -185,8 +169,10 @@ def _engine(name: str, query: str, most: int, want: dict) -> list[dict]:
             rows = ddgs.text(query, max_results=most, backend=name, **want)
         except TypeError:                                 # an older package knows neither engines nor places
             rows = ddgs.text(query, max_results=most)
-    return [{"title": r.get("title", ""), "snippet": r.get("body", ""), "url": r.get("href", ""), "date": r.get("date", "")}
-            for r in rows or [] if str(r.get("href") or "").startswith(("http://", "https://"))]
+    got = [{"title": r.get("title", ""), "snippet": r.get("body", ""), "url": r.get("href", ""), "date": r.get("date", "")}
+           for r in rows or [] if str(r.get("href") or "").startswith(("http://", "https://"))]
+    # An engine that takes us for a robot answers with anything ("merdiven genişliği" → a restaurant in Istanbul): such an answer is none.
+    return got if sum(web_find.about(r, query) for r in got) * 2 >= len(got) else []
 
 
 def _race(names, query: str, most: int, want: dict, seconds: float) -> list[list[dict]]:

@@ -114,6 +114,8 @@ def _search(_tmp):
     need("https://kaynak.test/1" in plain, "kaynak adresi yok")
     need("deprem yönetmeliği" in news and "gazbeton fiyat" in " ".join(asked) and "gazbeton" in price, "haber / fiyat araması yapılmadı")
     need("▸ Taş yünü" in both and "▸ EPS" in both, "karşılaştırma iki seçeneği içermiyor")
+    with patch("core.tasks.web.fetch_document", lambda u: {"url": u, "title": "Şartname", "text": "Kalıp sökme süresi en az yedi gündür."}):
+        need("yedi gündür" in use("web_search", {"mode": "read", "url": "kaynak.test/sartname", "query": "kalıp"}), "söylenen sayfayı okumadı")
     with patch.object(ws, "_ddg_search", lambda *_a, **_k: []), patch.object(ws, "_wiki_search", lambda *_a, **_k: []), \
             patch.object(ws, "_gemini_search", lambda *_a: ""):
         none = use("web_search", {"query": "gazbeton", "mode": "price"})

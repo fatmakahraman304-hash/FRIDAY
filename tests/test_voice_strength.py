@@ -1,5 +1,6 @@
 """A quiet microphone is raised and a good one left alone; a sentence outlives a broken line; the user's own names are written as he says."""
 import unittest
+import unittest.mock
 from unittest.mock import patch
 
 import numpy as np
@@ -80,6 +81,30 @@ class Words(unittest.TestCase):
         for i in range(1000):
             w.sent(bytes(2 * BLOCK), True, i * BLOCK / RATE)
         self.assertLess(len(w.take(1000 * BLOCK / RATE)) * BLOCK / RATE, 15)
+
+
+class Line(unittest.TestCase):
+    def test_the_wait_ends_when_the_internet_is_back(self):
+        import asyncio
+        import time
+
+        from core.trials.deep import _session
+        _main, live = _session()
+        tried = []
+
+        async def door(*_a):
+            tried.append(1)
+            if len(tried) < 3:
+                raise OSError("no route")
+            return None, unittest.mock.Mock()
+
+        async def nap(s, real=asyncio.sleep):
+            await real(min(s, 0.01))
+        begin = time.monotonic()
+        with patch("asyncio.open_connection", door), patch("asyncio.sleep", nap):
+            asyncio.run(live._wait_for_line(60))
+        self.assertEqual(len(tried), 3)
+        self.assertLess(time.monotonic() - begin, 5)
 
 
 class Names(unittest.TestCase):

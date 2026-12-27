@@ -240,13 +240,14 @@ def ask(system: str, turns: list, decls: list | None, *, tier: str = "smart",
     decls = list(decls) if decls else None
     discovery_failed = False
     listed_models = False
+    from core import model_watch
     key = gemini.api_key()
     services = [brains.rung(x) for x in brains.specs("smart" if tier == gemini.SMART else "fast")]
 
     def candidates():
         nonlocal discovery_failed, listed_models
         if key:
-            ladder = [m for m in gemini._LADDERS[tier]
+            ladder = [m for m in model_watch.ladder(tier, tuple(gemini._LADDERS[tier]))
                       if m != gemini.LIVE and not m.startswith(gemini.PROVIDER_PREFIX)]
             if verified_models:
                 accessible = _accessible_gemini(key)
@@ -281,7 +282,7 @@ def ask(system: str, turns: list, decls: list | None, *, tier: str = "smart",
                     gemini_key_rejected = True
             elif gemini.is_quota_error(msg):
                 category = "quota exhausted"
-                gemini._cool(model)
+                gemini._cool(model, model_watch.quota_rest(msg, gemini._COOLDOWN_SECONDS))
                 transient = True
             elif gemini.is_gone_error(msg):
                 category = "model unavailable"
