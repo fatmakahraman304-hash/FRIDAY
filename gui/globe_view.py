@@ -45,7 +45,7 @@ class _Process:
         self._errors: collections.deque = collections.deque(maxlen=12)
         self._err = threading.Thread(target=self._mutter, daemon=True, name="friday-globe-err")
         self._err.start()
-        for run in (self._write, self._read, self._watch):
+        for run in (self._write, self._read, self._bury, self._watch):
             threading.Thread(target=run, daemon=True, name="friday-globe" + run.__name__).start()
 
     def send(self, **said):
@@ -55,7 +55,21 @@ class _Process:
         """Closed on purpose: nobody is told."""
         self._ended = True
         self._out.put(None)
+        self._kill()
+
+    def _kill(self):
+        """With its helpers: one that lives on keeps the pipe open, and the end would not be heard."""
+        import psutil
+        try:
+            helpers = psutil.Process(self.proc.pid).children(recursive=True)
+        except psutil.Error:                                   # it ended by itself
+            helpers = []
         self.proc.kill()
+        for helper in helpers:
+            try:
+                helper.kill()
+            except psutil.Error:                               # it went with the first
+                continue
 
     def _tell(self, kind, value=None):
         if self._ended:
@@ -84,6 +98,9 @@ class _Process:
                     continue                                   # a library's own words
                 if isinstance(said, dict) and "pong" not in said:
                     self._tell("said", said)
+
+    def _bury(self):
+        """Hears the end from the process itself, not from its pipe."""
         code = self.proc.wait()
         self._out.put(None)
         self._err.join(2)
@@ -105,7 +122,7 @@ class _Process:
             seen = now
             if now - self._last > SILENT + (0 if self._heard_once else 45):
                 self._hung = True
-                self.proc.kill()
+                self._kill()
 
 
 def _end_all(held):

@@ -116,6 +116,29 @@ class GlobeApart(unittest.TestCase):
             self.assertTrue(wait(lambda: panel.view._proc is not None and panel.view._proc is not first and panel._loaded, 60))
         self.assertEqual(panel._deaths, 1)
 
+    def test_the_end_is_heard_though_a_helper_keeps_the_pipe(self):
+        """A helper that outlives the hanging page held its pipe open, and FRIDAY went on waiting for it (27.12.2026, the release's tests)."""
+        import psutil
+
+        from gui import globe_view
+        helper = "import time; time.sleep(60)"
+        page = f"import subprocess, sys, time; p = subprocess.Popen([sys.executable, '-c', {helper!r}]); print(p.pid, flush=True); time.sleep(60)"
+        real, heard = subprocess.Popen, []
+
+        def popen(_cmd, **kw):
+            return real([sys.executable, "-c", page], **kw)
+        with mock.patch.object(globe_view.subprocess, "Popen", popen):
+            process = globe_view._Process(lambda _p, kind, value: heard.append(value) if kind == "died" else None, False)
+        parent, end = psutil.Process(process.proc.pid), time.monotonic() + 20
+        while not (kids := parent.children(recursive=True)) and time.monotonic() < end:
+            time.sleep(.05)
+        self.addCleanup(lambda: [k.kill() for k in kids if k.is_running()])
+        process.proc.kill()                                          # only the page: its helper lives on
+        end = time.monotonic() + 8
+        while not heard and time.monotonic() < end:
+            time.sleep(.05)
+        self.assertEqual(len(heard), 1)
+
     def test_it_ends_with_friday_and_rests_when_asked(self):
         panel, wait = self._panel()
         self.assertTrue(wait(lambda: panel._loaded))
