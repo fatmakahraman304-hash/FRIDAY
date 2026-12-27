@@ -28,7 +28,7 @@ class Room(unittest.TestCase):
     def put(self, rel, text):
         p = self.dir / rel
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text, encoding="utf-8")
+        p.write_text(text, encoding="utf-8", newline="\n")
 
 
 class Terminals(Room):
@@ -190,7 +190,21 @@ class Files(Room):
         marks = git_marks(self.dir)
         self.assertEqual((marks["belge/b.py"], marks["src/yeni.py"]), ("M", "A"))
         ex._mark(self.dir, marks)
+        ex.show()
         app.processEvents()
+        end = time.monotonic() + 20
+        while time.monotonic() < end and not ex.marks:
+            app.processEvents()
+            time.sleep(0.01)
+        self.put("disaridan.txt", "x")                                            # made by another program
+        while time.monotonic() < end and "disaridan.txt" not in names():
+            app.processEvents()
+            time.sleep(0.01)
+        self.assertIn("disaridan.txt", names())
+        time.sleep(1)
+        self.dir.rename(self.dir.with_name("tasindi"))                            # an open tree does not hold the folder (Windows did)
+        ex.hide()
+        ex.set_folder(None)
 
 
 class Judged(Desk):
