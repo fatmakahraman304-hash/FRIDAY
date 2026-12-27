@@ -135,6 +135,7 @@ ONE_LINE_PX = 56                                          # a field for one line
 _ADDING = re.compile(r"\b(?:ekle|devam|sonuna|yanina|altina|arkasina|basina)\w*")
 _COMMIT = re.compile(r"\b(kaydet|save|uygula|apply|gonder|send|sil|delete|arsiv|yayinla|publish|paylas|share)")
 _YES = {"evet", "evet bas", "bas", "olur", "tabii", "tabi", "evet yap", "yap", "evet gonder", "tamam"}
+_WHEN = re.compile(r"\b(?:bitince|bittiginde|bittikten|tamamlaninca|tamamlandiginda|(?:hazir )?olunca|hazir oldugunda|cikinca|ciktiginda|yuklenince|yuklendiginde|inince|indiginde|kapaninca|acilinca)\b")
 _ENDING = (r"y?(?:|iver\w*|uver\w*|[aeiu]r|[aeiu]r ?mi\w*|sene|sana|[iu]n|[iu]niz|[iu]p|m[ae]k|m[ae]yi|[ae]lim|[iu]yor\w*|[aeiu]rsin\w*|sin)")
 _NOT = re.compile(r"m[ae](?:y?in|yiniz|yelim|yalim|den|dan|sin|sana|sene)?$")
 _PLACED = re.compile(r"\bodeme\w* (?:yap|gec|hallet|tamamla|bitir|onayla|gonder)(?!m[ae])|\bpara\w* (?:gonder|yolla|yatir|cek)(?!m[ae])")
@@ -1635,6 +1636,7 @@ class Session:
             p._app = getattr(view, "app", "") or p._app
             before, p._last_jpeg = getattr(view, "digest", ""), jpeg
             raw, taken, did, spoke, last = "", 0, [], False, None
+            pointed, meant = False, None
             p._slid = False
             broken = False
             for piece in self._pieces(view, jpeg, mapping):
@@ -1655,12 +1657,14 @@ class Session:
                         last = d
                         continue
                     if p.showing and action not in _HARMLESS:
+                        meant = meant or (d if "click" in action or action in ("type", "clear_and_type", "select", "check", "uncheck") else None)
                         continue                          # shown, not done, whatever the model wrote
                     if len(p.history) >= MAX_MOVES:
                         return self._finish("ask_user", f"{MAX_MOVES} hamlede bitmedi, burada durdum. “Devam et” dersen sürdürürüm.")
                     p._check()
                     self._first_move()
                     if action == "point":
+                        pointed = True
                         self._point(view, d, mapping)
                         continue
                     if self._already_written(view, d, mapping):
@@ -1688,6 +1692,9 @@ class Session:
                     did.append(step)
                     p._remember_mouse()
                     broken = not step.ok or action in ("wait_until", "watch")      # what was planned behind it was planned for another screen
+            if meant is not None and not pointed:         # asked to show, it wanted to press: then that is the place to be shown
+                self._first_move()
+                self._point(view, {k: v for k, v in meant.items() if k in ("element", "x", "y")}, mapping)
             if not taken:
                 silent += 1
                 if spoke:
@@ -1725,6 +1732,12 @@ class Session:
             if last is not None and last["action"] == "await_user":
                 self._until_user_acts()
                 continue
+            if last is not None and last["action"] == "done" and not p.showing and _WHEN.search(plain(self.words[-1])) and screen_watch.loading(self.read()) is not None:
+                step = p._wait_until(len(p.history) + 1, {"until": "loaded", "seconds": 600}, "")      # "bitince ..." and it has not ended: what comes after it is still to be done
+                p.history.append(step)
+                if step.ok:
+                    continue
+                return self._finish("fail", f"Beklediğim iş bitmedi: {step.note}")
             if last is not None and (last["action"] != "done" or (not broken and changed)):       # "done" over a move that did nothing is not believed
                 return self._finish(last["action"], str(last.get("text") or last.get("summary") or ""), spoke)
             if last is None and not did and (spoke or p.showing):

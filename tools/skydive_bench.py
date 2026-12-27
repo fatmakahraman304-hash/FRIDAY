@@ -41,6 +41,16 @@ def ollama(name: str):
                 said += got.get("message", {}).get("content", "")
                 yield got.get("message", {}).get("content", "")
         print(f"    MODEL {time.monotonic() - at:.0f} sn, {got.get('prompt_eval_count')} okudu:", " ".join(said.split())[:600])
+
+    def writer(ask, view, _jpeg, got, before, results=""):
+        """The card, written by the same model from the words that were read."""
+        import httpx
+
+        from core import skydive_card
+        body = {"model": name, "stream": False, "think": False, "messages": [{"role": "user", "content": skydive_card.question(ask, view, got, before, results)}],
+                "options": {"temperature": 0, "num_ctx": 12288, "num_predict": 400}}
+        yield httpx.post("http://127.0.0.1:11434/api/chat", json=body, timeout=600, trust_env=False).json()["message"]["content"]
+    brain.writer = writer
     return brain
 
 
@@ -131,7 +141,7 @@ def main() -> int:
     print(f"model için resim: {took} ms, {len(got[1]) // 1024} KB, liste {len(view.to_model_block())} harf")
 
     def session(show, say):
-        extra = ({"brain": ollama(sys.argv[sys.argv.index("--ollama") + 1])} if "--ollama" in sys.argv else
+        extra = ({"brain": (small := ollama(sys.argv[sys.argv.index("--ollama") + 1])), "writer": small.writer} if "--ollama" in sys.argv else
                  {} if "--model" in sys.argv else {"brain": skydive_exam.reader(), "writer": skydive_exam.echo})
         return skydive.Session(show=show, say=say, recipes=None, rules=[], log=lambda t: print("   ", t), **extra).open()
     page.state, start = {}, time.monotonic()

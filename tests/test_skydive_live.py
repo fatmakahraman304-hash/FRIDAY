@@ -334,6 +334,26 @@ class Seeing(Case):
         self.assertEqual(len(d.asked), 2)
         self.assertEqual(sum(n == "click" for n, _l in d.hands.did), 1)              # the click planned before the waiting was meant for another screen
 
+    def test_done_is_not_believed_while_it_still_loads(self):
+        d = self.desk(["x"], {"actions": [{"action": "click", "element": 1}, {"action": "done"}]}, {"actions": [{"action": "click", "element": 2}, {"action": "done"}]})
+        self.fields(d, **{"Hazırla": ("button", ""), "Hazırlanıyor": ("progressbar", "%20")})
+        d.s.tell("hazırlaya bas, hazır olunca raporu açıver")
+        self.assertTrue(d.until(lambda: d.hands.did))
+        time.sleep(0.8)
+        self.assertEqual(len(d.asked), 1)
+        d.values.update({"Hazırlanıyor": ("text", ""), "Raporu aç": ("button", "")})
+        d.values.pop("Hazırlanıyor")
+        d.labels[:] = list(d.values)
+        d.idle()
+        self.assertEqual(d.hands.did[-1], ("click", "Raporu aç"))
+
+    def test_asked_to_show_and_told_to_press_it_shows(self):
+        d = self.desk(["Kaydet"], click())
+        d.s.tell("kaydet düğmesi nerede, göster")
+        self.assertTrue(d.until(lambda: any(n == "mark" for n, _x in d.shown)))
+        d.idle()
+        self.assertEqual((d.hands.did, sum(n == "mark" for n, _x in d.shown)), ([], 1))
+
     def test_new_words_end_the_waiting(self):
         d = self.desk(["A"], {"actions": [{"action": "wait_until", "until": "text", "text": "hiç gelmeyecek", "seconds": 60}]}, click())
         d.s.tell("o yazı çıkınca söyle bana")
