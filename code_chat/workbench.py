@@ -15,7 +15,7 @@ import threading
 import time
 from pathlib import Path
 
-from PyQt6.QtCore import QEvent, QFile, QFileSystemWatcher, QIODevice, QObject, QSize, Qt, QTimer, QUrl, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QEvent, QFile, QIODevice, QObject, QSize, Qt, QTimer, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QColor, QDesktopServices
 from PyQt6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QInputDialog, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QSplitter, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
@@ -28,6 +28,14 @@ HIDDEN = {".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache",
 BIG = 4_000_000
 PATH, FOLDER = Qt.ItemDataRole.UserRole, Qt.ItemDataRole.UserRole + 1
 _HIDE = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+
+
+def _tell(signal, *args) -> None:
+    """Emit from a worker thread; a window that was closed meanwhile needs no answer."""
+    try:
+        signal.emit(*args)
+    except RuntimeError:
+        print("[KodAjani] pencere kapandı, sonuç bırakıldı")
 
 
 # ── files, as the editor needs them ──────────────────────────────────────────
@@ -285,6 +293,7 @@ class Bench(QWidget):
         self.open: list[dict] = []
         self.now, self.dirty, self._closing = "", set(), None
         self._terms: dict[int, object] = {}
+        self._told_stale: dict[str, str] = {}
         self._next, self._out, self._out_lock = 0, {}, threading.Lock()
         self._later.connect(lambda fn: fn())
         lay = QVBoxLayout(self)
@@ -296,12 +305,9 @@ class Bench(QWidget):
         self.editor.heard.connect(self._editor_said)
         self.split.addWidget(self.editor)
         self.terminal: Page | None = None
-        self.watch = QFileSystemWatcher(self)
-        self.watch.fileChanged.connect(self._stirred)          # a method, not a lambda: Qt lets go of it together with this window
-        self._soon = QTimer(self)
-        self._soon.setSingleShot(True)
-        self._soon.setInterval(200)
-        self._soon.timeout.connect(self.look_again)
+        self._look = QTimer(self)                            # looked at, not watched by Windows: a watch keeps the project's folder locked against moving and deleting
+        self._look.setInterval(1000)
+        self._look.timeout.connect(self.look_again)
         self._flush = QTimer(self)                           # output comes in small pieces from another thread; the page gets it a few times a second
         self._flush.setInterval(25)
         self._flush.timeout.connect(self._pour)
@@ -331,8 +337,6 @@ class Bench(QWidget):
         self.desk = None                                     # what the page says while it empties is about no folder
         self.editor.run("ide.reset")
         self.open, self.now, self.dirty = [], "", set()
-        if self.watch.files():
-            self.watch.removePaths(self.watch.files())
         if folder is None:
             return
         self.desk = Desk(folder)
@@ -355,7 +359,7 @@ class Bench(QWidget):
             ix.refresh()
             kinds = {"işlev": "function", "yöntem": "method", "sınıf": "class", "tür": "type", "değer": "variable", "tablo": "type"}
             names = list({s[0]: kinds[s[1]] for f in list(ix.files.values()) for s in f["syms"] if len(s[0]) > 2}.items())[:4000]
-            self._later.emit(lambda: desk is self.desk and self.editor.run("ide.names", names))
+            _tell(self._later, lambda: desk is self.desk and self.editor.run("ide.names", names))
         threading.Thread(target=work, daemon=True, name="kod-dizini").start()
 
     # ── files ─────────────────────────────────────────────────────────────
@@ -374,15 +378,20 @@ class Bench(QWidget):
             if not quiet:
                 self.told.emit(f"{rel} açılamadı: {exc}")
             return False
-        self.watch.addPath(str(self.desk.path(rel)))
         self.open.append({"path": rel, "pinned": False})
         self.editor.run("ide.open", {"path": rel, "text": text, "line": line, "readonly": not sure})
         if not sure and not quiet:
             self.told.emit(f"{Path(rel).name} UTF-8 değil; bozulmasın diye yalnız okunuyor.")
         return True
 
-    def _stirred(self, _path: str) -> None:
-        self._soon.start()
+    def showEvent(self, e):
+        super().showEvent(e)
+        self.look_again()
+        self._look.start()
+
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        self._look.stop()
 
     def look_again(self) -> None:
         """Files on the disk changed (the agent, git, another program): the tabs follow, unless there is unsaved work in them."""
@@ -390,9 +399,6 @@ class Bench(QWidget):
             return
         for t in list(self.open):
             rel = t["path"]
-            p = self.desk.folder / rel
-            if p.is_file() and str(p) not in self.watch.files():      # a file replaced as a whole falls out of the watch
-                self.watch.addPath(str(p))
             if self.desk.moved(rel):
                 old = self.desk.known.get(rel)
                 try:
@@ -402,6 +408,9 @@ class Bench(QWidget):
                     continue
                 if rel in self.dirty:                        # its old mark stays, so that saving it says "changed on the disk"
                     self.desk.known[rel] = old
+                    if self._told_stale.get(rel) == text:
+                        continue                             # said once
+                    self._told_stale[rel] = text
                 self.editor.run("ide.refresh", rel, text)
 
     def save_all(self) -> None:
@@ -423,7 +432,6 @@ class Bench(QWidget):
             if why and why != "stale":
                 self.told.emit(f"{d['path']} kaydedilemedi: {why}")
             elif not why:
-                self.watch.addPath(str(self.desk.folder / d["path"]))
                 self.edited.emit()
                 if self._closing == d["path"]:
                     self._closing = None
@@ -479,11 +487,11 @@ class Bench(QWidget):
                 got = fn()
             except Exception as exc:                         # noqa: BLE001 - a helper of the editor that failed is said, or only noted
                 if loud:
-                    self.told.emit(str(exc)[:300])
+                    _tell(self.told, str(exc)[:300])
                 else:
                     _swallowed(exc)
                 return
-            self._later.emit(lambda: then(got))
+            _tell(self._later, lambda: then(got))
         threading.Thread(target=work, daemon=True, name="kod-editor").start()
 
     def jump(self, what: str, word: str, near: str = "", line: int = 0) -> None:
@@ -533,7 +541,7 @@ class Bench(QWidget):
         n = self._next
         try:
             folder = self.desk.folder if self.desk else Path.home()
-            term = pty.Term(folder, argv, lambda text: self._heap(n, text), lambda code: self._later.emit(lambda: self._over(n, code)))
+            term = pty.Term(folder, argv, lambda text: self._heap(n, text), lambda code: _tell(self._later, lambda: self._over(n, code)))
         except OSError as exc:
             self.told.emit(f"Terminal açılamadı: {exc}")
             return 0
@@ -588,8 +596,7 @@ class Bench(QWidget):
     def shutdown(self) -> None:
         """Every shell ends with the window. Unsaved text is saved by the window before."""
         self._flush.stop()
-        if self.watch.files():
-            self.watch.removePaths(self.watch.files())
+        self._look.stop()
         terms, self._terms = list(self._terms.values()), {}
         for t in terms:
             t.stop()
@@ -642,8 +649,10 @@ class Explorer(QWidget):
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._menu)
         lay.addWidget(self.tree, 1)
-        self.watch = QFileSystemWatcher(self)
-        self.watch.directoryChanged.connect(self._stirred)
+        self.seen: dict[str, int] = {}                       # open folders and when each last changed; looked at while the tree is on the screen
+        self._look = QTimer(self)
+        self._look.setInterval(1500)
+        self._look.timeout.connect(self._stirred)
         self._wait = QTimer(self)
         self._wait.setSingleShot(True)
         self._wait.setInterval(250)
@@ -656,15 +665,30 @@ class Explorer(QWidget):
             return
         self.folder, self.marks = folder, {}
         self.tree.clear()
-        if self.watch.directories():
-            self.watch.removePaths(self.watch.directories())
+        self.seen.clear()
         self.refresh()
 
     def soon(self) -> None:
         self._wait.start()
 
-    def _stirred(self, _path: str) -> None:
+    def _stirred(self) -> None:
+        for path, mark in list(self.seen.items()):
+            try:
+                now = os.stat(path).st_mtime_ns
+            except OSError:
+                now = 0
+            if now != mark:
+                self.seen.pop(path)
+                self._wait.start()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._look.start()
         self._wait.start()
+
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        self._look.stop()
 
     def rows(self, rel: str) -> list[tuple[str, bool]]:
         """[(name, is it a folder)] inside one folder."""
@@ -688,7 +712,8 @@ class Explorer(QWidget):
                 self.tree.clear()
             self._fill(self.tree.invisibleRootItem(), "")
         folder = self.folder
-        threading.Thread(target=lambda: self._marked.emit(folder, git_marks(folder)), daemon=True, name="kod-git").start()
+        if self.isVisible():                                 # git stands in the folder while it looks: not for a tree nobody sees
+            threading.Thread(target=lambda: _tell(self._marked, folder, git_marks(folder)), daemon=True, name="kod-git").start()
 
     def _filtered(self, want: str) -> None:
         self.tree.clear()
@@ -717,9 +742,11 @@ class Explorer(QWidget):
 
     def _fill(self, parent, rel: str) -> None:
         """Bring one folder's lines up to date; what is open stays open."""
-        there = str(self.folder / rel)
-        if there not in self.watch.directories():
-            self.watch.addPath(there)
+        there = self.folder / rel
+        try:
+            self.seen[str(there)] = there.stat().st_mtime_ns
+        except OSError as exc:
+            _swallowed(exc)
         have = {parent.child(n).data(0, PATH): parent.child(n) for n in range(parent.childCount())}
         want = [(name, f"{rel}/{name}".lstrip("/"), folder) for name, folder in self.rows(rel)]
         keep = {r for _n, r, f in want if r in have and have[r].data(0, FOLDER) == f}
@@ -1031,7 +1058,7 @@ class Finder(QFrame):
                         rows = [(f"{r['path']}:{r['line']}   {r['text']}", r["path"], r["line"]) for r in ix.grep(words, 200, check=check)] if len(words) > 1 else []
                 except InterruptedError:
                     return
-                self._got.emit(turn, rows)
+                _tell(self._got, turn, rows)
             threading.Thread(target=work, daemon=True, name="kod-bul").start()
 
     def _fill(self, turn: int, rows) -> None:
