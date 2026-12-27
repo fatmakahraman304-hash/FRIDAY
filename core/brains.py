@@ -332,6 +332,40 @@ def complete(spec, messages: list[dict], tools: list[dict] | None = None, *, tim
     return msg.get("content") or "", _calls(msg.get("tool_calls"))
 
 
+def stream_here(contents: list, timeout: float = 120.0):
+    """The answer of the model on this computer (Ollama), piece by piece. Nothing is sent anywhere else, whatever happens: when it is not
+    set up, closed or silent, nothing is yielded. A model that cannot see is asked again with the words alone."""
+    import httpx
+    name = str(saved("ollama").get("model") or "").strip()
+    if not name:
+        print("[Beyinler] yerel beyin seçili ama Ollama modeli yok (Ayarlar → Zekâ)")
+        return
+    address = BY_ID["ollama"].url
+    if not re.match(r"https?://(?:127\.0\.0\.1|localhost|\[::1\])(?::|/)", address):
+        return
+    words = [p for p in contents if isinstance(p, str)]
+    for given in ([contents, words] if len(words) < len(contents) else [contents]):
+        said = False
+        try:
+            body = {"model": name, "stream": True, "messages": [{"role": "user", "content": to_content(given)}]}
+            with httpx.Client(timeout=timeout, trust_env=False) as http, http.stream("POST", f"{address}/chat/completions", json=body) as r:
+                if r.status_code >= 400:
+                    raise RuntimeError(f"{r.status_code} {_terse(r.read().decode('utf-8', 'replace'))}")
+                for line in r.iter_lines():
+                    if not line.startswith("data:") or line.strip() == "data: [DONE]":
+                        continue
+                    piece = ((json.loads(line[5:]).get("choices") or [{}])[0].get("delta") or {}).get("content")
+                    if piece:
+                        said = True
+                        yield piece
+            if said:
+                return
+        except Exception as exc:                            # noqa: BLE001 - told in the log; the caller hears silence
+            print(f"[Beyinler] Ollama: {type(exc).__name__}: {str(exc)[:160]}")
+            if said or isinstance(exc, httpx.TransportError):
+                return
+
+
 def _terse(text: str, limit: int = 160) -> str:
     """A server's error body, reduced to something a person can read.
 

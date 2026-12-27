@@ -208,9 +208,10 @@ def write(ask: str, view, jpeg: bytes, got: dict, before: dict | None, results: 
     from google.genai import types
 
     from core import gemini
+    from core.skydive import pieces
     long = len(got.get("selected") or got.get("text") or "") > 8000
-    return gemini.stream([question(ask, view, got, before, results), types.Part.from_bytes(data=jpeg, mime_type="image/jpeg")],
-                         tier=gemini.SMART if long else gemini.FAST, timeout_ms=60_000)
+    return pieces([question(ask, view, got, before, results), types.Part.from_bytes(data=jpeg, mime_type="image/jpeg")],
+                  gemini.SMART if long else gemini.FAST, 60_000)
 
 
 def bare(text: str) -> str:

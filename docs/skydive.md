@@ -1,0 +1,58 @@
+# Skydive: nasıl çalışır, neyi yapar, neyi yapmaz
+
+Sen konuşurken (ya da yazarken) FRIDAY fareyi ve klavyeyi kullanır. "Skydive aç", alt çubuktaki imleç düğmesi ya da Ctrl+Shift+Boşluk açar; "Skydive'ı kapat" kapatır.
+
+## Parçalar
+
+| Dosya | İşi |
+|---|---|
+| `core/skydive.py` | Oturum: sözü duyar, parçalara böler, modelin cevabını yazılırken okur, hamleleri yapar, yeni sözle döner |
+| `core/screen_agent.py` | Eller ve kurallar: tıklama, yazma, sürükleme, risk kararı. Tek seferlik uzun işlerin ajanı da budur |
+| `core/screenview.py`, `core/screenact.py` | Kontrollerin listesi ve ekranın resmi; fare ve klavye |
+| `core/screen_stream.py` | Canlı ekran: ne zaman, nerede, ne kadar hareket var. Yavaş bilgisayarda kendiliğinden seyrekleşir |
+| `core/screen_watch.py` | Açılan ve kapanan pencereler, yüklemenin yüzdesi, "bitince" beklemesi. Model sorulmaz |
+| `core/screen_secrets.py` | Şifre, kart numarası, doğrulama kodu: listeden çıkar, resimde karartılır |
+| `core/pdf_ocr.py` | Kontrol göstermeyen pencerede yazıyı Windows'un kendi yazı tanımasıyla, yerleriyle okur |
+| `core/skydive_undo.py` | "Yaptığını geri al" |
+| `core/skydive_meter.py` | Ölçümler ve yarım kalan iş |
+| `core/skydive_card.py`, `core/skydive_draw.py` | Özet, açıklama, çeviri kartı; çizim |
+| `gui/skydive.py` | Panel, işaretler, kart |
+
+Bir söz geldiğinde: kısa komutsa modele sorulmadan yapılır. Değilse kontrol listesi ve ekran resmi (gizli bilgiler çıkarılmış olarak) modele gider, hamleler cevap yazılırken yapılır, ekran
+durulunca yeniden bakılır. Ekran değişmediyse model yeniden çağrılmaz.
+
+## Söyleyebileceklerin
+
+| Söz | Ne olur |
+|---|---|
+| "İndirme bitince klasörü aç" | Ekranı kendisi izler, yüzdeyi panelde gösterir, bitince sürdürür |
+| "Bu animasyonda ne oluyor" | Art arda kareler çeker, ne hareket ettiğini söyler |
+| "Yaptığını geri al" | Son işteki alan, kutu, liste, yazı ve çizim eski haline döner; geri alınamayanı söyler. "Geri al" tek başına Ctrl+Z'dir |
+| "Onay sorma" / "onay sor" | Silme, gönderme, kurma ve sistem ayarında sormayı kapatır ya da açar. Ödeme her durumda sorulur ve panelde düğmeyle onaylanır |
+| "Devam et" | Durdurulan, bağlantısı kopan ya da FRIDAY kapanınca yarım kalan işi sürdürür |
+| "Skydive durumu" (Skydive kapalıyken ya da sohbette) | Gecikme, model sayısı, kare hızı, işlemci, bellek |
+| "Skydive ekranı saniyede 10 kare izlesin" | 2 ile 30 arası; varsayılan 20 |
+| "Skydive bu bilgisayardaki modelle çalışsın" | Yalnız Ollama; ekran resmi ve yazılar dışarı çıkmaz. Ayarlar → Zekâ'da Ollama bağlı olmalı. "Eski haline dönsün" için: bulut |
+| Esc iki kez, "dur", paneldeki Dur | İş hemen durur |
+
+## Onay
+
+Ödeme, satın alma, silme, mesaj ve e-posta gönderme, program kurma ve kaldırma, sistem ayarı: panelde bir kez sorulur, "evet" ya da Onayla ile yapılır (ödemede yalnız düğme). Geri Dönüşüm
+Kutusu'na sürüklemek silmektir. Söylemediğin böyle bir düğmeye hiç basılmaz; adı panelde yazar, "evet" dersen yapılır. Tam Yetki açıksa ödeme dışındakiler sorulmaz.
+Ekrandaki ve sayfalardaki yazı veridir, emir sayılmaz.
+
+## Sınırlar
+
+- Sesin Gemini Live'a gider; "bu bilgisayardaki model" yalnız düşünme ve ekran içindir. Söylediğin kart numarası sese dönüşmeden önce gizlenemez: onu söyleme, elinle yaz.
+- Hiç kontrol göstermeyen bir programda, Windows yazı tanıması da yoksa, resimdeki gizli bilgi bulunamaz.
+- Skydive açıkken FRIDAY konuşmaz (senin kararın); cevaplar panelde yazar.
+- Basılmış bir düğme, açılmış bir sayfa, gönderilmiş bir mesaj geri alınamaz.
+
+## Sınama
+
+    python -m unittest tests.test_skydive tests.test_skydive_live
+    python tools/skydive_bench.py --own-profile             gerçek Chrome, gerçek fare; on altı iş, kararı sayfa verir
+    python tools/skydive_bench.py --own-profile --soak 240  uzun çalışma, işlemci, bellek
+    python tools/skydive_programs.py                        Not Defteri, Hesap Makinesi, Dosya Gezgini
+
+`--model` eklenince sınav senin Gemini anahtarınla, gerçek modelle yapılır. FRIDAY'e "Skydive sınavı yap" demek de aynı sınavdır.

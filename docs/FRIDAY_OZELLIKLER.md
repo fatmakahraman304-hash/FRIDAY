@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-369 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+375 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -72,8 +72,14 @@
 - Skydive: “bunu özetle, açıkla, çevir” deyince boş bir kart açılır, cevap içine yazılır; kopyalar, imlecin yerine yazar
 - Skydive: kartı Word dosyası olarak kaydetme, önceki karta dönme
 - Skydive: fareyle çizer ve boyar, resim yapıp yapıştırır, FRIDAY'in öteki araçlarını kullanır
-- Skydive sınavı: on dört işi gerçek bir sayfada yapar; kararı sayfa verir, süresiyle — `skydive/exam`
-- Skydive: onay sormaz, sözün izindir; söylemediğin gönderme, ödeme ve silmeye dokunmaz
+- Skydive sınavı: on altı işi gerçek bir sayfada yapar; kararı sayfa verir, süresiyle — `skydive/exam`
+- Skydive: ödeme, silme, gönderme, kurma ve sistem ayarında bir kez onay ister, söylemediğine dokunmaz; “onay sorma” deyince yalnız ödemeyi sorar — `skydive/approval`
+- Skydive: ekranı canlı izler: açılan ve kapanan pencereler, yüklemenin yüzdesi, hareket; “bitince” deyince modele sormadan bekler — `skydive/eyes`
+- Skydive: “yaptığını geri al”: alan, kutu, liste, yazı ve çizim eski haline döner; geri alınamayanı söyler — `skydive/undo`
+- Skydive: şifre, kart numarası ve doğrulama kodu modele gitmez: listeden çıkar, görüntüde karartılır; kart numarasını yazmaz
+- Skydive: internet kesilince işi saklar, gelince sürdürür; kapanıp açılınca “devam et” ile sürer
+- Skydive: kontrol göstermeyen pencerede yazıyı bu bilgisayar kendisi okur, yerini bilir
+- Skydive: bu bilgisayardaki modelle (Ollama) çalışma; model sayısı, gecikme, kare hızı, işlemci ve bellek ölçümü — `skydive/brain`
 - Skydive: hız, kalıcı istekler, iki Esc ile durma, fareyi alınca bekleme — `skydive/speed, skydive/rule, skydive/forget_rule`
 
 ## F. İnternet ve tarayıcı
