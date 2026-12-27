@@ -133,7 +133,7 @@ def _whole_exchange(_tmp):
         turn("çayı durdur", "timers", action="cancel", label="çay")
         left = turn("ne kaldı", "timers", action="list")
         need("makarna" in left and "çay" not in left, f"yanlış sayaç durdu: {left}")
-        need("no step called" in turn("kim yazmış", "whatsapp", action="unread"), "olmayan adım 'soru sordun' diye geri çevrildi")
+        need("no step called" in turn("kim yazmış", "whatsapp", action="who_wrote"), "olmayan adım 'soru sordun' diye geri çevrildi")
         n = len(shown)
         need("PENDING" in turn("bilgisayarı kapat", "pc_extra", action="power", op="shutdown") and len(shown) == n + 1 and confirm.hear("evet", time.monotonic()) == "", "bilgisayar sözle kapanabiliyor")
         told.clear()

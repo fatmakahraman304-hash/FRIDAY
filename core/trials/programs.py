@@ -100,7 +100,7 @@ def _layers(tmp):
         state.append(code)
         run = "".join("try { (function(){" + c + "})(); } catch (e) {}\n" for c in state[:-1])
         text = _PS + run + "log = []; var r; try { r = 'OK:' + (function(){" + code + "})(); } catch (e) { r = 'ERR:' + e.message + ' (satır 1)'; } require('fs').writeSync(1, r + '\\n' + log.join('\\n'));"
-        return subprocess.run([node, "-e", text], capture_output=True, text=True, encoding="utf-8", timeout=30).stdout.split("\n")[0]
+        return subprocess.run([node, "-e", text], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30).stdout.split("\n")[0]
     with patch.object(ps, "_js", js):
         first = use("photoshop", {"action": "layers"})
         hid = use("photoshop", {"action": "layers", "op": "hide", "layer": "gökyüzü"})
