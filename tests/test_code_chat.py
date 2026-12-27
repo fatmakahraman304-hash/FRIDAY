@@ -15,7 +15,7 @@ from code_chat import engine
 from core import friday_agent
 
 
-def call(name, **args):
+def call(name, /, **args):
     return {"id": f"{name}-{time.monotonic_ns()}", "name": name, "args": args}
 
 

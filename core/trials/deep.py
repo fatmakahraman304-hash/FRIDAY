@@ -462,6 +462,50 @@ def _code_bench(tmp):
     return True, "gerçek terminal komut çalıştırdı, ad her yerde bulundu, dosya taşındı, editöre basılan tuşlar dosyaya yazıldı"
 
 
+@trial("code_engine", "sahte kodlama modeli")
+def _code_engine(tmp):
+    """Kod Ajanı looks at a project, breaks and mends it with the project's own tests, writes down a decision, and gives two specialists work at the same time."""
+    from code_chat import engine
+    from code_chat.memory import Memory
+    proj = tmp / "metraj"
+    (proj / "tests").mkdir(parents=True)
+    (proj / "hesap.py").write_text("def alan(a, b):\n    return a * b\n", encoding="utf-8")
+    (proj / "tests" / "test_hesap.py").write_text("import sys, unittest\nfrom pathlib import Path\nsys.path.insert(0, str(Path(__file__).parent.parent))\nfrom hesap import alan\n\n\nclass T(unittest.TestCase):\n"
+                                                  "    def test_alan(self):\n        self.assertEqual(alan(2, 3), 6)\n", encoding="utf-8")
+    c = lambda n, a: {"id": f"{n}{len(a)}", "name": n, "args": a}                                            # noqa: E731
+    main, _left = _coder([("", [c("project_map", {}), c("find_symbol", {"name": "alan"}), c("project_memory", {"action": "add", "text": "Alanlar metrekaredir", "kind": "karar"}), c("inspect_code", {"what": "risks"}),
+                                c("edit_file", {"path": "hesap.py", "old": "a * b", "new": "a + b"}), c("check_project", {"what": "test"})], None),
+                          ("", [c("edit_file", {"path": "hesap.py", "old": "a + b", "new": "a * b"}), c("check_project", {"what": "test"}),
+                                c("ask_agents", {"jobs": [{"role": "belge", "task": "README yaz"}, {"role": "guvenlik", "task": "tara"}]})], None)])
+    seen = []
+
+    def turn(history):
+        first = history[0]["text"]
+        if first == "README yaz":
+            return ("", [c("write_file", {"path": "README.md", "content": "# Metraj"})], None) if len(history) == 1 else ("Yazdım.", [], None)
+        if first == "tara":
+            return "Açık bulunmadı.", [], None
+        seen.append(history)
+        return main.turn(history)
+    brain = Mock(turn=turn)
+    brain.name = "deneme"
+    ended = []
+    s = engine.Session(proj, None, tmp / "kod" / "sohbetler", lambda: [brain])
+    s.mode = engine.FULL
+    s.done.append(ended.append)
+    s.send("alanı değiştir, dene, belgele")
+    need(_until(lambda: ended, 120), "iş bitmedi")
+    said = [h["result"] for h in seen[-1] if h["role"] == "tool"]
+    need("Testler: KALDI" in said[5] and "tests/test_hesap.py:9" in said[5], f"bozuk test bulunmadı: {said[5][:200]}")
+    need("Testler: geçti" in said[7], f"düzelince geçmedi: {said[7][:200]}")
+    need((proj / "README.md").is_file() and "Açık bulunmadı." in said[8], "uzman ajanların işi birleşmedi")
+    kept = [n["text"] for n in Memory(proj, tmp / "kod").all()]
+    need("Alanlar metrekaredir" in kept and len(kept) == 2, "proje hafızası yazılmadı")
+    need(s.usage.did()["deneme"]["ok"] >= 5, "modelin başarısı sayılmadı")
+    s.delete()
+    return True, "projeyi tanıdı, bozulan testi yerini göstererek buldu ve düzeltti, kararı hafızaya yazdı, iki uzman aynı anda çalıştı"
+
+
 # ── account, devices, updates ────────────────────────────────────────────────
 @trial("memory_vault", "sahte GitHub")
 def _vault(_tmp):

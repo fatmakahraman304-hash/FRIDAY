@@ -15,9 +15,9 @@ DEFAULTS = {
     # what the agent knows and how it answers
     "about_me": "", "how": "", "style": "normal", "memory": True, "notes": [""],
     # models and limits
-    "model": "", "off": [""], "second_look": True, "day_limit": 0, "max_steps": 80, "command_seconds": 120,
+    "model": "", "off": [""], "second_look": True, "by_task": True, "day_limit": 0, "max_steps": 80, "command_seconds": 120,
     # context
-    "context": 350_000, "rules": True,
+    "context": 350_000, "rules": True, "map": True, "project_memory": True,
     # permissions
     "mode": "edits", "allowed": [""],
     # the editor beside the talk
@@ -98,8 +98,8 @@ class Usage:
     def _read(self) -> dict:
         from core import statefile
         got = statefile.read(self.path, {}, {"days": {"*": {"*": {"n": 0, "in": 0, "out": 0, "about": False}}},
-                                             "rest": {"*": {"until": statefile.Must(0.0), "why": "", "at": 0.0}}})
-        return {"days": got.get("days") or {}, "rest": got.get("rest") or {}}
+                                             "rest": {"*": {"until": statefile.Must(0.0), "why": "", "at": 0.0}}, "did": {"*": {"ok": 0, "bad": 0, "secs": 0.0}}})
+        return {"days": got.get("days") or {}, "rest": got.get("rest") or {}, "did": got.get("did") or {}}
 
     def _write(self, data) -> None:
         from core import statefile
@@ -122,6 +122,19 @@ class Usage:
                 del data["days"][day]
             data["rest"].pop(model, None)
             self._write(data)
+
+    def mark(self, model: str, ok: bool, seconds: float) -> None:
+        """How a model does its work: answers, failures, and how long an answer takes (the newer ones count more)."""
+        with _lock:
+            data = self._read()
+            row = data["did"].setdefault(model, {"ok": 0, "bad": 0, "secs": 0.0})
+            row["ok" if ok else "bad"] += 1
+            if ok:
+                row["secs"] = round(seconds if row["ok"] == 1 else row["secs"] * 0.8 + seconds * 0.2, 2)
+            self._write(data)
+
+    def did(self) -> dict:
+        return self._read()["did"]
 
     def rest(self, model: str, why: str, seconds: float) -> None:
         """This model said it is at its limit: the others go first until then."""

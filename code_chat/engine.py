@@ -24,13 +24,13 @@ import time
 import uuid
 from pathlib import Path
 
-from code_chat import extras, studio, wire
+from code_chat import crew, extras, insight, studio, wire
 from code_chat.settings import Settings, Usage
 from core.swallowed import note as _swallowed
 
 ASK, EDITS, FULL, PLAN = "ask", "edits", "full", "plan"
 MODES = {ASK: "Her adımda sor", EDITS: "Düzenlemeleri kabul et", FULL: "Tam yetki", PLAN: "Yalnız plan"}
-READ_TOOLS = {"remember", "list_files", "read_file", "search", "fetch_url", "plan", "review_changes", "use_skill", "read_attachment"} | studio.LOOKS
+READ_TOOLS = {"remember", "list_files", "read_file", "search", "fetch_url", "plan", "review_changes", "use_skill", "read_attachment"} | studio.LOOKS | insight.LOOKS | {"ask_agents"}
 MAX_NUDGES = 1
 CODE = {".py", ".pyi", ".js", ".mjs", ".jsx", ".ts", ".tsx", ".java", ".go", ".rs", ".c", ".cpp", ".cs", ".php",
         ".rb", ".dart", ".sh"}
@@ -50,6 +50,10 @@ SYSTEM = (
     "düzelt, sonra show_design ile göster; kullanıcı beğenirse kalanına geç, beğenmezse dediğine göre değiştir ya da baştan yap. Çok parçalı işte önce tek bir ana ekranı göster.\n"
     "- Belge, tablo, sunum ya da PDF istendiyse 'belge' yönergesini oku. Kullanıcının alıp götüreceği dosyayı en sonda deliver ile ver.\n"
     "- Bilmediğin ya da değişmiş olabilecek bir şeyi (sürüm, kütüphane, güncel bilgi) web_search ile ara; uydurma.\n"
+    "- Tanımadığın ya da büyük bir projede önce project_map; bir adı ya da davranışı değiştirmeden önce find_symbol ile nerelerde kullanıldığına bak.\n"
+    "- Kod değiştirdikten sonra check_project ile projenin kendi denetimlerini çalıştır. Hata çıkarsa yerini oku, yeniden oluştur, kök nedeni düzelt, o hatayı yakalayan bir test ekle, yeniden dene. Olmayan denetimi 'geçti' diye anlatma.\n"
+    "- Birbirinden bağımsız büyük parçalar varsa ask_agents ile uzmanlara aynı anda verdir, sonra birleştir ve kendin dene. Baştan bir uygulama istenirse: gereksinimleri ve teknolojiyi kısaca yaz, iskeleti kur, parçaları yap, test yaz, çalıştır, gör, düzelt.\n"
+    "- Kalıcı bir karar, nedeni, bilinen hata ya da proje tercihi çıkarsa project_memory ile yaz.\n"
     "- Üç adımdan uzun işlerde plan aracıyla kısa plan yaz, bitenlerin başına [x] koyarak güncelle.\n"
     "- Kod değiştirdiysen run ile çalıştırıp dene; hata çıkarsa kök nedeni düzelt. Denemediğin şeye 'çalışıyor' deme.\n"
     "- Bir işlem reddedilirse aynısını yeniden deneme; kullanıcının ne istediğine göre başka yol öner.\n"
@@ -271,7 +275,7 @@ def wake_freellmapi(wait: float = 0.0) -> str:
         return "açılamadı"
 
 
-class Session(studio.Studio):
+class Session(studio.Studio, insight.Insight, crew.Crew):
     """One conversation about one folder."""
     code_kinds = CODE
 
@@ -302,6 +306,7 @@ class Session(studio.Studio):
         self.done: list = []                                 # called once each when the running work ends: fn(session)
         self.skills = extras.Skills(self.store.parent / "eklentiler")
         self._new_turn()
+        self._room_map = self._wish = ""
         self._live: dict | None = None
         self._worker: threading.Thread | None = None
         self._ask: dict | None = None
@@ -655,11 +660,14 @@ class Session(studio.Studio):
                                           "Resimler için FRIDAY → Ayarlar'a ücretsiz bir Gemini anahtarı ekle.")
 
     def _prompt(self) -> str:
+        room = self._room_map
         parts = [SYSTEM + (PLAN_SYSTEM if self.mode == PLAN else ""),
                  f"Proje klasörü: {self.folder.name}. İşletim sistemi: {'Windows' if os.name == 'nt' else sys.platform}. "
                  f"Tarih: {time.strftime('%Y-%m-%d')}."]
         if self._guide:
             parts.append(self._guide)
+        if room:
+            parts.append(room)
         mine = self.settings.words()
         if mine:
             parts.append(mine)
@@ -667,6 +675,23 @@ class Session(studio.Studio):
         if skills:
             parts.append("Eklentiler (use_skill ile okunur):\n" + "\n".join(f"- {s['name']}: {s['about'][:200]}" for s in skills[:40]))
         return "\n\n".join(parts)
+
+    def _know(self) -> None:
+        """What the model should know of this project before the first step: a short map with the files that fit the request, and what was kept from earlier talks."""
+        parts = []
+        if self.settings["map"]:
+            try:
+                self._state("Projeye bakıyor")
+                self._beside(lambda: self.index.refresh(self._check))
+                if self.index.files:
+                    parts.append("Projenin haritası (dizinden; ayrıntı için project_map, find_symbol):\n" + self.index.map(3500, self._wish))
+            except (OSError, ValueError) as exc:             # the work goes on without it
+                _swallowed(exc)
+        if self.settings["project_memory"] and not self.temporary:
+            kept = self.memory.words(self._wish)
+            if kept:
+                parts.append("Bu projenin hafızası (eski sohbetlerden; koda uymuyorsa koda güven ve kaydı düzelt):\n" + kept)
+        self._room_map = "\n\n".join(parts)
 
     def context(self) -> int:
         """How full the model's memory of this conversation is, in percent; at 100 the oldest steps are summed up."""
@@ -693,7 +718,21 @@ class Session(studio.Studio):
         off, tired = set(self.settings["off"]), self.usage.resting()
         pool = [b for b in pool if b.name not in off or b.name == self.model]
         pool.sort(key=lambda b: (b.name != self.model, b.name in tired))      # the chosen one first, those at their limit last
+        if not self.model and self.settings["by_task"]:      # the order of the ladder stays; the kind of work moves the fitting ones up
+            fits = self._fits()
+            pool.sort(key=lambda b: (b.name in tired, not fits(b.name)))
         return pool
+
+    def _fits(self):
+        """Which models suit this message: ones that see for a picture, quick ones for a short question, ones with a long memory for a long talk."""
+        last = next((i for i in reversed(self.items) if i["kind"] == "user"), {})
+        if any(f["kind"] == "image" for f in last.get("files") or []):
+            return wire.sees
+        if sum(len(str(h.get("text") or h.get("result") or "")) for h in self.history) > 250_000:
+            return lambda n: "gemini" in n.lower()
+        if _question(last.get("text", "")):
+            return wire.quick
+        return lambda _n: True
 
     def _think(self, brain, history, quiet: bool = False):
         """brain.turn() on its own thread, so Durdur works at once even while the model is still answering. Its words are shown as they come."""
@@ -760,6 +799,8 @@ class Session(studio.Studio):
         except (OSError, ValueError) as exc:
             _swallowed(exc)
         ws = _workspace(agent, self.folder)
+        self._wish = message["text"]
+        self._know()
         brain, stopped = None, False
         try:
             brain = self._loop(agent, ws)
@@ -788,7 +829,7 @@ class Session(studio.Studio):
                 raise RuntimeError(f"Bugün için koyduğun {limit} istek sınırı doldu. Yarın sürer ya da Ayarlar → Kullanım ve limitler'den sınırı değiştirirsin.")
             agent.CONTEXT_BUDGET = max(50_000, self.settings["context"])
             agent.SYSTEM = self._prompt()
-            agent.TOOLS = [t for t in _ALL_TOOLS(agent) + self._more() + studio.TOOLS if t["name"] != "finish"
+            agent.TOOLS = [t for t in _ALL_TOOLS(agent) + self._more() + studio.TOOLS + insight.TOOLS + [crew.TOOL] if t["name"] != "finish"
                            and (self.mode != PLAN or t["name"] in READ_TOOLS)]
             if brain.name != self._last_brain:
                 self._forget_raw()
@@ -796,9 +837,12 @@ class Session(studio.Studio):
             self._eyes = any(wire.sees(b.name) for b in (brain, *pool))
             self._describe(brain, [brain, *pool])
             self._state("Düşünüyor · " + wire.called(brain.name))
+            began = time.monotonic()
             try:
                 said, calls, raw = self._think(brain, [dict(h) for h in self.history])
+                self.usage.mark(brain.name, True, time.monotonic() - began)
             except agent.BrainError as exc:
+                self.usage.mark(brain.name, False, time.monotonic() - began)
                 wait = agent._retry_after(str(exc))
                 if "429" in str(exc) and (waited or not 0 < wait <= 30):
                     self.usage.rest(brain.name, str(exc), min(max(wait, 60) if wait else 600, 6 * 3600))
@@ -916,7 +960,7 @@ class Session(studio.Studio):
         if broken:
             return "[Otomatik denetim] Yazdığın dosyalarda sözdizimi hatası var: " + "; ".join(broken[:5]) + ". Düzelt ve dene."
         if ws.dirty_since_test and any(Path(p).suffix.lower() in CODE for p in ws.changed):
-            return ("[Otomatik denetim] Son değişiklikten sonra kod çalıştırılmadı. run ile dene, çıkan hatayı düzelt, sonra "
+            return ("[Otomatik denetim] Son değişiklikten sonra kod çalıştırılmadı. check_project ya da run ile dene, çıkan hatayı düzelt, sonra "
                     "sonucu kısaca yaz. Denenemeyecek bir şeyse nedenini tek cümleyle söyle.")
         return ""
 
@@ -945,6 +989,9 @@ class Session(studio.Studio):
         with self._lock:
             self.items.append(item)
         self.on_event("item", dict(item))
+        if files and self.settings["project_memory"] and not self.temporary and self._wish:
+            said = next((i["text"] for i in reversed(self.items) if i["kind"] == "assistant"), "")
+            self.memory.add(f"“{' '.join(self._wish.split())[:160]}” → {', '.join(f['path'] for f in files[:8])}" + (" (durduruldu)" if stopped else " (denenmedi)" if unproven else "") + (f". {' '.join(said.split())[:160]}" if said else ""), "is")
 
     # ── tools, with the user in between ───────────────────────────────────
     def _tool(self, ws, name: str, args: dict) -> tuple[str, bool]:
@@ -979,6 +1026,10 @@ class Session(studio.Studio):
             return self._connected(name, args)
         if name in studio.NAMES:
             return self._studio(ws, name, args)
+        if name in insight.NAMES:
+            return self._insight(ws, name, args)
+        if name == "ask_agents":
+            return self._ask_agents(ws, args)
         item = self._item("tool", tool=name, target=command or path or str(args.get("pattern") or args.get("url") or ""),
                           status="run", output="", diff="", add=0)
         self._state({"read_file": "Okuyor", "list_files": "Klasöre bakıyor", "search": "Arıyor", "fetch_url": "Sayfayı okuyor",
@@ -1032,6 +1083,9 @@ class Session(studio.Studio):
         if name == "run":
             args = {**args, "timeout": args.get("timeout") or self.settings["command_seconds"]}
         result = ws.call(name, args)
+        if name == "run" and re.search(r"^exit code (?!0\b)", result, re.M):
+            spot = insight.where(result, self.folder)
+            result += "\n" + spot if spot else ""
         ok = not result.startswith(("Hata:", "Reddedildi", "Dosya bulunamadı", "Eski metin", "`old`", "Bilinmeyen", f"{name} için"))
         if name == "run":
             ok = ok and not re.search(r"^exit code (?!0\b)", result, re.M)
@@ -1104,10 +1158,26 @@ class Session(studio.Studio):
                 self.on_event("mode", EDITS)
             else:
                 self._always |= programs or set()
+        self._log(item, what, ask["choice"])
         if ask["choice"] == "no":
             self._update(item, status="no")
             return False
         return True
+
+    def _log(self, item: dict, what: str, choice: str) -> None:
+        """Every yes and no of the user, on this computer: what was asked, where, when."""
+        if self.temporary:
+            return
+        from core.redact import clean
+        try:
+            self.store.parent.mkdir(parents=True, exist_ok=True)
+            path = self.store.parent / "onaylar.jsonl"
+            if path.is_file() and path.stat().st_size > 2_000_000:
+                os.replace(path, path.with_suffix(".eski.jsonl"))
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S"), "project": str(self.folder), "asked": what, "tool": item["tool"], "target": str(clean(item.get("target", "")))[:500], "answer": choice}, ensure_ascii=False) + "\n")
+        except OSError as exc:
+            _swallowed(exc)
 
 
 def _parts(old: list, new: list) -> list[list]:
@@ -1138,6 +1208,15 @@ def suggestion(brains: list, path: str, before: str, after: str) -> str:
             said = said[len(tail):]
         return "\n".join(said.split("\n")[:14])[:1500]
     return ""
+
+
+_ASKS = re.compile(r"\?\s*$|\b(nedir|ne demek|nasıl çalış|açıkla|anlat|hangisi|neden|niye|farkı ne)", re.I)
+_DOES = re.compile(r"\b(yap|yaz|ekle|düzelt|değiştir|oluştur|kur|sil|taşı|çevir|geliştir|tasarla|çalıştır|test|dene|hazırla|devam|incele|tara|bul)\w*", re.I)
+
+
+def _question(text: str) -> bool:
+    """A short question that asks for words only."""
+    return 0 < len(text) < 240 and bool(_ASKS.search(text)) and not _DOES.search(text)
 
 
 def _digest(data: bytes | None) -> str:

@@ -38,6 +38,9 @@ STEPS = {"read_file": ("okuyor", "Okudu", "{} dosya okudu", "file"), "list_files
          "save_attachment": ("eki projeye koyuyor", "Eki projeye koydu", "{} eki projeye koydu", "file"),
          "remember": ("not alıyor", "Hatırlayacak", "{} şeyi hatırlayacak", "check"),
          "find_connected_tools": ("bağlantılara bakıyor", "Bağlantılara baktı", "bağlantılara baktı", "link"),
+         "project_map": ("projeyi inceliyor", "Projeyi inceledi", "projeyi inceledi", "folder"), "find_symbol": ("kodda arıyor", "Kodda buldu", "{} adı kodda aradı", "search"),
+         "inspect_code": ("kodu inceliyor", "Kodu inceledi", "{} inceleme yaptı", "search"), "check_project": ("projeyi denetliyor", "Projeyi denetledi", "{} denetim yaptı", "check"),
+         "project_memory": ("proje hafızasına bakıyor", "Proje hafızasını kullandı", "{} kez proje hafızasını kullandı", "write"), "try_page": ("sayfayı deniyor", "Sayfayı denedi", "{} kez sayfayı denedi", "eye"),
          "web_search": ("internette arıyor", "İnternette aradı", "{} kez internette aradı", "search"),
          "look_at_page": ("sayfaya bakıyor", "Sayfaya baktı", "{} kez sayfaya baktı", "eye"), "show_design": ("tasarımı gösteriyor", "Tasarımı gösterdi", "tasarımı gösterdi", "eye"),
          "start_app": ("uygulamayı başlatıyor", "Uygulamayı başlattı", "uygulamayı başlattı", "terminal"), "stop_app": ("uygulamayı kapatıyor", "Uygulamayı kapattı", "uygulamayı kapattı", "terminal"),
@@ -271,6 +274,36 @@ class Row(QWidget):
         line.addWidget(see)
         line.addStretch(1)
         lay.addLayout(line)
+        self.lay.addWidget(card)
+
+    def _crew(self, item):
+        """The specialists at work: who, on what, with which model, doing what now."""
+        card, lay = sheet()
+        for m in item.get("members") or []:
+            done, at_work = m["state"] == "bitti", m["state"] not in ("bitti", "yapamadı", "durduruldu", "bekliyor")
+            line = QHBoxLayout()
+            line.setSpacing(10)
+            mark = QLabel()
+            mark.setFixedWidth(16)
+            mark.setPixmap(icon("check" if done else "close" if m["failed"] else "right", P.GREEN if done else P.RED if m["failed"] else P.ACCENT if at_work else P.DIM, 15).pixmap(15, 15))
+            line.addWidget(mark)
+            name = label(m["name"], 14, P.TEXT, 500)
+            name.setToolTip(m["task"])
+            line.addWidget(name)
+            line.addWidget(label(shorten(m["state"], font(13), 220), 13, P.RED if m["failed"] else P.DIM), 1)
+            line.addWidget(label(f"{model_name(m['brain'])[0]} · {m['steps']} adım" if m["brain"] else "", 12, P.DIM))
+            lay.addLayout(line)
+            if self.open and m["said"]:
+                lay.addWidget(Words(m["said"]))
+        if any(m["said"] and m["state"] in ("bitti", "yapamadı") for m in item.get("members") or []):
+            more = button("Kapat" if self.open else "Ne buldular?", "quiet", 13, 28)
+
+            def flip():
+                self.open = not self.open
+                clear(self.lay)
+                self._crew(self.item)
+            more.clicked.connect(flip)
+            lay.addWidget(more, 0, Qt.AlignmentFlag.AlignLeft)
         self.lay.addWidget(card)
 
     def _files(self, item):
@@ -1823,7 +1856,7 @@ class CodeChatView(QWidget):
                     self.preview.set_asking(False)
             if data["kind"] == "tool" and data.get("status") == "ok" and data["tool"] in ("write_file", "edit_file", "save_attachment", "make_image"):
                 self.preview.changed()
-            if data["kind"] == "end" or data["kind"] == "tool" and data.get("status") in ("ok", "fail") and data["tool"] in ("write_file", "edit_file", "run", "delete_file", "move_file", "make_image", "export_page", "save_attachment"):
+            if data["kind"] == "end" or data["kind"] == "tool" and data.get("status") in ("ok", "fail") and data["tool"] in ("write_file", "edit_file", "run", "delete_file", "move_file", "make_image", "export_page", "save_attachment", "try_page"):
                 self.explorer_soon()
                 if self.bench is not None:
                     self.bench.look_again()

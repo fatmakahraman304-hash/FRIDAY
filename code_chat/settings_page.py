@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PyQt6.QtCore import Qt, QUrl, pyqtSignal
 from PyQt6.QtGui import QColor, QDesktopServices, QPainter
-from PyQt6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton,
+from PyQt6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton,
                              QVBoxLayout, QWidget)
 
 from code_chat import engine, extras, github, hub
@@ -20,7 +20,7 @@ from code_chat.look import P, Switch, button, clear, field_css, font, icon, labe
 from code_chat.settings import CONTEXTS, STYLES
 
 SECTIONS = (("genel", "Genel"), ("kisisel", "Kişiselleştirme"), ("modeller", "Modeller"), ("limitler", "Kullanım ve limitler"), ("baglam", "Bağlam"),
-            ("izinler", "İzinler"), ("github", "GitHub"), ("eklentiler", "Eklentiler"), ("baglantilar", "Bağlantılar"), ("veri", "Veri ve gizlilik"),
+            ("proje", "Proje hafızası"), ("izinler", "İzinler"), ("github", "GitHub"), ("eklentiler", "Eklentiler"), ("baglantilar", "Bağlantılar"), ("veri", "Veri ve gizlilik"),
             ("kisayollar", "Kısayollar"), ("hakkinda", "Hakkında"))
 
 
@@ -282,9 +282,11 @@ class SettingsPage(QWidget):
     # ── Modeller ──────────────────────────────────────────────────────────
     def _modeller(self):
         from code_chat.view import model_name
+        did = self.usage.did()
         names, resting, off = self.view.names, self.usage.resting(), set(self.settings["off"])
         options = {"": "Otomatik", **{n: model_name(n)[0] for n in names}}
         self.choice("model", "Yeni sohbetlerin modeli", "Otomatikte aşağıdaki sırayla en iyisi denenir; yanıt vermezse sıradaki sürdürür.", options, lambda v: self.view.fresh() and self.view._set_model(v))
+        self.switch("by_task", "İşe göre model", "Otomatikte resim için gören, kısa soru için hızlı, çok uzun sohbet için uzun hafızalı model öne alınır.")
         self.switch("second_look", "İkinci göz", "Büyük değişiklikleri başka bir model de okur. Biraz yavaşlatır, bir istek daha harcar.")
         self.head("Kullanılabilir modeller")
         if not names:
@@ -295,7 +297,8 @@ class SettingsPage(QWidget):
             rests = (f" · {engine.wire.trouble(r['why'])[0]}; {_left(r['until'])} sonra yeniden sıraya girer" if r else "")
             s = Switch(n not in off, what)
             s.toggled.connect(lambda on, n=n: self.settings.set(off=sorted(set(self.settings["off"]) - {n} if on else set(self.settings["off"]) | {n})))
-            plain, holder = who + (" · resim görür" if engine.wire.sees(n) else ""), []
+            d = did.get(n) or {}
+            plain, holder = who + (" · resim görür" if engine.wire.sees(n) else "") + (f" · {d['ok']} yanıt" + (f", {d['bad']} kez yanıt vermedi" if d["bad"] else "") + (f", ortalama {d['secs']:.0f} sn" if d["secs"] else "") if d else ""), []
             t = self.press("Dene", lambda n=n, h=holder: self._try(n, *h), "quiet")
             holder += [self.row(what, plain + rests, [t, s]), t, plain]
         self.head("Anahtarlar")
@@ -331,6 +334,44 @@ class SettingsPage(QWidget):
                 self.usage.wake(name)
                 note.setText(f"{about} · çalışıyor, {time.monotonic() - began:.1f} sn")
         self.beside(work, then)
+
+    # ── Proje hafızası ────────────────────────────────────────────────────
+    def _proje(self):
+        from code_chat.memory import KINDS, Memory
+        self.switch("project_memory", "Proje hafızasını kullan", "Ajan kararları, bilinen hataları ve yaptığı işleri proje proje not eder; yeni sohbette yalnız işe uyanları okur.")
+        self.switch("map", "Proje haritasını kullan", "Her işin başında projenin kısa haritası ve ilgili dosyaların adları modele verilir.")
+        s = self.view.session
+        if s is None:
+            self.say("Bir proje açınca kayıtları burada görünür.")
+            return
+        m = Memory(s.folder, self.view.store.parent)
+        notes = m.all()
+        self.head(s.folder.name)
+        again = lambda: self.show_section("proje")                                                             # noqa: E731
+
+        def write(kind="bilgi"):
+            text, ok = QInputDialog.getText(self, "Yeni kayıt", "Bu proje hakkında ne hatırlansın?")
+            if ok and text.strip():
+                self.view.tell(m.add(text, kind))
+                again()
+
+        def fix(n):
+            text, ok = QInputDialog.getText(self, "Düzelt", KINDS[n["kind"]], text=n["text"])
+            if ok and text.strip():
+                m.fix(n["id"], text)
+                again()
+
+        def wipe():
+            if QMessageBox.question(self, "Proje hafızası", f"{s.folder.name} projesinin bütün kayıtları silinsin mi?") == QMessageBox.StandardButton.Yes:
+                m.clear()
+                again()
+        self.row("Kayıt ekle", "", self.press("Ekle…", write))
+        if not notes:
+            self.say("Henüz kayıt yok.")
+        for n in reversed(notes):
+            self.row(n["text"], f"{KINDS[n['kind']]} · {time.strftime('%d.%m.%Y', time.localtime(n['at']))}", [self.press("Düzelt…", lambda n=n: fix(n), "quiet"), self.press("Sil", lambda n=n: (m.forget(n["id"]), again()), "quiet")])
+        if notes:
+            self.row("Hepsini sil", "Proje dosyalarına dokunulmaz.", self.press("Sil…", wipe))
 
     # ── Kullanım ve limitler ──────────────────────────────────────────────
     def _limitler(self):
@@ -637,6 +678,8 @@ def written(data: dict) -> str:
             out += ["## Sen", "", i.get("text", ""), *(f"(ek: {f['name']})" for f in i.get("files") or []), ""]
         elif i["kind"] in ("assistant", "error", "notice"):
             out += ["## Kod Ajanı" if i["kind"] == "assistant" else "## Not", "", i.get("text", ""), ""]
+        elif i["kind"] == "crew":
+            out += [f"### {m['name']}\n\n{m['said']}\n" for m in i.get("members") or []]
         elif i["kind"] in ("design", "choice", "files"):
             said = i.get("text") or i.get("note") or ""
             what = {"design": f"Tasarım gösterildi: {i.get('path') or 'çalışan uygulama'}", "choice": "Soru", "files": "Verilen dosyalar: " + ", ".join(f["path"] for f in i.get("given") or [])}[i["kind"]]

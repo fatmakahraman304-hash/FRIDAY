@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-345 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+350 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -318,6 +318,11 @@
 - Kod Ajanı: dosya ağacı, sekmeli kod editörü, projede arama
 - Kod Ajanı: gerçek terminal (PowerShell, cmd, bash)
 - Kod Ajanı: değişiklikleri dosya dosya, parça parça kabul ya da reddetme
+- Kod Ajanı: proje haritası, işlev bulma, kullanılmayan ve riskli kod
+- Kod Ajanı: projenin kendi testleriyle denetim, hatanın yerini gösterme
+- Kod Ajanı: proje proje kalıcı hafıza
+- Kod Ajanı: aynı anda çalışan uzman ajanlar
+- Kod Ajanı: sayfayı tıklayarak ve form doldurarak deneme
 - Kod Ajanı onayı: komut, gönderme ve bağlantıdan önce sorar
 - GitHub: hazırla, geliştir, test, yayınla, birleştir — `github_develop/develop, github_develop/test, github_develop/merge`
 - Web sitesi / oyun tasarlama (Arena) — `web_studio/create, web_studio/edit`

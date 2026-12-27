@@ -258,6 +258,75 @@ def look(url: str, room: Path, seconds: float = 30) -> tuple[list[tuple[str, Pat
     return pictures, problems
 
 
+_PARTS = """() => [...document.querySelectorAll('button,a[href],input,select,textarea,[role=button],[onclick]')].filter(e => e.offsetParent !== null).slice(0, 80).map(e => {
+  const l = e.labels && e.labels[0] ? e.labels[0].innerText : '';
+  return `${e.tagName.toLowerCase()}${e.type ? '[' + e.type + ']' : ''}${e.id ? '#' + e.id : ''} “${(e.innerText || l || e.placeholder || e.getAttribute('aria-label') || e.name || '').trim().slice(0, 60)}”`; })"""
+
+
+def use(url: str, steps: list[dict], room: Path, seconds: float = 90) -> tuple[list[str], list[str], Path]:
+    """Do these things on the page like a person. (what happened at each step, faults, a picture of the end). It stops at the first step that fails."""
+    from playwright.sync_api import Error, sync_playwright
+    room.mkdir(parents=True, exist_ok=True)
+    said, faults, home, shot = [], [], f"{urlsplit(url).hostname}:{urlsplit(url).port}", room / "sonuç.png"
+    end = time.monotonic() + seconds
+
+    def tell(text):
+        if text not in faults and len(faults) < 12:
+            faults.append(text)
+    with sync_playwright() as pw:
+        b = _browser(pw)
+        try:
+            page = b.new_page(viewport={"width": 1280, "height": 800})
+            page.set_default_timeout(5000)
+            page.on("pageerror", lambda e: tell(f"JavaScript hatası: {str(e)[:240]}"))
+            page.on("console", lambda m: tell(f"konsol hatası: {m.text[:240]}") if m.type == "error" and "Failed to load resource" not in m.text else None)
+            page.on("response", lambda r: tell(f"ağ hatası ({r.status}): {r.request.method} {r.url[:160]}") if r.status >= 400 and not r.url.endswith("/favicon.ico") else None)
+            page.on("requestfailed", lambda r: tell(f"ulaşılamadı: {r.method} {r.url[:160]}") if _outside(r.url, home) else None)
+            page.on("dialog", lambda d: (said.append(f"sayfa sordu: “{d.message[:200]}”, tamam dendi"), d.accept()))
+            page.route("**/*", lambda route: route.continue_() if _outside(route.request.url, home) else route.abort())
+            page.goto(url, wait_until="load", timeout=30_000)
+            page.wait_for_timeout(300)
+
+            def find(on):
+                if re.match(r"[#.\[]|\w+[#.\[>]", on):
+                    return page.locator(on).first
+                for got in (page.get_by_role("button", name=on), page.get_by_role("link", name=on), page.get_by_label(on), page.get_by_placeholder(on), page.get_by_role("textbox", name=on), page.get_by_text(on)):
+                    if got.count():
+                        return got.first
+                return page.locator(on).first
+            if not steps:
+                said += ["Sayfadaki düğme, bağlantı ve alanlar:"] + (page.evaluate(_PARTS) or ["hiç yok"])
+            for n, step in enumerate(steps[:40], 1):
+                do, on, value = str(step.get("do") or ""), str(step.get("on") or ""), str(step.get("value") or "")
+                try:
+                    if time.monotonic() > end:
+                        raise Error("süre doldu")
+                    if do == "click":
+                        find(on or value).click()
+                    elif do == "fill":
+                        at = find(on)
+                        kind = at.evaluate("e => e.tagName + ':' + (e.type || '')")
+                        at.select_option(value) if kind.startswith("SELECT") else at.set_checked(value.lower() not in ("", "false", "hayır", "0")) if kind in ("INPUT:checkbox", "INPUT:radio") else at.fill(value)
+                    elif do == "press":
+                        find(on).press(value) if on else page.keyboard.press(value)
+                    elif do in ("see", "gone"):
+                        page.get_by_text(value or on).first.wait_for(state="visible" if do == "see" else "hidden")
+                    elif do == "wait":
+                        page.wait_for_timeout(min(5000, int(re.sub(r"\D", "", value) or 500)))
+                    else:
+                        raise Error("bilinmeyen adım")
+                    page.wait_for_timeout(120)
+                    said.append(f"{n}. {do} {on or value}: oldu")
+                except Error as exc:
+                    said.append(f"{n}. {do} {on or value}: OLMADI ({str(exc).splitlines()[0][:200]})")
+                    faults.append(f"{n}. adım olmadı")
+                    break
+            page.screenshot(path=str(shot))
+        finally:
+            b.close()
+    return said, faults, shot
+
+
 def print_page(url: str, kind: str) -> bytes:
     """The page as a PDF or a picture of its whole length."""
     from playwright.sync_api import sync_playwright
@@ -355,7 +424,7 @@ def take_away(source: Path, to: Path | None = None) -> Path:
 
 
 # ── the tools ────────────────────────────────────────────────────────────────
-def _tool(name, about, needed=(), **fields):
+def _tool(name, about, needed=(), /, **fields):
     return {"name": name, "description": about, "parameters": {"type": "object", "properties": {k: v if isinstance(v, dict) else {"type": "string", "description": v}
                                                                                                for k, v in fields.items()}, "required": list(needed)}}
 
@@ -365,6 +434,10 @@ TOOLS = [
     _tool("web_search", "İnternette ara: güncel bilgi, kütüphane sürümü, hata çözümü. Bir sayfanın tamamı için sonra fetch_url kullan.", ["query"], query="Aranacak sözler"),
     _tool("look_at_page", "Yaptığın sayfayı gizli bir tarayıcıda aç: masaüstü ve telefon görüntüsünü gör, JavaScript hatalarını, yana taşmayı, açılmayan dosyaları öğren. "
           "Kullanıcıya göstermeden önce kendi işini bununla denetle.", path="Projedeki .html ya da .svg yolu; çalışan uygulama için boş bırak"),
+    _tool("try_page", "Sayfayı gizli tarayıcıda kullanarak dene: tıkla, form doldur, tuşa bas, sonuç yazısını kontrol et. Düğme ve formların gerçekten çalıştığını bununla kanıtla. steps boşsa sayfadaki düğme, bağlantı ve alanları listeler.", ["steps"],
+          path="Projedeki .html; çalışan uygulama için boş bırak",
+          steps={"type": "array", "items": {"type": "object", "properties": {"do": {"type": "string", "enum": ["click", "fill", "press", "see", "gone", "wait"]}, "on": {"type": "string", "description": "Üstündeki yazı, etiketi ya da CSS seçicisi"},
+                                                                            "value": {"type": "string", "description": "fill için metin, press için tuş, see/gone için beklenen yazı"}}, "required": ["do"]}}),
     _tool("show_design", "Bir tasarımı (.html, .svg, .png, .jpg, .pdf) kullanıcıya sohbetin yanında göster ve beğenip beğenmediğini sor. Turun burada biter; cevabı yeni mesajla gelir. "
           "Büyük işlerde önce tasarımı göster, beğenilince kalanını yap.", ["note"], path="Dosya yolu; çalışan uygulama için boş bırak", note="Tek cümle: ne gösterdiğin"),
     _tool("start_app", "Geliştirme sunucusunu başlat ve açık tut (npm run dev, python app.py gibi). Adresi çıkınca look_at_page ve show_design path verilmeden onu gösterir.", ["command"],
@@ -419,17 +492,18 @@ class Studio:
         """(result for the model, False when the user said no)"""
         text = lambda k: str(args.get(k) or "").strip()                                   # noqa: E731
         listed = lambda k: [str(x) for x in args[k]] if isinstance(args.get(k), list) else [text(k)] if text(k) else []    # noqa: E731
+        self._steps = args.get("steps") if isinstance(args.get("steps"), list) else []
         target = {"deliver": ", ".join(listed("paths")), "ask_user": text("question"), "move_file": f"{text('path')} → {text('to')}",
                   "make_image": text("path"), "export_page": text("out")}.get(name) or text("query") or text("command") or text("path") or "çalışan uygulama"
         item = self._item("tool", tool=name, target=target, status="run", output="", diff="", add=0)
-        self._state({"web_search": "İnternette arıyor", "look_at_page": "Sayfaya bakıyor", "show_design": "Tasarımı hazırlıyor", "start_app": "Uygulamayı başlatıyor",
+        self._state({"web_search": "İnternette arıyor", "look_at_page": "Sayfaya bakıyor", "show_design": "Tasarımı hazırlıyor", "try_page": "Sayfayı deniyor", "start_app": "Uygulamayı başlatıyor",
                      "make_image": "Resim çiziyor", "export_page": "Dosyayı hazırlıyor"}.get(name, "Çalışıyor"))
         try:
             said, ok = getattr(self, "_do_" + name)(ws, item, text, listed)
         except (ValueError, OSError, NoBrowser) as exc:
             said, ok = f"Hata: {exc}", True
         if item["status"] in ("run", "ask"):
-            self._update(item, status="fail" if said.startswith("Hata") else "ok", output=said[:6000] if name in ("web_search", "look_at_page", "start_app") or said.startswith("Hata") else "")
+            self._update(item, status="fail" if said.startswith("Hata") else "ok", output=said[:6000] if name in ("web_search", "look_at_page", "start_app", "try_page") or said.startswith("Hata") else "")
         return said, ok
 
     # ── each tool ─────────────────────────────────────────────────────────
@@ -494,6 +568,19 @@ class Studio:
         if shots:
             self._hand_pictures(shots, "Sayfanın şu anki hâli. Bir tasarımcı gözüyle bak: hiyerarşi, boşluk, hizalama, okunurluk, telefon görünümü. Kusur varsa düzelt.")
         return ("Bulunan sorunlar:\n- " + "\n- ".join(problems) if problems else "Ölçülen bir sorun yok; görüntüler aşağıda."), True
+
+    def _do_try_page(self, ws, _item, text, _listed):
+        url, room = self._address(ws, text("path")), self._room() / ("." + uuid.uuid4().hex)
+        steps = [s for s in self._steps if isinstance(s, dict)]
+        try:
+            said, faults, shot = self._beside(lambda: use(url, steps, room))
+            got = self.attach(shot, "deneme sonrası görüntü")
+            got.update(shot=True)
+        finally:
+            shutil.rmtree(room, ignore_errors=True)
+        if self._eyes:
+            self._hand_pictures([got], "Adımlardan sonra sayfa böyle görünüyor.")
+        return ("Hata: deneme geçmedi.\n" if faults else "") + "\n".join(said) + ("\nSorunlar:\n- " + "\n- ".join(faults) if faults else "\nHata görülmedi." if steps else ""), True
 
     def _do_show_design(self, ws, item, text, _listed):
         path = text("path")

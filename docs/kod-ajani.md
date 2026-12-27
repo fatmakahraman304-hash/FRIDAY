@@ -14,6 +14,9 @@ Sesle istenen kod işi de aynı ekrandaki sohbete yazılır.
 | `code_chat/web/` | Editör ve terminal sayfaları. `tools/kod_editoru` içinde `npm install && npm run build` ile üretilir; FRIDAY'in çalışması için gerekmez |
 | `code_chat/pty.py` | Gerçek terminal: Windows'ta ConPTY, öbürlerinde pty |
 | `code_chat/index.py` | Proje dizini: dosyalar, işlevler, bağlantılar, adresler, tablolar |
+| `code_chat/insight.py` | Proje haritası, sembol bulma, inceleme, projenin kendi denetimleri, hatanın yeri |
+| `code_chat/memory.py` | Proje proje kalıcı hafıza |
+| `code_chat/crew.py` | Aynı anda çalışan uzman ajanlar |
 | `code_chat/hub.py` | Açık sohbetler; ekran ile ses aynı sohbeti kullanır |
 | `code_chat/view.py`, `look.py` | Ekran; renkler, yazı, simgeler |
 | `code_chat/settings.py`, `settings_page.py` | Ayarlar, hafıza notları, kullanım sayacı; Ayarlar sayfası |
@@ -36,6 +39,16 @@ Sesle istenen kod işi de aynı ekrandaki sohbete yazılır.
 - Kodu seçip sağ tıkla: düzelt, açıkla, iyileştir, test yaz… **Ctrl+K** ile kendi sözlerinle söyle. **Alt+\\** imleçte öneri ister; Tab alır, Esc bırakır.
 - Değişiklikler panelinde her dosya ve dosyanın her parçası ayrı ayrı kabul ya da reddedilir.
 - Terminal senindir: orada yazdığın hiçbir şey sorulmaz. FRIDAY'in anahtarları terminalin ortamında yoktur.
+
+## Nasıl çalışır
+
+1. Proje dizini tazelenir; modele kısa harita, isteğe uyan dosyalar ve proje hafızasından ilgili kayıtlar verilir. Bütün proje gönderilmez.
+2. Ajan okur, değiştirir, projenin **kendi** testlerini ve denetimlerini çalıştırır (`check_project`). Olmayan denetim "yok" diye yazılır.
+3. Hata çıkarsa çıktıdan dosya ve satır bulunur, o satırlar modele gösterilir. Büyük değişikliği ikinci bir model okur.
+4. Büyük işte sekiz uzmandan en çok dördü aynı anda çalışır: mimar, önyüz, arkayüz, hata, test, güvenlik, inceleme, belge. Yazanlar projenin kopyasında yazar; aynı dosyayı iki kişi değiştirirse yazılmaz, ana ajan karar verir. Hiçbiri komut çalıştıramaz.
+5. Yapılan iş ve kalıcı kararlar proje hafızasına yazılır: Ayarlar → Proje hafızası (düzelt, sil). Şifre ve anahtar yazılmaz.
+
+Verdiğin her evet ve hayır `onaylar.jsonl` dosyasına yazılır. Bir komut bilgisayarın belleğinin yarısını (en çok 6 GB) geçerse durdurulur.
 
 ## Ne sorulur
 

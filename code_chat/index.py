@@ -106,7 +106,7 @@ def stems(text: str) -> list[str]:
     """What to look for from a sentence: its words of some length, cut a little so Turkish endings do not matter."""
     from core.turkish import fold
     words = [w for w in re.findall(r"[^\W_]+", fold(re.sub(r"([a-z])([A-Z])", r"\1 \2", text))) if len(w) > 2]
-    return list(dict.fromkeys(w if len(w) < 5 else w[:max(4, len(w) - 2)] for w in words))
+    return list(dict.fromkeys(w if len(w) < 5 else w[:max(4, int(len(w) * 0.6))] for w in words))
 
 
 class Index:
