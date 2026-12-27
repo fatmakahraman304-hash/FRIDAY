@@ -149,6 +149,15 @@ def _debate_speaking() -> bool:
         return bool(check())
     except Exception:
         return False
+
+
+def _debate_room():
+    """core/debate.py while its room is on screen, otherwise None. Never imports it, for the same reasons."""
+    room = sys.modules.get("core.debate")
+    try:
+        return room if room is not None and room.is_open() else None
+    except Exception:
+        return None
 from core.plugin_loader        import discover_plugins
 from core                      import undo as undo_stack
 from core                      import confirm as confirm_gate
@@ -1025,7 +1034,7 @@ class FridayLive:
                 continue
             with self._speaking_lock:
                 speaking = self._is_speaking
-            if speaking:
+            if speaking or _debate_room():              # listening to a debate is not being away
                 continue
             if (time.monotonic() - self._last_user_speech) > self._wake_sleep_timeout:
                 self.sleep(reason="no speech for 2 minutes")
@@ -1285,7 +1294,7 @@ class FridayLive:
         while True:
             await asyncio.sleep(0.4)
             heartbeat.beat("say_queue")
-            if not self._say_queue or not self.session or skydive.on():
+            if not self._say_queue or not self.session or skydive.on() or _debate_room():
                 continue
             now = time.monotonic()
             queued_at, text = self._say_queue[0]
@@ -1517,6 +1526,8 @@ class FridayLive:
         if skydive.on() and not raw.startswith(("[", "/")):
             skydive.tell(raw)
             return
+        if _debate_room() and not raw.startswith("["):              # written in the room with her name before it: she may answer
+            self._room_turn, self._last_user_text = True, raw
         from plugins.github_develop import local_command_mode
 
         if is_sleep_command(text):
@@ -1642,6 +1653,27 @@ class FridayLive:
         threading.Thread(target=go, daemon=True, name="skydive-toggle").start()
 
     _sky_turn = _sky_back = False
+    _room_turn = False                           # what is being said began while the debate room was open
+    _room_told = ""                              # and this much of it the room has been told
+
+    def _for_the_room(self) -> bool:
+        """The debate room is open and what is said is not for FRIDAY: she neither answers nor acts (core/debate.py)."""
+        room = _debate_room()
+        return room is not None and not (self._room_turn and room.for_friday(self._last_user_text))
+
+    async def _tell_room(self, text: str) -> str:
+        """The sentence goes to JARVIS and ULTRON. Returns it, or "" when it was not for them."""
+        room = _debate_room()
+        if room is None or not text or room.for_friday(text):
+            return ""
+        if is_close_command(text) or is_sleep_command(text):
+            self.ui.debate("close")
+            return ""
+        self._room_told = text
+        self.ui.write_log(f"You: {text}")
+        if not await asyncio.to_thread(self._hear_hold, text):
+            self.ui.debate("hear", {"text": text})
+        return text
 
     def _sky_opened(self) -> None:
         """Skydive listens and does; from here to its end she says nothing, the sentence she is in included."""
@@ -2025,6 +2057,9 @@ class FridayLive:
         if (skydive.on() or getattr(self, "_sky_turn", False)) and not (fc.name == "skydive" and str((fc.args or {}).get("action") or "") in ("stop", "status")):
             return types.FunctionResponse(id=getattr(fc, "id", None), name=fc.name, response={
                 "result": "NOT EXECUTED: Skydive is open and is doing what the user says by itself. Say only '.'."})
+        if _debate_room() and fc.name != "debate_room" and self._for_the_room():
+            return types.FunctionResponse(id=getattr(fc, "id", None), name=fc.name, response={
+                "result": "NOT EXECUTED: the debate room is open and hears the user by itself; this was said to JARVIS and ULTRON. Say only '.'."})
         if fc.name == "quiet_mode" and time.monotonic() - self._last_user_at < 15 and is_sleep_command(self._last_user_text):
             self._sleep_until_snap()                            # "uyu" was taken for a meeting, and no snap woke her from that
             return types.FunctionResponse(id=getattr(fc, "id", None), name=fc.name, response={"result": "Asleep already, as the user said. Say only '.'."})
@@ -2231,7 +2266,7 @@ class FridayLive:
         """Quiet mode (core/quiet.py): the user asked FRIDAY to volunteer nothing for now."""
         try:
             from core import quiet
-            return skydive.on() or quiet.is_on()
+            return skydive.on() or bool(_debate_room()) or quiet.is_on()
         except Exception:
             return False
 
@@ -2252,6 +2287,10 @@ class FridayLive:
             hushed = True
             if kind == "reminder":
                 skydive.note("Bir hatırlatman var; Skydive'ı kapatınca söyleyeceğim.")
+        elif _debate_room():                              # nor into a debate
+            hushed = True
+            if kind == "reminder":
+                self.ui.debate("note", {"text": "FRIDAY: Bir hatırlatman var; odayı kapatınca söyleyeceğim."})
         if not hushed and not self._user_away():
             return False
         if kind in self._AWAY_DROP:
@@ -2766,7 +2805,7 @@ class FridayLive:
     async def _flush_outbox(self) -> None:
         """Send what waited while the connection was down, in the order it came."""
         await asyncio.sleep(1.5)                    # let the session settle (greeting, wake state)
-        while skydive.on():
+        while skydive.on() or _debate_room():
             await asyncio.sleep(0.5)
         pending, self._outbox = list(self._outbox), []
         for text in pending:
@@ -3235,11 +3274,26 @@ class FridayLive:
 
             if (self.ui.muted or self._yield_voice
                     or (self._ptt_enabled and not self._ptt_held)
-                    or _call_in_the_room()          # the owner listens to a WhatsApp call, or talks on it
-                    or _debate_speaking()):         # the debate room talking out loud
+                    or _call_in_the_room()):        # the owner listens to a WhatsApp call, or talks on it
                 speech_blocks.clear()
                 return
             if interruption_pending:
+                return
+            if _debate_speaking():                  # the debate room talks out loud: only somebody talking over it gets through
+                self._tail_until = time.monotonic() + self._out_latency + _TAIL_MARGIN
+                speech_blocks.append(indata.tobytes())
+                heard = self._echo.cutting_in(
+                    self._echo.is_user_speech(indata, SEND_SAMPLE_RATE, _pcm_level(indata)))
+                room = _debate_room()
+                if heard and room is not None:
+                    room.duck()
+                if heard == "yes":
+                    blocks = tuple(speech_blocks)
+                    speech_blocks.clear()
+                    interruption_pending = True
+                    if room is not None:
+                        room.cut_in()
+                    loop.call_soon_threadsafe(cut_in, blocks)
                 return
             if friday_speaking:
                 speech_blocks.append(indata.tobytes())
@@ -3284,6 +3338,9 @@ class FridayLive:
             )
             try:
                 self.ui.set_audio_level(_pcm_level(indata))
+                room = _debate_room()
+                if room is not None:
+                    room.mic(_pcm_level(indata))
             except Exception as _swallowed_exc:
                 _swallowed(_swallowed_exc)
 
@@ -3493,10 +3550,13 @@ class FridayLive:
                     if response.data or response.tool_call or (response.server_content and response.server_content.turn_complete):
                         self._last_sound.answered()
 
+                    if (response.data or response.tool_call) and in_buf and self._room_turn and self._awake and not self._room_told and not dictation.on():
+                        await self._tell_room(my_words.fix(" ".join(in_buf).strip()))     # the sentence is over: they need not wait for the turn's end
+
                     if response.data:
                         if skydive.on() and self._sky_turn and in_buf:
                             skydive.over()                    # she has begun to answer: the sentence is over
-                        if self._interrupted or not self._awake or dictation.on() or skydive.on() or self._sky_turn:
+                        if self._interrupted or not self._awake or dictation.on() or skydive.on() or self._sky_turn or self._for_the_room():
                             pass  # discard while asleep, interrupted, or only writing down (or doing) what is said
                         else:
                             if self._turn_done_event and self._turn_done_event.is_set():
@@ -3520,7 +3580,7 @@ class FridayLive:
                             # out_buf had been flushed and emptied, the repeat
                             # sailed straight back in, which logged the answer
                             # twice AND made the avatar mouth it twice.
-                            if txt and not dictation.on() and not skydive.on() and not self._sky_turn and not _is_repeat_chunk(txt, out_buf):
+                            if txt and not dictation.on() and not skydive.on() and not self._sky_turn and not self._for_the_room() and not _is_repeat_chunk(txt, out_buf):
                                 out_buf.append(txt)
                                 self.ui.set_caption(" ".join(out_buf))
                                 # Hand the words to the mouth as they arrive, so
@@ -3540,6 +3600,7 @@ class FridayLive:
                                     self._in_started = time.monotonic()
                                     self._user_before = self._last_user_text
                                     self._sky_turn = skydive.on()
+                                    self._room_turn = bool(_debate_room()) and not self._sky_turn
                                 in_buf = merge_input_chunk(in_buf, txt)
                                 self._last_user_speech = time.monotonic()
                                 # Niyet koruması, tekrarsız konuşma metnini kullanır.
@@ -3553,6 +3614,11 @@ class FridayLive:
                                 provenance.user_said(self._last_user_text)
                                 if self._sky_turn and self._awake and not dictation.on():
                                     skydive.heard(self._last_user_text)      # done while it is being said
+                                elif self._room_turn and self._awake and not self._room_told and not dictation.on() and (room := _debate_room()):
+                                    if room.for_friday(self._last_user_text):
+                                        room.hush()                  # it is FRIDAY who answers, as always
+                                    else:
+                                        room.hearing(self._last_user_text)      # they stop and listen
 
                         if sc.turn_complete:
                             if core_pace.mine().changed:
@@ -3590,6 +3656,22 @@ class FridayLive:
                                 elif not await asyncio.to_thread(self._hear_hold, user_text):
                                     skydive.turn_over(user_text)
                                 self._sky_talk_again()
+                                if self._goaway_pending:
+                                    self.request_reconnect(keep_context=True, reason="go_away")
+                                continue
+                            told, self._room_told = self._room_told, ""
+                            if self._room_turn and self._awake and user_text and not told:
+                                told = await self._tell_room(user_text)
+                                self._room_told = ""
+                            elif told and len(rest := user_text.removeprefix(told).strip(" .,!?")) > 2 and rest != user_text:
+                                self.ui.debate("hear", {"text": rest})      # words that were written down late
+                            if told:
+                                in_buf, out_buf = [], []
+                                self._interrupted = False
+                                self._unanswered = ("", 0.0)
+                                self._visemes.reset()
+                                if self._turn_done_event:
+                                    self._turn_done_event.set()
                                 if self._goaway_pending:
                                     self.request_reconnect(keep_context=True, reason="go_away")
                                 continue
@@ -3648,6 +3730,8 @@ class FridayLive:
                             if full_out and self._awake:
                                 self._last_out_logged = full_out
                                 self.ui.write_log(f"{self._asst_name}: {full_out}")
+                                if _debate_room():
+                                    self.ui.debate("note", {"text": f"FRIDAY: {full_out}"})
                                 from core import activity as _activity
                                 _activity.record("voice", f"{self._asst_name} yanıtladı: {full_out[:80]}", "info")
                                 self._session_log.append(f"{self._asst_name}: {full_out}")

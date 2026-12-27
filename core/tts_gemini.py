@@ -1,4 +1,4 @@
-"""JARVIS's voice in the debate room: Gemini 3.8 TTS over the documented Interactions REST API.
+"""JARVIS's and ULTRON's voices in the debate room: Gemini 3.8 TTS over the documented Interactions REST API.
 
 Uses a dedicated key and sends only the text to speak. No automatic cloud
 fallback, no SDK upgrade, no changes to the Gemini Live session.
@@ -13,7 +13,7 @@ import wave
 
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 MODELS = ("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts")
-VOICES = ("Aoede", "Charon")          # FRIDAY's voice and JARVIS's voice — no others
+VOICES = ("Aoede", "Charon", "Algenib")          # FRIDAY's, JARVIS's and ULTRON's — no others
 MAX_TEXT = 4000
 MAX_PCM = 24_000 * 2 * 300
 MAX_RESPONSE = 24 * 1024 * 1024

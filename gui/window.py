@@ -2045,7 +2045,7 @@ class MainWindow(QMainWindow):
             out.append(("YouTube stüdyosu", lambda: self._youtube_command("close")))
         debate = getattr(self, "_debate", None)
         if debate is not None and not debate.isHidden():
-            out.append(("Tartışma odası", lambda: self._debate_command("close", {})))
+            out.append(("Masadaki çizim", debate.step_back) if debate.looking_closely() else ("Tartışma odası", debate.step_back))
         if getattr(self, "_video_on", False) or getattr(self, "_video_kind", ""):
             out.append(("Video / resim", self._on_video_close))
         quiz = getattr(self, "_quiz_panel", None)
@@ -3142,11 +3142,17 @@ class MainWindow(QMainWindow):
             view = self._debate = DebateRoomView(self.centralWidget())
             view.hide()
             view.closed.connect(view.hide)
+            view.to_friday.connect(self._debate_asks_friday)
             self.centralWidget().installEventFilter(self)
         return view
 
+    def _debate_asks_friday(self, text: str) -> None:
+        """Written in the room, but to FRIDAY."""
+        if self.on_text_command:
+            threading.Thread(target=self.on_text_command, args=(text,), daemon=True).start()
+
     def _debate_command(self, command: str, data):
-        """Slot — Qt main thread. open | say | continue | summary | stop | close | voice_on | voice_off."""
+        """Slot — Qt main thread. open | say | hear | note | continue | summary | stop | close | voice_on | voice_off."""
         data = data if isinstance(data, dict) else {}
         if command == "open":
             view = self._debate_view()
@@ -3163,8 +3169,10 @@ class MainWindow(QMainWindow):
         view = getattr(self, "_debate", None)
         if view is None or view.isHidden():
             return
-        if command == "say":
-            view.say(str(data.get("text") or ""))
+        if command in ("say", "hear", "note"):
+            getattr(view, command)(str(data.get("text") or ""))
+        elif command == "show":
+            view.put(str(data.get("file") or ""))
         else:
             view.command(command)
 

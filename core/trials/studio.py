@@ -474,24 +474,83 @@ def _debate(_tmp):
 
     def brain(name):
         return d.Brain(name, lambda _s, p: asked.append(p) or f"{name} görüşü {len(asked)}")
-    room = d.DebateRoom(brains={d.JARVIS: brain("jarvis"), d.FRIDAY: brain("friday")}, consensus_fn=lambda *_a: 60)
+
+    def wait(ok):
+        end = time.monotonic() + 8
+        while not ok() and time.monotonic() < end:
+            time.sleep(0.02)
+        return ok()
+    room = d.DebateRoom(brains={d.JARVIS: brain("jarvis"), d.ULTRON: brain("ultron")}, consensus_fn=lambda *_a: 60)
+    room.pace = 0.0
     room.open("Ahşap mı çelik mi?")
     room.say("Ahşap mı çelik mi?")
-    end = time.monotonic() + 8
-    while room.stats()["turns"] < 2 and time.monotonic() < end:
-        time.sleep(0.03)
-    who = {ln["who"] for ln in room.lines}
-    room.summarize()
-    time.sleep(0.3)
-    room.close()
-    need({d.JARVIS, d.FRIDAY} <= who, f"iki taraf da konuşmadı: {who}")
+    need(wait(lambda: room.stats()["turns"] == d.TURNS), f"{d.TURNS} replik yerine {room.stats()['turns']}")
+    who = [ln["who"] for ln in room.lines]
+    need(who == ["siz", *[d.JARVIS, d.ULTRON] * (d.TURNS // 2)], f"sırayla konuşmadılar: {who}")
     need(any("çelik" in p for p in asked), "konu modellere gitmedi")
+    room.pace = 0.2
+    room.say("Ultron, sen ne dersin?")
+    need(wait(lambda: room._left[1] and room.busy), "söze girmedi")
+    time.sleep(0.2)
+    room.say("Bir de cam var")
+    need(wait(lambda: any(ln["text"] == "Bir de cam var" for ln in room.lines)), "sözü kesilince dinlemedi")
+    room.pace = 0.0
+    room.summarize()
+    need(wait(lambda: any(ln["who"] == d.SUMMARY for ln in room.lines)), "özet çıkmadı")
+    room.close()
+    need(d.order("odayı kapatmak doğru mu")[0] == "" and d.order("tamam odayı kapat lütfen")[0] == "close" and d.for_friday("Friday, kim haklı?")
+         and not d.for_friday("Friday odayı kapat"), "sözün kime söylendiğini anlamadı")
     got = []
     w = Mock(debate=lambda a, p: got.append(a), debate_open=True)
     use("debate_room", {"action": "open", "topic": "Tuğla"}, w)
+    use("debate_room", {"action": "read"}, w)
     use("debate_room", {"action": "summary"}, w)
     need(got[:2] == ["open", "say"] and len(got) == 3, f"oda komutları: {got}")
-    return True, "JARVIS ve FRIDAY sırayla konuştu, özet istendi"
+    return True, "JARVIS ve ULTRON sırayla konuştu, söz kesilince sustu ve dinledi, özet çıktı"
+
+
+@trial("debate_table", "sahte model ve arama")
+def _debate_table(tmp):
+    from PIL import Image
+
+    from actions import web_search
+    from core import debate as d, debate_table as t, gemini
+    plan = tmp / "plan.png"
+    Image.new("RGB", (400, 300), "white").save(plan)
+    saw, asked = [], []
+
+    def sees(_s, p, picture=None):
+        saw.append(picture)
+        asked.append(p)
+        yield "Giriş doğrudan salona açılıyor, bu bir hata."
+    answers = iter(({"iddia": "Beton daha ucuz", "sorgu": "beton ahşap maliyet"}, {"sonuc": "Kaynağa göre belirsiz.", "kaynaklar": [1, 9]}))
+    room = d.DebateRoom(brains={d.JARVIS: d.Brain("j", lambda _s, p: asked.append(p) or "Katılıyorum efendim."),
+                                d.ULTRON: d.Brain("u", None, stream=sees, sees=True)}, consensus_fn=lambda *_a: 50)
+    room.pace, room.keeps = 0.0, True
+
+    def wait(ok):
+        end = time.monotonic() + 8
+        while not ok() and time.monotonic() < end:
+            time.sleep(0.02)
+        return ok()
+    with patch.object(t, "_file", lambda: tmp / "tartismalar.json"), patch.object(gemini, "text", lambda *_a, **_k: "Girişten salona açılan bir plan."), \
+            patch.object(gemini, "as_json", lambda *_a, **_k: next(answers)), patch.object(web_search, "_search", lambda q: f"{q}\n Source: https://ornek.test/a"):
+        room.put(str(plan))
+        need(wait(lambda: room.stats()["turns"] == d.TURNS), "plan üzerine konuşmadılar")
+        need(saw and saw[0] is not None and any("salona açılan bir plan" in p for p in asked), "planı görmediler")
+        room.prove()
+        need(wait(lambda: room.stats()["turns"] == d.TURNS + 2), "kanıttan sonra sürdürmediler")
+        proof = next(ln for ln in room.lines if ln["who"] == d.PROOF)
+        need(proof["sources"] == ["https://ornek.test/a"], f"kaynak: {proof}")
+        need(wait(lambda: t.kept() and len(t.kept()[0]["lines"]) == len(room.lines)), "tartışma saklanmadı")
+        got = []
+        w = Mock(debate=lambda a, p: got.append((a, p)), debate_open=True)
+        use("debate_room", {"action": "show", "file": str(plan)}, w)
+        use("debate_room", {"action": "proof"}, w)
+        use("debate_room", {"action": "last"}, w)
+        need([a for a, _p in got] == ["open", "show", "proof", "open", "last"] and got[1][1] == {"file": str(plan)}, f"masa komutları: {got}")
+        room.close()
+    return True, "planı görüp tartıştılar, iddiayı kaynağıyla araştırdılar, tartışma saklandı"
 
 
 @trial("focus_night", "sahte zamanlayıcı")

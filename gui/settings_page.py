@@ -464,7 +464,7 @@ class SettingsPage(QWidget):
                 ('Holo masa', 'El hareketleriyle 3D nesneler.', lambda: owner._holo_desk_command({'params': {'mode': 'open'}})),
                 ('Skydive', 'Sen konuş, FRIDAY bilgisayarı kullansın.', lambda: owner._open_skydive()),
                 ('YouTube stüdyosu', 'Video üret, izle, beğenirsen yükle, kanalını incele.', lambda: owner._youtube_command('open')),
-                ('Tartışma odası', 'FRIDAY ile JARVIS bir konuyu senin için tartışır.', lambda: owner._debate_command('open', {})),
+                ('Tartışma odası', 'JARVIS ve ULTRON ile sesli tartış; istediğin an sözlerini kes.', lambda: owner._debate_command('open', {})),
                 ('Kamera', 'Canlı kamera görüntüsü.', lambda: owner.start_camera_stream()),
                 ('Kamera ile tara', 'Kitabı, ürünü ya da belgeyi göster; ne olduğunu bulsun.', lambda: owner._start_camera_scan()),
                 ('Sistem denetimi', 'Başlat dediğinde FRIDAY her özelliğini kendisi dener.', owner._open_audit_page)):
