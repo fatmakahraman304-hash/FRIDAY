@@ -445,7 +445,7 @@ class Row(CardRows, QWidget):
             once.setToolTip("Yeniden dene: son mesajını bir daha gönderir. Yapılan değişiklikler durur; istersen önce Geri al.")
             once.clicked.connect(lambda: self.view.say(self.view.session.again()))
             line.addWidget(once)
-            if self.view.session.mode == engine.PLAN and said and not item.get("stopped") and not files:
+            if item.get("planned") and not self.view.answered(item["id"]) and said and not item.get("stopped") and not files:
                 self._approve()
         note = "Geri alındı" if item.get("undone") else "Çalıştırılıp denenmedi" if item.get("unproven") else "Durduruldu" if item.get("stopped") else ""
         if note:
@@ -1849,6 +1849,15 @@ class CodeChatView(Steer, QWidget):
         if p:
             self._rewind_how(p)
 
+    def answered(self, end_id: str) -> bool:
+        """Has the user written something since this turn ended?"""
+        for i in reversed(self.session.items if self.session else []):
+            if i["id"] == end_id:
+                return False
+            if i["kind"] == "user":
+                return True
+        return False
+
     def _refresh_ends(self) -> None:
         for row in list(self.rows.values()):
             if row.item["kind"] == "end" and row.item["id"] in self.rows:
@@ -1945,7 +1954,7 @@ class CodeChatView(Steer, QWidget):
             self.entry.asking = s._ask is not None
             if data["kind"] in ("plan", "end"):
                 self._draw_todo()
-            if data["kind"] == "user" and s.busy:            # what was the last end is not any more: its plan is answered
+            if data["kind"] == "user":                         # what was the last end is not any more: its plan is answered
                 self._refresh_ends()
             if data["kind"] == "end" and data.get("files"):
                 self._fill_changes(data)

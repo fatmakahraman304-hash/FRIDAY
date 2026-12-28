@@ -1054,7 +1054,7 @@ class Session(control.Control, studio.Studio, insight.Insight, crew.Crew):
                     continue                                 # no copy, no promise to undo
             undo[rel] = {"before": name, "after": _digest(now)}
         unproven = bool(files) and bool(self._unproven(ws))
-        item = {"id": room_id, "kind": "end", "at": time.time(), "secs": round(time.time() - began, 1), "brain": brain or "",
+        item = {"id": room_id, "kind": "end", "planned": self.mode == PLAN, "at": time.time(), "secs": round(time.time() - began, 1), "brain": brain or "",
                 "files": files, "undo": undo, "stopped": stopped, "unproven": unproven}
         with self._lock:
             self.items.append(item)
@@ -1159,6 +1159,8 @@ class Session(control.Control, studio.Studio, insight.Insight, crew.Crew):
             args = {k: v for k, v in args.items() if k != "background"}
             args = {**args, "timeout": args.get("timeout") or self.settings["command_seconds"]}
         result = ws.call(name, args)
+        if name == "run":
+            result = self._safe(result)
         if name == "run" and re.search(r"^exit code (?!0\b)", result, re.M):
             spot = insight.where(result, self.folder)
             result += "\n" + spot if spot else ""

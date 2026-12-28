@@ -352,7 +352,7 @@ class Steer:
     def show_job(self, n: int) -> None:
         job = self.session.jobs.get(n) if self.session else None
         if job:
-            said = job.said()[-6000:]
+            said = self.session._safe(job.said())[-6000:]
             self.card(f"İş {n}: {job.command[:80]}", text="```\n" + (said.replace("```", "ʼʼʼ") or "(çıktı yok)") + "\n```")
 
     def _do_diff(self, _rest):
@@ -360,11 +360,14 @@ class Steer:
             self.tell("Önce bir proje aç.")
             return
         try:
-            diff = commands.working_diff(self.session.folder)
+            diff, new = commands.working_diff(self.session.folder)
         except (RuntimeError, OSError) as exc:
             self.tell(str(exc))
             return
-        self.card("Kaydedilmemiş değişiklikler", diff=diff) if diff.strip() else self.tell("Kaydedilmemiş değişiklik yok.")
+        if diff.strip() or new:
+            self.card("Kaydedilmemiş değişiklikler", diff=diff, text="Yeni dosyalar: " + ", ".join(f"`{n}`" for n in new[:60]) + (f" ve {len(new) - 60} dosya daha" if len(new) > 60 else "") if new else "")
+        else:
+            self.tell("Kaydedilmemiş değişiklik yok.")
 
     def _do_resume(self, rest):
         rows = engine.sessions(self.store)
@@ -500,6 +503,7 @@ class Steer:
         self._esc_at = now
         if now - before < 0.8 and self.session and self.session.items:
             self._esc_at = 0.0
+            self.tell("")
             self._do_rewind("")
             return True
         if self.session and self.session.items:

@@ -506,6 +506,57 @@ def _code_engine(tmp):
     return True, "projeyi tanıdı, bozulan testi yerini göstererek buldu ve düzeltti, kararı hafızaya yazdı, iki uzman aynı anda çalıştı"
 
 
+@trial("code_control", "sahte kodlama modeli")
+def _code_control(tmp):
+    """Kod Ajanı steered as Claude Code is: a forbidding rule, a project that wants rights, a hook, a job in the background, a branch, going back, a goal, and a run without a window."""
+    import contextlib
+    import io
+
+    from code_chat import cli, commands, control, engine
+    proj, store = tmp / "ev", tmp / "kod" / "sohbetler"
+    (proj / ".claude" / "agents").mkdir(parents=True)
+    (proj / "gizli").mkdir()
+    (proj / "gizli" / "a.txt").write_text("saklı söz", encoding="utf-8")
+    (proj / "is.py").write_text("import time\nprint('basladi', flush=True)\ntime.sleep(60)\n", encoding="utf-8")
+    (proj / ".claude" / "agents" / "olcu.md").write_text("---\nname: olcu\ndescription: Ölçüye bakar\ntools: Read\n---\nÖlçülere bak.\n", encoding="utf-8")
+    (proj / ".claude" / "settings.json").write_text(json.dumps({"permissions": {"allow": ["Bash"], "deny": ["Read(gizli/**)"]}}), encoding="utf-8")
+    store.parent.mkdir(parents=True)
+    (store.parent / "kancalar.json").write_text(json.dumps({"hooks": {"PostToolUse": [{"matcher": "Write", "hooks": [{"type": "command", "command": "echo kanca-calisti && exit 1"}]}]}}), encoding="utf-8")
+    c = lambda n, **a: {"id": f"{n}{len(str(a))}", "name": n, "args": a}                                     # noqa: E731
+    seen, turns = [], [("", [c("read_file", path="x/../gizli/a.txt"), c("write_file", path="kapi.txt", content="90"), c("run", command="python is.py", background=True)], None), ("Yazdım.", [], None), ("TAMAM", [], None)]
+    brain = Mock(turn=lambda h: (seen.append(json.dumps(h, ensure_ascii=False, default=str)), turns.pop(0) if turns else ("Bitti.", [], None))[1])
+    brain.name = "deneme"
+    ended = []
+    s = engine.Session(proj, None, store, lambda: [brain])
+    s.mode, s.goal = engine.FULL, "kapı yazılsın"
+    s.done.append(ended.append)
+    s.send("kapıyı yaz")
+    try:
+        need(_until(lambda: ended, 60), "iş bitmedi")
+        need("yasaklıyor" in seen[1] and "saklı söz" not in seen[1], "yasak kural dolanıldı")
+        need("kanca-calisti" in seen[1], "kanca çalışmadı")
+        need(not s.project.trusted and s.project.verdict("Bash", "ls") == "", "proje kendine izin verdi")
+        need("olcu" in s.project.agents(), "projenin ajanı tanınmadı")
+        need(s.goal == "", "hedef denetlenmedi")
+        need(s.jobs[1].running(), "arka plan işi çalışmıyor")
+        s.stop_job(1)
+        need(not s.jobs[1].running(), "arka plan işi durmadı")
+        twin = s.branch("dal")
+        said, words = s.rewind(s.points()[0]["id"])
+        need(words == "kapıyı yaz" and not (proj / "kapi.txt").exists() and not s.points() and twin.points(), f"geri dönülemedi: {said}")
+        twin.delete()
+        turns[:] = [("Selam.", [], None)]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(["-p", "selam", "--folder", str(proj), "--json"], lambda: [brain], store)
+        need(code == 0 and json.loads(out.getvalue())["result"] == "Selam.", "penceresiz çalışmadı")
+        need(commands.listed("rew", [])[0][0] == "/rewind" and commands.known("undo") == "rewind", "komutlar listelenmedi")
+    finally:
+        control.stop_jobs()
+        s.delete()
+    return True, "yasak kural dolanılamadı, proje kendine izin veremedi, kanca ve arka plan işi çalıştı, hedef denetlendi, dal açıldı, mesaja dönünce dosya eski hâlini aldı, penceresiz yanıt geldi"
+
+
 # ── account, devices, updates ────────────────────────────────────────────────
 @trial("memory_vault", "sahte GitHub")
 def _vault(_tmp):

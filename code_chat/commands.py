@@ -71,8 +71,8 @@ def branch_of(folder: Path) -> str:
     return ""
 
 
-def working_diff(folder: Path) -> str:
-    """Everything not committed in this folder's repository; new files by name. Raises RuntimeError with the reason."""
+def working_diff(folder: Path) -> tuple[str, list[str]]:
+    """(everything not committed in this folder's repository, the new files). Raises RuntimeError with the reason."""
     if not shutil.which("git"):
         raise RuntimeError("git kurulu değil.")
     more = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
@@ -85,9 +85,9 @@ def working_diff(folder: Path) -> str:
     if r.returncode:
         raise RuntimeError("Bu klasör bir git deposu değil. Ajanın kendi değişiklikleri sağ üstteki ‘değişiklik’ düğmesinde.")
     from core.code_checks import Protection
-    guard, new = Protection(folder), git("ls-files", "--others", "--exclude-standard").stdout.split("\n")
+    guard, new = Protection(folder), [n for n in git("ls-files", "--others", "--exclude-standard").stdout.split("\n") if n]
     out = [p for p in re.split(r"(?m)^(?=diff --git )", r.stdout) if p and not guard.reason(p.split("\n", 1)[0].rpartition(" b/")[2])]
-    return "".join(out)[:200_000] + ("\nYeni dosyalar (henüz eklenmemiş):\n" + "\n".join("+ " + n for n in new if n) if any(new) else "")
+    return "".join(out)[:200_000], new
 
 
 def checkup(models: int, folder: Path | None) -> list[tuple[str, bool, str]]:

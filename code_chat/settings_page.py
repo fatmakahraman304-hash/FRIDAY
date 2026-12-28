@@ -438,7 +438,7 @@ class SettingsPage(QWidget):
         self.line(add, self.press("Ekle", keep))
         self.lay.addWidget(note)
         self.head("Kurallar")
-        self.say("Bir adıma ayrıca izin ver, sordur ya da yasakla. Yasak her zaman üstündür; ajan başka yoldan da yapamaz. Örn. Bash(npm test:*), Edit(src/**), Read(gizli/**), WebFetch(domain:ornek.com)")
+        self.say("Bir adıma ayrıca izin ver, sordur ya da yasakla. Yasak her zaman üstündür. Edit ve Read kuralı ajanın dosya araçlarını kapatır; bir komutun aynı dosyaya dokunmasını da istemiyorsan o komuta ayrıca Bash kuralı yaz. Örn. Bash(npm test:*), Edit(src/**), Read(gizli/**), WebFetch(domain:ornek.com)")
         names = {"rules_deny": "Yasak", "rules_ask": "Hep sor", "rules_allow": "Sormadan"}
         for key, name in names.items():
             for r in self.settings[key]:

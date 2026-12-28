@@ -35,7 +35,18 @@ class Job(studio.App):
 
     def __init__(self, n: int, command: str, folder: Path, argv: list[str], env: dict):
         super().__init__(folder, argv, env)
-        self.n, self.command, self.began, self.code = n, command, time.time(), None
+        self.n, self.command, self.began, self.code, self._last = n, command, time.time(), None, ""
+
+    def said(self) -> str:
+        try:
+            self._last = super().said()
+        except FileNotFoundError:                            # stopped: its file is gone, the last words are kept
+            pass
+        return self._last
+
+    def stop(self) -> None:
+        self.said()
+        super().stop()
 
     def row(self) -> dict:
         return {"n": self.n, "command": self.command, "began": self.began, "running": self.running(), "code": self.proc.poll()}
@@ -69,12 +80,29 @@ class Control:
             server, _, tool = which.removeprefix("mcp:").partition("/")
             return ("mcp__" + re.sub(r"[^\w-]", "_", server) + "__" + re.sub(r"[^\w-]", "_", tool) if which.startswith("mcp:") else "mcp__uygulama__" + re.sub(r"[^\w-]", "_", which.removeprefix("app:"))), which
         target = str(args.get("command") or args.get("path") or args.get("url") or args.get("pattern") or args.get("query") or args.get("out") or "")
-        if name in ("write_file", "edit_file", "read_file", "delete_file", "move_file", "save_attachment", "list_files", "search") and Path(target).is_absolute():
+        tool = project.CLAUDE.get(name, name)
+        return tool, self._plain(target) if tool in ("Read", "Write", "Edit") else target
+
+    def _plain(self, path: str) -> str:
+        """The path as a rule sees it: from the project's folder, without a/../b and links that would walk around the rule."""
+        try:
+            return (self.folder / path).resolve().relative_to(self.folder.resolve()).as_posix() if path else ""
+        except (ValueError, OSError):
+            return path                                      # outside the project: refused by the workspace anyway
+
+    def _safe(self, text: str) -> str:
+        """What a program printed, without keys: everything shaped like one, and the values of the project's own .env files."""
+        from core.redact import HIDDEN, clean
+        for f in self.folder.glob(".env*"):
             try:
-                target = Path(target).resolve().relative_to(self.folder).as_posix()
-            except ValueError:
-                pass                                         # outside the project: refused by the workspace anyway
-        return project.CLAUDE.get(name, name), target
+                rows = f.read_text(encoding="utf-8", errors="replace").splitlines() if f.is_file() and not re.search(r"example|sample|template|ornek", f.name) else []
+            except OSError as exc:
+                _swallowed(exc)
+                continue
+            for value in (r.partition("=")[2].strip().strip("\"'") for r in rows if "=" in r and not r.lstrip().startswith("#")):
+                if len(value) >= 6 and not re.fullmatch(r"\d+|true|false|localhost|development|production", value, re.I):
+                    text = text.replace(value, HIDDEN)
+        return clean(text)
 
     def _tool(self, ws, name: str, args: dict) -> tuple[str, bool]:
         """One step of the model: the project's and the owner's rules, the hooks before it, the step, the hooks after it."""
@@ -85,7 +113,8 @@ class Control:
         tool, target = self._names(name, args)
         says = p.verdict(tool, target)
         if name == "move_file" and says != "deny":
-            says = p.verdict(tool, str(args.get("to") or "")) or says
+            to = p.verdict(tool, self._plain(str(args.get("to") or "")))
+            says = "deny" if to == "deny" else "ask" if "ask" in (to, says) else says if to == says else ""
         if says == "deny":
             self._item("tool", tool=name, target=target, status="fail", output="İzin kuralı buna kapalı.", diff="", add=0)
             return "Reddedildi: kullanıcının izin kuralları bunu yasaklıyor. Başka yoldan aynı şeyi yapma.", True
@@ -103,14 +132,15 @@ class Control:
                     return "Kullanıcı buna izin vermedi." + self._reason(), not self._why
                 self._update(item, status="ok")
             result, ok = self._step(ws, name, args)
+            if name == "search" and p.rules["deny"]:         # a closed folder is not read through the search either
+                result = "\n".join(r for r in result.split("\n") if p.verdict("Read", self._plain(r.split(":", 1)[0])) != "deny") or "Bulunamadı."
         finally:
             self._ruled = ""
         if not ok and self._why:                             # a no with words is an instruction, not the end of the work
             result, ok = result + self._reason(), True
         if ok and p.hooks("PostToolUse", tool):
             why, words = self._beside(lambda: p.fire("PostToolUse", {**data, "tool_response": result[:20_000]}, tool, self._check))
-            result += f"\n[Kanca: {why}]" if why else ""
-            result += f"\n{words}" if words else ""
+            result += self._safe((f"\n[Kanca: {why}]" if why else "") + (f"\n{words}" if words else ""))
         return result, ok
 
     def _reason(self) -> str:
@@ -152,7 +182,7 @@ class Control:
         job.code = code
         text = f"Arka plan işi {job.n} bitti ({job.command[:80]}), çıkış kodu {code}."
         with self._lock:
-            self._news.append(f"[{text} Çıktının sonu:]\n{job.said()[-3000:]}")
+            self._news.append(f"[{text} Çıktının sonu:]\n{self._safe(job.said())[-3000:]}")
         self._item("notice", text=text)
         self.on_event("jobs", [j.row() for j in self.jobs.values()])
 
@@ -173,7 +203,7 @@ class Control:
             return "Hata: id bir sayı olmalı."
         job = self.jobs.get(n)
         item = self._item("tool", tool=name, target=job.command if job else str(n), status="run", output="", diff="", add=0)
-        said = "Hata: böyle bir iş yok." if job is None else self.stop_job(n) if name == "stop_job" else ("Çalışıyor.\n" if job.running() else f"Bitti, çıkış kodu {job.proc.poll()}.\n") + job.said()
+        said = "Hata: böyle bir iş yok." if job is None else self.stop_job(n) if name == "stop_job" else ("Çalışıyor.\n" if job.running() else f"Bitti, çıkış kodu {job.proc.poll()}.\n") + self._safe(job.said())
         self._update(item, status="fail" if said.startswith("Hata") else "ok", output=said[-12000:])
         return said
 
@@ -198,11 +228,11 @@ class Control:
             if self._stop.wait(0.15) or time.monotonic() > end:
                 stopped = True
                 break
-            now = job.said()
+            now = self._safe(job.said())
             if now != shown:
                 shown = now
                 self._update(item, output=now[-12_000:])
-        code, said = job.proc.poll(), job.said()
+        code, said = job.proc.poll(), self._safe(job.said())
         job.stop()
         self._update(item, status="stop" if stopped else "fail" if code else "ok", output=said[-12_000:] or "(çıktı yok)")
         self.history.append({"role": "user", "text": f"[Kullanıcı kendisi şu komutu çalıştırdı: {command}\n{'durduruldu' if stopped else f'çıkış kodu {code}'}]\n{said[-8000:]}"})
