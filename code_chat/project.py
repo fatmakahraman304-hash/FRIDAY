@@ -21,7 +21,7 @@ from core.swallowed import note as _swallowed
 
 EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop")
 CLAUDE = {"read_file": "Read", "write_file": "Write", "edit_file": "Edit", "run": "Bash", "search": "Grep", "list_files": "Glob", "fetch_url": "WebFetch", "web_search": "WebSearch", "ask_agents": "Task",
-          "plan": "TodoWrite", "delete_file": "Edit", "move_file": "Edit", "save_attachment": "Write", "make_image": "Write", "export_page": "Write", "start_app": "Bash"}
+          "plan": "TodoWrite", "delete_file": "Edit", "move_file": "Edit", "save_attachment": "Write", "make_image": "Write", "export_page": "Write", "start_app": "Bash", "shell": "Bash", "console": "Bash", "look_at_screen": "Computer", "use_computer": "Computer"}
 _RULE = re.compile(r"^([A-Za-z_][\w*-]*)(?:\((.*)\))?$", re.S)
 
 
@@ -69,7 +69,7 @@ def _fits(rule: str, tool: str, target: str, whole: bool) -> bool:
     if inside is None or inside.strip() in ("", "*"):
         return True
     if tool == "Bash":
-        parts = [" ".join(p.split()) for p in re.split(r"&&|\|\||;|\||\n", target) if p.strip()]
+        parts = [" ".join(p.split()) for p in re.split(r"&&|\|\||[;|&\n]", target) if p.strip()]
         want = " ".join(inside.split())
         prefix = want[:-2].rstrip() if want.endswith(":*") else None
         shape = None if prefix is not None else re.compile(re.escape(want).replace(r"\*", ".*"), re.S)
