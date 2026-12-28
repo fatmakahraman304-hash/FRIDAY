@@ -146,6 +146,20 @@ class GlobeApart(unittest.TestCase):
             self.assertEqual(world.rows, {})
         app.processEvents()
 
+    def test_without_the_card_means_without_it(self):
+        from gui import globe_view
+        asked = {}
+        for way in globe_view.WAYS:
+            with mock.patch.object(globe_view.subprocess, "Popen", side_effect=lambda cmd, env, **kw: asked.update({way: (cmd, env)}) or (_ for _ in ()).throw(OSError())), \
+                    mock.patch.dict(os.environ, {"QTWEBENGINE_CHROMIUM_FLAGS": "", "QT_QUICK_BACKEND": ""}):
+                self.assertRaises(OSError, globe_view._Process, print, way)
+        self.assertEqual(asked["card"][1]["QTWEBENGINE_CHROMIUM_FLAGS"], "")
+        for way in ("software", "pictures"):
+            _cmd, env = asked[way]
+            self.assertIn("--use-angle=" + ("d3d11-warp" if os.name == "nt" else "swiftshader"), env["QTWEBENGINE_CHROMIUM_FLAGS"])
+            self.assertEqual(env["QT_QUICK_BACKEND"], "software")         # the window it is shown in, too
+        self.assertEqual((asked["pictures"][0][-1], asked["pictures"][1]["QT_QPA_PLATFORM"]), ("pictures", "offscreen"))
+
     def test_a_page_that_cannot_draw_goes_to_the_next_way(self):
         panel, wait = self._panel()
         self.assertTrue(wait(lambda: panel._loaded))

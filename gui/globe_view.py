@@ -26,7 +26,9 @@ SILENT = 15                 # seconds without an answer: it hangs, and a window 
 #             still used it, so on the owner's computer the "software" globe ended like the first one)
 #   pictures  as software, and no window of another process in FRIDAY's: the page sends pictures of itself
 WAYS = ("card", "software", "pictures")
-WITHOUT_THE_CARD = "--disable-gpu --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader"
+# QtWebEngine for Windows has no SwiftShader: asked for it, it opened the graphics card without a word (seen by watching
+# D3D11CreateDevice, 28.12.2026). WARP is Windows' own drawing without a card, and that it does take.
+WITHOUT_THE_CARD = "--disable-gpu --use-gl=angle " + ("--use-angle=d3d11-warp" if os.name == "nt" else "--use-angle=swiftshader --enable-unsafe-swiftshader")
 
 
 def available() -> bool:

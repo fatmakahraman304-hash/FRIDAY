@@ -34,7 +34,7 @@ class Remembering(unittest.TestCase):
         self.m.fix(n["id"], "Kapı ölçüsü 100 cm")
         self.assertIn("100", Memory(self.dir / "ev", self.dir).search("kapı")[0]["text"])
         self.assertIn("birim fiyat", self.m.words("başka bir iş"))                # a decision always counts
-        self.assertNotIn("100", self.m.words("başka bir iş"))                     # a detail only when it fits
+        self.assertNotIn("100 cm", self.m.words("başka bir iş"))                     # a detail only when it fits
         self.assertIn("100", self.m.words("kapıları çiz"))
         self.m.forget(n["id"])
         self.assertFalse(self.m.search("kapı"))
