@@ -494,6 +494,7 @@ CATALOG = [
     ]),
     ("AA", "Medya ve eğlence", [
         ("Tartışma odası (JARVIS + ULTRON)", ["tool:debate_room/open", "tool:debate_room/summary"]),
+        ("Akıcı ekran: çekirdek ve ışık ayrı süreçte çizilir, takılma olursa yeri yazılır", ["code:gui/drawn_apart.py:painter", "code:gui/pulse.py:worst"]),
         ("Tartışma masası: plan, resim, belge koyma; iddiayı kaynağıyla araştırma; eski tartışmaya dönme",
          ["tool:debate_room/show", "tool:debate_room/proof", "tool:debate_room/last", "code:core/debate_table.py:proof"]),
         ("Odak modu, gece vardiyası", ["tool:focus_mode/start", "tool:night_shift/schedule"]),
@@ -860,6 +861,7 @@ TRIED_BY = {
     "GLB dışa aktarma, animasyon": ["try:blender_files", "try:blender_tool"],
     "Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince": ["try:arena_only", "try:site_engine"],
     "Tartışma odası (JARVIS + ULTRON)": ["try:debate", "try:screen_rest"],
+    "Akıcı ekran: çekirdek ve ışık ayrı süreçte çizilir, takılma olursa yeri yazılır": ["try:drawn_apart"],
     "Tartışma masası: plan, resim, belge koyma; iddiayı kaynağıyla araştırma; eski tartışmaya dönme": ["try:debate_table"],
     "Odak modu, gece vardiyası": ["try:focus_night"],
     "Haftanın odak süresi, işlere göre": ["try:focus_week"],

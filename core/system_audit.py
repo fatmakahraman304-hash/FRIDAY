@@ -362,6 +362,23 @@ def wish_mic_live():
     return _r(OK, f"Mikrofon gerçekten ses alıyor (anlık seviye %{max(level, 1)}; ölçüm kaydedilmedi)")
 
 
+def wish_smooth():
+    """What held the window up since FRIDAY was opened (gui/pulse.py), and whether her pictures are drawn beside her."""
+    import sys as _sys
+    pulse, apart = _sys.modules.get("gui.pulse"), _sys.modules.get("gui.drawn_apart")
+    if pulse is None or pulse._timer is None:
+        return _r(SKIP, "Akıcılık yalnız açık FRIDAY penceresinde ölçülür")
+    him = getattr(apart, "_painter", None)
+    beside = him is not None and him.proc is not None and him.heard
+    how = "çizim ayrı süreçte" if beside else "çizim FRIDAY'in içinde (yardımcı süreç yok)"
+    rows = pulse.worst()
+    if not rows:
+        return _r(OK if beside else WARN, f"Pencere açıldığından beri hiç takılmadı; {how}")
+    told = "; ".join(f"{r['times']} kez, en uzunu {r['longest']:.1f} sn: {r['where']}" + (f" (çalışan: {', '.join(r['busy'])})" if r["busy"] else "") for r in rows[:3])
+    return _r(WARN if not beside or rows[0]["longest"] >= 1 else OK, f"{how}; pencere şuralarda bekledi: {told}",
+              "Bu satırı Claude'a gönder; takılmanın yeri yazıyor." if rows[0]["longest"] >= 1 else "")
+
+
 def wish_debate():
     from core import debate
     brain = debate.jarvis_brain()
@@ -481,6 +498,7 @@ WISHES = (
     ("Yalnız FRIDAY, JARVIS ve ULTRON sesleri", wish_two_voices),
     ("Mikrofon gerçekten duyuyor", wish_mic_live),
     ("Tartışma odası · farklı modeller", wish_debate),
+    ("Akıcılık · pencereyi bekletenler", wish_smooth),
     ("Yalnız Chrome, Edge asla", wish_chrome),
     ("Açılan iş öne gelir · HUD kartı", wish_front),
     ("Yapamadığını öğrenir", wish_learn),
@@ -867,6 +885,7 @@ _WISH_AREA = {
     "Yalnız FRIDAY, JARVIS ve ULTRON sesleri": "Ses ve konuşma",
     "Mikrofon gerçekten duyuyor": "Ses ve konuşma",
     "Tartışma odası · farklı modeller": "Tartışma odası",
+    "Akıcılık · pencereyi bekletenler": "Arayüz ve HUD",
     "Yalnız Chrome, Edge asla": "Tarayıcı ve Gemini",
     "Açılan iş öne gelir · HUD kartı": "Arayüz ve HUD",
     "Yapamadığını öğrenir": "Kod ajanı",

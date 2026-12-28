@@ -648,6 +648,62 @@ def _debate(_tmp):
     return True, "JARVIS ve ULTRON sırayla konuştu, söz kesilince sustu ve dinledi, özet çıktı"
 
 
+@trial("drawn_apart")
+def _drawn_apart(_tmp):
+    """The core and the room's light come from the drawing process, look like those drawn here, and it starts again when it ends."""
+    import math
+
+    import numpy as np
+    from PyQt6.QtGui import QGuiApplication, QImage
+
+    from gui import drawn_apart, pulse
+    from gui.reactor import ArcReactor
+    from gui.silk import Silk
+    from PyQt6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    need(app is not None, "pencere uygulaması yok")
+    sheet = drawn_apart.Sheet()
+
+    def picture(w, h, **what):
+        end, came = time.monotonic() + 40, sheet.came
+        while time.monotonic() < end:
+            sheet.ask(w, h, **what)
+            for _ in range(20):
+                QGuiApplication.processEvents()
+                if sheet.came != came:
+                    return sheet.image().copy()
+                time.sleep(.01)
+        need(False, f"resim gelmedi: {list(drawn_apart.painter().errors)}")
+
+    def light(img):
+        img = img.convertToFormat(QImage.Format.Format_RGB32)
+        bits = img.constBits()
+        bits.setsize(img.sizeInBytes())
+        return np.frombuffer(bits, np.uint8).reshape(img.height(), img.width(), 4)[..., :3].astype(float)
+    him = drawn_apart.painter()
+    if him.off:
+        return True, "çizim bu denemede FRIDAY'in içinde"
+    core = ArcReactor()
+    core.born = 1.0
+    there, here = light(picture(300, 300, core=core.said(), face=None)), light(core.picture(300))
+    need(there.max() > 200 and abs(there - here).mean() < 6, f"çekirdek farklı çizildi: {abs(there - here).mean():.1f}")
+    silk = Silk()
+    for _ in range(30):
+        silk.step(.03, "ultron", "speaking", .5, 0, .6)
+    red = light(picture(640, 240, silk=silk.state()))
+    need(red[:, 400:, 2].sum() > 3 * red[:, 400:, 0].sum(), "ULTRON konuşurken ışık kırmızı değil")
+    him.lives = max(him.lives, 1)
+    first = him.proc
+    first.kill()
+    picture(640, 240, silk=silk.state())
+    need(him.proc is not first, "yardımcı süreç yeniden başlamadı")
+    sheet.close()
+    pulse.halts.append({"at": time.time(), "took": 2.0, "where": "deneme", "busy": []})
+    need(pulse.worst()[0]["longest"] >= 2.0 and math.isfinite(sheet.cost), "takılma yazılmadı")
+    pulse.halts.pop()
+    return True, "çekirdek ve oda ışığı ayrı süreçte çizildi, süreç kapanınca yeniden başladı"
+
+
 @trial("debate_table", "sahte model ve arama")
 def _debate_table(tmp):
     from PIL import Image

@@ -114,6 +114,14 @@ a small built-in fallback — instead of crashing.
 - No lambda or partial on `destroyed`: use `weakref.finalize`.
 - What draws with the graphics card for long (the globe) runs in a process of its own (`gui/globe_page.py`, `gui/globe_view.py`).
 
+## What made FRIDAY stutter (28.12.2026)
+
+- What moves all the time (the core, the face, the debate room's sheet of light) is drawn in `gui/draw_page.py`, a process of its own;
+  its widget orders pictures through a `Sheet` (`gui/drawn_apart.py`) and only lays them down. No numpy in a `paintEvent` or in a
+  timer of the window: every such call lets go of the interpreter and waits for the busy threads to get it back.
+- `update(rect)` with what moved, not `update()`, at more than a few pictures a second.
+- `gui/pulse.py` writes down what held the window up; the audit shows it.
+
 ## General
 
 - Never send a child process's output to `DEVNULL` without logging it, and
