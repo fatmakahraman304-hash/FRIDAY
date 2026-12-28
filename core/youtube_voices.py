@@ -243,18 +243,19 @@ class Local:
     """The engine in its own process: one line in, one WAV out, for as long as a film needs it."""
 
     def __init__(self, first_wait: float = 240):
-        self._first, self._p, self._n = first_wait, None, 0
+        self._first, self._p, self._n, self._reader = first_wait, None, 0, None
         self._lines: list[str] = []
         self._new = threading.Condition()
 
     def __enter__(self):
         d = local_dir()
-        env = {**os.environ, "SUPERTONIC_CACHE_DIR": str(d / "model"), "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "HF_HUB_DISABLE_TELEMETRY": "1"}
+        env = {**os.environ, "SUPERTONIC_CACHE_DIR": str(d / "model"), "HF_HUB_DISABLE_TELEMETRY": "1"}
         try:
-            self._p = subprocess.Popen([str(_python(d)), "-I", str(WORKER), str(d / "model"), str(d / "cikti")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", env=env, **_HIDE)
+            self._p = subprocess.Popen([str(_python(d)), "-I", "-X", "utf8", str(WORKER), str(d / "model"), str(d / "cikti")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", env=env, **_HIDE)
         except OSError as exc:
             raise RuntimeError(f"ses motoru başlamadı ({type(exc).__name__})") from None
-        threading.Thread(target=self._read, daemon=True, name="yerel-ses").start()
+        self._reader = threading.Thread(target=self._read, args=(self._p.stdout,), daemon=True, name="yerel-ses")
+        self._reader.start()
         try:
             self._wait("hazir", self._first)
         except RuntimeError:
@@ -262,8 +263,8 @@ class Local:
             raise
         return self
 
-    def _read(self):
-        for row in self._p.stdout:
+    def _read(self, out):
+        for row in out:
             with self._new:
                 self._lines.append(row.rstrip("\n"))
                 self._new.notify_all()
@@ -318,6 +319,10 @@ class Local:
             p.wait(5)
         except (OSError, subprocess.TimeoutExpired):
             p.kill()
+            p.wait(10)
+        if self._reader:
+            self._reader.join(5)
+        p.stdout.close()
 
 
 def lang_code(language: str) -> str:
