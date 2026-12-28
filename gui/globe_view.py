@@ -2,6 +2,7 @@
 graphics card brings that down, FRIDAY hears `died` and nothing else of her happens."""
 from __future__ import annotations
 
+import base64
 import collections
 import importlib.util
 import json
@@ -14,12 +15,18 @@ import weakref
 from pathlib import Path
 
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QGuiApplication, QWindow
+from PyQt6.QtGui import QGuiApplication, QImage, QPainter, QWindow
 from PyQt6.QtWidgets import QVBoxLayout, QWidget
 
 ROOT = Path(__file__).resolve().parent.parent
 SILENT = 15                 # seconds without an answer: it hangs, and a window inside FRIDAY's that hangs holds her up too
-WITHOUT_THE_CARD = "--enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader"
+# The ways the globe is drawn, one after the other when a way does not hold (EarthPanel._globe_died):
+#   card      with the graphics card
+#   software  the card is not asked for anything, neither by the page nor by the window it is shown in (28.12.2026: the window
+#             still used it, so on the owner's computer the "software" globe ended like the first one)
+#   pictures  as software, and no window of another process in FRIDAY's: the page sends pictures of itself
+WAYS = ("card", "software", "pictures")
+WITHOUT_THE_CARD = "--disable-gpu --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader"
 
 
 def available() -> bool:
@@ -33,12 +40,15 @@ def available() -> bool:
 class _Process:
     """One life of the page's process. The threads only pass words on; `say(kind, value)` is a signal of the widget."""
 
-    def __init__(self, say, software: bool):
+    def __init__(self, say, way: str = "card"):
         from core.self_tests import _HIDE, console_python
         env = dict(os.environ)
-        if software:
+        if way != "card":
+            env["QT_QUICK_BACKEND"] = "software"
             env["QTWEBENGINE_CHROMIUM_FLAGS"] = (env.get("QTWEBENGINE_CHROMIUM_FLAGS", "") + " " + WITHOUT_THE_CARD).strip()
-        self.proc = subprocess.Popen([console_python(), "-X", "utf8", "-m", "gui.globe_page"], cwd=str(ROOT), env=env,
+        if way == "pictures":
+            env["QT_QPA_PLATFORM"] = "offscreen"
+        self.proc = subprocess.Popen([console_python(), "-X", "utf8", "-m", "gui.globe_page", *(["pictures"] if way == "pictures" else [])], cwd=str(ROOT), env=env,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_HIDE)
         self._say, self._out, self._ended = say, queue.Queue(), False
         self._last, self._hung, self._heard_once = time.monotonic(), False, False
@@ -96,6 +106,8 @@ class _Process:
                     said = json.loads(line)
                 except ValueError:
                     continue                                   # a library's own words
+                if isinstance(said, dict) and "picture" in said:
+                    said = {"picture": QImage.fromData(base64.b64decode(said["picture"]))}
                 if isinstance(said, dict) and "pong" not in said:
                     self._tell("said", said)
 
@@ -140,7 +152,9 @@ class GlobeView(QWidget):
         super().__init__(parent)
         self._lay = QVBoxLayout(self)
         self._lay.setContentsMargins(0, 0, 0, 0)
-        self._proc = self._box = None
+        self._proc = self._box = self._picture = None
+        self.way = WAYS[0]
+        self.setMouseTracking(True)
         self._asked, self._number, self._holes = {}, 0, []
         self._word.connect(self._heard)
         self._over = QTimer(self)
@@ -169,10 +183,12 @@ class GlobeView(QWidget):
     def running(self) -> bool:
         return self._proc is not None
 
-    def start(self, software=False):
+    def start(self, way="card"):
         self.stop()
-        self._proc = _Process(self._word.emit, software)
+        self.way = way
+        self._proc = _Process(self._word.emit, way)
         self._held[:] = [self._proc]
+        self._sized()
 
     def stop(self):
         if self._proc is not None:
@@ -185,6 +201,8 @@ class GlobeView(QWidget):
         self._asked.clear()
         self._holes = []
         self._over.stop()
+        self._picture = None
+        self.update()
         if self._box is not None:
             self._box.hide()
             self._box.deleteLater()
@@ -198,6 +216,11 @@ class GlobeView(QWidget):
             self.died.emit(value)
         elif "window" in value:
             self._take_in(int(value["window"]))
+        elif "picture" in value:
+            self._picture = value["picture"]
+            self.update()
+            if self.isVisible():
+                self._proc.send(want=1)
         elif "loaded" in value:
             self.loadFinished.emit(bool(value["loaded"]))
         elif "missing" in value:
@@ -207,6 +230,47 @@ class GlobeView(QWidget):
             then = self._asked.pop(value["id"], None)
             if then is not None:
                 then(value.get("got"))
+
+    # ── the way "pictures": painted here, and the mouse is told ──
+    def _sized(self):
+        if self._proc is not None and self.way == "pictures":
+            self._proc.send(size=[self.width(), self.height(), self.devicePixelRatioF()])
+            self._proc.send(want=1)
+
+    def paintEvent(self, event):
+        if self._picture is not None:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            p.drawImage(self.rect(), self._picture)
+            p.end()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._sized()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._sized()
+
+    def _mouse(self, kind, event, turn=0):
+        if self._proc is None or self.way != "pictures":
+            event.ignore()
+            return
+        button = 0 if kind == "wheel" else event.button().value
+        self._proc.send(mouse=[kind, event.position().x(), event.position().y(), button, event.buttons().value, turn])
+        event.accept()
+
+    def mousePressEvent(self, event):
+        self._mouse("down", event)
+
+    def mouseReleaseEvent(self, event):
+        self._mouse("up", event)
+
+    def mouseMoveEvent(self, event):
+        self._mouse("move", event)
+
+    def wheelEvent(self, event):
+        self._mouse("wheel", event, event.angleDelta().y())
 
     def _take_in(self, handle):
         if QGuiApplication.platformName() not in ("windows", "xcb"):       # no screen: a trial

@@ -112,7 +112,7 @@ a small built-in fallback — instead of crashing.
 
 - Python's collector runs only on the window's thread (`gui/collector.py`); never `gc.enable()` or `gc.collect()` elsewhere.
 - No lambda or partial on `destroyed`: use `weakref.finalize`.
-- What draws with the graphics card for long (the globe) runs in a process of its own (`gui/globe_page.py`, `gui/globe_view.py`).
+- What draws with the graphics card for long (the globe) runs in a process of its own (`gui/globe_page.py`, `gui/globe_view.py`), and has ways without the card (`WAYS`), the last without a window of its own.
 
 ## General
 
