@@ -1,16 +1,36 @@
 import os, subprocess, sys, time
-U="--enable-unsafe-swiftshader"
-CASES={
- "simdiki":(f"--disable-gpu {U} --use-gl=angle --use-angle=swiftshader",{}),
- "yalniz-unsafe":(f"--disable-gpu {U}",{}),
- "angle-ss-webgl":(f"--disable-gpu {U} --use-gl=angle --use-angle=swiftshader-webgl",{}),
- "disable-gpu-yok":(f"{U} --use-gl=angle --use-angle=swiftshader",{}),
- "d3d11-kapali":(f"--disable-gpu {U} --use-gl=angle --use-angle=swiftshader --disable-d3d11",{}),
- "vulkan-ss":(f"{U} --use-gl=angle --use-angle=vulkan --use-vulkan=swiftshader",{}),
- "warp":(f"--ignore-gpu-blocklist --use-gl=angle --use-angle=d3d11-warp",{}),
- "disable-dcomp-dxva":(f"--disable-gpu {U} --use-gl=angle --use-angle=swiftshader --disable-direct-composition --disable-accelerated-video-decode --disable-accelerated-2d-canvas --disable-gpu-rasterization --disable-gpu-compositing",{}),
- "software-rasterizer":(f"--disable-gpu {U} --use-gl=angle --use-angle=swiftshader --override-use-software-gl-for-tests",{}),
-}
+import ctypes
+from ctypes import wintypes as w
+class LUID(ctypes.Structure): _fields_=[("low",w.DWORD),("high",ctypes.c_long)]
+class DESC1(ctypes.Structure): _fields_=[("name",ctypes.c_wchar*128),("vendor",w.UINT),("device",w.UINT),("sub",w.UINT),("rev",w.UINT),("a",ctypes.c_size_t),("b",ctypes.c_size_t),("c",ctypes.c_size_t),("luid",LUID),("flags",w.UINT)]
+def adapters():
+    iid=(ctypes.c_ubyte*16)(*bytes.fromhex("78ae0a770ff22b4dba6f"[:0]) ) if 0 else None
+    import uuid
+    iid=(ctypes.c_ubyte*16).from_buffer_copy(uuid.UUID("770aae78-f26f-4dba-a829-253c83d1b387").bytes_le)
+    f=ctypes.c_void_p(); hr=ctypes.windll.dxgi.CreateDXGIFactory1(ctypes.byref(iid),ctypes.byref(f)); out=[]
+    call=lambda o,i,*t: ctypes.WINFUNCTYPE(ctypes.c_long,ctypes.c_void_p,*t)(ctypes.cast(ctypes.cast(o,ctypes.POINTER(ctypes.c_void_p))[0],ctypes.POINTER(ctypes.c_void_p))[i])
+    i=0
+    while True:
+        a=ctypes.c_void_p()
+        if call(f,12,w.UINT,ctypes.POINTER(ctypes.c_void_p))(f,i,ctypes.byref(a)): return out
+        d=DESC1(); call(a,10,ctypes.POINTER(DESC1))(a,ctypes.byref(d)); out.append((i,d.name,hex(d.vendor),hex(d.device),d.luid.high,d.luid.low,d.flags)); i+=1
+G="--use-gl=angle --ignore-gpu-blocklist"
+CASES={}
+if len(sys.argv)<2:
+    A=adapters(); print("kartlar",A,flush=True)
+    import PyQt6; from pathlib import Path
+    print([x.name for x in Path(PyQt6.__file__).parent.rglob("*") if any(k in x.name.lower() for k in ("swift","vulkan","egl","gles","d3dcomp"))],flush=True)
+    h,l=A[-1][4],A[-1][5]
+    CASES={
+     "yanlis-luid":(f"{G} --use-adapter-luid=0,123456",{}),
+     "dogru-luid":(f"{G} --use-adapter-luid={h},{l}",{}),
+     "angle-yok-d3d9":(f"{G} --use-angle=d3d9",{}),
+     "angle-gl":(f"{G} --use-angle=gl",{}),
+     "env-swift":(G,{"ANGLE_DEFAULT_PLATFORM":"swiftshader"}),
+     "env-d3d9":(G,{"ANGLE_DEFAULT_PLATFORM":"d3d9"}),
+     "qt-yanlis-index":(G,{"QT_D3D_ADAPTER_INDEX":"7"}),
+     "qt-quick-d3d-yanlis":(G,{"QT_D3D_ADAPTER_INDEX":"7","QT_QUICK_BACKEND":""}),
+    }
 if len(sys.argv)>1:
     import psutil
     from pathlib import Path
