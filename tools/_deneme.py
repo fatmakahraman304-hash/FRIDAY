@@ -16,20 +16,20 @@ def adapters():
         d=DESC1(); call(a,10,ctypes.POINTER(DESC1))(a,ctypes.byref(d)); out.append((i,d.name,hex(d.vendor),hex(d.device),d.luid.high,d.luid.low,d.flags)); i+=1
 KEEP=[]
 def hook(dll,name,proto,make):
+    """The first 12 bytes of the function jump here; they are put back while the real one runs."""
     k=ctypes.WinDLL("kernel32",use_last_error=True)
     k.GetProcAddress.restype=ctypes.c_void_p; k.GetProcAddress.argtypes=[ctypes.c_void_p,ctypes.c_char_p]
-    k.VirtualAlloc.restype=ctypes.c_void_p; k.VirtualAlloc.argtypes=[ctypes.c_void_p,ctypes.c_size_t,w.DWORD,w.DWORD]
     k.VirtualProtect.argtypes=[ctypes.c_void_p,ctypes.c_size_t,w.DWORD,ctypes.POINTER(w.DWORD)]
-    lib=ctypes.WinDLL(dll); base=lib._handle; real=proto(k.GetProcAddress(base,name.encode()))
-    rd=lambda a,t=ctypes.c_uint32: t.from_address(a).value
-    pe=base+rd(base+0x3c); ex=base+rd(pe+24+112); n=rd(ex+24); fn,nm,od=(base+rd(ex+o) for o in (28,32,36))
-    for i in range(n):
-        if ctypes.string_at(base+rd(nm+4*i))==name.encode(): slot=fn+4*rd(od+2*i,ctypes.c_uint16); break
-    cb=proto(make(real)); KEEP.append((cb,real,lib))
-    at=base+0x1000000
-    while not (t:=k.VirtualAlloc(at,4096,0x3000,0x40)): at+=0x10000
-    code=b"\x48\xb8"+ctypes.cast(cb,ctypes.c_void_p).value.to_bytes(8,"little")+b"\xff\xe0"; ctypes.memmove(t,code,len(code))
-    o=w.DWORD(); k.VirtualProtect(slot,4,4,ctypes.byref(o)); ctypes.c_uint32.from_address(slot).value=t-base; k.VirtualProtect(slot,4,o.value,ctypes.byref(o))
+    lib=ctypes.WinDLL(dll); at=k.GetProcAddress(lib._handle,name.encode()); real=proto(at)
+    o=w.DWORD(); assert k.VirtualProtect(at,16,0x40,ctypes.byref(o))
+    old=ctypes.string_at(at,12)
+    def through(*a):
+        ctypes.memmove(at,old,12)
+        try: return real(*a)
+        finally: ctypes.memmove(at,jump,12)
+    cb=proto(make(through)); KEEP.append((cb,real,lib))
+    jump=b"\x48\xb8"+ctypes.cast(cb,ctypes.c_void_p).value.to_bytes(8,"little")+b"\xff\xe0"
+    ctypes.memmove(at,jump,12)
 def who(a):
     if not a: return "varsayilan"
     d=DESC1(); a=ctypes.c_void_p(a)
