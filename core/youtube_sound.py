@@ -1,10 +1,11 @@
 """The sound of a film FRIDAY makes: voices, music and effects, mixed into one WAV.
 
-Voices   FRIDAY's and JARVIS's own (core/tts_gemini.py) and nobody else's. A cartoon needs a child, a giant and a robot too: those
-         are the same two voices, higher, lower or ringing (`PARTS`).
+Voices   all of them (core/youtube_voices.py): Gemini's, or those on this computer. A character's voice may be a little higher, lower
+         or ringing like a robot, and every line can carry its feeling.
 Music    written here, note by note, from the film's mood and a seed. Nothing is downloaded, so there is no licence to break and
          nothing for YouTube's Content ID to find.
-Effects  pop, whoosh, ding, boing, tick: drawn as waves too.
+Effects  pop, whoosh, ding, boing, steps…: drawn as waves too. Every place has its own air under the voices (`air`): birds, crickets,
+         waves, wind, a far street, a clock.
 
 Everything is float32 mono at 48 kHz until `save`.
 """
@@ -20,12 +21,6 @@ import numpy as np
 
 RATE = 48_000
 TTS_RATE = 24_000
-FRIDAY, JARVIS = "Aoede", "Charon"
-# part -> (whose voice, pitch, rings like a robot)
-PARTS = {
-    "narrator": (FRIDAY, 1.0, False), "man": (JARVIS, 1.0, False), "child": (FRIDAY, 1.22, False), "tiny": (FRIDAY, 1.38, False),
-    "old": (JARVIS, 0.92, False), "giant": (JARVIS, 0.78, False), "robot": (JARVIS, 1.08, True), "boy": (JARVIS, 1.42, False),
-}
 MOODS = ("happy", "calm", "adventure", "mystery", "funny")
 on_air = threading.Event()              # a film is playing aloud on FRIDAY's own screen: main.py does not listen to it
 WAITS = (20, 40, 60)                    # the free key allows a few voices a minute: it waits instead of giving up
@@ -38,7 +33,7 @@ class SoundError(RuntimeError):
 # ── voices ──────────────────────────────────────────────────────────────────
 def _stretch(x: np.ndarray, speed: float) -> np.ndarray:
     """The same pitch, another length: pieces laid over each other where they match best (WSOLA)."""
-    n, hop, reach = 1024, 512, 256
+    n, hop, reach = 2048, 1024, 512
     if len(x) < n * 3 or abs(speed - 1) < 0.02:
         return x
     win = np.hanning(n).astype(np.float32)
@@ -63,84 +58,98 @@ def _stretch(x: np.ndarray, speed: float) -> np.ndarray:
 
 
 def _resample(x: np.ndarray, length: int) -> np.ndarray:
-    return np.interp(np.linspace(0, len(x) - 1, max(2, length)), np.arange(len(x)), x).astype(np.float32)
+    """Another number of samples without a rough edge on the highs: padded at both ends, turned in the frequency domain."""
+    length = max(2, int(length))
+    if len(x) < 2 or length == len(x):
+        return x.astype(np.float32)
+    edge = 256
+    more = max(1, round(edge * length / len(x)))
+    p = np.concatenate([np.zeros(edge, np.float32), x, np.zeros(edge, np.float32)])
+    n = length + 2 * more
+    y = np.fft.irfft(np.fft.rfft(p), n) if n > len(p) else np.fft.irfft(np.fft.rfft(p)[: n // 2 + 1], n)
+    return (y[more: more + length] * (n / len(p))).astype(np.float32)
 
 
-def character(x: np.ndarray, part: str) -> np.ndarray:
-    """24 kHz speech → 48 kHz speech of the part: higher or lower, as long as before."""
-    _who, pitch, rings = PARTS.get(part, PARTS["narrator"])
-    if pitch != 1.0:
+def character(x: np.ndarray, spec: dict, rate: int = TTS_RATE) -> np.ndarray:
+    """Speech as it came → 48 kHz speech of the character: higher or lower, as long as before."""
+    pitch = float(spec.get("pitch") or 1.0)
+    if rate != RATE:
+        x = _resample(x, round(len(x) * RATE / rate))
+    if abs(pitch - 1.0) > 0.02:
         x = _stretch(x, 1 / pitch)                                    # longer first …
         x = _resample(x, int(len(x) / pitch))                         # … then faster: higher, and the length is back
-    x = _resample(x, len(x) * (RATE // TTS_RATE))
-    if rings:
+    if spec.get("robot"):
         t = np.arange(len(x)) / RATE
         x = 0.55 * x + 0.6 * x * np.sin(2 * np.pi * 62 * t).astype(np.float32)
-    top = float(np.max(np.abs(x))) if len(x) else 0.0
-    return (x * (0.82 / top)).astype(np.float32) if top > 0.01 else x
+    if not len(x):
+        return x
+    # the same loudness for everyone: a soft voice beside a strong one is otherwise not understood
+    loud = x[np.abs(x) > 0.02]
+    level = float(np.sqrt(np.mean(loud ** 2))) if len(loud) else 0.0
+    top = float(np.max(np.abs(x)))
+    return (x * min(0.16 / level, 2.2 / top)).astype(np.float32).clip(-0.95, 0.95) if level > 0.005 else x
 
 
-def _tidy(x: np.ndarray) -> np.ndarray:
+def _tidy(x: np.ndarray, rate: int = TTS_RATE) -> np.ndarray:
     """Without the silence before and after, so that lines follow each other as people talk."""
     loud = np.flatnonzero(np.abs(x) > 0.012)
-    return x[max(0, loud[0] - 900): loud[-1] + 2400] if len(loud) else x[:0]
+    return x[max(0, loud[0] - rate * 3 // 80): loud[-1] + rate // 10] if len(loud) else x[:0]
 
 
-def say_gemini(text: str, voice: str, stop: threading.Event | None = None) -> np.ndarray:
-    """One line in FRIDAY's or JARVIS's voice, 24 kHz float. SoundError says why not."""
-    import asyncio
+def say_gemini(text: str, voice: str, how: str = "", stop: threading.Event | None = None) -> np.ndarray:
+    """One line in any Gemini voice, said as `how` asks, 24 kHz float. SoundError says why not."""
     from core import gemini
-    from core.tts_gemini import MODELS, GeminiTTS
+    from core import youtube_voices as yv
+    from core.tts_gemini import MODELS
     key = gemini.api_key()
     if not key:
         raise SoundError("Ses için Gemini anahtarı gerekli; Ayarlar'da kayıtlı değil")
-
-    async def collect(model):
-        out = bytearray()
-        async for part in GeminiTTS({"api_key": key, "model": model}).speak(text, voice):
-            out.extend(part)
-        return bytes(out)
     why = ""
     for wait in (0, *WAITS):
         if wait:
             if (stop or threading.Event()).wait(wait):
                 raise SoundError("durduruldu")
         busy = False
-        for model in MODELS:
+        for model in reversed(MODELS):                                # the expressive one first; the lighter one has a day of its own
             try:
-                pcm = asyncio.run(collect(model))
-                if pcm:
-                    return np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
+                x = yv.gemini_line(key, model, text, voice, how)
+                if len(x):
+                    return x
                 why = "ses boş geldi"
             except (RuntimeError, ValueError) as exc:
                 why = str(exc)
-                busy = busy or "429" in why or "50" in why
+                busy = busy or "429" in why or "HTTP 50" in why
         if not busy:
             break
     raise SoundError("Gemini'nin bugünkü ses hakkı doldu; yarın yeniden dolar" if "429" in why else f"ses üretilemedi ({why[:120]})")
 
 
-def line(text: str, part: str, cache: Path | None = None, say=None, stop=None) -> np.ndarray:
-    """A line as it goes into the film. What was spoken once is kept, so a film that stopped halfway costs no second voice."""
-    voice = PARTS.get(part, PARTS["narrator"])[0]
-    raw = None
-    file = cache / (hashlib.sha256(f"{voice}|{text}".encode()).hexdigest()[:24] + ".npy") if cache else None
+def line(text: str, spec: dict, how: str = "", cache: Path | None = None, say=None, stop=None) -> np.ndarray:
+    """A line as it goes into the film. What was spoken once is kept, so a film that stopped halfway costs no second voice.
+    `say(text, voice, how)` gives the samples (24 kHz) or (samples, rate); without it Gemini speaks."""
+    voice = spec["voice"]
+    raw, rate = None, TTS_RATE
+    file = cache / (hashlib.sha256(f"{voice}|{how}|{text}".encode()).hexdigest()[:24] + ".npz") if cache else None
     if file is not None and file.is_file():
         try:
-            raw = np.load(file, allow_pickle=False)
-        except (OSError, ValueError):
+            with np.load(file, allow_pickle=False) as got:
+                raw, rate = got["x"], int(got["rate"])
+        except (OSError, ValueError, KeyError):
             raw = None
     if raw is None:
-        raw = np.asarray((say or say_gemini)(text, voice) if say else say_gemini(text, voice, stop), np.float32)
-        if len(raw) < 1200 or float(np.max(np.abs(raw))) < 0.01:
+        got = say(text, voice, how) if say else say_gemini(text, voice, how, stop)
+        raw, rate = got if isinstance(got, tuple) else (got, TTS_RATE)
+        raw = np.asarray(raw, np.float32)
+        if len(raw) < rate // 20 or float(np.max(np.abs(raw))) < 0.01:
             raise SoundError("ses boş geldi")
         if file is not None:
             cache.mkdir(parents=True, exist_ok=True)
-            np.save(file, raw)
-            for old in cache.glob("*.npy"):
+            with file.open("wb") as f:
+                np.savez(f, x=raw, rate=rate)
+            for old in (*cache.glob("*.npz"), *cache.glob("*.npy")):
                 if time.time() - old.stat().st_mtime > 7 * 86400:
                     old.unlink(missing_ok=True)
-    return character(_tidy(raw), part)
+    return character(_tidy(raw, rate), spec, rate)
 
 
 def mouth(x: np.ndarray, rate: int = 15) -> str:
@@ -171,6 +180,19 @@ def effect(name: str) -> np.ndarray:
         return (np.sin(2 * np.pi * (240 * x + 6 * np.sin(2 * np.pi * 11 * x) * np.exp(-x * 5))) * np.exp(-x * 7) * 0.4).astype(np.float32)
     if name == "tick":
         return (np.sin(2 * np.pi * 1900 * t(0.03)) * np.exp(-t(0.03) * 150) * 0.32).astype(np.float32)
+    if name in ("step", "land"):                                       # a foot on the ground; both feet after a jump
+        x = t(0.13 if name == "step" else 0.24)
+        dust = np.random.default_rng(3).normal(0, 1, len(x))
+        dust = np.convolve(dust, np.ones(9) / 9, "same")
+        return ((np.sin(2 * np.pi * (92 if name == "step" else 66) * x) * np.exp(-x * 34) * 0.4 + dust * np.exp(-x * 46) * 0.3) * (0.55 if name == "step" else 1.0)).astype(np.float32)
+    if name == "gasp":                                                # surprise
+        return (sweep(520, 1240, 0.16) * np.sin(np.pi * t(0.16) / 0.16) * 0.26).astype(np.float32)
+    if name == "sad":
+        x = t(0.8)
+        return (sum(np.sin(2 * np.pi * f * x) * (x > at) * np.exp(-np.maximum(0, x - at) * 7) for f, at in ((392, 0), (349, 0.22), (294, 0.44))) * 0.2).astype(np.float32)
+    if name == "tada":
+        x = t(1.5)
+        return (sum(np.sin(2 * np.pi * f * x) * (x > at) * np.minimum(1, np.maximum(0, x - at) * 60) * np.exp(-np.maximum(0, x - at) * 3) for f, at in ((523, 0), (659, 0.09), (784, 0.18), (1047, 0.27))) * 0.2).astype(np.float32)
     x = t(0.42)                                                       # whoosh
     air = np.convolve(np.random.default_rng(7).normal(0, 1, len(x)), np.ones(24) / 24, "same")
     return (air * np.sin(np.pi * x / x[-1]) ** 2 * 0.42).astype(np.float32)
@@ -257,8 +279,83 @@ def music(mood: str, seconds: float, seed: int = 1) -> np.ndarray:
     return x / top * 0.5 if top else x
 
 
-def mix(seconds: float, voices: list[tuple[float, np.ndarray]], effects: list[tuple[float, str]], mood: str, seed: int) -> np.ndarray:
-    """Everything together; the music steps back while somebody speaks."""
+# ── the air of a place ──────────────────────────────────────────────────────
+def _noise(n: int, rng, low: int, high: int) -> np.ndarray:
+    """Noise between two frequencies."""
+    f = np.fft.rfft(rng.normal(0, 1, n))
+    hz = np.fft.rfftfreq(n, 1 / RATE)
+    f *= np.exp(-((np.log(np.maximum(hz, 1)) - np.log((low * high) ** 0.5)) / (np.log(high / low) / 2)) ** 2)
+    x = np.fft.irfft(f, n)
+    return x / (np.std(x) + 1e-9)
+
+
+def air(place: str, light: str, seconds: float, seed: int = 1) -> np.ndarray:
+    """What is heard in a place when nobody speaks: quiet, never the same twice."""
+    n = int(RATE * seconds)
+    if n < RATE // 2:
+        return np.zeros(max(0, n), np.float32)
+    rng = np.random.default_rng(seed)
+    t = np.arange(n) / RATE
+    out = np.zeros(n)
+
+    def calls(every: float, make):
+        at = float(rng.uniform(0.1, every))
+        while at < seconds - 0.3:
+            x = make()
+            i = int(at * RATE)
+            x = x[: n - i]
+            out[i: i + len(x)] += x
+            at += float(rng.uniform(0.5, 1.6)) * every
+
+    def bird():
+        f, k = float(rng.uniform(2100, 3900)), int(rng.integers(2, 5))
+        x = np.arange(int(RATE * 0.11 * k)) / RATE
+        return np.sin(2 * np.pi * (f * x + 26 * np.sin(2 * np.pi * 9 * x))) * np.maximum(0, np.sin(2 * np.pi * x / 0.22)) ** 2 * 0.035 * float(rng.uniform(0.4, 1))
+
+    def cricket():
+        x = np.arange(int(RATE * 0.36)) / RATE
+        return np.sin(2 * np.pi * 4300 * x) * np.maximum(0, np.sin(2 * np.pi * 14 * x)) ** 3 * 0.018
+
+    def bubble():
+        x = np.arange(int(RATE * 0.12)) / RATE
+        f = float(rng.uniform(260, 620))
+        return np.sin(2 * np.pi * (f * x + f * 3 * x * x)) * np.exp(-x * 26) * 0.09
+    swell = 0.6 + 0.4 * np.sin(2 * np.pi * t / float(rng.uniform(5, 8)) + float(rng.uniform(0, 6)))
+    night = light == "night"
+    if place in ("forest", "farm", "castle"):
+        out += _noise(n, rng, 180, 1400) * 0.008 * swell
+        calls(0.9 if night else 1.5, cricket if night else bird)
+    elif place == "sea":
+        out += _noise(n, rng, 60, 380) * 0.022 * swell
+        calls(1.1, bubble)
+    elif place == "beach":
+        out += _noise(n, rng, 260, 2600) * 0.022 * np.maximum(0.12, np.sin(2 * np.pi * t / 5.5)) ** 1.5
+    elif place in ("snow", "desert"):
+        out += _noise(n, rng, 220, 1000) * 0.018 * swell
+    elif place == "city":
+        out += _noise(n, rng, 60, 420) * 0.018 * swell
+    elif place == "space":
+        out += sum(np.sin(2 * np.pi * f * t + p) for f, p in ((55, 0), (82.6, 1), (110.4, 2))) * 0.01 * swell
+    elif place in ("room", "school"):
+        out += _noise(n, rng, 90, 500) * 0.004
+
+        def tock():
+            x = np.arange(1400) / RATE
+            return np.sin(2 * np.pi * 1500 * x) * np.exp(-x * 260) * 0.03
+        for k in range(int(seconds)):
+            x = tock()
+            i = int((k + 0.4) * RATE)
+            out[i: i + len(x)] += x[: max(0, n - i)]
+    else:
+        out += _noise(n, rng, 160, 1200) * 0.007 * swell
+    edge = min(n // 2, RATE // 3)
+    out[:edge] *= np.linspace(0, 1, edge)
+    out[-edge:] *= np.linspace(1, 0, edge)
+    return out.astype(np.float32)
+
+
+def mix(seconds: float, voices: list[tuple[float, np.ndarray]], effects: list[tuple[float, str]], mood: str, seed: int, beds: list[tuple[float, float, str, str]] | None = None) -> np.ndarray:
+    """Everything together; the music steps back while somebody speaks. beds: (from, how long, place, light)."""
     n = int(RATE * seconds)
     talk = np.zeros(n, np.float32)
     for at, x in voices:
@@ -277,7 +374,12 @@ def mix(seconds: float, voices: list[tuple[float, np.ndarray]], effects: list[tu
         duck = np.interp(np.arange(n), np.arange(len(level)) * step, 1 - 0.68 * level).astype(np.float32)
     else:
         duck = 1.0
-    x = talk + fx * 0.6 + music(mood, seconds, seed)[:n] * 0.5 * duck
+    around = np.zeros(n, np.float32)
+    for k, (at, long, place, light) in enumerate(beds or []):
+        x, i = air(place, light, long, seed + k), int(max(0, at) * RATE)
+        x = x[: max(0, n - i)]
+        around[i: i + len(x)] += x
+    x = talk + around + fx * 0.6 + music(mood, seconds, seed)[:n] * 0.5 * duck
     return np.tanh(x * 1.05).astype(np.float32) * 0.94
 
 

@@ -18,18 +18,18 @@ from core.swallowed import note as _swallowed
 PLUGIN = {
     "name": "youtube_studio",
     "description": (
-        "The user's YOUTUBE CHANNEL and the films FRIDAY makes for it, start to finish: writes the script, gives the characters voices, composes the music, animates it, draws the "
+        "The user's YOUTUBE CHANNEL and the films FRIDAY makes for it, start to finish: writes the script, gives every character a fitting voice of its own (all Gemini voices and those on this computer), composes the music, animates it, draws the "
         "cover, writes title/description/tags, uploads, follows views and comments. Use for 'YouTube videosu yap', 'çizgi film yap', 'Shorts yap', 'her gün video yükle', 'kanalım nasıl gidiyor'. "
         "NOT for playing or searching YouTube (youtube_video), not for one free animation without a channel (video_studio). "
         "action: create (topic, format, shorts, kids, seconds; count = several different films in a row; text = the user's own words to be read out unchanged; folder = the user's own videos and pictures) | upload (the last film, or `video` = part of its title; privacy) | daily (topic = the channel's theme, time, format, shorts, kids, privacy: "
-        "a new film made and uploaded every day, or on `days`, by itself; ask=true: made but uploaded only after the user's yes) | series (topic = the wish: invents an original children's series whose friends stay the same; every cocuk_dizi episode then uses it) | resume (goes on with a film that stopped because the day's voice allowance was used up) | daily_off | ideas (topic: a week of ideas; the daily film uses them) | analyze (reads the numbers, says what works; the next scripts use it) | engine (installs the video engine) | open (FRIDAY's YouTube screen: 'YouTube stüdyosunu aç') | change (text = what to change in the last film, or in `video`: a new version is made) | stats | comments | reply (comment = its number in the list, text = "
+        "a new film made and uploaded every day, or on `days`, by itself; ask=true: made but uploaded only after the user's yes) | series (topic = the wish: invents an original children's series whose friends stay the same; every cocuk_dizi episode then uses it) | resume (goes on with a film that stopped because the day's voice allowance was used up) | daily_off | ideas (topic: a week of ideas; the daily film uses them) | analyze (reads the numbers, says what works; the next scripts use it) | engine (installs the video engine) | voices (which voices there are, in Turkish; use before voice when the user only describes one) | voice (voice = its name; who = a friend of the series, empty = the narrator of all films) | local_voices (installs ten voices on this computer: no limit, no internet) | open (FRIDAY's YouTube screen: 'YouTube stüdyosunu aç') | change (text = what to change in the last film, or in `video`: a new version is made) | stats | comments | reply (comment = its number in the list, text = "
         "exactly what the user wants to say) | privacy (video, privacy) | templates | list | show | folder | status | stop | connect (signs in to the channel) | disconnect. "
         "Whether films are made for children is the user's legal statement to YouTube: pass kids only when they said it."
     ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {"type": "STRING", "description": "create | upload | daily | daily_off | series | resume | ideas | engine | open | change | analyze | stats | comments | reply | privacy | templates | list | show | folder | status | stop | connect | disconnect"},
+            "action": {"type": "STRING", "description": "create | upload | daily | daily_off | series | resume | ideas | engine | voices | voice | local_voices | open | change | analyze | stats | comments | reply | privacy | templates | list | show | folder | status | stop | connect | disconnect"},
             "topic": {"type": "STRING", "description": "create: what the film is about, in the user's words. daily / ideas: the channel's theme"},
             "format": {"type": "STRING", "description": "cizgi_film | anlatim | liste | bilmece | belgesel | motivasyon | gercek (real stock footage with narration, 'gerçek görüntülü', 'stok videolu') | cocuk_dizi (children's series episode) | cocuk_ogren (learning game for small children)"},
             "days": {"type": "STRING", "description": "daily: weekdays as the user said them ('pazartesi, çarşamba, cuma'); empty = every day"},
@@ -47,7 +47,8 @@ PLUGIN = {
             "text": {"type": "STRING", "description": "create: the user's own finished text. reply: the answer. change: what should be different"},
             "count": {"type": "INTEGER", "description": "create: how many different films, 1-5"},
             "tone": {"type": "STRING", "description": "bilgilendirici | eglenceli | dramatik"},
-            "voice": {"type": "STRING", "description": "narrator: friday | jarvis"},
+            "voice": {"type": "STRING", "description": "a voice's name (Puck, Sulafat, Gacrux, yerel-F1…; friday and jarvis too), create: the narrator's; empty = the usual one"},
+            "who": {"type": "STRING", "description": "voice: the name of the series friend who gets the voice"},
             "drawn": {"type": "BOOLEAN", "description": "true: hand-drawn look with drawings made for the topic (default for anlatim and liste); false: only the ready-made places"},
             "captions": {"type": "STRING", "description": "big (large words, as in Shorts) | box | none"},
             "mark": {"type": "STRING", "description": "channel name shown in the corner"},
@@ -77,8 +78,8 @@ def _book() -> dict:
     from core import statefile as sf
     return sf.read(_path(), {}, {"films": [{"folder": sf.Must(""), "title": sf.Must(""), "description": "", "tags": [""], "category": "24", "format": "", "tall": False, "kids": False, "realistic": False,
                                             "at": 0.0, "id": "", "privacy": "", "sent": 0.0, "views": 0, "made": sf.Maybe({})}],
-                                 "series": {"name": "", "world": "", "values": "", "cast": [{"id": sf.Must(""), "name": "", "kind": "fox", "color": "", "size": 1.0, "nature": ""}]},
-                                 "waiting": {"args": sf.Maybe({}), "script": sf.Maybe({})}, "ideas": [""], "theme": "", "advice": "", "report": {"at": 0.0, "text": "", "next": [""]}, "last_day": "", "seen": {"at": 0.0, "views": 0, "subscribers": 0}})
+                                 "series": {"name": "", "world": "", "values": "", "cast": [{"id": sf.Must(""), "name": "", "kind": "fox", "color": "", "size": 1.0, "nature": "", "voice": ""}]},
+                                 "waiting": {"args": sf.Maybe({}), "script": sf.Maybe({})}, "ideas": [""], "theme": "", "narrator": "", "advice": "", "report": {"at": 0.0, "text": "", "next": [""]}, "last_day": "", "seen": {"at": 0.0, "views": 0, "subscribers": 0}})
 
 
 def _change(fn) -> dict:
@@ -203,6 +204,10 @@ def _make(player, a: dict, script: dict | None = None, before: dict | None = Non
     book = _book()
     past = [f["title"] for f in book["films"]]
     own = book["series"] if a["format"] == "cocuk_dizi" and book["series"]["name"] and not a["series"] else None
+    if own and not all(c["voice"] for c in own["cast"]):               # a series from before the voices: its friends get theirs now, for good
+        from core import youtube_voices as yv
+        given = yv.assign({"cast": own["cast"]})[1]
+        own = _change(lambda b: [c.update(voice=c["voice"] or given[c["id"]]["voice"]) for c in b["series"]["cast"]])["series"]
     keep = lambda s: _change(lambda b: b.update(waiting={"args": a, "script": s}))                                    # noqa: E731
     try:
         got = yf.make(a["topic"], a["format"], tall=a["shorts"], seconds=a["seconds"], kids=a["kids"], language=a["language"], series=yf.series_text(own) if own else a["series"],
@@ -293,13 +298,57 @@ def waiting() -> bool:
     return bool(left.get("script") and left.get("args"))
 
 
+def voices() -> list[tuple[str, str]]:
+    """(id, how it reads on the screen), FRIDAY and JARVIS first; the library is read again once a week."""
+    from core import youtube_voices as yv
+    try:
+        yv.refresh()
+    except Exception as exc:                                           # the thirty ready ones are there without it
+        _swallowed(exc)
+    return [(k, yv.label(k)) for k in yv.catalog()]
+
+
 def sample(voice: str) -> Path:
-    """The narrator says one sentence, as a file the screen can play. SoundError when there is no voice."""
-    from core import video_studio as vs, youtube_sound as snd
-    out = vs.engine_dir() / "sesler" / f"ornek-{'jarvis' if voice == 'jarvis' else 'friday'}.wav"
+    """The voice says one sentence, as a file the screen can play. SoundError when there is no voice."""
+    from core import video_studio as vs, youtube_sound as snd, youtube_voices as yv
+    voice = yv.known(voice) or "Aoede"
+    out = vs.engine_dir() / "sesler" / f"ornek-{voice}.wav"
     if not out.is_file():
-        snd.save(snd.line("Merhaba, bu videoyu ben anlatacağım.", "man" if voice == "jarvis" else "narrator", out.parent), out)
+        text = "Merhaba! Bu videoyu ben anlatacağım. Hazırsan başlayalım."
+        if voice in yv.LOCAL:
+            if not yv.local_ready():
+                raise snd.SoundError("Bilgisayardaki sesler kurulu değil")
+            try:
+                with yv.Local() as engine:
+                    x = snd.line(text, yv.spec(voice), "", None, lambda t, v, _h: engine.say(t, v, "tr"))
+            except RuntimeError as exc:
+                raise snd.SoundError(str(exc)) from None
+        else:
+            x = snd.line(text, yv.spec(voice), "warm, friendly, smiling", out.parent)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        snd.save(x, out)
     return out
+
+
+def _local_voices(player, speak) -> str:
+    from core import confirm, video_studio as vs, youtube_voices as yv
+    if yv.local_ready():
+        return "Bilgisayarındaki sesler zaten kurulu."
+    if not vs.engine_ready():
+        return "Önce video motoru kurulmalı."
+
+    def go():
+        def work():
+            from core.youtube_film import FilmError
+            _card(player, "bilgisayar sesleri kuruluyor")
+            ok, why = yv.install_local(log=lambda t: _log(player, t))
+            if not ok:
+                raise FilmError(why.rstrip("."))
+            return why
+        return "Sesleri kuruyorum; bitince söylerim." if _begin(work, player, speak, "youtube-voices") else "Başka bir YouTube işi sürüyor."
+    return confirm.request("youtube-voices", "Bilgisayarına 10 Türkçe konuşan ses kurulsun mu?",
+                           f"Supertonic 3 (ücretsiz, açık kaynak). Python paketleri ve yaklaşık 400 MB ses modeli Hugging Face'ten {yv.local_dir()} klasörüne iner; FRIDAY'in kendi paketlerine dokunmaz. "
+                           "Modelin lisansı OpenRAIL-M: birini taklit etmek, aldatmak, zarar vermek yasak.", go)
 
 
 def _open(url: str) -> None:
@@ -375,7 +424,7 @@ def _follow() -> tuple[dict, dict]:
 
 
 def _args(p: dict) -> dict:
-    from core import youtube_film as yf
+    from core import youtube_film as yf, youtube_voices as yv
     fmt = str(p.get("format") or "cizgi_film").strip().lower()
     fmt = _NAMES.get(fmt, fmt.replace(" ", "_"))
     try:
@@ -386,7 +435,7 @@ def _args(p: dict) -> dict:
     fmt = fmt if fmt in yf.FORMATS else "cizgi_film"
     drawn = p.get("drawn")
     captions, tone = str(p.get("captions") or "").lower(), str(p.get("tone") or "").lower().replace("ğ", "g")
-    return {"tone": tone if tone in yf.TONES else "", "voice": "jarvis" if "jarvis" in str(p.get("voice") or "").lower() else "friday", "drawn": fmt in ("anlatim", "liste") if drawn is None else drawn is True,
+    return {"tone": tone if tone in yf.TONES else "", "voice": yv.known(p.get("voice")) or yv.known(_book()["narrator"]) or "Aoede", "drawn": fmt in ("anlatim", "liste") if drawn is None else drawn is True,
             "captions": captions if captions in ("big", "box", "none") else ("big" if p.get("shorts") is True else "box"), "mark": " ".join(str(p.get("mark") or "").split())[:30], "text": " ".join(str(p.get("text") or "").split())[:6000], "folder": str(p.get("folder") or "").strip(),
             "topic": " ".join(str(p.get("topic") or "").split())[:600], "format": fmt, "series": " ".join(str(p.get("series") or "").split())[:600],
             "shorts": p.get("shorts") is True, "kids": p.get("kids") is True or bool(yf.FORMATS[fmt].get("kids")), "seconds": seconds, "language": " ".join(str(p.get("language") or "Türkçe").split())[:30],
@@ -432,7 +481,7 @@ def run(parameters: dict, player=None, session_memory=None, speak=None) -> str:
 
 
 def _run(p: dict, player, speak) -> str:
-    from core import confirm, outcome, video_studio as vs, youtube_channel as yc, youtube_film as yf
+    from core import confirm, outcome, video_studio as vs, youtube_channel as yc, youtube_film as yf, youtube_voices as yv
     from core.routines import desktop
     action = str(p.get("action") or "status").strip().lower()
     busy = "Bir YouTube işi hâlâ sürüyor" + (f" ({_job['stage']})" if _job["stage"] else "") + "; bitince söylerim."
@@ -468,6 +517,8 @@ def _run(p: dict, player, speak) -> str:
         return f"'{f['title']}' ekranda."
 
     if action == "create":
+        if p.get("voice") and not yv.known(p["voice"]):
+            return f"'{str(p['voice'])[:40]}' diye bir ses yok; 'hangi sesler var' dersen hepsini gösteririm."
         if not a["topic"] and not a["text"]:
             return "Video ne hakkında olsun?"
         a["topic"] = a["topic"] or " ".join(a["text"].split()[:14])
@@ -547,6 +598,29 @@ def _run(p: dict, player, speak) -> str:
         return "[STARTED] Yarım kalan videoya devam ediyorum; söylenmiş cümleler yeniden seslendirilmeyecek."
     if action == "engine":
         return _engine_first(player, speak, None) or "Video motoru zaten kurulu."
+    if action == "voices":
+        rows = voices()
+        text = "\n".join(name for _k, name in rows)
+        if player and hasattr(player, "show_content"):
+            player.show_content("SESLER", text)
+        now = _book()
+        return f"{len(rows)} ses var, ekranda. Anlatıcı: {yv.label(yv.known(now['narrator']) or 'Aoede')}." + "".join(f" {c['name']}: {yv.label(c['voice'])}." for c in now["series"]["cast"] if c["voice"]) + "\n" + text[:6000]
+    if action == "voice":
+        chosen, who = yv.known(p.get("voice")), " ".join(str(p.get("who") or "").casefold().split())
+        if not chosen:
+            return "Böyle bir ses yok; 'hangi sesler var' dersen hepsini gösteririm."
+        if chosen in yv.LOCAL and not yv.local_ready():
+            return "Bu ses bilgisayara kurulmadı; 'bilgisayar seslerini kur' dersen kurarım."
+        if not who or who in ("anlatıcı", "anlatici", "narrator"):
+            _change(lambda b: b.update(narrator=chosen))
+            return f"Bundan sonra anlatıcı: {yv.label(chosen)}."
+        friend = next((c for c in _book()["series"]["cast"] if who in (c["name"].casefold(), c["id"].casefold())), None)
+        if not friend:
+            return "Dizide böyle bir karakter yok."
+        _change(lambda b: [c.update(voice=chosen) for c in b["series"]["cast"] if c["id"] == friend["id"]])
+        return f"{friend['name']} artık bu sesle konuşacak: {yv.label(chosen)}."
+    if action == "local_voices":
+        return _local_voices(player, speak)
     if action == "open":
         if player is None or not callable(getattr(player, "youtube", None)):
             return "YouTube ekranı masaüstündeki FRIDAY'da açılır."
