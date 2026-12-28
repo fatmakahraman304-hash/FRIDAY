@@ -866,7 +866,7 @@ def _youtube_voices(tmp):
         return got
 
     def say(text, voice, how, *_a):
-        if on[0] and len(google) >= 3:
+        if on[0] and len(google) >= 1:
             raise snd.SoundError("Gemini'nin bugünkü ses hakkı doldu")
         google.append((voice, how))
         return tone
@@ -896,7 +896,7 @@ def _youtube_voices(tmp):
         shutil.rmtree(tmp / "motor" / "sesler")
         ys._change(lambda b: b.update(films=[]))                       # the stand-in writer knows one story only
         use("youtube_studio", {"action": "create", "topic": "tilki", "kids": True}, logs)
-        need(over() and ys._job["state"] == "done" and len({v for v, _l in here}) >= 2 and all(v.startswith("yerel-") and lang == "tr" for v, lang in here), f"ses hakkı bitince tamamlanmadı: {ys._job}")
+        need(over() and ys._job["state"] == "done" and len({v for v, _l in here}) >= 2 and all(v.startswith("yerel-") and lang == "tr" for v, lang in here), f"ses hakkı bitince tamamlanmadı: {len(google)} {here[:3]} {ys._job}")
     return True, "her karakter kendi sesi ve duygusuyla konuştu; günlük hak bitince film bilgisayar sesleriyle baştan seslendirildi"
 
 
