@@ -50,6 +50,8 @@ STEPS = {"read_file": ("okuyor", "Okudu", "{} dosya okudu", "file"), "list_files
          "make_image": ("resim çiziyor", "Resim çizdi", "{} resim çizdi", "write"), "ask_user": ("soruyor", "Sordu", "sana sordu", "check"),
          "delete_file": ("siliyor", "Sildi", "{} dosya sildi", "close"), "move_file": ("taşıyor", "Taşıdı", "{} dosya taşıdı", "file"),
          "job_output": ("arka plan işine bakıyor", "Arka plan işine baktı", "{} kez arka plan işine baktı", "terminal"), "stop_job": ("arka plan işini durduruyor", "Arka plan işini durdurdu", "arka plan işini durdurdu", "terminal"),
+         "shell": ("kabukta çalıştırıyor", "Kabukta çalıştırdı", "{} kabuk komutu çalıştırdı", "terminal"), "console": ("programla konuşuyor", "Programı denedi", "programı {} adımda denedi", "terminal"),
+         "look_at_screen": ("ekrana bakıyor", "Ekrana baktı", "{} kez ekrana baktı", "eye"), "use_computer": ("bilgisayarı kullanıyor", "Bilgisayarı kullandı", "{} kez bilgisayarı kullandı", "eye"),
          "use_connected_tool": ("bağlantıyı kullanıyor", "Bağlantıyı kullandı", "{} kez bağlantı kullandı", "link")}
 ENDS = {"fail": " · olmadı", "no": " · izin vermedin", "stop": " · durduruldu"}
 
@@ -158,12 +160,13 @@ class Row(CardRows, QWidget):
                 pic.setPixmap(seen.scaled(320, 240, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
                 pic.setToolTip(f["name"])
                 inner.addWidget(pic)
-        words = label(item["text"], 16, wrap=True)
+        text = re.sub(r"(gösterdiğim yer: .*)\n```html\n.*\n```$", r"\1", item["text"])         # the piece of the page is for the model
+        words = label(text, 16, wrap=True)
         words.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         if not item["text"]:                                 # (shown before it has a parent it would be a window for a moment)
             words.hide()
         inner.addWidget(words)
-        widest = max((QFontMetrics(words.font()).horizontalAdvance(x) for x in item["text"].splitlines()), default=10)
+        widest = max((QFontMetrics(words.font()).horizontalAdvance(x) for x in text.splitlines()), default=10)
         self.widest = max(widest + 36, 352 if item.get("files") else 0)
         self._fit_bubble()
         line = QHBoxLayout()
@@ -364,7 +367,7 @@ class Row(CardRows, QWidget):
     def _tool(self, item):
         status = item.get("status", "ok")
         doing, did, _many, glyph = STEPS.get(item["tool"], (item["tool"], item["tool"], "", "file"))
-        body = bool(item.get("diff") or item.get("output"))
+        body = bool(item.get("diff") or item.get("output") or item.get("shot"))
         head = QPushButton()
         head.setFixedHeight(28)
         head.setCursor(Qt.CursorShape.PointingHandCursor if body else Qt.CursorShape.ArrowCursor)
@@ -396,6 +399,11 @@ class Row(CardRows, QWidget):
                 self.lay.addWidget(CodeBox(None, diff_html(item["diff"]), item["diff"]))
             if item.get("output"):
                 self.lay.addWidget(CodeBox(None, plain_html(item["output"]), item["output"], 280))
+            seen = QPixmap(str(self.view.session.picture_path(item["shot"]))) if item.get("shot") else QPixmap()
+            if not seen.isNull():
+                pic = QLabel()
+                pic.setPixmap(seen.scaled(560, 360, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+                self.lay.addWidget(pic)
 
     def _toggle(self):
         self.open = not self.open
@@ -448,9 +456,11 @@ class Row(CardRows, QWidget):
             if item.get("planned") and not self.view.answered(item["id"]) and said and not item.get("stopped") and not files:
                 self._approve()
         note = "Geri alındı" if item.get("undone") else "Çalıştırılıp denenmedi" if item.get("unproven") else "Durduruldu" if item.get("stopped") else ""
-        if note:
+        if note and not files:
             line.addWidget(label(note, 13, P.DIM))
         line.addStretch(1)
+        if note and files:                                   # beside the names of the files it was cut off in a narrow talk
+            self.lay.addWidget(label(note, 13, P.DIM))
         if line.count() > 1:
             holder = QWidget()
             holder.setLayout(line)
@@ -562,9 +572,11 @@ def summary(items: list) -> str:
 
 def question(view, item: dict) -> QWidget:
     """What the agent waits for, with the whole of what it would do."""
-    run = item["tool"] == "run"
+    run, risky = item["tool"] in ("run", "shell"), item.get("why", "")
     title = (f"{item['target']} silinsin mi?" if item["tool"] == "delete_file" else "Bu uygulamayı başlatayım mı?" if item["tool"] == "start_app"
-             else "GitHub'a göndereyim mi?" if run and item.get("ask") == "send" else "Bu komutu çalıştırayım mı?" if run
+             else "Programı başlatayım mı?" if item["tool"] == "console" else "Ekranına bakayım mı?" if item["tool"] == "look_at_screen"
+             else "Ekranda bunu yapayım mı?" if item["tool"] == "use_computer" and item.get("ask") == "send" else "Bilgisayarını fare ve klavyeyle kullanayım mı?" if item["tool"] == "use_computer"
+             else "Bu komut dikkat ister. Çalıştırayım mı?" if run and risky else "GitHub'a göndereyim mi?" if run and item.get("ask") == "send" else "Bu komutu çalıştırayım mı?" if run
              else "Bu adıma izin veriyor musun?" if item.get("ask") == "look" else "Bu aracı kullanayım mı?" if item["tool"] == "use_connected_tool" else f"{item['target']} dosyasını değiştireyim mi?")
     card = QFrame()
     card.setObjectName("ask")
@@ -573,6 +585,11 @@ def question(view, item: dict) -> QWidget:
     lay.setContentsMargins(16, 14, 16, 14)
     lay.setSpacing(11)
     lay.addWidget(label(title, 15, P.TEXT, 500, wrap=True))
+    if risky:
+        lay.addWidget(label(risky[:1].upper().replace("I", "İ") + risky[1:], 13, P.NUMBER, wrap=True))
+    if item.get("ask") == "screen":
+        lay.addWidget(label("Pencerem kenara çekilir. Ekran görüntüsü, ekranı yorumlayan modele gider; şifre ve kart alanları karartılır."
+                            + (" Fareyi oynatırsan ya da Durdur dersen bırakırım. Gönderme, satın alma, silme ve kurma ayrıca sorulur." if item["tool"] == "use_computer" else ""), 13, P.SOFT, wrap=True))
     if item.get("diff"):
         lay.addWidget(CodeBox(None, diff_html(item["diff"]), item["diff"], 320))
     else:
@@ -1074,7 +1091,10 @@ class CodeChatView(Steer, QWidget):
         shut.clicked.connect(self.panel.hide)
         head.addWidget(shut)
         pl.addLayout(head)
-        self.preview = Preview()
+        self.preview = Preview(self.settings)
+        self.preview.wish.connect(self.wish)
+        self.preview.ai.connect(self._about_code)
+        self.preview.told.connect(self.tell)
         self.preview.answered.connect(self.verdict)
         self.preview.take.connect(lambda path: self.download(path, self.preview.down_btn))
         pl.addWidget(self.preview, 1)
@@ -1940,6 +1960,9 @@ class CodeChatView(Steer, QWidget):
 
     # ── what the engine reports ───────────────────────────────────────────
     def _on_event(self, s, kind, data):
+        if kind in ("aside", "hand"):                        # the mouse is one: whichever talk uses it
+            self.step_aside(data) if kind == "aside" else self.show_hand(s, data)
+            return
         if kind == "state" and not data["busy"] or kind == "title":
             QTimer.singleShot(0, self.refresh_list)
         if kind == "state" and not data["busy"] or kind == "item" and data.get("status") == "ask":
@@ -1965,7 +1988,10 @@ class CodeChatView(Steer, QWidget):
                     self.preview.set_asking(False)
             if data["kind"] == "tool" and data.get("status") == "ok" and data["tool"] in ("write_file", "edit_file", "save_attachment", "make_image"):
                 self.preview.changed()
-            if data["kind"] == "end" or data["kind"] == "tool" and data.get("status") in ("ok", "fail") and data["tool"] in ("write_file", "edit_file", "run", "delete_file", "move_file", "make_image", "export_page", "save_attachment", "try_page"):
+                self._watch_it_grow(data)
+            if data["kind"] == "user":
+                self._grown = False
+            if data["kind"] == "end" or data["kind"] == "tool" and data.get("status") in ("ok", "fail") and data["tool"] in ("write_file", "edit_file", "run", "delete_file", "move_file", "make_image", "export_page", "save_attachment", "try_page", "shell", "console", "use_computer"):
                 self.explorer_soon()
                 if self.bench is not None:
                     self.bench.look_again()
@@ -2164,6 +2190,8 @@ class CodeChatView(Steer, QWidget):
         studio.stop_apps()
         control.stop_jobs()
         self._loop_clock.stop()
+        if self._strip is not None:
+            self._strip.close()
         hub.unlisten(self._listener)
         for s in hub.busy():
             s.stop()

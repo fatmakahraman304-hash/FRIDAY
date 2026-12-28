@@ -123,8 +123,8 @@ def readable(text: str) -> str:
     out = []
     for line in text.replace("\r\n", "\n").split("\n"):
         line = line.rstrip("\r").rsplit("\r", 1)[-1]
-        while "\b" in line:
-            line = re.sub(r"[^\b]\b|^\b+", "", line)
+        while "\x08" in line:
+            line = re.sub(r"[^\x08]\x08|^\x08+", "", line)
         out.append(line.rstrip())
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
 
