@@ -475,6 +475,7 @@ try:
     ui_tour.pump(4)
     desk = SkyDesk()
     desk.command('open', {'speed': 'dengeli'})
+    desk.command('bubble', {'id': 'b', 'text': 'Merhaba patron, burası boş', 'at': (0.05, 0.6), 'stay': True})
     desk.command('mark', {'monitor': (0, 0), 'shape': 'box', 'rect': (0.3, 0.3, 0.4, 0.4), 'text': 'x'})
     ui_tour.pump(1.0)
     with mss.mss() as cam:
@@ -484,6 +485,8 @@ try:
     c = desk.panel.geometry().center()
     print('unseen', desk.unseen, 'visible', desk.panel.isVisible(), desk.layer.isVisible())
     print('panel', shot.pixel(int(c.x() * dpr), int((desk.panel.y() + 5) * dpr)), 'mark', shot.pixel(int(m['width'] * 0.5), int(m['height'] * 0.3 - 10 * dpr)))
+    b = desk.layer.bubbles['b']['rect']
+    print('bubble', shot.pixel(int((b.x() + 8) * dpr), int(b.center().y() * dpr)), 'through', screenview.window_pid_at(int(b.center().x() * dpr), int(b.center().y() * dpr)) not in (0, __import__('os').getpid()))
     import os
     under = screenview.window_pid_at(int(m['width'] * 0.5), int(m['height'] * 0.5))
     print('through', under not in (0, os.getpid()), 'own', screenview.window_pid_at(int(c.x() * dpr), int(c.y() * dpr)) == os.getpid())
@@ -499,8 +502,9 @@ class OnWindows(unittest.TestCase):
                              env={**os.environ, "QT_QPA_PLATFORM": "windows", "PYTHONUTF8": "1"})
         self.assertIn("visible True True", out.stdout, out.stderr[-1500:])
         self.assertIn("through True own True", out.stdout)
+        self.assertRegex(out.stdout, r"bubble \(.*\) through True")
         if "unseen True" in out.stdout:                               # an old Windows says no: then they hide for the look instead
-            self.assertEqual(out.stdout.count("(255, 0, 0)"), 2, out.stdout)
+            self.assertEqual(out.stdout.count("(255, 0, 0)"), 3, out.stdout)
         print(out.stdout)
 
 

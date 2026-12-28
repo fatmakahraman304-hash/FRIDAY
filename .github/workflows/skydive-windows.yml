@@ -2,7 +2,7 @@ name: Skydive gerçek Windows masaüstünde
 
 on:
   pull_request:
-    paths: ["core/skydive*.py", "gui/skydive.py", "core/screenview.py", "core/trials/sky.py", "core/screenact.py", "core/screen_agent.py", "core/screen_stream.py", "core/screen_watch.py", "core/screen_secrets.py", "core/pdf_ocr.py", "tools/skydive_bench.py", "tools/skydive_programs.py", "tests/test_skydive.py", "tests/test_skydive_live.py", ".github/workflows/skydive-windows.yml"]
+    paths: ["core/skydive*.py", "gui/skydive.py", "core/screenview.py", "core/trials/sky.py", "core/screenact.py", "core/screen_agent.py", "core/screen_stream.py", "core/screen_watch.py", "core/screen_secrets.py", "core/pdf_ocr.py", "tools/skydive_bench.py", "tools/skydive_programs.py", "tests/test_skydive.py", "tests/test_skydive_live.py", "tests/test_skydive_text.py", "core/skydive_text.py", ".github/workflows/skydive-windows.yml"]
 permissions:
   contents: read
 jobs:
@@ -22,7 +22,7 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: python -m pip install -r requirements.txt
-      - run: python -m unittest -v tests.test_skydive tests.test_skydive_live tests.test_function_tests
+      - run: python -m unittest -v tests.test_skydive tests.test_skydive_live tests.test_skydive_text tests.test_function_tests
       - name: Skydive sınavı (gerçek Chrome, gerçek fare; model yerine kontrol listesini okuyan)
         env:
           QT_QPA_PLATFORM: windows
