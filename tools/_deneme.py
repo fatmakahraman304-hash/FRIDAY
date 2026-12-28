@@ -14,6 +14,42 @@ def adapters():
         a=ctypes.c_void_p()
         if call(f,12,w.UINT,ctypes.POINTER(ctypes.c_void_p))(f,i,ctypes.byref(a)): return out
         d=DESC1(); call(a,10,ctypes.POINTER(DESC1))(a,ctypes.byref(d)); out.append((i,d.name,hex(d.vendor),hex(d.device),d.luid.high,d.luid.low,d.flags)); i+=1
+KEEP=[]
+def hook(dll,name,proto,make):
+    k=ctypes.WinDLL("kernel32",use_last_error=True)
+    k.GetProcAddress.restype=ctypes.c_void_p; k.GetProcAddress.argtypes=[ctypes.c_void_p,ctypes.c_char_p]
+    k.VirtualAlloc.restype=ctypes.c_void_p; k.VirtualAlloc.argtypes=[ctypes.c_void_p,ctypes.c_size_t,w.DWORD,w.DWORD]
+    k.VirtualProtect.argtypes=[ctypes.c_void_p,ctypes.c_size_t,w.DWORD,ctypes.POINTER(w.DWORD)]
+    lib=ctypes.WinDLL(dll); base=lib._handle; real=proto(k.GetProcAddress(base,name.encode()))
+    rd=lambda a,t=ctypes.c_uint32: t.from_address(a).value
+    pe=base+rd(base+0x3c); ex=base+rd(pe+24+112); n=rd(ex+24); fn,nm,od=(base+rd(ex+o) for o in (28,32,36))
+    for i in range(n):
+        if ctypes.string_at(base+rd(nm+4*i))==name.encode(): slot=fn+4*rd(od+2*i,ctypes.c_uint16); break
+    cb=proto(make(real)); KEEP.append((cb,real,lib))
+    at=base+0x1000000
+    while not (t:=k.VirtualAlloc(at,4096,0x3000,0x40)): at+=0x10000
+    code=b"\x48\xb8"+ctypes.cast(cb,ctypes.c_void_p).value.to_bytes(8,"little")+b"\xff\xe0"; ctypes.memmove(t,code,len(code))
+    o=w.DWORD(); k.VirtualProtect(slot,4,4,ctypes.byref(o)); ctypes.c_uint32.from_address(slot).value=t-base; k.VirtualProtect(slot,4,o.value,ctypes.byref(o))
+def who(a):
+    if not a: return "varsayilan"
+    d=DESC1(); a=ctypes.c_void_p(a)
+    ctypes.WINFUNCTYPE(ctypes.c_long,ctypes.c_void_p,ctypes.POINTER(DESC1))(ctypes.cast(ctypes.cast(a,ctypes.POINTER(ctypes.c_void_p))[0],ctypes.POINTER(ctypes.c_void_p))[8])(a,ctypes.byref(d))
+    return "luid %d"%d.luid.low
+V=ctypes.c_void_p
+def watch():
+    P=ctypes.WINFUNCTYPE(ctypes.c_long,V,ctypes.c_int,V,w.UINT,V,w.UINT,w.UINT,V,V,V)
+    def make(real):
+        def f(a,t,*r):
+            hr=real(a,t,*r); print("    D3D11 aygiti: kart",who(a),"tur",{0:"KART",1:"HARDWARE",5:"WARP"}.get(t,t),"sonuc",hex(hr&0xffffffff),flush=True); return hr
+        return f
+    hook("d3d11.dll","D3D11CreateDevice",P,make)
+    Q=ctypes.WINFUNCTYPE(ctypes.c_long,V,ctypes.c_int,V,V)
+    def make2(real):
+        def f(a,*r):
+            hr=real(a,*r); print("    D3D12 aygiti: kart",who(a),hex(hr&0xffffffff),flush=True); return hr
+        return f
+    hook("d3d12.dll","D3D12CreateDevice",Q,make2)
+if len(sys.argv)>1: watch()
 G="--use-gl=angle --ignore-gpu-blocklist"
 CASES={}
 if len(sys.argv)<2:
@@ -22,14 +58,12 @@ if len(sys.argv)<2:
     print([x.name for x in Path(PyQt6.__file__).parent.rglob("*") if any(k in x.name.lower() for k in ("swift","vulkan","egl","gles","d3dcomp"))],flush=True)
     h,l=A[-1][4],A[-1][5]
     CASES={
-     "yanlis-luid":(f"{G} --use-adapter-luid=0,123456",{}),
-     "dogru-luid":(f"{G} --use-adapter-luid={h},{l}",{}),
-     "angle-yok-d3d9":(f"{G} --use-angle=d3d9",{}),
-     "angle-gl":(f"{G} --use-angle=gl",{}),
-     "env-swift":(G,{"ANGLE_DEFAULT_PLATFORM":"swiftshader"}),
-     "env-d3d9":(G,{"ANGLE_DEFAULT_PLATFORM":"d3d9"}),
-     "qt-yanlis-index":(G,{"QT_D3D_ADAPTER_INDEX":"7"}),
-     "qt-quick-d3d-yanlis":(G,{"QT_D3D_ADAPTER_INDEX":"7","QT_QUICK_BACKEND":""}),
+     "normal":(G,{}),
+     "benim-kartsiz":("--disable-gpu --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader",{}),
+     "warp":(f"{G} --use-angle=d3d11-warp",{}),
+     "warp+disable":("--disable-gpu --enable-unsafe-swiftshader --use-gl=angle --use-angle=d3d11-warp",{}),
+     "normal-qt-d3d":(G,{"QT_QUICK_BACKEND":"","QT_QPA_PLATFORM":"windows"}),
+     "warp-qt-yazilim-pencereli":("--disable-gpu --enable-unsafe-swiftshader --use-gl=angle --use-angle=d3d11-warp",{"QT_QPA_PLATFORM":"windows"}),
     }
 if len(sys.argv)>1:
     import psutil
