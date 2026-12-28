@@ -56,3 +56,7 @@ input[type=range]{width:110px;accent-color:var(--pri)}
 @media(max-width:1000px){#ask{width:min(360px,42vw)}#parts{width:200px}}
 @media(max-height:640px){#others{display:none}}
 @media(prefers-reduced-motion:reduce){#work i{animation-duration:4s}}
+#tune{border-top:1px solid var(--line);margin:6px 8px 0 0;padding-top:4px}#tune h3{margin:4px 0;color:var(--pri)}#tune label{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--dim)}#tune div{display:flex;gap:8px;margin:6px 0}
+#tune input[type=range]{width:120px}#tcol{width:38px;height:30px;padding:2px;background:var(--panel2);border:1px solid var(--line);border-radius:6px}#tmat{flex:1;min-width:0;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px}#tmat option{background:var(--panel2)}
+#wires .d{stroke:var(--text);stroke-opacity:.8;stroke-width:1.2}.lab.d{transform:translate(-50%,-50%);background:var(--panel);border-radius:5px}
+#tmat{color:var(--text)}

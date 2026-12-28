@@ -86,8 +86,29 @@ def main() -> int:
         assert [t.get("did") for t in told] == ["", "Gövde kırmızı oldu.", "Kubbe yükseldi."] and not any(t.get("error") for t in told), told
         assert ask(do="state")["state"]["items"] == ["Turbofan uçak motoru", "Uzay evi"], "a change left a second copy"
         shot("6-uzay-evi")
+        views = ask(do="views")
+        assert views["data"].startswith("data:image/jpeg") and views["loose"] == [], views["loose"]
+        # set by hand, as the sliders beside the parts say it
+        desk._stage_said("adjust", {"ref": desk.stage.state["ref"], "part": "Kubbe", "scale": [1, 1.5, 1]})
+        until(lambda: not desk._bringing and desk.stage.state.get("undo") is not False, "adjust")
+        from core import holo_engine as engine
+        assert next(p for p in engine._drawings[desk.stage.state["ref"]]["plan"]["parts"] if p["name"] == "Kubbe")["fix"]["scale"] == [1, 1.5, 1]
+        assert ask(do="size", meters=6)["ok"] and ask(do="dims")["size"], "sizes"
+        ask(do="look", look="clay")
+        shot("7-maket-olculu")
+        from core import holo_glb
+        for kind in ("glb", "stl"):
+            told.clear()
+            file = Path(tmp) / f"ev.{kind}"
+            assert not desk.bring({"mode": "save", "format": kind, "path": str(file)}, told.append)
+            until(lambda: told, "save " + kind)
+            assert told[0].get("path") == str(file), told
+            if kind == "glb":
+                assert {"Kubbe", "Ayaklar"} <= {n.get("name") for n in holo_glb._chunks(file.read_bytes())[0]["nodes"]}, "parts lost their names"
+            else:
+                assert file.stat().st_size == 84 + 50 * int.from_bytes(file.read_bytes()[80:84], "little"), "broken STL"
         told.clear()
-        desk.bring({"mode": "undo"}, told.append)
+        desk.bring({"mode": "undo"}, told.append)                  # the slider
         until(lambda: told, "undo")
         assert told[0]["did"].startswith("Son") and ask(do="remove")["title"] == "Uzay evi", told
         obj = Path(tmp) / "masa ayağı.obj"

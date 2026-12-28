@@ -436,7 +436,7 @@ def _holo_table(_tmp):
     said = use("holo_desk", {"mode": "part", "part": "direksiyon"}, w)
     need("[failed]" in said and "bulamadım" in said, "olmayan parça bulundu dedi")
     need("[failed]" in use("holo_desk", {"mode": "show"}, w), "ne getireceği söylenmeden başladı")
-    for mode, extra in (("assemble", {}), ("pull", {"part": "fan"}), ("hide", {"part": "fan"}), ("show_all", {}), ("look", {"look": "xray"}), ("run", {}), ("rotate", {"degrees": 90}), ("turn", {"on": False}),
+    for mode, extra in (("assemble", {}), ("pull", {"part": "fan"}), ("hide", {"part": "fan"}), ("show_all", {}), ("look", {"look": "xray"}), ("dims", {}), ("run", {}), ("rotate", {"degrees": 90}), ("turn", {"on": False}),
                         ("scale", {"factor": 2}), ("size", {"meters": 4.5}), ("choose", {"name": "fan"}), ("remove", {}), ("clear", {})):
         need(use("holo_desk", {"mode": mode, **extra}, w).startswith("[done]") and got[-1]["mode"] == mode, f"{mode} olmadı")
     w.holo_desk_command = lambda c: {"status": "failed", "error": "Masa kapalı."}
@@ -469,6 +469,37 @@ def _holo_change(tmp):
     for mode, extra in (("make", {"query": "uçan ev"}), ("change", {"query": "büyüt"}), ("undo", {})):
         need(use("holo_desk", {"mode": mode, **extra}, W()).startswith("[started]"), f"{mode} bitmeden bitti dedi")
     return True, "tarif edilen çizildi; kanat büyüdü, motor eklendi, gövdeye dokunulmadı; geri alınca eski hali geldi"
+
+
+@trial("holo_hand", "sahte model")
+def _holo_hand(tmp):
+    """A part set by hand, a drawing from a picture, a file for other programs that never covers an older one."""
+    from PIL import Image
+
+    from core import holo_engine as he
+    seen = []
+
+    def model(prompt, **_k):
+        seen.append(prompt)
+        return {"title": "Lamba", "parts": [{"name": n, "shapes": [{"type": "box", "size": [1, 1, 1], "mat": "steel"}], "cut": [{"type": "cylinder", "r": .2, "h": 2}]} for n in ("Gövde", "Kol", "Başlık")]}
+    Image.new("RGB", (40, 30), "red").save(tmp / "lamba.png")
+    with patch("core.gemini.as_json", model), patch.object(he, "folder", lambda: tmp), patch("core.image_studio.out_dir", lambda: tmp), patch("subprocess.Popen") as opened, patch("plugins.blender_studio.executable", lambda: "blender"):
+        first = he.draw("", log=lambda *_: None, picture=str(tmp / "lamba.png"))
+        need(isinstance(seen[0], list) and seen[0][1].size == (40, 30), "resim modele gitmedi")
+        now = he.adjust(first["ref"], "Kol", scale=[1, 2, 1], color="#ff0000")
+        kol = next(p for p in now["plan"]["parts"] if p["name"] == "Kol")
+        need(kol["fix"]["scale"] == [1, 2, 1] and now["plan"]["materials"][kol["shapes"][0]["mat"]]["color"] == "#ff0000", "ayar çizime işlenmedi")
+        need(he.undo(now["ref"])["plan"] == first["plan"], "ayar geri alınmadı")
+        one, two = he.save(b"a", "Lamba: 1/2", "glb"), he.save(b"b", "Lamba: 1/2", "glb")
+        need(one != two and one.read_bytes() == b"a" and one.parent == tmp, "eski dosyanın üstüne yazdı")
+        he.to_blender(one)
+        need(opened.call_args[0][0][0] == "blender" and one.name in opened.call_args[0][0][-1], "Blender'a gitmedi")
+
+    class W(Screen):
+        def holo_desk_command(self, c):
+            return {"status": "started", "mode": c["mode"]}
+    need("Not saved yet" in use("holo_desk", {"mode": "save", "format": "stl"}, W()), "kaydetmeden kaydettim dedi")
+    return True, "resme bakıp çizdi; kol uzadı ve kızardı, geri alındı; iki dosya ayrı ayrı kaydedildi, Blender'a gönderildi"
 
 
 @trial("holo_files", "sahte pencere")
