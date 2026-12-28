@@ -48,11 +48,11 @@ class Houses(unittest.TestCase):
         self.assertAlmostEqual(abs(area2(plan["footprint"])) / 2, 180, delta=13)
 
     def test_what_cannot_be_done_is_said(self):
-        text = "L şeklinde ev, asansör ve bodrum olsun"
+        text = "L şeklinde tek katlı ev, asansör olsun, çatı katı da olsun"
         plan = ready.fallback_plan(text)
         said = ready.said_of(plan)
-        self.assertIn("asansör çizilmedi", said)
-        self.assertIn("bodrum kat çizilmedi", said)
+        self.assertIn("asansör için ikinci kat gerekir", said)
+        self.assertIn("çatı katı çizilmedi", said)
         self.assertIn("asansör istendi ama planda yok", verify.request_problems(text, plan))
 
     def test_a_plain_request_is_not_dressed_up(self):

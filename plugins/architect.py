@@ -50,10 +50,10 @@ PLUGIN = {
         "SketchUp betiği, OBJ (Lumion/D5), DXF, PDF ile 01_Referanslar…08_Final klasörlerinde, her değişiklik yeni "
         "sürüm olarak kaydedilir; versions sürümler; final son sürümü 08_Final'e kopyalar. "
         "L, U, avlulu, konsollu ev; garaj, pergola, baca, güneş paneli, ışıklık, bahçe duvarı, cam korkuluk; modern, minimal, japandi, Akdeniz, "
-        "brütalist, İskandinav, endüstriyel, dağ evi üslupları design/edit ile çizilir ve her paftada, her 3B modelde aynıdır. "
+        "brütalist, İskandinav, endüstriyel, dağ evi üslupları; bodrum kat (ışıklıklı), asansör, salon üstü galeri boşluğu / asma kat design/edit ile çizilir ve her paftada, her 3B modelde aynıdır. "
         "options aynı istek için birbirinden farklı 3 tasarım seçeneği ('bana birkaç alternatif sun', 'seçenek göster'), pick seçileni projeye çevirir ('ikinciyi seç'); "
-        "details 1/20 detaylar: sistem kesiti, merdiven, ıslak hacim açılımları ('detayları çiz', 'banyo detayı'); board A1 sunum paftası ('sunum paftası hazırla', 'jüri paftası'); "
-        "renders Blender'da render seti: ön, bahçe, kuş bakışı, akşam, salon, mutfak ('renderları al', 'iç mekân renderı'); cost yaklaşık maliyet, "
+        "details 1/20 detaylar: sistem kesiti, merdiven, asansör kuyusu, ıslak hacim açılımları ('detayları çiz', 'banyo detayı'); board A1 sunum paftası ('sunum paftası hazırla', 'jüri paftası'); "
+        "renders Blender'da render seti: ön, bahçe, kuş bakışı, akşam, salon, mutfak, bodrum ('renderları al', 'iç mekân renderı'); cost yaklaşık maliyet, "
         "birim fiyatı kullanıcı söyler ('metrekaresi 30 bin liradan maliyeti ne')."),
     "parameters": {"type": "OBJECT", "properties": {
         "action": {"type": "STRING", "description": "design | edit | show | blender | from_blender | autocad | check | "
@@ -197,8 +197,9 @@ def check(plan: dict) -> list[str]:
     from core import arch_drawings as ad
     b = ad.Building(plan)
     out = []
-    for f in b.levels:
-        label = "Zemin kat" if f.level == 0 else f"{f.level}. kat"
+    whole = b
+    for b, f in whole.all_levels():
+        label = b.label(f.level)
         win_area = {}
         for w in f.walls:
             if not w.side:
@@ -214,6 +215,8 @@ def check(plan: dict) -> list[str]:
                         break
         for r in f.rooms:
             name = str(r.get("name", ""))
+            if ad.SHAFT.search(name):
+                continue
             a = ad.net_area(r, b, f.level)
             x0, y0, x1, y1 = (float(v) for v in r["rect"])
             short = min(abs(x1 - x0), abs(y1 - y0))
@@ -227,12 +230,13 @@ def check(plan: dict) -> list[str]:
                 out.append(f"{label} · {name}: dar kenar {short:.2f} m — yaşama odası için dar (genelde ≥ 2.5 m).")
             if CORRIDOR.search(name) and short < 1.1:
                 out.append(f"{label} · {name}: genişlik {short:.2f} m — koridor dar (genelde ≥ 1.10 m).")
-            needs_light = BEDROOM.search(name) or LIVING.search(name) or re.search(r"mutfak|kitchen", name, re.I)
+            needs_light = not re.search(r"teknik|depo", name, re.I) and (BEDROOM.search(name) or LIVING.search(name) or re.search(r"mutfak|kitchen", name, re.I))
             if needs_light and a > 0:
                 ratio = win_area.get(name, 0.0) / a
                 if ratio < 1 / 8:
                     out.append(f"{label} · {name}: pencere alanı döşemenin %{ratio * 100:.0f}'i — gün ışığı için "
                                "genelde en az 1/8 (%12.5) istenir.")
+    b = whole
     out += b.door_notes
     if b.stairs:
         st = b.stair()
@@ -406,22 +410,23 @@ def quality(plan: dict, files: dict) -> list[tuple[bool, str]]:
     for note in b.notes:
         out.append(("taşıyor" not in note, note))
     clashes = []
-    for f in b.levels:
+    for bb, f in b.all_levels():
+        floor = bb.label(f.level)
         rects = [(r.get("name", "?"), [float(v) for v in r["rect"]]) for r in f.rooms]
         for i, (na, ra) in enumerate(rects):
             for nb, rb_ in rects[i + 1:]:
                 ox = min(max(ra[0], ra[2]), max(rb_[0], rb_[2])) - max(min(ra[0], ra[2]), min(rb_[0], rb_[2]))
                 oy = min(max(ra[1], ra[3]), max(rb_[1], rb_[3])) - max(min(ra[1], ra[3]), min(rb_[1], rb_[3]))
                 if ox > 0.3 and oy > 0.3:
-                    clashes.append(f"{f.level}. kat: '{na}' ile '{nb}' çakışıyor")
+                    clashes.append(f"{floor}: '{na}' ile '{nb}' çakışıyor")
             inner = inset(f.poly, b.t / 2)
             x0, y0, x1, y1 = ra
             e = min(0.3, abs(x1 - x0) / 4, abs(y1 - y0) / 4)
             if not all(inside(inner, (x, y)) for x, y in ((min(x0, x1) + e, min(y0, y1) + e), (max(x0, x1) - e, min(y0, y1) + e),
                                                           (max(x0, x1) - e, max(y0, y1) - e), (min(x0, x1) + e, max(y0, y1) - e))):
-                clashes.append(f"{f.level}. kat: '{na}' dış duvarların dışına taşıyor")
+                clashes.append(f"{floor}: '{na}' dış duvarların dışına taşıyor")
     out.append((not clashes, "Mahal çakışması yok" if not clashes else "; ".join(clashes[:6])))
-    if b.stairs and b.floors > 1:
+    if b.stairs and (b.floors > 1 or b.cellar):
         sx0, sy0, sx1, sy1 = (float(v) for v in b.stairs)
         sx0, sx1, sy0, sy1 = *sorted((sx0, sx1)), *sorted((sy0, sy1))
 
@@ -429,10 +434,10 @@ def quality(plan: dict, files: dict) -> list[tuple[bool, str]]:
             x0, y0, x1, y1 = (float(v) for v in r["rect"][:4])
             w, h = min(max(x0, x1), sx1) - max(min(x0, x1), sx0), min(max(y0, y1), sy1) - max(min(y0, y1), sy0)
             return w > 0 and h > 0 and w * h >= 0.9 * (sx1 - sx0) * (sy1 - sy0)
-        names = [any(holds(r) for r in f.rooms) for f in b.levels]
+        names = [any(holds(r) for r in f.rooms) for _bb, f in b.all_levels()]
         out.append((all(names), "Merdiven her katta bir odanın içinde, üstünden duvar geçmiyor" if all(names) else
                     "Merdivenin yeri oda planına uymuyor, üstünden duvar geçiyor (" + ", ".join(
-                        str(k) for k, ok in enumerate(names) if not ok) + ". kat)"))
+                        bb.label(f.level).lower() for (bb, f), ok in zip(b.all_levels(), names) if not ok) + ")"))
     return out
 
 
@@ -496,6 +501,7 @@ def new_project(request: str, plan: dict | None = None) -> tuple[Path, dict, dic
             plan.setdefault("brief", request)
         if plan.get("door_rule") == 2:
             plan.setdefault("window_rule", 2)
+            plan.setdefault("furnish", 2)
         plan.setdefault("module", 0.05)                                     # windows on whole 5 cm steps, in the drawings and in 3D
     folder = ROOT / f"{time.strftime('%Y%m%d-%H%M')}-{_slug(plan.get('name') or request)}"
     n = 2
@@ -535,7 +541,7 @@ def edit_project(folder: Path, instruction: str) -> tuple[Path, dict, dict]:
         if len(verify.edit_problems(instruction, plan, again)) < len(wrong):
             new = again
     new.setdefault("user_rules", plan.get("user_rules") or [])
-    for key in ("module", "window_rule", "axes", "columns", "permit"):                     # how it is drawn does not change with what is changed
+    for key in ("module", "window_rule", "furnish", "axes", "columns", "permit"):                     # how it is drawn does not change with what is changed
         if key in plan:
             new.setdefault(key, plan[key])
     history = list(plan.get("history") or []) + [instruction]
@@ -1039,9 +1045,9 @@ def draw_details(plan: dict, folder: Path, which: str = "", player=None) -> str:
     from core.turkish import fold
     drawings = arch_details.details(plan)
     said = fold(which)
-    kinds = [k for rx, k in ((r"sistem|duvar|temel|cati|parapet", "SİSTEM"), (r"merdiven|basamak", "MERDİVEN"), (r"banyo|islak|\bwc\b|tuvalet|dus", "ıslak")) if re.search(rx, said)]
+    kinds = [k for rx, k in ((r"sistem|duvar|temel|cati|parapet", "SİSTEM"), (r"merdiven|basamak", "MERDİVEN"), (r"banyo|islak|\bwc\b|tuvalet|dus", "ıslak"), (r"asansor|kuyu", "ASANSÖR")) if re.search(rx, said)]
     if kinds:
-        chosen = [d for d in drawings if any((k == "ıslak" and not d.title.startswith(("SİSTEM", "MERDİVEN"))) or d.title.startswith(k) for k in kinds)]
+        chosen = [d for d in drawings if any((k == "ıslak" and not d.title.startswith(("SİSTEM", "MERDİVEN", "ASANSÖR"))) or d.title.startswith(k) for k in kinds)]
         if not chosen:
             return f"Bu projede istediğin detayın konusu yok. Çizebildiklerim: {', '.join(d.title for d in drawings)}."
         drawings = chosen
@@ -1061,7 +1067,8 @@ def draw_details(plan: dict, folder: Path, which: str = "", player=None) -> str:
 VIEWS = (("on", "Ön cephe", {"view": "eye", "yaw": -30, "time": "day"}, r"\bon\b|cephe|disari|dis "), ("bahce", "Bahçe tarafı", {"view": "eye", "yaw": 150, "sun": 150, "time": "day"}, r"bahce|arka"),
          ("kus-bakisi", "Kuş bakışı", {"view": "aerial", "yaw": -35, "pitch": 32, "time": "morning"}, r"kus|ust|havadan"), ("aksam", "Akşam", {"view": "eye", "yaw": 28, "sun": 40, "time": "dusk", "interior_lights": True}, r"aksam|gece|gun bat"),
          ("salon", "Salon", {"view": "interior", "room": "Salon", "time": "day"}, r"salon|ic mekan|iceri"), ("mutfak", "Mutfak", {"view": "interior", "room": "Mutfak", "time": "day"}, r"mutfak|ic mekan|iceri"),
-         ("yatak", "Yatak odası", {"view": "interior", "room": "", "time": "morning"}, r"yatak|ic mekan"))
+         ("yatak", "Yatak odası", {"view": "interior", "room": "", "time": "morning"}, r"yatak|ic mekan"),
+         ("bodrum", "Bodrum", {"view": "interior", "room": "", "time": "day", "interior_lights": True}, r"bodrum"))
 
 
 def views_for(plan: dict, words: str = "") -> list:
@@ -1079,11 +1086,11 @@ def views_for(plan: dict, words: str = "") -> list:
         if slug == "bahce" and own.get("yaw") is not None and abs(float(own["yaw"])) > 90:
             spec.update({k: own[k] for k in ("view", "yaw", "pitch", "sun") if k in own})
         if spec["view"] == "interior":
-            rx = {"salon": LIVING, "mutfak": re.compile(r"mutfak|kitchen", re.I), "yatak": re.compile(r"yatak(?!.*banyo)|bedroom", re.I)}[slug]
-            room = next(((f.level, str(r.get("name"))) for f in b.levels for r in f.rooms if rx.search(str(r.get("name")))), None)
+            rx = {"salon": LIVING, "mutfak": re.compile(r"mutfak|kitchen", re.I), "yatak": re.compile(r"yatak(?!.*banyo)|bedroom", re.I), "bodrum": re.compile(r"sinema|hobi|oyun|spor|müzik|misafir|çalışma", re.I)}[slug]
+            room = next(((f.level, str(r.get("name"))) for f in (b.levels if slug != "bodrum" else b.cellar.levels if b.cellar else []) for r in f.rooms if rx.search(str(r.get("name")))), None)
             if room is None:
                 continue
-            spec.update(floor=room[0], room=room[1])
+            spec.update(floor=room[0] if slug != "bodrum" else -1, room=room[1])
             name = room[1]
         out.append((slug, name, spec))
     return out

@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-375 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+380 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -294,6 +294,11 @@
 - Model cevap vermezse planı sözden kurma: ölçü, kat, oda sayısı
 - Modern ev tasarımı: L, U / avlulu, konsollu; garaj, 8 üslup; yapılamayan söylenir — `architect/design`
 - Saçak, kaplama, lamel, pergola, baca, güneş paneli, ışıklık, bahçe duvarı: her paftada ve her 3B dosyada aynı
+- Bodrum kat: planı, kesitte perde ve radyesi, kuranglezi, merdiveni; tek katlı evde ve apartmanda da — `architect/design`
+- Asansör: her katta aynı kuyu, döşeme boşlukları, 1/20 kuyu detayı — `architect/details`
+- Galeri boşluğu / asma kat: salonun üstü açık döşeme, cam korkuluk, alandan düşülmüş
+- “Asansör ekle”, “bodrum kat ekle”, “galeri boşluğu ekle”: model beklemeden — `architect/edit`
+- Dolu tefriş: TV köşesi, 8 kişilik masa, sinema, spor, hobi, teknik oda, giyinme
 - “10 güneş paneli koy”, “pergolayı kaldır”, “çatıyı tek eğimli yap”: model beklemeden — `architect/edit`
 - Aynı istek için tasarım seçenekleri, seçileni projeye çevirme — `architect/options, architect/pick`
 - 1/20 detaylar: sistem kesiti, merdiven, ıslak hacim açılımı — `architect/details`

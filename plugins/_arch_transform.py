@@ -234,11 +234,11 @@ _ABOUT = {
     "site": r"arsa|parsel|yol|kuzey|cekme|taks|kaks|emsal", "floors": r"\bkat|dubleks|tripleks", "floor_height": r"yukseklik|tavan|kat yuk",
     "doors": r"\bkapi|gecis|surgu|aciklik", "openings": r"pencere|cam|dograma|kapi|garaj|aciklik|vitrin|surgu", "pergola": r"pergola|kamelya|veranda|golgelik",
     "carport": r"sundurma|otopark|garaj|arac|araba", "chimney": r"baca|somine|soba", "solar": r"gunes|panel|solar", "skylights": r"isiklik|tepe pencere|cati pencere",
-    "garden_wall": r"bahce duvar|cevre duvar|cit|bahce kapi|duvar", "terrace_rail": r"korkuluk|teras", "wall": r"duvar", "inner_wall": r"duvar", "slab": r"doseme", "name": r"\bad(i|ini)\b|isim",
+    "basement": r"bodrum|asansor|merdiven", "garden_wall": r"bahce duvar|cevre duvar|cit|bahce kapi|duvar", "terrace_rail": r"korkuluk|teras", "wall": r"duvar", "inner_wall": r"duvar", "slab": r"doseme", "name": r"\bad(i|ini)\b|isim",
 }
 _SHAPE = ("width", "depth", "footprint", "floor_footprints", "rooms", "floor_rooms")
 _SHAPE_WORDS = (r"oda|salon|mutfak|banyo|hol|koridor|\bwc|tuvalet|kat\b|kati|genis|dar|buyut|kucult|metre|\bm2|bol|birles|ekle|kaldir|tasi|garaj|kiler|"
-                r"giyinme|ofis|calisma|antre|kare|taban|plan|sekil|\bl\b|\bu\b|uzat|kisalt|duvar|ev|bina|merdiven")
+                r"giyinme|ofis|calisma|asansor|galeri|asma|bodrum|antre|kare|taban|plan|sekil|\bl\b|\bu\b|uzat|kisalt|duvar|ev|bina|merdiven")
 
 
 def changed(old: dict, new: dict) -> list[str]:

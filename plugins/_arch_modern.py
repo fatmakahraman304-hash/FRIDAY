@@ -14,6 +14,7 @@ import copy
 import math
 import re
 
+from plugins import _arch_levels as levels
 from plugins import _arch_templates as ready
 from plugins._arch_layout import Building, area2, union
 from plugins._arch_templates import T, _has, _r
@@ -49,8 +50,8 @@ ROOMS = (("spor", "Spor odası"), ("fitness", "Spor odası"), ("sinema", "Sinema
 def wishes(text: str) -> dict:
     t = ready._small(text)
     style = next((k for k, s in STYLES.items() if k != "modern" and _has(t, *s["words"])), None) or ("modern" if _has(t, *STYLES["modern"]["words"]) else None)
-    form = "U" if re.search(r"\bu\s*(?:şeklinde|seklinde|plan|tip|form|biçim|bicim)|avlu|courtyard", t) else \
-        "L" if re.search(r"\bl\s*(?:şeklinde|seklinde|plan|tip|form|biçim|bicim)", t) else \
+    form = "U" if re.search(r"\bu\s*(?:şeklinde|seklinde|plan|tip|form|biçim|bicim|villa|ev\b)|avlu|courtyard", t) else \
+        "L" if re.search(r"\bl\s*(?:şeklinde|seklinde|plan|tip|form|biçim|bicim|villa|ev\b)", t) else \
         "konsol" if re.search(r"konsol|cantilever|üst kat\w* (?:taş|öne|dışarı)", t) else None
     cars = 0
     if re.search(r"garaj", t) and not re.search(r"garaj\w*\s*(?:olmasın|olmasin|istemiyorum|yok)", t):
@@ -61,7 +62,13 @@ def wishes(text: str) -> dict:
             "chimney": _has(t, "şömine", "somine", "baca", "soba"), "solar": (int(count[1]) if count else 10) if _has(t, "güneş paneli", "gunes paneli", "güneş enerji", "gunes enerji", "solar", "fotovolt") else 0,
             "skylight": _has(t, "ışıklık", "isiklik", "çatı pencere", "cati pencere", "skylight", "tepe pencere"), "wall": _has(t, "bahçe duvar", "bahce duvar", "çevre duvar", "cevre duvar"),
             "garden": _has(t, "bahçe", "bahce", "ağaç", "agac", "peyzaj", "garden"), "shed": bool(re.search(r"tek (?:eğim|egim|yöne|yone)", t)),
-            "rooms": list(dict.fromkeys(name for w, name in ROOMS if w in t))}
+            "rooms": _rooms_said(t), **levels.wanted(text)}
+
+
+def _rooms_said(t):
+    """The rooms named for the house itself; what is wanted in the basement is counted there."""
+    under = levels.wanted(t)["basement_rooms"]
+    return [n for n in dict.fromkeys(name for w, name in ROOMS if w in t) if n not in under]
 
 
 # ── masses and rooms ─────────────────────────────────────────────────────────
@@ -81,12 +88,12 @@ def _whole(plan, groups):
     return dx, dy
 
 
-def _long_house(beds, cars, court, slot, sx=1.0, sy=1.0):
+def _long_house(beds, cars, court, slot, sx=1.0, sy=1.0, cellar=False):
     """One floor. The living side along the road, the bedrooms in a wing behind it with their corridor on the garden; with `court` a third
     wing closes the garden to a courtyard. Everything opens to the hall and its corridor."""
     X, Y = (lambda v: _grid(v * sx)), (lambda v: _grid(v * sy))
-    sal, kit, hall, cor = X(7.0 if court else 6.4), X(3.8 if court else 3.6), 1.8, 1.4
-    d = max(5.6, Y(6.8))
+    sal, kit, hall, cor = X(7.0 if court else 6.4), X(3.8 if court else 3.6), 3.05 if cellar else 1.8, 1.4
+    d = max(6.8 if cellar else 5.6, Y(6.8))
     a, b = sal, sal + kit
     side = max(3.6, X(4.1))
     end = b + hall + side
@@ -124,7 +131,9 @@ def _long_house(beds, cars, court, slot, sx=1.0, sy=1.0):
         open_x = (w, b)
     plan = {"floors": 1, "floor_height": 3.0, "door_rule": 2, "rooms": rooms}
     dx, dy = _whole(plan, groups)
-    plan["entrance"] = {"side": "front", "x": _grid(b + hall / 2 + dx), "width": 1.2, "height": 2.4, "canopy": True}
+    if cellar:                                                     # down along the kitchen's wall; one arrives in the middle of the hall
+        plan["stairs"] = {"rect": [round(b + 0.08 + dx, 3), round(0.9 + dy, 3), round(b + 1.2 + dx, 3), round(5.15 + dy, 3)]}
+    plan["entrance"] = {"side": "front", "x": _grid(b + (2.15 if cellar else hall / 2) + dx), "width": 1.2, "height": 2.4, "canopy": True}
     yard = (open_x[0] + dx + (T if court else 0), d + T + dy, open_x[1] + dx - T, y + dy)
     plan["openings"] = [{"room": "Salon", "side": "back" if not court else "front", "width": _fit(sal, 4.6), "height": 2.4, "kind": "door"}]
     if court:
@@ -179,7 +188,7 @@ def _tall_house(W, D, floors, beds, cars, form):
         plan["footprint"] = [[round(x, 3), round(y, 3)] for x, y in foot]
         if floors > 1:
             plan["floor_footprints"] = {"1": upper}
-    if not any(o["room"] == "Salon" for o in plan["openings"]) and salon:
+    if not any(o["room"] == "Salon" for o in plan["openings"]) and salon and W >= 9.6:                # a small house has its door in that wall
         plan["openings"].append({"room": "Salon", "side": "front", "width": _fit(salon["rect"][2] - salon["rect"][0], 4.4), "height": 2.4, "kind": "door"})
     low = min(p[1] for p in plan.get("footprint") or upper)
     return plan, (x0, low - 11.0, x1, low), "front"
@@ -303,21 +312,26 @@ def build(text, form, key, w=None) -> dict:
     w = dict(w or wishes(text))
     beds = ready.beds_in(text) or 3
     said, area, size = ready.floors_in(text), _area(text), _taken(text)
-    floors = max(1, min(3, said or (2 if form == "konsol" else 1 if form in ("L", "U", None) and (form or w["garage"]) else 2 if beds > 3 or w["garage"] else 1)))
+    floors = max(1, min(4, said or (2 if form == "konsol" else 1 if form in ("L", "U", None) and (form or w["garage"]) else 2 if beds > 3 or w["garage"] else 1)))
     if form == "konsol" and floors < 2:
         form = "kompakt"
     short = []
+    if floors == 1 and (w["lift"] or w["gallery"]) and not said and not w["basement"]:
+        floors = 2                                                 # neither has a place in a house of one floor
+    grown = levels.SHAFT_W if w["lift"] and floors > 1 else 0.0     # the lift's strip is let in afterwards
+    if floors == 1 and w["basement"]:
+        form = form if form in ("L", "U") else "L"
     if floors == 1 and (form in ("L", "U") or w["garage"]):
         slot = next(iter(w["rooms"]), None)
         n = max(2, min(5, beds))
-        plan, yard, side = _long_house(n, w["garage"], form == "U", slot if not w["garage"] else None)
+        plan, yard, side = _long_house(n, w["garage"], form == "U", slot if not w["garage"] else None, cellar=w["basement"])
         now = abs(area2(plan["footprint"])) / 2
         sx = sy = math.sqrt(area / now) if area else 1.0
         if size:
             sx, sy = size[0] / plan["width"], size[1] / plan["depth"]
         if abs(sx - 1) > 0.01 or abs(sy - 1) > 0.01:
             for _ in range(4):                                         # halls and baths do not shrink with the rest: come nearer step by step
-                plan, yard, side = _long_house(n, w["garage"], form == "U", slot if not w["garage"] else None, min(1.7, max(0.72, sx)), min(1.7, max(0.8, sy)))
+                plan, yard, side = _long_house(n, w["garage"], form == "U", slot if not w["garage"] else None, min(1.7, max(0.72, sx)), min(1.7, max(0.8, sy)), cellar=w["basement"])
                 if size:
                     sx, sy = sx * size[0] / plan["width"], sy * size[1] / plan["depth"]
                 else:
@@ -334,6 +348,10 @@ def build(text, form, key, w=None) -> dict:
     else:
         per = area / (floors if re.search(r"toplam", text, re.I) or not said else 1) if area else None          # "180 m² ev" is the whole house
         W, D = size or ((max(11.0, round(math.sqrt(per * 1.35) * 2) / 2), max(9.0, round(math.sqrt(per / 1.35) * 2) / 2)) if per else (13.0, 10.0) if floors > 1 else (min(18.0, 9.0 + 1.7 * beds), 10.5))
+        if size and W - grown >= 9.6:
+            W = round(W - grown, 2)
+        if w["gallery"] and not size and floors > 1:                # the room it takes away is made up for
+            W = max(W, 13.0)
         if floors > 1 and (W < 9.6 or D < 8):
             form = "kompakt"
         form = form if form and floors > 1 else "kompakt"
@@ -351,21 +369,41 @@ def build(text, form, key, w=None) -> dict:
             slot["name"] = name
             free.remove(slot)
             w["rooms"].remove(name)
+    plan, more = _levels(plan, w)
+    short += more
+    if grown and plan["width"] and not more:
+        yard = (yard[0] - grown / 2, yard[1], yard[2] + grown / 2, yard[3])
+    if said and said > floors:
+        short.append(f"{said} kat bu ev düzenine göre değil, {floors} kat kuruldu")
     dress(plan, key, w)
+    if _has(text, "beşik", "besik", "kırma", "kirma", "kiremit") and not w["shed"]:       # the roof said in words comes before the style's
+        plan["roof"] = {"type": "hip" if _has(text, "kırma", "kirma") else "gable", "pitch": 30, "overhang": 0.6}
+        (plan.get("modern") or {}).pop("overhang_sides", None)
+        (plan.get("modern") or {}).pop("overhang", None)
     _around(plan, yard, side, key, w)
     if side == "back":
         plan["render"] = {"view": "aerial", "yaw": -140, "pitch": 20, "sun": -165}
-    plan.update(name=f"{STYLES[key]['said'][:1].upper().replace('i', 'İ')}{STYLES[key]['said'][1:]} {'villa' if _has(text, 'villa') or floors > 1 else 'ev'}", form=form, window_rule=2, brief=str(text)[:300], fallback=True)
+    plan.update(name=f"{STYLES[key]['said'][:1].upper().replace('i', 'İ')}{STYLES[key]['said'][1:]} {'villa' if _has(text, 'villa') or floors > 1 else 'ev'}", form=form, window_rule=2, furnish=2, brief=str(text)[:300], fallback=True)
     if short:
-        plan["unmet"] = short
+        plan["unmet"] = [*(plan.get("unmet") or []), *short]
     return plan
+
+
+def _levels(plan, w):
+    """(the plan with the gallery, the lift and the basement the words ask for, what found no place)."""
+    short = []
+    for key, make, name in (("gallery", levels.gallery, "galeri boşluğu"), ("lift", levels.lift, "asansör"), ("basement", lambda p: levels.basement(p, w["basement_rooms"]), "bodrum kat")):
+        if w.get(key):
+            made = make(plan)
+            plan, short = (made, short) if made else (plan, [*short, f"{name} için ikinci kat gerekir, yerleşmedi" if key != "basement" and int(plan.get("floors", 1)) < 2 else f"{name} bu plana yerleşmedi"])
+    return plan, short
 
 
 def design(text: str) -> dict | None:
     w = wishes(text)
     if _has(text, "apartman", "apartment", "daire", "blok", "ofis", "büro", "buro", "dükkan", "dukkan", "mağaza", "kafe", "cafe", "restoran"):
         return None
-    more = w["form"] or w["garage"] or w["style"] not in (None, "modern") or any(w[k] for k in ("pergola", "chimney", "solar", "skylight", "wall", "carport", "shed", "rooms"))
+    more = w["form"] or w["garage"] or w["style"] not in (None, "modern") or any(w[k] for k in ("pergola", "chimney", "solar", "skylight", "wall", "carport", "shed", "rooms", "basement", "lift", "gallery"))
     if not more:
         return None
     plan = build(text, w["form"], w["style"] or "modern", w)
@@ -422,6 +460,7 @@ _GONE = r"\b(?:kaldir|sil|cikar|iptal|olmasin|istemiyorum)\w*"
 _FILL = (r"\b(?:bir|bi|tane|adet|lutfen|friday|eve|evin|villaya|villanin|binaya|binanin|catiya|catinin|catida|catiyi|cati|onune|one|on|salonun|salon|bahceye|bahce|terasa|teraslarin|terasin|teras|ustune|uzerine|de|da|ve|"
          r"simdi|sonra|biraz|bana|hadi|tamam|yeni|buyuk|kucuk|guzel|modern|dis|butun|tum|cephe|cepheyi|cepheler|cepheleri|cephesi|cepheye|tipi|turu|sekli|bunu|onu|ev|etrafina|cevresine|cevre)\b|\b\d+\b")
 _PARTS = (("solar", r"(?:gunes|solar|fotovoltaik) ?(?:panel|enerji)\w*|solar\w*"), ("pergola", r"(?:ahsap |metal )?(?:pergola|kamelya|veranda)\w*"), ("carport", r"(?:arac |araba )?sundurma\w*"),
+          ("lift", r"asansor\w*"), ("gallery", r"galeri bosluk?g?u?\w*|asma kat\w*"), ("basement", r"bodrum kat\w*|bodrum\w*"),
           ("chimney", r"(?:somine |tas )?baca\w*|somine\w*"), ("skylights", r"(?:cati )?isiklik\w*|tepe pencere\w*"), ("garden_wall", r"(?:bahce|cevre) duvar\w*"))
 _ROOFS = (("shed", r"tek (?:egim\w*|yone egim\w*)"), ("flat", r"\b(?:duz|teras)\b"), ("hip", r"\bkirma\b"), ("gable", r"\bbesik\b"))
 _FACADES = ((r"\bahsap\b", {"material": "wood"}), (r"\b(?:dogal )?tas\b|traverten", {"material": "stone"}), (r"\bantrasit\b|kompozit\w*|\bkoyu panel\w*", {"material": "dark"}))
@@ -448,6 +487,11 @@ def part_wish(text: str, plan: dict) -> dict | None:
     for key, rx in _PARTS:
         if not re.search(rx, t) or rest(rx):
             continue
+        if key in ("lift", "gallery", "basement") and not gone:
+            made = {"lift": levels.lift, "gallery": levels.gallery, "basement": levels.basement}[key](new)
+            if made is None or pt_problems(made):
+                return None
+            return made
         if gone:
             return new if new.pop(key, None) is not None else None
         if key in plan and key != "solar":
@@ -470,6 +514,12 @@ def part_wish(text: str, plan: dict) -> dict | None:
             m["cladding"] = [c for c in ([old] if isinstance(old, dict) else old) if c.get("floors") != floors] + [dict(spec, floors=floors, sides=["front", "back", "left", "right"])]
             return new
     return None
+
+
+def pt_problems(plan):
+    """What the engine finds wrong with a plan changed by arithmetic; its own remarks about rooms that lost their door too."""
+    from plugins import _blender_brain as brain
+    return brain.check_plan(plan) + [n for n in Building(plan).door_notes if "kapısız" in n or "ulaşılamıyor" in n]
 
 
 def _placed(plan, key, t):
@@ -537,7 +587,7 @@ def _over(a, b):
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
 
-CANNOT = ((r"bodrum(?! evi| tarz)", "bodrum kat"), (r"asansör|asansor", "asansör"), (r"çatı katı|cati kati|çatı arası|cati arasi", "çatı katı"), (r"asma kat|galeri bo[sş]lu", "asma kat / galeri boşluğu"), (r"sığınak|siginak", "sığınak"))
+CANNOT = ((r"çatı katı|cati kati|çatı arası|cati arasi", "çatı katı"), (r"sığınak|siginak", "sığınak"))
 
 
 def unmet(text: str, plan: dict) -> list[str]:
@@ -546,12 +596,17 @@ def unmet(text: str, plan: dict) -> list[str]:
     w = wishes(text)
     out = list(plan.get("unmet") or [])
     out += [f"{name} çizilmedi" for rx, name in CANNOT if re.search(rx, t)]
-    names = " ".join(ready._small(r.get("name")) for rs in [plan.get("rooms") or [], *(plan.get("floor_rooms") or {}).values()] for r in rs)
+    low = levels.basement_of(plan)
+    names = " ".join(ready._small(r.get("name")) for rs in [plan.get("rooms") or [], low.get("rooms") or [], *(plan.get("floor_rooms") or {}).values()] for r in rs)
     out += [f"{r} yerleşmedi" for r in w["rooms"] if ready._small(r) not in names]
     for key, name, there in (("garage", "garaj", "garaj" in names), ("pergola", "pergola", plan.get("pergola")), ("chimney", "baca", plan.get("chimney")), ("solar", "güneş paneli", plan.get("solar")),
                              ("skylight", "çatı ışıklığı", plan.get("skylights")), ("wall", "bahçe duvarı", plan.get("garden_wall")), ("carport", "araç sundurması", plan.get("carport"))):
         if w[key] and not there:
             out.append(f"{name} konmadı")
+    said = " ".join(out)
+    for key, name, there in (("basement", "bodrum kat", low), ("lift", "asansör", "asansör" in names), ("gallery", "galeri boşluğu", "galeri boşluğu" in names)):
+        if w[key] and not there and name not in said:
+            out.append(f"{name} yerleşmedi")
     if w["solar"] and plan.get("solar") and plan["solar"].get("count", 0) < w["solar"]:
         out.append(f"{w['solar']} panelden {plan['solar']['count']} tanesi sığdı")
     if w["form"] and plan.get("form") != w["form"]:

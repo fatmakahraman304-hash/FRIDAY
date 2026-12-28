@@ -62,7 +62,8 @@ class Part:
 
 
 NAMES = {"sacak": "Saçak", "cerceve": "Cephe çerçevesi", "jaluzi": "Ahşap jaluzi", "pergola": "Pergola", "carport": "Araç sundurması",
-         "baca": "Baca", "solar": "Güneş paneli", "isiklik": "Çatı ışıklığı", "havuz": "Havuz", "teras": "Dış teras", "bahce_duvari": "Bahçe duvarı"}
+         "baca": "Baca", "solar": "Güneş paneli", "isiklik": "Çatı ışıklığı", "havuz": "Havuz", "teras": "Dış teras", "bahce_duvari": "Bahçe duvarı",
+         "galeri": "Galeri korkuluğu", "kuranglez": "Işıklık (kuranglez)", "asansor": "Asansör kabini", "kule": "Asansör kulesi"}
 MATERIAL = {"wood": "wood", "ahşap": "wood", "ahsap": "wood", "timber": "wood", "metal": "metal", "alüminyum": "metal", "çelik": "metal", "dark": "metal",
             "stone": "stone", "taş": "stone", "tas": "stone", "traverten": "stone", "concrete": "concrete", "beton": "concrete"}
 
@@ -429,8 +430,40 @@ def _outdoor(b):
     return out + [_box("teras", *q, 0.0, top, mat, "Dış teras", True) for q in rest if q[2] - q[0] > 0.02 and q[3] - q[1] > 0.02]
 
 
+def _inside(b):
+    """The gallery's railing, the light wells of the basement, the lift with its pit."""
+    out = []
+    rails = [(k, p, q, "Galeri") for k, p, q in b.rails] + [(k, p, q, "Merdiven boşluğu") for k in range(b.floors) for p, q in b.guards(k)]
+    for level, p, q, what in rails:
+        z = level * b.fh + b.ts
+        (x0, x1), (y0, y1) = sorted((p[0], q[0])), sorted((p[1], q[1]))
+        flat = y1 - y0 < 1e-6
+        for t, za, zb, mat, name in ((0.02, 0.0, 1.0, "glass", f"{what} korkuluğu"), (0.05, 1.0, 1.04, "metal", f"{what} küpeştesi")):
+            out.append(_box("galeri", x0 - (0 if flat else t / 2), y0 - (t / 2 if flat else 0), x1 + (0 if flat else t / 2), y1 + (t / 2 if flat else 0), z + za, z + zb, mat, name))
+    for (x0, y0, x1, y1), w, o in b.wells():
+        z0, z1, t = b.cellar.levels[0].z + o.bottom - 0.3, 0.12, 0.15
+        n = w.outward
+        for box in ((x0 - t, y0 - t, x0, y1 + t), (x1, y0 - t, x1 + t, y1 + t), (x0, y0 - t, x1, y0), (x0, y1, x1, y1 + t)):
+            m = ((box[0] + box[2]) / 2 - (x0 + x1) / 2, (box[1] + box[3]) / 2 - (y0 + y1) / 2)
+            if m[0] * n[0] + m[1] * n[1] < -0.2:                   # the house's own wall closes this side
+                continue
+            q = (max(box[0], x0) if n[0] > 0.5 else box[0], max(box[1], y0) if n[1] > 0.5 else box[1], min(box[2], x1) if n[0] < -0.5 else box[2], min(box[3], y1) if n[1] < -0.5 else box[3])
+            out.append(_box("kuranglez", *q, z0, z1, "concrete"))
+        out.append(_box("kuranglez", x0, y0, x1, y1, z0 - 0.12, z0, "concrete", "Işıklık tabanı"))
+    lift = b.lift()
+    if lift:
+        x0, y0, x1, y1 = lift["box"]
+        out.append(_box("asansor", x0 + 0.2, y0 + 0.2, x1 - 0.2, y1 - 0.2, lift["low"] + 0.02, lift["low"] + 2.2, "metal"))
+        up = lift["high"] + lift["head"] + 0.15
+        if b.roof_type == "flat" and up > b.top + 0.3:             # a passenger lift needs more room over its last stop than a storey has
+            out.append(_box("kule", x0 - 0.2, y0 - 0.2, x1 + 0.2, y1 + 0.2, b.top + 0.12, up, "concrete"))
+    return out
+
+
 def parts(b, outdoor=False) -> list:
-    out = _modern(b) + (_outdoor(b) if outdoor else [])
+    if b.below:                                                    # the house lists its basement's
+        return []
+    out = _modern(b) + _inside(b) + (_outdoor(b) if outdoor else [])
     if b.roof_type == "shed":                                      # the walls go up to the slope
         top = b.polys[-1] if _layout().area2(b.polys[-1]) > 0 else b.polys[-1][::-1]
         out.append(Part("cati_duvari", "Çatı altı duvarı", [tuple(p) for p in top], [b.top] * len(top), [b.shed_z(*p) - 0.01 for p in top], "white"))
@@ -447,9 +480,40 @@ def parts(b, outdoor=False) -> list:
     return out
 
 
+def _floors_agree(b):
+    """The lift stands over itself on every floor; a gallery looks down into a room."""
+    out, last = [], None
+    levels = b.all_levels()
+    for i, (bb, f) in enumerate(levels):
+        here = bb.rooms_like(f.level, "lift")
+        for q in here:
+            if min(q[2] - q[0], q[3] - q[1]) < 1.4:
+                out.append(f"{bb.label(f.level)}: asansör kuyusu {q[2] - q[0]:.2f}×{q[3] - q[1]:.2f} m; en az 1,40×1,40 m olmalı.")
+        if last is not None and len(here) != len(last[1]) and i > last[0]:
+            out.append(f"Asansör her katta yok ({bb.label(f.level)}); kuyu bütün katlarda aynı yerde olmalı.")
+        elif last is not None and any(all(max(abs(a - c) for a, c in zip(q, u)) > 0.05 for u in last[1]) for q in here):
+            out.append(f"{bb.label(f.level)}: asansör kuyusu alttaki katla aynı yerde değil.")
+        last = (i, here)
+    if last and len(levels) < 2 and last[1]:
+        out.append("Tek katlı, bodrumsuz evde asansörün çıkacağı kat yok.")
+    for f in b.levels:
+        for q in b.rooms_like(f.level, "void"):
+            if not f.level:
+                out.append("Galeri boşluğu zemin katta olmaz; üst katta, salonun üstünde olmalı.")
+            elif b.stairs and min(q[2], max(b.stairs[0], b.stairs[2])) - max(q[0], min(b.stairs[0], b.stairs[2])) > 0.1 and min(q[3], max(b.stairs[1], b.stairs[3])) - max(q[1], min(b.stairs[1], b.stairs[3])) > 0.1:
+                out.append(f"{f.level}. kat: galeri boşluğu merdivenin üstüne geliyor.")
+    if b.cellar:
+        inner = b.cellar.levels[0].poly
+        for r in b.cellar.rooms_of(0):
+            x0, y0, x1, y1 = _rect(r["rect"])
+            if any(_layout().outside_by(inner, [p]) > 0.05 for p in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))):
+                out.append(f"Bodrum: {r.get('name')} bodrumun dışına taşıyor.")
+    return out
+
+
 def problems(b) -> list[str]:
     """What stands where it cannot."""
-    L, out = _layout(), []
+    L, out = _layout(), _floors_agree(b)
     foot = L.inset(b.polys[0], 0.05)
     for key, name in (("pergola", "Pergola"), ("carport", "Araç sundurması")):
         for spec in _specs(b.plan.get(key)):
