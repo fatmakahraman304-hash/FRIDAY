@@ -24,13 +24,13 @@ import time
 import uuid
 from pathlib import Path
 
-from code_chat import crew, extras, insight, studio, wire
+from code_chat import control, crew, extras, insight, studio, wire
 from code_chat.settings import Settings, Usage
 from core.swallowed import note as _swallowed
 
 ASK, EDITS, FULL, PLAN = "ask", "edits", "full", "plan"
 MODES = {ASK: "Her adımda sor", EDITS: "Düzenlemeleri kabul et", FULL: "Tam yetki", PLAN: "Yalnız plan"}
-READ_TOOLS = {"remember", "list_files", "read_file", "search", "fetch_url", "plan", "review_changes", "use_skill", "read_attachment"} | studio.LOOKS | insight.LOOKS | {"ask_agents"}
+READ_TOOLS = {"remember", "list_files", "read_file", "search", "fetch_url", "plan", "review_changes", "use_skill", "read_attachment"} | studio.LOOKS | insight.LOOKS | {"ask_agents", "job_output"}
 MAX_NUDGES = 1
 CODE = {".py", ".pyi", ".js", ".mjs", ".jsx", ".ts", ".tsx", ".java", ".go", ".rs", ".c", ".cpp", ".cs", ".php",
         ".rb", ".dart", ".sh"}
@@ -275,7 +275,7 @@ def wake_freellmapi(wait: float = 0.0) -> str:
         return "açılamadı"
 
 
-class Session(studio.Studio, insight.Insight, crew.Crew):
+class Session(control.Control, studio.Studio, insight.Insight, crew.Crew):
     """One conversation about one folder."""
     code_kinds = CODE
 
@@ -307,6 +307,11 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
         self.skills = extras.Skills(self.store.parent / "eklentiler")
         self._new_turn()
         self._room_map = self._wish = ""
+        self.project = None                                  # what its .claude folder and the owner's rules say; read anew with each message
+        self._told_trust, self._greeted, self._ruled, self._why = False, False, "", ""
+        self.goal, self._rounds = "", 0
+        self.jobs: dict[int, control.Job] = {}
+        self._news: list[str] = []
         self._live: dict | None = None
         self._worker: threading.Thread | None = None
         self._ask: dict | None = None
@@ -334,11 +339,11 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
     def picture_path(self, file_id: str) -> Path:
         return self._room() / file_id / "gosterim.jpg"
 
-    def send(self, text: str, files=()) -> bool:
+    def send(self, text: str, files=(), typed: bool = False) -> bool:
         """A new message, with the ids of what was attached to it. While a turn runs it waits for the current step and is then read by the model.
-        "/ad …" starts with that skill."""
+        "/ad …" starts with that skill. typed: the user's own fingers; only then "!" runs a command and /compact sums up."""
         text = str(text or "").strip()
-        message = {"text": text, "files": [f for f in files if f in self.files]}
+        message = {"text": text, "files": [f for f in files if f in self.files], "typed": bool(typed)}
         if not text and not message["files"]:
             return False
         with self._lock:
@@ -359,11 +364,11 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
         if ask:
             ask["event"].set()
 
-    def answer(self, item_id: str, choice: str) -> None:
-        """choice: "yes", "always" (this program, until the window closes) or "no"."""
+    def answer(self, item_id: str, choice: str, note: str = "") -> None:
+        """choice: "yes", "always" (this program, until the window closes) or "no"; with a note, what to do instead."""
         ask = self._ask
         if ask and ask["id"] == item_id and not ask["event"].is_set():
-            ask["choice"] = choice
+            ask["choice"], ask["note"] = choice, " ".join(note.split())[:2000]
             ask["event"].set()
 
     def undo(self, item_id: str, only: str = "") -> str:
@@ -497,7 +502,7 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
         with self._lock:
             data = {"v": 1, "id": self.id, "folder": str(self.folder), "title": self.title, "mode": self.mode,
                     "model": self.model, "created": self.created, "updated": self.updated,
-                    "last_brain": self._last_brain, "items": self.items, "history": self.history, "files": self.files}
+                    "last_brain": self._last_brain, "goal": self.goal, "items": self.items, "history": self.history, "files": self.files}
             try:
                 self.store.mkdir(parents=True, exist_ok=True)
                 temp = self.store / f".{self.id}.tmp"
@@ -515,7 +520,7 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
         s.items, s.history = list(data.get("items") or []), list(data.get("history") or [])
         s.files = dict(data.get("files") or {})
         s.created, s.updated = data.get("created", 0), data.get("updated", 0)
-        s._last_brain = data.get("last_brain", "")
+        s._last_brain, s.goal = data.get("last_brain", ""), str(data.get("goal") or "")
         for item in s.items:                                 # the window was closed in the middle of a step
             if item.get("status") in ("run", "ask"):
                 item["status"] = "stop"
@@ -527,6 +532,8 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
 
     def delete(self) -> None:
         studio.stop_app(self.folder)
+        for n in list(self.jobs):
+            self.stop_job(n)
         (self.store / f"{self.id}.json").unlink(missing_ok=True)
         shutil.rmtree(self.store / (self.id + ".geri"), ignore_errors=True)
         shutil.rmtree(self._room(), ignore_errors=True)
@@ -563,7 +570,7 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
     def _work(self, message: dict) -> None:
         while True:
             try:
-                self._turn(message)
+                self._begin(message)
             except Exception as exc:                         # noqa: BLE001 - shown to the user, never lost
                 self._close_calls("Hata nedeniyle tamamlanmadı.")
                 self._item("error", text=f"{exc}" if isinstance(exc, RuntimeError) else f"{type(exc).__name__}: {exc}")
@@ -571,9 +578,12 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
             self.save()
             with self._lock:
                 if self._queue and not self._stop.is_set():
-                    message = {"text": "\n\n".join(m["text"] for m in self._queue if m["text"]), "files": [f for m in self._queue for f in m["files"]]}
-                    self._queue.clear()
-                    self.on_event("queued", [])
+                    if any(self._special(m) for m in self._queue):      # a command of its own is not glued to the words beside it
+                        message = self._queue.pop(0)
+                    else:
+                        message = {"text": "\n\n".join(m["text"] for m in self._queue if m["text"]), "files": [f for m in self._queue for f in m["files"]], "typed": False}
+                        self._queue.clear()
+                    self.on_event("queued", [m["text"] or "ek" for m in self._queue])
                     continue
                 waiting, self._queue = list(self._queue), []
                 self._worker = None
@@ -590,14 +600,39 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
                     _swallowed(exc)
             return
 
+    @staticmethod
+    def _special(message: dict) -> bool:
+        return bool(message.get("typed") and re.match(r"!\s*\S|/compact\b", message["text"]))
+
+    def _begin(self, message: dict) -> None:
+        if not self._special(message):
+            self._turn(message)
+        elif message["text"].startswith("!"):
+            self._bang(message["text"][1:])
+        else:
+            self._item("user", text=message["text"], files=[])
+            self._compact_now(message["text"].removeprefix("/compact").strip())
+
+    def _ready_agent(self):
+        if self._agent is None:
+            self._agent = load_agent()
+            wire.attach(self._agent, self._look, lambda piece: self._hear(piece), lambda: self._hush(), lambda told: setattr(self, "told", told))
+        self._agent.reset_cancel()
+        return self._agent
+
     def _say(self, message: dict) -> None:
         text, files = message["text"], [self.files[f] for f in message["files"]]
         self._answered()
-        self._item("user", text=text, files=[{k: f[k] for k in ("id", "name", "kind")} for f in files])
+        self._tell_news()
+        mine = self._item("user", text=text, files=[{k: f[k] for k in ("id", "name", "kind")} for f in files])
         parts = [text] if text else []
         m = re.match(r"/([\w-]+)", text)
         skill = self.skills.body(m.group(1), self.folder) if m else ""
         if skill:
+            given = text[m.end():].strip()
+            for n, word in enumerate(given.split()[:9], 1):
+                skill = skill.replace(f"${n}", word)
+            skill = skill.replace("$ARGUMENTS", given)
             parts.append(f"[Kullanıcı '{m.group(1)}' eklentisini seçti. Yönergesi:]\n{skill}")
         for f in files:
             if f["kind"] == "image":
@@ -609,7 +644,16 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
         for name in dict.fromkeys(re.findall(r"(?<!\S)@([^\s@]+)", text)):
             if (self.folder / name.rstrip(".,;:!?")).exists():
                 parts.append(f"[Kullanıcı projedeki {name.rstrip('.,;:!?')} yolunu gösteriyor; önce onu oku.]")
-        self.history.append({"role": "user", "text": "\n\n".join(parts)})
+        if self.project is not None:
+            data = {"session_id": self.id, "prompt": text}
+            for event in ([] if self._greeted else ["SessionStart"]) + ["UserPromptSubmit"]:
+                why, words = self._beside(lambda e=event: self.project.fire(e, data, check=self._check)) if self.project.hooks(event) else ("", "")
+                if why and event == "UserPromptSubmit":
+                    raise RuntimeError(f"Bir kanca bu mesajı durdurdu: {why}")
+                if words:
+                    parts.append(f"[Kancadan gelen bilgi]\n{words}")
+            self._greeted = True
+        self.history.append({"role": "user", "text": "\n\n".join(parts), "mark": mine["id"]})
         if not self.title:
             self.title = re.sub(r"\s+", " ", text or files[0]["name"])[:200]
             self.on_event("title", self.title)
@@ -666,6 +710,11 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
                  f"Tarih: {time.strftime('%Y-%m-%d')}."]
         if self._guide:
             parts.append(self._guide)
+        effort = control.EFFORTS.get(self.settings["effort"], ("", ""))[1]
+        if effort:
+            parts.append("Çaba düzeyi: " + effort)
+        if self.goal:
+            parts.append(f"HEDEF: {self.goal}\nBu sağlanana kadar bırakma; sağlandığını deneyerek göster.")
         if room:
             parts.append(room)
         mine = self.settings.words()
@@ -783,19 +832,19 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
     def _turn(self, message: dict) -> None:
         began = time.time()
         self._new_turn()
+        self._rounds = 0
+        self._read_project()
         self._say(message)
         self._state("Hazırlanıyor")
         why = refusal(self.folder)
         if why:
             raise RuntimeError(why)
-        if self._agent is None:
-            self._agent = load_agent()
-            wire.attach(self._agent, self._look, lambda piece: self._hear(piece), lambda: self._hush(), lambda told: setattr(self, "told", told))
-        agent = self._agent
-        agent.reset_cancel()
+        agent = self._ready_agent()
         try:
             from core.code_checks import project_guide
             self._guide = project_guide(self.folder)[:24_000] if self.settings["rules"] else ""      # its own rules, how it is run and tested
+            more = self.project.notes(self._guide) if self.settings["rules"] else ""
+            self._guide += ("\n\n" + more) if more else ""
         except (OSError, ValueError) as exc:
             _swallowed(exc)
         ws = _workspace(agent, self.folder)
@@ -821,7 +870,7 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
             raise RuntimeError("Kullanılabilir bir kod modeli yok. Ayarlar → Modeller'e ücretsiz bir "
                                "NVIDIA anahtarı ya da FRIDAY → Ayarlar'a Gemini anahtarı ekle.")
         brain, waited, nudges, refused, repeat, last, looked = pool.pop(0), False, 0, False, 0, "", False
-        steps = max(5, min(400, self.settings["max_steps"]))
+        steps = max(5, min(400, int(self.settings["max_steps"] * control.STEPS.get(self.settings["effort"], 1))))
         for _step in range(steps):
             self._check()
             limit = self.settings["day_limit"]
@@ -829,10 +878,13 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
                 raise RuntimeError(f"Bugün için koyduğun {limit} istek sınırı doldu. Yarın sürer ya da Ayarlar → Kullanım ve limitler'den sınırı değiştirirsin.")
             agent.CONTEXT_BUDGET = max(50_000, self.settings["context"])
             agent.SYSTEM = self._prompt()
-            agent.TOOLS = [t for t in _ALL_TOOLS(agent) + self._more() + studio.TOOLS + insight.TOOLS + [crew.TOOL] if t["name"] != "finish"
+            agent.TOOLS = [t for t in _ALL_TOOLS(agent) + self._more() + studio.TOOLS + insight.TOOLS + (control.TOOLS if self.jobs else []) + [crew.tool(self.roles())] if t["name"] != "finish"
                            and (self.mode != PLAN or t["name"] in READ_TOOLS)]
             if brain.name != self._last_brain:
                 self._forget_raw()
+            if self.context() >= 92 and not self._summed:     # words written with thought keep more than the oldest steps cut short
+                self._summed = True
+                self._sum_up([brain, *pool], 12)
             agent._shrink(self.history)
             self._eyes = any(wire.sees(b.name) for b in (brain, *pool))
             self._describe(brain, [brain, *pool])
@@ -892,8 +944,9 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
             if self._pictures:
                 self.history.append(self._pictures)
                 self._pictures = None
-            with self._lock:
-                fresh, self._queue = list(self._queue), []
+            self._tell_news()
+            with self._lock:                                 # a command of the user's own waits until this work is done
+                fresh, self._queue = [m for m in self._queue if not self._special(m)], [m for m in self._queue if self._special(m)]
             if fresh:
                 self.on_event("queued", [])
                 for message in fresh:                        # the new words count from the next step on
@@ -919,6 +972,23 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
                     continue
             if not refused and self._show_page(ws):
                 continue
+            if self._over:
+                return brain.name
+            if self.project.hooks("Stop") and nudges < 3:
+                why, _words = self._beside(lambda: self.project.fire("Stop", {"session_id": self.id, "stop_hook_active": nudges > 0}, check=self._check))
+                if why:
+                    nudges += 1
+                    self.history.append({"role": "user", "text": f"[Kanca: iş henüz bitmedi] {why}"})
+                    continue
+            if self.goal and not refused and self.mode != PLAN:
+                missing = self._short_of_goal(pool, brain)
+                if missing and self._rounds < control.GOAL_ROUNDS:
+                    self._rounds += 1
+                    self._item("notice", text=f"Hedef için sürüyor ({self._rounds}/{control.GOAL_ROUNDS}): {missing[:300]}")
+                    self.history.append({"role": "user", "text": f"[Hedef denetimi] Henüz ulaşılmadı: {missing}\nEksikleri tamamla ve dene."})
+                    continue
+                if missing:
+                    self._item("notice", text=f"{control.GOAL_ROUNDS} tur sonra hedefe hâlâ ulaşılmadı: {missing[:300]}")
             return brain.name
         raise RuntimeError(f"{steps} adım doldu, iş bitmedi. 'Devam et' yazarsan kaldığı yerden sürer.")
 
@@ -994,9 +1064,8 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
             self.memory.add(f"“{' '.join(self._wish.split())[:160]}” → {', '.join(f['path'] for f in files[:8])}" + (" (durduruldu)" if stopped else " (denenmedi)" if unproven else "") + (f". {' '.join(said.split())[:160]}" if said else ""), "is")
 
     # ── tools, with the user in between ───────────────────────────────────
-    def _tool(self, ws, name: str, args: dict) -> tuple[str, bool]:
-        """(result for the model, False when the user said no)"""
-        args = args if isinstance(args, dict) else {}
+    def _step(self, ws, name: str, args: dict) -> tuple[str, bool]:
+        """(result for the model, False when the user said no). Called through control.Control._tool, which knows the rules and hooks."""
         path, command = str(args.get("path") or ""), str(args.get("command") or "")
         if self.mode == PLAN and name not in READ_TOOLS:
             return "Plan kipindesin: bu araç kapalı.", True
@@ -1030,6 +1099,8 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
             return self._insight(ws, name, args)
         if name == "ask_agents":
             return self._ask_agents(ws, args)
+        if name in control.NAMES:
+            return self._job_tool(name, args), True
         item = self._item("tool", tool=name, target=command or path or str(args.get("pattern") or args.get("url") or ""),
                           status="run", output="", diff="", add=0)
         self._state({"read_file": "Okuyor", "list_files": "Klasöre bakıyor", "search": "Arıyor", "fetch_url": "Sayfayı okuyor",
@@ -1042,7 +1113,7 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
                 return problem, True
             text, add, gone = diff_text(before, after)
             item.update(diff=text[:120000], add=add, gone=gone, new=before is None)
-            if self.mode == ASK and not self._allowed(item, "edit"):
+            if (self.mode == ASK or self._ruled == "ask") and not self._allowed(item, "edit"):
                 return "Kullanıcı bu değişikliği reddetti; dosya değişmedi.", False
         elif name == "save_attachment":
             f = self.files.get(str(args.get("id") or ""))
@@ -1054,7 +1125,7 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
             if problem:
                 self._update(item, status="fail", output=problem)
                 return problem, True
-            if self.mode == ASK and not self._allowed(item, "edit"):
+            if (self.mode == ASK or self._ruled == "ask") and not self._allowed(item, "edit"):
                 return "Kullanıcı bunu reddetti; dosya kaydedilmedi.", False
             try:
                 said = ws.save_bytes(path, (self._room() / f["id"] / "asil").read_bytes())
@@ -1076,11 +1147,16 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
             asked_for = (programs | changes_git) - {"git"}
             known = self._always | {" ".join(a.lower().split()) for a in self.settings["allowed"]}
             # what leaves this computer is asked every time, in every mode
-            if sends or self.mode != FULL and not harmless and not asked_for <= known:
+            if sends or self._ruled == "ask" or self.mode != FULL and not harmless and not asked_for <= known:
                 if not self._allowed(item, "send" if sends else "run", asked_for - {"git push"}):
                     return "Kullanıcı bu komutu çalıştırmayı reddetti.", False
         self._update(item, status="run")
         if name == "run":
+            if args.get("background"):
+                said = self._start_job(ws, item, command)
+                self._update(item, status="fail" if said.startswith("Hata") else "ok", output=said)
+                return said, True
+            args = {k: v for k, v in args.items() if k != "background"}
             args = {**args, "timeout": args.get("timeout") or self.settings["command_seconds"]}
         result = ws.call(name, args)
         if name == "run" and re.search(r"^exit code (?!0\b)", result, re.M):
@@ -1146,7 +1222,10 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
         return before, before.replace(old, new) if args.get("replace_all") else before.replace(old, new, 1), ""
 
     def _allowed(self, item: dict, what: str, programs: set | None = None) -> bool:
-        self._ask = ask = {"id": item["id"], "event": threading.Event(), "choice": "no"}
+        if self._ruled == "allow" and what != "send":        # the owner's own rule; what leaves the computer is asked all the same
+            self._log(item, what, "rule")
+            return True
+        self._ask = ask = {"id": item["id"], "event": threading.Event(), "choice": "no", "note": ""}
         self._update(item, status="ask", ask=what)
         self._state("Onayını bekliyor")
         ask["event"].wait()
@@ -1160,6 +1239,7 @@ class Session(studio.Studio, insight.Insight, crew.Crew):
                 self._always |= programs or set()
         self._log(item, what, ask["choice"])
         if ask["choice"] == "no":
+            self._why = ask["note"]
             self._update(item, status="no")
             return False
         return True
@@ -1226,7 +1306,11 @@ def _digest(data: bytes | None) -> str:
 
 def _ALL_TOOLS(agent) -> list:
     if not hasattr(agent, "_every_tool"):
-        agent._every_tool = list(agent.TOOLS)
+        agent._every_tool = [dict(t) for t in agent.TOOLS]
+        for t in agent._every_tool:
+            if t["name"] == "run":
+                more = {"background": {"type": "boolean", "description": "true: uzun süren komutu arka planda başlat, beklemeden sürdür"}}
+                t["parameters"] = {**t["parameters"], "properties": {**t["parameters"]["properties"], **more}}
     return agent._every_tool
 
 

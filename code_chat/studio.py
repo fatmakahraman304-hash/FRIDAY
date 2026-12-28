@@ -467,7 +467,7 @@ class Studio:
     code_kinds: set = set()
 
     def _new_turn(self) -> None:
-        self._shown = self._over = self._reviewed = False
+        self._shown = self._over = self._reviewed = self._summed = False
         self._sent_back, self._seen_at, self._pictures, self._eyes = 0, {}, None, False
 
     def _beside(self, fn):
@@ -656,7 +656,7 @@ class Studio:
             raise ValueError("path bir .html, out bir .pdf ya da .png olmalı.")
         ws._path(out)
         url = self._address(ws, text("path"))
-        if self.mode == "ask" and not self._allowed(item, "edit"):
+        if (self.mode == "ask" or self._ruled == "ask") and not self._allowed(item, "edit"):
             return "Kullanıcı bunu reddetti.", False
         self._update(item, status="run")
         return ws.save_bytes(out, self._beside(lambda: print_page(url, kind))), True
@@ -671,7 +671,7 @@ class Studio:
         if not kind:
             raise ValueError("path .png, .jpg ya da .webp olmalı.")
         ws._path(text("path"))
-        if self.mode == "ask" and not self._allowed(item, "edit"):
+        if (self.mode == "ask" or self._ruled == "ask") and not self._allowed(item, "edit"):
             return "Kullanıcı bunu reddetti.", False
         self._update(item, status="run")
         aspect = text("aspect") if text("aspect") in image_studio.ASPECTS else ""
@@ -696,7 +696,7 @@ class Studio:
         p = ws._path(text("path"))
         if not p.is_file():
             raise ValueError(f"{text('path')} bir dosya değil.")
-        if self.mode != "full" and not self._allowed(item, "delete"):
+        if (self.mode != "full" or self._ruled == "ask") and not self._allowed(item, "delete"):
             return "Kullanıcı silmeyi reddetti; dosya duruyor.", False
         ws._remember_original(p)
         p.unlink()
@@ -708,7 +708,7 @@ class Studio:
         p, to = ws._path(text("path")), ws._path(text("to"))
         if not p.is_file() or to.exists():
             raise ValueError("Taşınacak dosya yok." if not p.is_file() else f"{text('to')} zaten var.")
-        if self.mode == "ask" and not self._allowed(item, "edit"):
+        if (self.mode == "ask" or self._ruled == "ask") and not self._allowed(item, "edit"):
             return "Kullanıcı bunu reddetti.", False
         self._update(item, status="run")
         ws._remember_original(p)
