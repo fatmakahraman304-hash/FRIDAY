@@ -30,6 +30,13 @@ def hook(dll,name,proto,make):
     cb=proto(make(through)); KEEP.append((cb,real,lib))
     jump=b"\x48\xb8"+ctypes.cast(cb,ctypes.c_void_p).value.to_bytes(8,"little")+b"\xff\xe0"
     ctypes.memmove(at,jump,12)
+def caller():
+    k=ctypes.windll.kernel32; bt=(ctypes.c_void_p*40)(); n=k.RtlCaptureStackBackTrace(0,40,bt,None); out=[]
+    k.GetModuleHandleExW.argtypes=[w.DWORD,ctypes.c_void_p,ctypes.POINTER(ctypes.c_void_p)]; k.GetModuleFileNameW.argtypes=[ctypes.c_void_p,ctypes.c_wchar_p,w.DWORD]
+    for x in bt[:n]:
+        h=ctypes.c_void_p(); b=ctypes.create_unicode_buffer(300)
+        if x and k.GetModuleHandleExW(6,x,ctypes.byref(h)): k.GetModuleFileNameW(h,b,300); m=b.value.split("\\")[-1]; out+= [] if out and out[-1]==m else [m]
+    return [m for m in out if m.lower().startswith(("qt6","libegl","q","d3d","mf"))][:4]
 def who(a):
     if not a: return "varsayilan"
     d=DESC1(); a=ctypes.c_void_p(a)
@@ -40,7 +47,7 @@ def watch():
     P=ctypes.WINFUNCTYPE(ctypes.c_long,V,ctypes.c_int,V,w.UINT,V,w.UINT,w.UINT,V,V,V)
     def make(real):
         def f(a,t,*r):
-            hr=real(a,t,*r); print("    D3D11 aygiti: kart",who(a),"tur",{0:"KART",1:"HARDWARE",5:"WARP"}.get(t,t),"sonuc",hex(hr&0xffffffff),flush=True); return hr
+            hr=real(a,t,*r); print("    D3D11 aygiti: kart",who(a),"tur",{0:"KART",1:"HARDWARE",5:"WARP"}.get(t,t),caller(),flush=True); return hr
         return f
     hook("d3d11.dll","D3D11CreateDevice",P,make)
     Q=ctypes.WINFUNCTYPE(ctypes.c_long,V,ctypes.c_int,V,V)
@@ -57,13 +64,17 @@ if len(sys.argv)<2:
     import PyQt6; from pathlib import Path
     print([x.name for x in Path(PyQt6.__file__).parent.rglob("*") if any(k in x.name.lower() for k in ("swift","vulkan","egl","gles","d3dcomp"))],flush=True)
     h,l=A[-1][4],A[-1][5]
+    W="--disable-gpu --use-gl=angle --use-angle=d3d11-warp"
+    I=str(A[-1][0])
     CASES={
-     "normal":(G,{}),
-     "benim-kartsiz":("--disable-gpu --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader",{}),
-     "warp":(f"{G} --use-angle=d3d11-warp",{}),
-     "warp+disable":("--disable-gpu --enable-unsafe-swiftshader --use-gl=angle --use-angle=d3d11-warp",{}),
-     "normal-qt-d3d":(G,{"QT_QUICK_BACKEND":"","QT_QPA_PLATFORM":"windows"}),
-     "warp-qt-yazilim-pencereli":("--disable-gpu --enable-unsafe-swiftshader --use-gl=angle --use-angle=d3d11-warp",{"QT_QPA_PLATFORM":"windows"}),
+     "index":(W,{"QT_D3D_ADAPTER_INDEX":I}),
+     "prefer-soft":(W,{"QSG_RHI_PREFER_SOFTWARE_RENDERER":"1"}),
+     "ikisi":(W,{"QT_D3D_ADAPTER_INDEX":I,"QSG_RHI_PREFER_SOFTWARE_RENDERER":"1"}),
+     "medya-kapali":(W+" --disable-accelerated-video-decode --disable-features=MediaFoundationD3D11VideoCapture,D3D11VideoDecoder",{}),
+     "luid":(W+f" --use-adapter-luid={A[-1][4]},{A[-1][5]}",{}),
+     "bilgi-yok":(W+" --disable-gpu-process-for-dx12-info-collection --disable-gpu-driver-bug-workarounds --disable-direct-composition",{}),
+     "pencereli+index":(W,{"QT_QPA_PLATFORM":"windows","QT_D3D_ADAPTER_INDEX":I}),
+     "pencereli+index+quickd3d":(W,{"QT_QPA_PLATFORM":"windows","QT_D3D_ADAPTER_INDEX":I,"QT_QUICK_BACKEND":""}),
     }
 if len(sys.argv)>1:
     import psutil
