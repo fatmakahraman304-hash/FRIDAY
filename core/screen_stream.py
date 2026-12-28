@@ -39,20 +39,26 @@ THUMB = (160, 90)
 FPS = 10
 REST_AFTER = 4.0      # seconds without a question after which it looks only now and then
 REST = 0.5
+FILM_S, FILM_KEPT, FILM_W = 0.16, 14, 640          # the last two seconds as small colour pictures, for a model that is to see movement
 CELLS = (16, 9)       # the picture in fields of 10×10 dots, for "where is it moving"
 MOTION_S = 1.5        # how far back motion() looks
 SHARE = 3.0           # after a picture that took t seconds, at least this many t until the next begins
 CHANGE = 2.5          # mean grey-level difference (0..255) that counts as "moved"
 
 
-def default_grab():
+def default_grab(keep=None):
+    """`keep`: gets a small colour copy (blue, green, red) of the same picture."""
     import numpy as np
     from core import screenview
     mon = screenview.monitor_rect()
     with screenview._mss() as sct:
         shot = sct.grab({"left": mon["left"], "top": mon["top"],
                          "width": mon["width"], "height": mon["height"]})
-    return thumbnail(np.frombuffer(shot.bgra, np.uint8).reshape(shot.height, shot.width, 4))
+    whole = np.frombuffer(shot.raw, np.uint8).reshape(shot.height, shot.width, 4)
+    if keep is not None:
+        step = max(1, shot.width // FILM_W)
+        keep(whole[::step, ::step, :3].copy())
+    return thumbnail(whole)
 
 
 def thumbnail(bgra):
@@ -108,7 +114,8 @@ class ScreenStream:
     def __init__(self, grab=None, fps: float = FPS, change: float = CHANGE, spots: int = 0):
         """`spots` > 0: that many moved dots count as movement too (core/skydive.py clicks right after a scroll)."""
         self.spots = spots
-        self.grab = grab or default_grab
+        self.grab = grab or self._grab
+        self.film: deque = deque(maxlen=FILM_KEPT)      # (at, picture)
         self.period = 1.0 / max(1.0, fps)
         self.change = change
         self.changed_at = time.monotonic()
@@ -121,6 +128,17 @@ class ScreenStream:
         self.grab_s = 0.0                       # what one picture costs, a running mean
         self._moves: deque = deque(maxlen=120)  # (at, fields that moved) of the last pictures, also of those where nothing did
         self._asked = time.monotonic()          # when somebody last wanted to know: nobody looks, nobody hurries
+
+    def _grab(self):
+        now = time.monotonic()
+        due = not self.film or now - self.film[-1][0] >= FILM_S
+        return default_grab((lambda picture: self.film.append((now, picture))) if due else None)
+
+    def recent(self, n: int, over: float) -> list[tuple[float, object]]:
+        """n pictures of the last `over` seconds, evenly spread, oldest first: (seconds before now, picture)."""
+        now = time.monotonic()
+        rows = [(now - at, p) for at, p in list(self.film) if now - at <= over]
+        return rows if len(rows) <= n else [rows[round(i * (len(rows) - 1) / (n - 1))] for i in range(n)]
 
     # ── life ──
     def start(self) -> "ScreenStream":
