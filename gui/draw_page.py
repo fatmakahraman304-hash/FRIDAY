@@ -35,7 +35,7 @@ def main() -> int:
     app = QGuiApplication(["friday-draw"])
     try:                                                                    # the voice and the window come first
         import psutil
-        psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 5)
+        psutil.Process().nice(getattr(psutil, "BELOW_NORMAL_PRIORITY_CLASS", 5))
     except Exception as exc:
         print(f"[Çizim] öncelik düşürülemedi: {exc}", file=sys.stderr)
     memories: dict = {}

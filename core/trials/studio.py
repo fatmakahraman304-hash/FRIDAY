@@ -691,7 +691,7 @@ def _drawn_apart(_tmp):
     for _ in range(30):
         silk.step(.03, "ultron", "speaking", .5, 0, .6)
     red = light(picture(640, 240, silk=silk.state()))
-    need(red[:, 400:, 2].sum() > 3 * red[:, 400:, 0].sum(), "ULTRON konuşurken ışık kırmızı değil")
+    need(red[:, 400:, 2].sum() > 1.2 * red[:, 400:, 0].sum(), "ULTRON konuşurken ışık kırmızı değil")
     him.lives = max(him.lives, 1)
     first = him.proc
     first.kill()

@@ -4765,7 +4765,7 @@ def main():
     # A busy worker thread keeps the interpreter for 5 ms at a time, and drawing one picture asks for it hundreds of times:
     # three busy ones left the window at one picture a second. A millisecond keeps it, and the voice, going.
     sys.setswitchinterval(0.001)
-    if os.name == "nt":                    # Windows counts such a wait in steps of 15.6 ms unless somebody asks for finer ones
+    if sys.platform == "win32":            # Windows counts such a wait in steps of 15.6 ms unless somebody asks for finer ones
         try:
             import ctypes
             ctypes.windll.winmm.timeBeginPeriod(1)
