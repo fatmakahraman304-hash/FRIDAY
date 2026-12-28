@@ -296,7 +296,10 @@ def adjusted(plan: dict, part: str, scale=None, shift=None, mat: str = "", color
     if color:
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
             raise ValueError("Renk anlaşılmadı.")
-        was = max({s["mat"] for s in p["shapes"]}, key=[s["mat"] for s in p["shapes"]].count)          # the colour it mostly has
+        many: dict[str, int] = {}                                       # the colour it mostly has; twenty blades count twenty times
+        for s in p["shapes"]:
+            many[s["mat"]] = many.get(s["mat"], 0) + s.get("repeat", {}).get("n", 1)
+        was = max(many, key=many.__getitem__)
         base = new["materials"].get(was, {"base": was})
         name = f"renk {part}"[:40]
         new["materials"][name] = {**base, "color": color.lower()}
