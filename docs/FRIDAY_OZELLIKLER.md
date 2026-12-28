@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-377 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+378 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -237,6 +237,7 @@
 - Ne istenirse masaya: açık kütüphanelerden gerçek model, yapay zekâ üretimi, parça parça çizim — `holo_desk/show, holo_desk/next`
 - Olmayan bir şeyi sözle tasarlama: tarif et, çizilsin; konuşa konuşa değiştir, geri al — `holo_desk/make, holo_desk/change, holo_desk/undo`
 - Elle ayar: sürgüyle boy, renk, malzeme, yer; resme bakıp çizme; beyaz maket ve ölçü çizgileri — `holo_desk/dims`
+- Tek parça modelin gerçek parçalarını yapay zekâyla bulma ve adlandırma; baştan parçalı üretme — `holo_desk/find_parts, holo_desk/name_parts`
 - Masadakini dosya olarak kaydetme (GLB, 3D yazıcı için STL) ve Blender'a gönderme — `holo_desk/save`
 - Masadakini inceleme: parçala / birleştir, parça seç, kesit, ölç, röntgen, çalıştır — `holo_desk/explode, holo_desk/section, holo_desk/isolate, holo_desk/explain`
 - Kendi dosyan masada: GLB, OBJ, STL, FBX, Blender, DXF plan, resim — `holo_desk/file, holo_desk/blender`

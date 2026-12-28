@@ -13,11 +13,12 @@ PLUGIN = {
     "description": (
         "Holo Masa (Holo Desk): FRIDAY's 3D table. It brings ANYTHING the user wants to see as a real 3D model and lets them take it apart, look inside, cut it open and measure it. "
         "mode=show query='uçak motoru' english='jet engine' — 'masaya X getir', 'bana X'i göster/incele', 'X'in 3D'sini aç'; english = the 1-4 word English name (always give it). how: auto (default) | library (a ready-made realistic model) | "
-        "generate (AI makes a new realistic model) | parts (drawn as separate named parts: when they want to see inside, how it works, or take it apart). size_m = its real longest side in metres when you know it. The result is told when it stands on the table; do not say it is there before that. "
+        "generate (AI makes a new realistic model, one skin) | pieces (AI makes a new model of whole separate parts; count = how many, 2-16; picture=true or path uses a picture) | parts (drawn as separate named parts: when they want to see inside, how it works, or take it apart). size_m = its real longest side in metres when you know it. The result is told when it stands on the table; do not say it is there before that. "
         "make query='…' — a thing that does not exist or that the user describes in their own words ('üç katlı uçan bir ev yap', 'şöyle bir lamba tasarla'): FRIDAY draws it; pass EVERYTHING they said, unshortened. With path=… (a picture file) or picture=true (the picture now on the table) it draws what the picture shows: 'bu resimdekinin 3D\'sini çiz'. "
         "save format=glb|stl|blender — 'kaydet', '3D yazıcı için ver' (stl), 'Blender\'a gönder' (blender). "
         "change query='kanatlarını iki kat büyüt' — anything they want different on the drawing that stands there: size, colour, material, place, adding or removing parts ('şunu kırmızı yap', 'arkasına motor ekle', 'pencereleri kaldır'); pass their words as they are, one call for each wish. "
         "Use change, not make or show, while they go on about the thing on the table. undo — 'geri al', 'eski haline getir' for the last change. "
+        "find_parts ('gerçek parçalarına ayır', 'parçalarını bul': AI finds the real parts of a model that is one skin; takes minutes), name_parts ('parçaların adını bul': writes on every part what it is). "
         "next — 'başka modeli', 'öbürünü getir'. file path='…' — their own GLB, OBJ, STL, FBX, BLEND, DXF plan or picture on the table. blender — the building made last in Blender. "
         "On the table: explode ('parçala', 'parçalarına ayır'; amount 0-1), assemble ('birleştir', 'topla'), part part='piston' (points at a part and tells what it does), isolate part=… ('yalnız onu göster'), pull part=… ('şunu çıkar'), hide part=…, show_all, "
         "section axis=x|y|z at=0-1 ('kesit al', 'ortadan kes'; on=false closes it), look look=real|clay|holo|xray|wire (clay: 'beyaz maket gibi'), dims ('ölçülerini göster'; on=false hides), run ('çalıştır'; on=false stops), turn (turns by itself), rotate degrees axis, scale factor (2 = twice as big, .5 = half), size meters=4.5 ('bu 4,5 metre'), "
@@ -28,7 +29,7 @@ PLUGIN = {
         "mode": {"type": "STRING", "enum": [*WINDOW, *BRINGS, *(m for m in STAGE if m not in ("photo", "state")), "explain"]},
         "query": {"type": "STRING", "description": "show/make: what to bring or draw; change: what must be different — in the user's own words, complete"},
         "english": {"type": "STRING", "description": "show: its short English name"},
-        "how": {"type": "STRING", "enum": ["auto", "library", "generate", "parts"]},
+        "how": {"type": "STRING", "enum": ["auto", "library", "generate", "parts", "pieces"]}, "count": {"type": "INTEGER"},
         "size_m": {"type": "NUMBER"}, "path": {"type": "STRING", "description": "file: full path"},
         "part": {"type": "STRING", "description": "name or number of a part"}, "name": {"type": "STRING", "description": "choose/remove: which thing"},
         "amount": {"type": "NUMBER"}, "axis": {"type": "STRING", "enum": ["x", "y", "z"]}, "at": {"type": "NUMBER"}, "on": {"type": "BOOLEAN"},
@@ -36,7 +37,7 @@ PLUGIN = {
         "picture": {"type": "BOOLEAN", "description": "make: draw what the picture on the table shows"}, "format": {"type": "STRING", "enum": ["glb", "stl", "blender"], "description": "save"},
         "question": {"type": "STRING"}, "shape": {"type": "STRING", "enum": list(SHAPES)},
     }, "required": ["mode"]}}
-_NUMBERS = {"amount": (0, 1), "at": (0, 1), "degrees": (-3600, 3600), "factor": (.05, 20), "meters": (1e-6, 1e9), "size_m": (1e-6, 1e9)}
+_NUMBERS = {"amount": (0, 1), "at": (0, 1), "degrees": (-3600, 3600), "factor": (.05, 20), "meters": (1e-6, 1e9), "size_m": (1e-6, 1e9), "count": (2, 16)}
 
 
 def _clean(p: dict) -> dict:
@@ -50,7 +51,7 @@ def _clean(p: dict) -> dict:
             if v != v:
                 raise ValueError(f"{k} bir sayı değil")
             out[k] = max(low, min(high, v))
-    for k, known in (("how", ("auto", "library", "generate", "parts")), ("axis", ("x", "y", "z")), ("look", LOOKS), ("format", ("glb", "stl", "blender"))):
+    for k, known in (("how", ("auto", "library", "generate", "parts", "pieces")), ("axis", ("x", "y", "z")), ("look", LOOKS), ("format", ("glb", "stl", "blender"))):
         if p.get(k) in known:
             out[k] = p[k]
     if p.get("picture") and str(p["picture"]).lower() not in ("false", "0"):
@@ -150,13 +151,15 @@ def run(parameters, player=None, session_memory=None):
         else:
             p = _clean({**parameters, "mode": mode})
             lacks = {"show": "query", "make": "query", "change": "query", "file": "path", "look": "look", "size": "meters", "choose": "name"}.get(mode)
-            if lacks and lacks not in p and not (mode == "make" and (p.get("picture") or p.get("path"))):
+            if lacks and lacks not in p and not ((mode == "make" or p.get("how") == "pieces") and (p.get("picture") or p.get("path"))):
                 return {"query": "[failed] Ne istendiği söylenmedi.", "path": "[failed] Dosyanın yolu gerekli.", "look": "[failed] Hangi görünüm: gerçek, hologram, röntgen, tel?", "meters": "[failed] Kaç metre olduğu gerekli.",
                         "name": "[failed] Hangisi olduğu söylenmedi."}[lacks]
             result = command({**p, "report": _report(player)} if mode in BRINGS else p)
         if mode in BRINGS and result.get("status") == "started":
             if mode in ("change", "undo"):
                 return "[started] Değiştiriyorum; bitince haber vereceğim. (Not changed yet.)"
+            if mode in ("find_parts", "name_parts"):
+                return "[started] Parçalarına bakıyorum; bitince haber vereceğim. (Not done yet.)"
             if mode == "save":
                 return "[started] Dosyayı hazırlıyorum; kaydedilince yerini söyleyeceğim. (Not saved yet.)"
             return "[started] Hazırlıyorum; masaya gelince haber vereceğim. (Not on the table yet.)"

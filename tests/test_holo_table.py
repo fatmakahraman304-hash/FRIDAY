@@ -127,6 +127,155 @@ class ByHand(unittest.TestCase):
         self.assertIn("[started]", command.run({"mode": "make", "path": "a.png"}, player))
 
 
+def _box(at, size):
+    """A closed box of twelve triangles, corners shared by nobody."""
+    import numpy as np
+    c = np.array([[x, y, z] for x in (-.5, .5) for y in (-.5, .5) for z in (-.5, .5)]) * size + at
+    q = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    return np.array([[c[a], c[b], c[d]] for (a, b, e, d) in q for (a, b, d) in ((a, b, e), (a, e, d))])
+
+
+class RealParts(unittest.TestCase):
+    """A model of one skin is divided by what a Space found, however that Space turned, scaled or rebuilt it."""
+    def setUp(self):
+        import numpy as np
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp, self.np = Path(tmp.name), np
+        self.parts = [_box((0, 0, 0), (4, 1, 2)), _box((0, 1.1, 0), (1, 1.2, 1)), _box((2.6, .2, .4), (1.2, .4, .4))]
+        tris = np.concatenate(self.parts)
+        pos, uv = tris.reshape(-1, 3).astype("<f4"), np.random.default_rng(1).random((len(tris) * 3, 2)).astype("<f4")
+        self.uv = uv
+        idx, pic = np.arange(len(pos), dtype="<u2"), b"\x89PNG-picture"
+        blobs = [pos.tobytes(), uv.tobytes(), idx.tobytes(), pic]
+        views, at = [], 0
+        for b in blobs:
+            views.append({"buffer": 0, "byteOffset": at, "byteLength": len(b)})
+            at += len(b) + -len(b) % 4
+        self.model = self.tmp / "tek.glb"
+        self.model.write_bytes(glb({"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0, "scale": [2, 2, 2], "translation": [5, 0, 0]}], "materials": [{"name": "Boya", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
+                                    "textures": [{"source": 0}], "images": [{"bufferView": 3, "mimeType": "image/png"}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "indices": 2, "material": 0}]}],
+                                    "accessors": [{"bufferView": 0, "componentType": 5126, "count": len(pos), "type": "VEC3"}, {"bufferView": 1, "componentType": 5126, "count": len(uv), "type": "VEC2"}, {"bufferView": 2, "componentType": 5123, "count": len(idx), "type": "SCALAR"}],
+                                    "bufferViews": views, "buffers": [{"byteLength": at}]}, b"".join(b + b"\0" * (-len(b) % 4) for b in blobs)))
+
+    def answer(self, colours=True, turn=True, parts=None):
+        """What a Space gives back: other triangles, another size, lying on its side, the parts only told by colour."""
+        np, out = self.np, []
+        for t in parts or self.parts:
+            for _ in range(2):                                          # every triangle in four
+                a, b, c = t[:, 0], t[:, 1], t[:, 2]
+                ab, bc, ca = (a + b) / 2, (b + c) / 2, (c + a) / 2
+                t = np.concatenate([np.stack(x, 1) for x in ((a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca))])
+            out.append(t * .17 @ np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]]).T if turn else t)
+        path = self.tmp / "cevap.glb"
+        if colours:
+            pos = np.concatenate(out).reshape(-1, 3).astype("<f4")
+            col = np.concatenate([np.tile(np.array([[40 + 60 * i, 200 - 50 * i, 9, 255]], np.uint8), (t.size // 3, 1)) for i, t in enumerate(out)])
+            path.write_bytes(glb({"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "COLOR_0": 1}}]}],
+                                  "accessors": [{"bufferView": 0, "componentType": 5126, "count": len(pos), "type": "VEC3"}, {"bufferView": 1, "componentType": 5121, "normalized": True, "count": len(pos), "type": "VEC4"}],
+                                  "bufferViews": [{"buffer": 0, "byteLength": pos.nbytes}, {"buffer": 0, "byteOffset": pos.nbytes, "byteLength": col.nbytes}], "buffers": [{"byteLength": pos.nbytes + col.nbytes}]}, pos.tobytes() + col.tobytes()))
+        else:
+            blob, doc = b"", {"asset": {"version": "2.0"}, "scenes": [{"nodes": list(range(len(out)))}], "nodes": [], "meshes": [], "accessors": [], "bufferViews": []}
+            for i, t in enumerate(out):
+                raw = t.reshape(-1, 3).astype("<f4").tobytes()
+                doc["nodes"].append({"mesh": i})
+                doc["meshes"].append({"primitives": [{"attributes": {"POSITION": i}}]})
+                doc["accessors"].append({"bufferView": i, "componentType": 5126, "count": t.size // 3, "type": "VEC3"})
+                doc["bufferViews"].append({"buffer": 0, "byteOffset": len(blob), "byteLength": len(raw)})
+                blob += raw
+            path.write_bytes(glb({**doc, "buffers": [{"byteLength": len(blob)}]}, blob))
+        return path
+
+    def space(self, path, asked):
+        """A Space as gradio_client shows it."""
+        ends = {"/run_seg": ["glb_in", "map_mode", "img_in"], "/run_refine_segmentation": [], "/segment": ["mesh_path"], "/run_partcrafter": ["image_path", "num_parts"]}
+
+        class Client:
+            def view_api(self, **_k):
+                return {"named_endpoints": {k: {"parameters": [{"parameter_name": n, "parameter_has_default": False} for n in v]} for k, v in ends.items()}}
+
+            def predict(self, api_name, **args):
+                asked.append((api_name, args))
+                return {"path": str(path)}
+        return Client()
+
+    def find(self, path, allowed=False):
+        from core import holo_model, holo_parts
+        asked, spaces = [], []
+
+        def client(space, _key):
+            spaces.append(space)
+            if space.startswith("fenghora") and path is None:
+                raise RuntimeError("You have exceeded your GPU quota")
+            return self.space(path or self.answer(), asked)
+        fake = type("gradio_client", (), {"handle_file": staticmethod(lambda p: p)})
+        with patch.dict("sys.modules", {"gradio_client": fake}), patch.object(holo_model, "token", lambda: "hf_x"), patch.object(holo_model, "_client", client), patch.object(holo_model, "tencent_allowed", lambda: allowed):
+            try:
+                return holo_parts.find(self.model, self.tmp / "out.glb", lambda *_: None), spaces, asked
+            except RuntimeError as exc:
+                return str(exc), spaces, asked
+
+    def test_the_users_own_surface_is_divided(self):
+        for colours in (True, False):
+            for turn in (True, False):
+                (out, count, who), _spaces, _asked = self.find(self.answer(colours, turn))
+                self.assertEqual((count, who), (3, "SegviGen"))
+                from core import holo_parts
+                doc, binary = holo_glb._chunks(out.read_bytes())
+                pieces = holo_parts._pieces(doc, binary)
+                self.assertEqual([len(p["faces"]) for p in pieces], [12, 12, 12])
+                whole = sorted(tuple(p["points"][p["faces"]].mean((0, 1)).round(2)) for p in pieces)
+                self.assertEqual(whole, sorted(tuple((t.mean((0, 1)) * 2 + (5, 0, 0)).round(2)) for t in self.parts))
+                self.assertEqual((doc["materials"][0]["name"], len(doc["images"]), {p["prim"]["material"] for p in pieces}), ("Boya", 1, {0}))
+                uv = self.np.concatenate([holo_parts._numbers(doc, binary, p["prim"]["attributes"]["TEXCOORD_0"]) for p in pieces])
+                self.assertEqual({tuple(x) for x in uv.tolist()}, {tuple(x) for x in self.uv.tolist()})
+                view = doc["bufferViews"][doc["images"][0]["bufferView"]]
+                self.assertEqual(binary[view["byteOffset"]:view["byteOffset"] + view["byteLength"]], b"\x89PNG-picture")
+
+    def test_another_thing_is_not_taken_for_ours(self):
+        said, _s, _a = self.find(self.answer(parts=[_box((0, y, 0), (.2, 1, .2)) for y in (0, 9, 18)]))
+        self.assertIn("benzemiyor", said)
+        self.assertFalse((self.tmp / "out.glb").exists())
+
+    def test_tencent_only_when_the_user_accepted(self):
+        said, spaces, _a = self.find(None)
+        self.assertEqual(spaces, ["fenghora/SegviGen"])
+        self.assertIn("yarın yenilenir", said)
+        got, spaces, _a = self.find(None, allowed=True)
+        self.assertEqual((got[2], spaces), ("Hunyuan3D-Part", ["fenghora/SegviGen", "tencent/Hunyuan3D-Part"]))
+        from core import holo_model
+        with patch.object(holo_model, "tencent_allowed", lambda: False):
+            self.assertFalse([s for s in holo_model.spaces() if s.startswith("tencent/")])
+
+    def test_a_picture_becomes_a_model_in_parts(self):
+        from core import holo_model, holo_parts
+        asked, answer = [], self.answer()
+        fake = type("gradio_client", (), {"handle_file": staticmethod(lambda p: p)})
+        with patch.dict("sys.modules", {"gradio_client": fake}), patch.object(holo_model, "token", lambda: "hf_x"), patch.object(holo_model, "_client", lambda *_: self.space(answer, asked)):
+            out, count, _who = holo_parts.craft("a.png", self.tmp / "p.glb", 99, lambda *_: None)
+        self.assertEqual((count, asked[0][1]["num_parts"]), (3, 16))
+        doc, _b = holo_glb._chunks(out.read_bytes())
+        self.assertEqual({n["extras"]["part"] for n in doc["nodes"]}, {1, 2, 3})
+        self.assertNotIn("COLOR_0", doc["meshes"][0]["primitives"][0]["attributes"])
+
+    def test_a_changed_space_says_so(self):
+        from core import holo_parts
+        client = Mock()
+        client.view_api.return_value = {"named_endpoints": {"/segment": {"parameters": [{"parameter_name": "yeni", "label": "Yeni"}]}}}
+        for api, word in (("/yok", "adımı yok"), ("/segment", "Yeni")):
+            with self.assertRaisesRegex(RuntimeError, word):
+                holo_parts._call(client, api, mesh_path="x")
+        client.predict.assert_not_called()
+
+    def test_names_are_not_invented(self):
+        from core import holo_parts
+        with patch("core.gemini.as_json", return_value={"parts": [{"n": 1, "name": "Gövde", "info": "Taşır.", "mat": "steel"}, {"n": 1, "name": "Yine"}, {"n": 9, "name": "Yok"}, {"n": "x"}, {"n": 2, "name": ""}, 5]}):
+            self.assertEqual(holo_parts.names("Araba", None, 3), [{"n": 1, "name": "Gövde", "info": "Taşır."}])
+            self.assertEqual(holo_parts.names("Araba", None, 3, True)[0]["mat"], "steel")
+        with patch("core.gemini.as_json", return_value=None):
+            self.assertEqual(holo_parts.names("Araba", None, 3), [])
+
+
 class Files(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
