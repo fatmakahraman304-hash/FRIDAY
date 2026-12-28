@@ -46,7 +46,8 @@ def reader(page):
     """The button first; then, with the game on the screen, the plan that fits it; at the end, done."""
     def brain(words, view, _jpeg, m, _history, _extra, _heavy, film=()):
         s = page.state
-        name, label = next((i, b) for i, b, w, _n in GAMES if w in words)
+        said = words.rsplit("KULLANICININ SON SÖZÜ: ", 1)[-1]
+        name, label = next((i, b) for i, b, w, _n in GAMES if w in said)
         if s.get("game") != name:
             el = next((e for e in view.elements if e.name == label), None)
             yield json.dumps({"actions": [{"action": "click", "element": el.eid}] if el else [{"action": "wait", "seconds": 0.3}]})

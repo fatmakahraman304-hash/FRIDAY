@@ -417,6 +417,68 @@ def _text(_tmp):
     return True, "balon yazılırken göründü, oyuna eşlik etti, altyazı çevirdi, rengi değişti; cevap cümle biterken hazırdı"
 
 
+@trial("skydive_play", "sahte oyun ve saat")
+def _play(_tmp):
+    """A ball that crosses the field in half a second is caught by the reflexes; a guarded game is left alone; movement goes to the model as film."""
+    import numpy as np
+
+    from core import reflex, screen_stream
+
+    class Ball:
+        t, x, y, vx, vy, px, put, down = 0.0, 200.0, 60.0, 500.0, 640.0, 240.0, None, frozenset()
+        caught = missed = 0
+
+        def draw(self):
+            p = np.full((360, 480, 3), 20, np.uint8)
+            p[int(self.y):int(self.y) + 12, max(0, int(self.x)):int(self.x) + 12] = 240
+            return p
+
+        def go(self, dt):
+            while dt > 1e-9:
+                step = min(0.004, dt)
+                dt, self.t, self.x, self.y = dt - step, self.t + step, self.x + self.vx * step, self.y + self.vy * step
+                if self.x < 0 and self.vx < 0 or self.x > 468 and self.vx > 0:
+                    self.vx = -self.vx
+                if self.y < 0 and self.vy < 0:
+                    self.vy = -self.vy
+                if self.y > 318 and self.vy > 0:
+                    self.vy, hit = -self.vy, abs(self.x + 6 - self.px) < 43
+                    self.caught, self.missed = self.caught + hit, self.missed + (not hit)
+
+        def __call__(self):
+            p = self.draw()
+            self.go(0.018)
+            return p
+
+        def move(self, x, y):
+            self.put, self.px = (int(x), int(y)), x
+
+        def where(self):
+            return self.put or (0, 0)
+
+        def release(self):
+            return None
+    g = Ball()
+    plan = reflex.Plan.from_model({"region": [0, 0, 480, 360], "seconds": 15, "objects": [{"name": "top", "x": 206, "y": 66}], "rules": [{"do": "mouse", "object": "top", "axis": "x", "meet": 325}]},
+                                  g.draw(), {"left": 0, "top": 0, "k": 1.0})
+    player = reflex.Player(plan, eyes=g, hands=g, clock=lambda: g.t, sleep=g.go)
+    player.play()
+    need(g.caught >= 8 and g.missed <= 1, f"{g.caught} top yakaladı, {g.missed} kaçırdı")
+    need(reflex.GUARDED.match("cs2.exe") and not reflex.GUARDED.match("chrome.exe"), "hile korumalı oyunu tanımadı")
+    try:
+        reflex.key("alt")
+        refused = False
+    except ValueError:
+        refused = True
+    need(refused, "oyunda Alt tuşuna basmaya razı oldu")
+    stream = screen_stream.ScreenStream(grab=lambda: np.zeros((90, 160), np.int16))
+    now = time.monotonic()
+    stream.film.extend((now - 1.6 + i * 0.16, np.zeros((4, 4, 3), np.uint8)) for i in range(10))
+    film = stream.recent(4, 1.8)
+    need(len(film) == 4 and film[0][0] > film[-1][0], f"film kareleri: {len(film)}")
+    return True, f"hızlı topu {g.caught} kez yakaladı, {g.missed} kez kaçırdı; hile korumalı oyuna girmedi; hareket film olarak gitti"
+
+
 @trial("skydive_guard", "sahte ekran, model ve onay")
 def _guard(_tmp):
     """Asked once before a deletion; nothing secret in what a model gets; and the way back from what was done."""
