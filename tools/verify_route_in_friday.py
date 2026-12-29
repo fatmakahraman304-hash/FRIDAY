@@ -29,6 +29,9 @@ def main() -> int:
     window_flash.start(app, win, notify=ui.write_log)
     from gui import collector
     collector.start(app)
+    from memory import config_manager
+    config_manager.get_globe_way = lambda: 0
+    config_manager.save_globe_way = lambda way: None
     from gui.click_fx import install
     install(app)
 
@@ -60,8 +63,9 @@ def main() -> int:
         shot = ImageGrab.grab()
         shot.save(out / (name + ".png"))
         scale = win.devicePixelRatioF()
-        corner = panel.view.mapToGlobal(panel.view.rect().topLeft())
-        x, y, w, h = (round(v * scale) for v in (corner.x(), corner.y(), panel.view.width(), panel.view.height()))
+        place = panel.flat or panel.view
+        corner = place.mapToGlobal(place.rect().topLeft())
+        x, y, w, h = (round(v * scale) for v in (corner.x(), corner.y(), place.width(), place.height()))
         spread = float(np.asarray(shot.convert("L").crop((x, y, x + w, y + h)), np.float32).std())
         print("görüntü", name, "canlılık", round(spread, 1), flush=True)
         return spread
@@ -139,20 +143,30 @@ def main() -> int:
         one.suspend()        # it hangs, as a card's driver can
     print("küre dondu; FRIDAY'in en uzun donması", pump(45), "ms;", died[-1:], flush=True)
     good = good and len(died) == 1 and picture("2-donmadan-sonra") > 8
+
+    def drivers():
+        """What the globe's process has loaded of Windows' ways to the graphics card."""
+        names = set()
+        for one in [psutil.Process(panel.view._proc.proc.pid), *psutil.Process(panel.view._proc.proc.pid).children(recursive=True)]:
+            try:
+                names |= {Path(m.path).name.lower() for m in one.memory_maps()}
+            except psutil.Error:
+                continue
+        return sorted(n for n in names if n.startswith(("d3d1", "dxgi", "opengl32", "nvwgf", "igd", "atidx")))
+    print("kartsız yolda yüklenen:", panel.view.way, drivers(), flush=True)
+    good = good and panel.view.way == "software"
     panel.view._proc.proc.kill()                               # it ends, as when a card's driver fails
-    print("küre çöktü; donma", pump(30), "ms", flush=True)
-    good = good and picture("3-kartsiz") > 8 and ask("earthState.trip") == "Girne → Güzelyurt"
-    panel.view._proc.proc.kill()
-    print("küre yine çöktü; donma", pump(8), "ms; şimdi:", type(win._hud_cam_stack.currentWidget()).__name__, panel.view, win._large_city_map.route_points[:1], flush=True)
-    good = good and panel.view is None and bool(win._large_city_map.route_points)
-    screen_to(out / "4-duz-harita.png")
+    print("küre çöktü; donma", pump(30), "ms", panel.view.way, drivers(), flush=True)
+    good = good and panel.view.way == "pictures" and picture("3-resimle") > 8 and ask("earthState.trip") == "Girne → Güzelyurt"
+    panel.set_layer("quakes", True)
+    print("depremlerle donma", pump(10), "ms;", panel.status.text(), ask("JSON.stringify(earthState.layers)"), flush=True)
+    for _ in range(2):
+        panel.view._proc.proc.kill()
+        pump(20)
+    print("küre hiç durmadı:", panel.flat, panel.status.text(), flush=True)
+    good = good and panel.flat is not None and picture("4-duz-harita") > 8 and bool(panel.flat.route_points)
     print("FRIDAY ayakta:", win.isVisible(), "aynı pencere:", handle == int(win.winId()), "SONUÇ:", "TAMAM" if good else "OLMADI", flush=True)
     os._exit(0 if good else 3)
-
-
-def screen_to(path):
-    from PIL import ImageGrab
-    ImageGrab.grab().save(path)
 
 
 if __name__ == "__main__":

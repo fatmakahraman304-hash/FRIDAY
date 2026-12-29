@@ -15,7 +15,7 @@ from gui.theme import C
 
 HOLO_ROOT = Path(__file__).resolve().parent.parent / "web" / "holo"
 PAGE = frozenset(HOLO_ROOT / n for n in ("index.html", "holo.css", "three.bundle.js", "build.js", "holo.js"))
-EVENTS = frozenset({"ready", "broken", "added", "state", "ask", "file", "shelf", "own", "other", "note", "change", "undo", "thumb", "shot", "error"})
+EVENTS = frozenset({"ready", "broken", "added", "state", "ask", "file", "shelf", "own", "other", "note", "change", "undo", "adjust", "save", "packed", "find_parts", "name_parts", "thumb", "shot", "error"})
 
 
 def available() -> bool:
@@ -105,7 +105,7 @@ class HoloStage(QWidget):
             waiting, self._wait = self._wait, []
             for call, args in waiting:
                 self._js(call, *args)
-        elif name == "added":
+        elif name in ("added", "packed"):
             done = self._done.pop(words.get("token"), None)
             if done:
                 done(words)
@@ -143,7 +143,7 @@ class HoloStage(QWidget):
 
     def put(self, thing: dict, done=None) -> None:
         self._token += 1
-        d = {k: v for k, v in thing.items() if k not in ("file", "others", "n", "look_again", "did")}
+        d = {k: v for k, v in thing.items() if k not in ("file", "others", "n", "look_again", "did", "name_parts")}
         if thing.get("file"):
             path = Path(thing["file"]).resolve()
             self._files.add(path)
@@ -155,6 +155,34 @@ class HoloStage(QWidget):
             self._js("others", thing["others"])
         else:
             self._js("others", [])
+
+    def pack(self, kind: str, done) -> None:
+        """done(bytes or None, error): the thing on the table as a file. It comes in pieces; one long string would hold the page up."""
+        if not self.live:
+            done(None, "Holo Masa daha açılıyor.")
+            return
+        self._token += 1
+        got: list[str] = []
+
+        def packed(said):
+            if said.get("error"):
+                done(None, said["error"])
+                return
+            whole = int(said.get("n") or 0)
+
+            def piece(text):
+                if not isinstance(text, str) or not text:
+                    done(None, "Dosya yarım kaldı.")
+                    return
+                got.append(text)
+                have = sum(map(len, got))
+                if have >= whole:
+                    done(base64.b64decode("".join(got)), "")
+                else:
+                    self._js("piece", have, 4_000_000, back=piece)
+            self._js("piece", 0, 4_000_000, back=piece)
+        self._done[self._token] = packed
+        self._js("pack", kind, self._token)
 
     def shelf(self, ready: list[dict], own: list[dict]) -> None:
         rows = []

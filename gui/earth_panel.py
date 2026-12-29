@@ -24,8 +24,9 @@ LAYERS = {"quakes": ("Depremler", "Son 24 saatin depremleri: ne kadar büyükse 
           "events": ("Yangın ve fırtına", "Süren orman yangınları, fırtınalar, yanardağlar ve seller (NASA)", 1800, "doğa olayı"),
           "found": ("Yakındakiler", "Sesle son aranan yerler: “Mağusa'da eczane”, “yakınımdaki nalbur”", 3600, "yer")}
 FAR_UP = 3_000_000          # metres: above this the aircraft of the whole Earth are shown, and asked for seldom
-NO_GLOBE = "3D dünya için PyQt6-WebEngine gerekiyor. “Düz harita” çalışır."
-CARD_TIRED = "3D dünya bu ekran kartında durmuyor, kapattım. “Düz harita” çalışır."
+OPENING, REOPENING = "Dünya açılıyor…", "Dünya başka bir yolla yeniden açılıyor…"
+NO_GLOBE = "3D dünya için PyQt6-WebEngine gerekiyor. Her şey düz haritada gösteriliyor."
+NOT_HERE = "3D dünya bu bilgisayarda açılamadı. Her şey düz haritada gösteriliyor. Nedenini “son hataları göster” söyler."
 
 
 def destination(lat, lon, zoom=12):
@@ -44,7 +45,6 @@ class EarthPanel(QWidget):
     back_requested = pyqtSignal()
     normal_map_requested = pyqtSignal()
     route_ready = pyqtSignal(object)          # a way found with the fields above the globe, or {"error": …}
-    globe_gone = pyqtSignal(object)           # the globe cannot be drawn here; the way that was on it, or None
     _search_done = pyqtSignal(int, list, str)
     _rows_ready = pyqtSignal(str, int, object, str)
 
@@ -58,7 +58,7 @@ class EarthPanel(QWidget):
         self._said = {}
         self._light = False
         self._drawn_route = self._route = None
-        self._no_globe = NO_GLOBE
+        self._no_globe = ""
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 8, 14, 10)
         layout.setSpacing(8)
@@ -134,8 +134,13 @@ class EarthPanel(QWidget):
         self._clock.setInterval(2000)
         self._clock.timeout.connect(self._look)
         self._search_done.connect(self._finish_search)
-        self._deaths, self._died_at = 0, 0.0
-        from gui.globe_view import GlobeView, available
+        self._died_at, self._tries, self.flat = 0.0, 0, None
+        from gui.globe_view import WAYS, GlobeView, available
+        from memory.config_manager import get_globe_way
+        self._ways, self._way = WAYS, min(get_globe_way(), len(WAYS) - 1)
+        self.again_button = self._button("3D’yi yeniden dene", self.try_globe)
+        self.again_button.hide()
+        row.insertWidget(row.count() - 2, self.again_button)
         if available():
             # A process of its own: what goes wrong with the graphics card there does not reach FRIDAY.
             self.view = GlobeView(self)
@@ -143,43 +148,69 @@ class EarthPanel(QWidget):
             self.view.died.connect(self._globe_died)
             self.view.missing.connect(lambda: self._without_globe(NO_GLOBE))
             layout.addWidget(self.view, 1)
-            self._say("Dünya açılıyor…")
-            self.view.start()
+            self._say(OPENING)
+            self.view.start(self._ways[self._way])
         else:
-            self._say(NO_GLOBE)
-            layout.addStretch(1)
+            self._without_globe(NO_GLOBE)
 
     def _globe_died(self, why=""):
-        """The globe's process ended. FRIDAY goes on; the globe comes back by itself, the second time drawn without the
-        graphics card, and after that the flat map takes over, with the way that was being shown."""
+        """The globe's process ended. FRIDAY goes on, and the globe is drawn in the next way (gui/globe_view.py, WAYS); the way
+        that held is remembered. After the last one the flat map stands in its place with the same layers."""
         self._loaded = False
         now, before = time.monotonic(), self._died_at
-        self._deaths = self._deaths + 1 if now - before < 1800 else 1        # a card that wakes from sleep is not a bad card
         self._died_at = now
         for state in self._layers.values():
             state.update(busy=False, due=0.0)
-        _log(f"KÜRE: süreci bitti ({self._deaths}. kez): {why}")
-        if self._deaths > 2:
-            self._without_globe(CARD_TIRED)
+        _log(f"KÜRE: “{self._ways[self._way]}” yolu bitti: {why}")
+        self._tries = self._tries + 1 if now - before < 1800 else 1
+        if self._way + 1 < len(self._ways):
+            self._way += 1
+        elif self._tries > len(self._ways):                    # the last way gets a second chance
+            self._without_globe(NOT_HERE)
             return
-        self._say("Dünya yeniden açılıyor…")
+        from memory.config_manager import save_globe_way
+        save_globe_way(self._way)
+        self._say(REOPENING)
         QTimer.singleShot(400, self._again)
 
     def _again(self):
         if self.view is not None and not self.view.running():
-            self.view.start(software=self._deaths > 1)
+            self.view.start(self._ways[self._way])
 
     def _without_globe(self, why):
-        self._loaded, view, self.view = False, self.view, None
+        """The flat map in the globe's place, with everything that was on it."""
+        if self.view is not None:
+            self.view.stop()
+            self.view.hide()
+        if self.flat is None:
+            from gui.flat_world import FlatWorld
+            self.flat = FlatWorld(self)
+            self.layout().addWidget(self.flat, 1)
+        self.flat.show()
+        self.again_button.setVisible(self.view is not None)
         self._no_globe = why
-        if view is not None:
-            view.stop()
-        self._say(why)
-        self.globe_gone.emit(self._route)
+        self._ready(True)
+        self._count()
+
+    def try_globe(self):
+        """The owner asks for the globe again: from the first way on."""
+        if self.view is None or self.flat is None:
+            return
+        self._loaded, self._no_globe, self._way, self._tries = False, "", 0, 0
+        self.again_button.hide()
+        self.layout().removeWidget(self.flat)
+        self.flat.hide()
+        self.flat.deleteLater()
+        self.flat = None
+        for state in self._layers.values():
+            state.update(busy=False, due=0.0)
+        self.view.show()
+        self._say(OPENING)
+        self._again()
 
     def rest(self):
         """Lets go of the graphics card while the page is not on the screen; it is loaded again when it is opened."""
-        if self.view is not None and not self.isVisible():
+        if self.view is not None and self.flat is None and not self.isVisible():
             self._loaded = False
             self.view.stop()
 
@@ -210,15 +241,14 @@ class EarthPanel(QWidget):
         self.status.setVisible(bool(text))
 
     def _js(self, call, *values):
-        if self._loaded and self.view:
+        if self.flat is not None:
+            self.flat.call(call, *values)
+        elif self._loaded and self.view:
             self.view.page().runJavaScript(f"window.fridayEarth?.{call}(" + ",".join(json.dumps(v) for v in values) + ")")
 
     # ── earthquakes, aircraft, events ──
     def set_layer(self, name, on):
         """Shows or hides a layer; while it is shown and the page is open it is looked at again in its own time."""
-        if self.view is None:
-            self._say(self._no_globe)
-            return
         state = self._layers[name]
         state.update(on=bool(on), turn=state["turn"] + 1, due=0.0, busy=False)
         self.buttons[name].setStyleSheet(btn_css("on" if on else "dim", align="center"))
@@ -243,17 +273,32 @@ class EarthPanel(QWidget):
         self._js("light", self._light)
 
     def _look(self):
-        if not (self._loaded and self.view and self.isVisible()):
+        if not (self._loaded and self.isVisible()):
             return
+        if self.flat is None:
+            self.view.page().runJavaScript("window.earthState?.error", self._page_says)
         now = time.monotonic()
         for name, state in self._layers.items():
             if not state["on"] or state["busy"] or now < state["due"]:
                 continue
             state["busy"] = True
             if name == "planes":                # around the middle of the screen
-                self.view.page().runJavaScript("window.fridayEarth?.centre()", lambda at, t=state["turn"]: self._fetch("planes", t, at))
+                self._middle(lambda at, t=state["turn"]: self._fetch("planes", t, at))
             else:
                 self._fetch(name, state["turn"], None)
+
+    def _page_says(self, error):
+        """The process lives but its page cannot draw: the next way."""
+        if str(error or "").startswith("3D") and self.flat is None and self.view.running():
+            self.view.stop()
+            self._globe_died(str(error))
+
+    def _middle(self, then):
+        """The place in the middle of the screen, or None."""
+        if self.flat is not None:
+            then(self.flat.centre())
+        else:
+            self.view.page().runJavaScript("window.fridayEarth?.centre()", then)
 
     def _fetch(self, name, turn, at):
         state = self._layers[name]
@@ -296,7 +341,7 @@ class EarthPanel(QWidget):
         self._count()
 
     def _count(self):
-        self._say("   ".join(self._said[n] for n in LAYERS if n in self._said))
+        self._say("   ".join(self._said[n] for n in LAYERS if n in self._said) or self._no_globe)
 
     # ── the way between two places ──
     def _show_route_row(self, on):
@@ -353,7 +398,7 @@ class EarthPanel(QWidget):
         self._js("draw", "route", self._drawn_route)
 
     def open_panorama(self):
-        if not self.view or not self._loaded:
+        if not self._loaded:
             return
         def open_point(point):
             if not isinstance(point, dict):
@@ -367,12 +412,12 @@ class EarthPanel(QWidget):
             url = QUrl("https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=" + str(p["lat"]) + "," + str(p["lon"]))
             if not QDesktopServices.openUrl(url):
                 self._say("Sokak panoraması tarayıcıda açılamadı.")
-        self.view.page().runJavaScript("window.fridayEarth?.centre()", open_point)
+        self._middle(open_point)
 
     def _ready(self, ok):
         self._loaded = ok
-        if ok and self.view:
-            if self.status.text() in ("Dünya açılıyor…", "Dünya yeniden açılıyor…"):
+        if ok:
+            if self.status.text() in (OPENING, REOPENING):
                 self._count()
             self._js("look", {"pri": C.PRI, "acc": C.ACC, "bg": C.BG, "panel": C.PANEL, "edge": C.BORDER, "text": C.TEXT, "soft": C.TEXT_MED})
             self._js("light", self._light)
@@ -381,7 +426,7 @@ class EarthPanel(QWidget):
             self._look()
             # loadFinished may arrive after hideEvent; the page must inherit
             # the current Qt visibility, not restart its default render loop.
-            self.view.page().runJavaScript("window.fridayEarth?.setActive(" + json.dumps(self.isVisible()) + ")")
+            self._js("setActive", self.isVisible())
         if ok and self._pending is not None:
             self.go_to(**self._pending)
         elif not ok:
@@ -390,8 +435,7 @@ class EarthPanel(QWidget):
     def go_to(self, lat, lon, zoom=12):
         point = destination(lat, lon, zoom)
         self._pending = dict(lat=lat, lon=lon, zoom=zoom)
-        if self._loaded and self.view:
-            self.view.page().runJavaScript("window.fridayEarth?.goTo(" + json.dumps(point) + ")")
+        self._js("goTo", point)
 
     def search(self):
         query = self.query.text().strip()
@@ -448,8 +492,8 @@ class EarthPanel(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
-        if self.view:
-            if self._deaths < 3 and not self.view.running():
+        if self.view and self.flat is None:
+            if not self.view.running():
                 self._again()                              # it rested
             self.view.page().runJavaScript("window.fridayEarth?.setActive(true)")
         self._clock.start()
@@ -457,6 +501,6 @@ class EarthPanel(QWidget):
 
     def hideEvent(self, event):
         super().hideEvent(event)
-        if self.view:
+        if self.view and self.flat is None:
             self.view.page().runJavaScript("window.fridayEarth?.setActive(false)")
         self._clock.stop()

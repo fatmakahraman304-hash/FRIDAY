@@ -22,6 +22,7 @@ from gui.theme import (
 
 from gui.style import chamfer, px_font, with_alpha
 
+from gui.drawn_apart import Sheet
 from gui.reactor import FRAME, ArcReactor
 
 OPENING = 6.6              # seconds the opening takes; a click or a key ends it at once
@@ -140,6 +141,10 @@ class HudCanvas(QWidget):
         except Exception:
             self.hud_style = "core"
         self._core_phase = 0.0
+
+        self._sheet = Sheet(self)
+        self._sheet.arrived.connect(self._arrived)
+        self._seen, self._looked = True, 0.0
 
         self._tick       = 0
         self._step_t     = time.time()
@@ -442,7 +447,25 @@ class HudCanvas(QWidget):
             # to sit running all day. The entry guard pauses hidden animation;
             # current wall-clock visemes are consumed when the canvas resumes.
             if self._on_screen():
-                self.update()
+                self._next_picture()
+
+    def _next_picture(self) -> None:
+        """Orders the next picture (gui/drawn_apart.py), or draws it here when nobody else does. A page lying over the canvas
+        keeps paintEvent from being called: then only a look now and then, whether it is gone."""
+        now = time.monotonic()
+        if not self._seen and now - self._looked < .4:
+            return
+        self._looked, W, H = now, self.width(), self.height()
+        if not self._seen or self._reactor.grown() <= .01 or min(W, H) < 40:
+            self.update()
+            return
+        side = 2 * self._core_place(W, H)[2] * FRAME * self.devicePixelRatioF()
+        if not self._sheet.ask(side, side, core=self._reactor.said(), face=self._avatar.looks() if self._face_shown() else None):
+            self.update()
+
+    def _arrived(self) -> None:
+        self._seen = False                                       # until paintEvent comes
+        self.update()
 
     def _on_screen(self) -> bool:
         """True only when this canvas can actually be seen by the user."""
@@ -554,6 +577,7 @@ class HudCanvas(QWidget):
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         W, H = self.width(), self.height()
+        self._seen = True
         cx, cy, r = self._core_place(W, H)
         half = r * FRAME
         self._paint_gauges(p, W, cx, cy, half)
@@ -561,7 +585,7 @@ class HudCanvas(QWidget):
         if self._face_shown():
             def draw(core, _level):
                 self._avatar.paint(core._p, core._cx, core._cx, core._cx, kind=core.kind)
-        self._reactor.paint(p, cx, cy, r, muted=self.muted and not self.opening(), draw=draw)
+        self._reactor.paint(p, cx, cy, r, muted=self.muted and not self.opening(), draw=draw, ready=self._sheet.image())
         self._paint_authority(p, W)
         if self.opening():
             self._paint_opening(p, W, H)

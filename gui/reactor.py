@@ -155,6 +155,7 @@ class ArcReactor:
         self._img: QImage | None = None
         self.most = MOST            # smaller on a computer that cannot keep up (`_pace`)
         self.cost = 0.0             # what a picture costs lately, in seconds
+        self.limit = .015           # and what it may cost
         self._low: list[QImage] = []
         if ArcReactor._shapes is None:
             ArcReactor._shapes = _Shapes()
@@ -451,6 +452,12 @@ class ArcReactor:
             for i in range(26):
                 arc(1.68, a - i * .05, a - i * .05 + .055, 4, c["hot"], (1 - i / 26) * self._think)
 
+    SAID = ("kind", "t", "_rate", "_energy", "_amp", "_listen", "_think", "cpu", "ram", "born", "dying", "progress")
+
+    def said(self) -> dict:
+        """All that its picture depends on, for the drawing process (gui/draw_page.py)."""
+        return {name: getattr(self, name) for name in self.SAID}
+
     # ── frame ────────────────────────────────────────────────────────────────
     def _canvas(self, w: int) -> QImage:
         if self._img is None or self._img.width() != w:
@@ -520,20 +527,21 @@ class ArcReactor:
         """A frame that keeps costing more than 15 ms is drawn smaller: at 30 a second she then leaves half of the window's
         time to clicks, writing and the voice."""
         self.cost += (took - self.cost) * .06
-        if self.cost > .015 and self.most > 420:
+        if self.cost > self.limit and self.most > 420:
             self.most, self.cost = self.most - 110, .010
 
     def paint(self, p: QPainter, cx: float, cy: float, r: float, main: QColor | None = None, acc: QColor | None = None,
               white: QColor | None = None, amp: float = 0.0, live: bool = False, name: str = "", muted: bool = False,
-              amber: QColor | None = None, draw=None) -> None:
-        """Draw it centred on (cx, cy). The core has its own light, so the colours in the signature are not used."""
+              amber: QColor | None = None, draw=None, ready: QImage | None = None) -> None:
+        """Draw it centred on (cx, cy). The core has its own light, so the colours in the signature are not used.
+        `ready` is this frame drawn already, by the drawing process."""
         if self.grown() <= .01 or r < 4:
             return
         half = r * FRAME
         dpr = p.device().devicePixelRatioF() if p.device() is not None else 1.0
-        img = self.picture(round(half * 2 * dpr), draw)
+        img = ready if ready is not None else self.picture(round(half * 2 * dpr), draw)
         p.save()
-        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, abs(img.width() - half * 2 * dpr) > 1.5)      # as large as its place: only laid down
         p.setOpacity((.42 if muted else 1.0) * min(1.0, self.grown() * 8))
         p.drawImage(QRectF(cx - half, cy - half, half * 2, half * 2), img)
         p.restore()

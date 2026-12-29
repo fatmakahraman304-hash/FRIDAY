@@ -19,12 +19,39 @@ Kendi dosyan: **Dosya aç**, dosyayı masaya sürükle ya da “şu dosyayı mas
 DAE, 3MF, BLEND (Blender kuruluysa), DXF plan (katmanları ayrı ayrı kalkar) ve resim açılır. DWG, SKP, RVT ve IFC
 doğrudan açılmaz; ne olarak kaydetmen gerektiğini söyler. “Blender'daki projeyi masaya koy” son projeyi getirir.
 
+## Gerçek parçaları bulma
+
+İnternetten ya da yapay zekâdan gelen birçok model tek bir kabuktur. **Gerçek parçalarını bul** düğmesi (ya da
+“parçalarını bul”) modeli Hugging Face'teki SegviGen'e gönderir; nerede hangi parça olduğunu öğrenip **senin** modelini
+o yerlerden böler. Dokular, renkler ve ölçü aynen kalır, bölünmemiş hali rafta durur. Ardından parçalara bakılıp
+adları ve ne işe yaradıkları yazılır; tanınmayan parça “Parça 7” olarak kalır, ad uydurulmaz.
+
+“Parçalı bir masa lambası üret” dersen PartCrafter modeli baştan ayrı ve bütün parçalar halinde (2-16) üretir. Dokusu
+yoktur; malzemeyi FRIDAY parçayı tanıyınca seçer.
+
+Üçü de ücretsiz Hugging Face anahtarı ister ve günlük ücretsiz ekran kartı süresini harcar; süre dolunca söylenir.
+Tencent'in **Hunyuan3D** motorları yalnız Anahtarlar menüsünden izin verirsen kullanılır: lisansı AB, Birleşik Krallık
+ve Güney Kore'de geçerli değildir. Kemikli (yürüyen, dans eden) karakterler bölünmez.
+
 ## Olmayanı sözle tasarla
 
 “Üç ayaklı, üstünde cam kubbe olan bir uzay evi yap” de. FRIDAY çizer, çizdiğine bir kez kendi bakıp hatasını
 düzeltir. Sonra konuşarak değiştirirsin: “kubbe daha yüksek olsun”, “ayaklar siyah olsun”, “arkasına motor ekle”,
 “şunu kaldır” (seçili parça). Yalnız söylediğin değişir; öteki parçalar olduğu gibi kalır. Art arda söylersen
 sırayla yapılır. “Geri al” bir önceki hale döner. Yazarak da olur: yazıp **Değiştir**'e bas.
+
+**Resimden:** masaya resim koyup “bunun 3D'sini çiz” de ya da resmin yerini söyle. FRIDAY gördüğünü parça parça çizer;
+görünmeyen yerleri tahmindir.
+
+**Elle ayar:** parçayı seç; sağdaki sürgülerle enini, yüksekliğini, derinliğini, altından rengini ve malzemesini
+değiştir. “Parça tut” ile çekip **Burada kalsın** dersen yeni yerinde kalır. Yapay zekâya sorulmaz, hemen olur, geri alınır.
+
+**Kendi denetimi:** yeni çizime dört yönden bakılır, hiçbir yere değmeyen parçalar ölçülür, hatalar en çok iki turda
+düzeltilir. Pencere, kapı ve vida delikleri gerçekten açılır. Ahşap, tuğla, taş, beton, çim, kumaş yüzeyleri
+modelin gerçek boyuna göre çizilir.
+
+**Dışarı alma:** Kaydet (GLB ya da 3D yazıcı için milimetre ölçülü STL) ya da “Blender'a gönder”. Eski dosyanın
+üstüne yazılmaz. Yüzey desenleri masada çizilir, dosyaya düz renk gider.
 
 Bu, FRIDAY'in çizdiği ve hazır (internetsiz) modellerde çalışır. İnternetten inen modelin şekli sözle değişmez;
 FRIDAY aynısını parça parça çizmeyi önerir.
@@ -40,7 +67,8 @@ FRIDAY aynısını parça parça çizmeyi önerir.
 | Yalnız bir parça | çift tıkla | | “yalnız krank milini göster” |
 | Kesit | Kesit, X/Y/Z, sürgü | düğmeleri çimdikle | “ortadan kes” |
 | Ölç | Ölç, iki nokta | Ölç, iki çimdik | “bu araba 4,5 metre” (ölçek) |
-| Görünüm | Gerçek, Hologram, Röntgen, Tel | düğmeler | “röntgen yap” |
+| Ölçüler | Ölçüler | düğme | “ölçülerini göster” |
+| Görünüm | Gerçek, Maket, Hologram, Röntgen, Tel | düğmeler | “röntgen yap” |
 | Çalıştır | Çalıştır | düğme | “motoru çalıştır” |
 
 Tek parça bir modelin ayrılacak parçası yoktur: önce birbirine değmeyen kısımlarına, o da yoksa yerine göre 12
@@ -51,7 +79,7 @@ Görüntü `web/holo` içindedir (three.js, MIT) ve bilgisayarın ekran kartıyl
 hafifler. Sayfanın internete ve FRIDAY'in dosyalarına erişimi yoktur; yalnız masaya konan modeli okur. PyQt6-WebEngine
 yoksa ya da ekran kartı açamazsa eski sade görünüm açılır ve bu söylenir.
 
-three.js demetini yenilemek: `npm i three three-mesh-bvh esbuild`, sonra
+three.js demetini yenilemek: `npm i three three-mesh-bvh three-bvh-csg esbuild`, sonra
 `npx esbuild web/holo/bundle-entry.txt --loader:.txt=js --bundle --minify --format=iife --global-name=THREE --target=chrome100 --legal-comments=inline --outfile=web/holo/three.bundle.js`.
 
 ## İlk sürümün dayanağı ve el takibi

@@ -8,7 +8,7 @@ PLUGIN = {
     "description": (
         "SKYDIVE: kullanıcı konuşurken FRIDAY aynı anda onun bilgisayarını kullanır; cümle cümle yönlendirilir, gerektiğinde düğmeyi ekranda daire içine "
         "alıp gösterir. 'Skydive aç', 'Skydive moduna geç', 'ben konuşayım sen yap' → start (aynı cümlede iş de varsa goal). 'Şunu nasıl yapacağımı ekranda "
-        "göster', 'hangi düğme, daire içine al' → start ve goal = kullanıcının sözleri. 'Skydive'ı kapat' → stop. Açıkken özetler, açıklar, çevirir (cevabı ekrandaki karta yazar), yazar, çizer, boyar. Hız: speed (careful | balanced | fast). "
+        "göster', 'hangi düğme, daire içine al' → start ve goal = kullanıcının sözleri. 'Ben oynarken ekrana yorum yaz', 'ekrana şunu yaz', 'söylediklerimi altyazı yap' → start ve goal. 'Skydive'ı kapat' → stop. Açıkken özetler, açıklar, çevirir (cevabı ekrandaki karta yazar), yazar, çizer, boyar. Hız: speed (careful | balanced | fast). "
         "Her Skydive'da geçerli bir istek ('hep D'ye kaydet') → rule; kaldırmak → forget_rule. 'Skydive'ı sına', 'Skydive sınavı yap' → exam. Açıkken FRIDAY hiç konuşmaz; ödeme, silme, gönderme, kurma ve sistem ayarında panelde bir kez onay ister. 'Skydive onay sormasın / sorsun' → approval, value=off|on (ödeme hep sorulur). 'Yaptığını geri al' → undo. 'Ekranı saniyede 10 kare izle' → eyes, value=10. 'Skydive bu bilgisayardaki modelle çalışsın' → brain, value=local; geri dönmek auto. Hız ve tüketim ölçümü → status. Kapanınca sohbet sürer. Tek seferlik uzun bir iş için screen_agent kalır."
     ),
     "parameters": {"type": "OBJECT", "properties": {
