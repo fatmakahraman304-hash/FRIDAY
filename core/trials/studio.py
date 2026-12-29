@@ -1159,29 +1159,112 @@ def _channels_vault(names=("Deneme", "İkinci")):
     return {"client_id": "1", "client_secret": "s", "channels": rows, **rows[ids[0]]}
 
 
-@trial("youtube_new_channel", "sahte tasarımcı ve sahte YouTube sayfası")
+class _ChannelPage:
+    """YouTube's pages for a new channel as far as FRIDAY touches them: two accounts, a button, a form, the new channel."""
+
+    class Bits(list):
+        """What a locator found; the same word for all of it and for one of it."""
+
+        async def count(self):
+            return len(self)
+
+        async def all(self):
+            return [type(self)([x]) for x in self]
+
+        def nth(self, i):
+            return type(self)(self[i:i + 1])
+        first, last = property(lambda self: self.nth(0)), property(lambda self: type(self)(self[-1:]))
+
+        async def is_visible(self):
+            return True
+        is_enabled = is_editable = is_visible
+
+        async def is_checked(self):
+            return self[0].get("on", False)
+
+        async def check(self):
+            self[0]["on"] = True
+
+        async def fill(self, text):
+            self[0]["text"] = text
+
+        async def set_input_files(self, path):
+            self[0]["file"] = path
+
+        async def click(self):
+            self[0]["do"]()
+
+        def locator(self, _css):
+            return self
+
+        def get_by_role(self, role, name=None):
+            return self[0]["page"].get_by_role(role, name) if self else self
+
+    def __init__(self, new: str):
+        self.url, self.open, self.made, self.new = "", False, [], new
+        self.name, self.tag, self.pic, self.box = {}, {}, {}, {}
+
+    async def goto(self, url, **_k):
+        self.url = url
+
+    async def content(self):
+        return "UC" + "a" * 22
+
+    async def eval_on_selector_all(self, *_a):
+        return ["A@gmail.com", "b@gmail.com"]
+
+    async def evaluate(self, _js):
+        return ""
+
+    def _create(self):
+        self.made.append((self.name.get("text"), self.tag.get("text"), bool(self.pic.get("file")), self.box.get("on")))
+        self.url = f"https://www.youtube.com/channel/{self.new}"
+
+    def locator(self, css):
+        return self.Bits([{"do": lambda: None}] if "data-identifier" in css else [self.pic] if css == 'input[type="file"]' else [{"page": self}] if "dialog" in css and self.open else [])
+
+    def get_by_role(self, role, name=None):
+        rows = {"button": [("Kanal oluştur", self._create)] if self.open else [("Kanal oluşturun", lambda: setattr(self, "open", True))], "checkbox": [] if name else [("", None)] if self.open else []}.get(role, [])
+        return self.Bits([self.box if role == "checkbox" else {"do": do} for text, do in rows if name is None or name.search(text)])
+
+    def get_by_label(self, name):
+        return self.Bits([box for text, box in (("Ad", self.name), ("Kullanıcı adı", self.tag)) if self.open and name.search(text)][:1])
+
+    def get_by_text(self, _name):
+        return self.Bits([])
+
+
+@trial("youtube_new_channel", "sahte tasarımcı, video motoru ve YouTube sayfası")
 def _youtube_new_channel(tmp):
     """'Yeni kanal aç': thought up, drawn, shown with the account, opened only after the yes; then the connected channel gets its look."""
     from core import confirm, video_studio as vs, youtube_brand as yb, youtube_channel as yc, youtube_open as yo
     from core.trials.deep import _until
     from plugins import youtube_studio as ys
-    cfg, scr, asked, opened, dressed = _channels_vault(("Deneme",)), Screen(), [], [], []
-    brand = {"name": "Zaman Kapsülü", "handle": "zamankapsulu", "theme": "tarih", "format": "tarih", "kids": False, "slogan": "Geçmiş burada", "about": "Tarih videoları.", "keywords": ["tarih"], "country": "TR"}
-    pics = {"round": tmp / "profil.png", "banner": tmp / "banner.jpg"}
-    for p in pics.values():
-        p.write_bytes(b"x")
+    from PIL import Image
+    from core import youtube_film as yf
+    cfg, scr, asked, dressed = _channels_vault(("Deneme",)), Screen(), [], []
+    page, window = _ChannelPage("UC" + "n" * 22), yo.ChannelOpener()
+    window.use_page(page)
+
+    def model(prompt):
+        name = "Zaman Kapsülü" if "Deneme" in prompt else "Deneme"       # the first thought is a channel he has already
+        return {"name": name, "handle": "Zaman Kapsülü!", "slogan": "Geçmiş burada", "theme": "tarih", "format": "tarih", "about": "Tarih videoları.", "keywords": ["tarih"], "country": "tr"}
+
+    def render(_e, _s, _p, out, **_k):
+        out.write_bytes(b"x")
+        Image.new("RGB", (64, 36), "red").save(out.with_name("banner.png"))
+        return True, ""
     over = lambda: _until(lambda: ys._job["state"] != "running")                                                      # noqa: E731
     with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch("memory.config_manager.get_plugin_config", lambda _n: dict(cfg)), patch("memory.config_manager.save_plugin_config", lambda _n, v: cfg.update(v)), \
-            patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(yb, "design", lambda *_a, **_k: dict(brand)), patch.object(yb, "as_text", lambda b: b["name"]), \
-            patch.object(yb, "folder_for", lambda _b: tmp), patch.object(yb, "draw", lambda *_a, **_k: pics), patch.object(yo, "accounts", lambda *_a: ["a@gmail.com"]), \
-            patch.object(yo, "open_channel", lambda acc, *_a: opened.append(acc) or {"id": "UC" + "n" * 22, "name": brand["name"], "account": acc, "picture": True}), patch.object(yo, "dress", lambda *_a, **_k: ["profil resmi"]), \
+            patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "refresh_engine", lambda *_a: None), patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "node_exe", lambda: "node"), \
+            patch.object(vs, "render", render), patch.object(yf, "_ask", model), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yb, "_taken", lambda _n: False), patch.object(yo, "_one", window), patch.object(yo, "dress", lambda *_a, **_k: ["profil resmi"]), \
             patch.object(yc, "branding", lambda: {"title": "Deneme", "handle": "@deneme", "channel": {}}), patch.object(yc, "films", lambda *_a: []), patch.object(yc, "dress", lambda **k: dressed.append(k) or ["hakkında", "banner"]), \
             patch.object(confirm, "request", lambda *a, **_k: asked.append(a) or "SORULDU"):
         use("youtube_studio", {"action": "new_channel", "topic": "tarih"}, scr)
-        need(_until(lambda: asked) and not opened, "onay sorulmadan kanal açtı ya da hiç sormadı")
-        need("a@gmail.com" in asked[0][2] and "Zaman Kapsülü" in asked[0][2], f"hesap ve ad gösterilmedi: {asked[0]}")
+        need(_until(lambda: asked) and not page.made, "onay sorulmadan kanal açtı ya da hiç sormadı")
+        need("@gmail.com" in asked[0][2] and "Zaman Kapsülü" in asked[0][2], f"hesap ve ad gösterilmedi: {asked[0]}")
         asked[0][3]()
-        need(_until(lambda: len(asked) > 1) and opened == ["a@gmail.com"], f"kanal bir kez açılmadı: {opened} {ys._job}")
+        need(_until(lambda: len(asked) > 1) and page.made == [("Zaman Kapsülü", "zamankapsulu", True, True)], f"kanal bir kez, adı ve resmiyle açılmadı: {page.made} {ys._job}")
         need("bağlansın" in asked[1][1], "yeni kanal için izin istenmedi")
         need(over(), "iş bitmedi")
         use("youtube_studio", {"action": "brand", "topic": "tarih"}, scr)
