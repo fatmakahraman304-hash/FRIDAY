@@ -11,15 +11,15 @@ from pathlib import Path
 
 DEFAULTS = {
     # general
-    "theme": "koyu", "text_size": 100, "enter_sends": True, "notify": True, "reopen": False,
+    "theme": "koyu", "text_size": 100, "enter_sends": True, "notify": True, "reopen": False, "status_line": True, "details": False,
     # what the agent knows and how it answers
     "about_me": "", "how": "", "style": "normal", "memory": True, "notes": [""],
     # models and limits
-    "model": "", "off": [""], "second_look": True, "by_task": True, "day_limit": 0, "max_steps": 80, "command_seconds": 120,
+    "model": "", "off": [""], "second_look": True, "by_task": True, "effort": "medium", "day_limit": 0, "max_steps": 80, "command_seconds": 120,
     # context
     "context": 350_000, "rules": True, "map": True, "project_memory": True,
     # permissions
-    "mode": "edits", "allowed": [""],
+    "mode": "edits", "allowed": [""], "rules_allow": [""], "rules_ask": [""], "rules_deny": [""],
     # the editor beside the talk
     "ide": False, "autosave": True, "minimap": True, "wrap": False, "editor_size": 14, "hidden_files": False,
     # keeping
@@ -35,7 +35,7 @@ _lock = threading.RLock()
 class Settings:
     def __init__(self, room: Path):
         self.path = Path(room) / "ayarlar.json"
-        self._seen, self._data = None, dict(DEFAULTS, off=[], notes=[], allowed=[])
+        self._seen, self._data = None, {k: [] if isinstance(v, list) else v for k, v in DEFAULTS.items()}
 
     def all(self) -> dict:
         from core import statefile

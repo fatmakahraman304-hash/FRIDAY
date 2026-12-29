@@ -20,7 +20,7 @@ from code_chat.look import P, Switch, button, clear, field_css, font, icon, labe
 from code_chat.settings import CONTEXTS, STYLES
 
 SECTIONS = (("genel", "Genel"), ("kisisel", "Kişiselleştirme"), ("modeller", "Modeller"), ("limitler", "Kullanım ve limitler"), ("baglam", "Bağlam"),
-            ("proje", "Proje hafızası"), ("izinler", "İzinler"), ("github", "GitHub"), ("eklentiler", "Eklentiler"), ("baglantilar", "Bağlantılar"), ("veri", "Veri ve gizlilik"),
+            ("proje", "Proje hafızası"), ("izinler", "İzinler"), ("kancalar", "Kancalar"), ("ajanlar", "Uzman ajanlar"), ("github", "GitHub"), ("eklentiler", "Eklentiler"), ("baglantilar", "Bağlantılar"), ("veri", "Veri ve gizlilik"),
             ("kisayollar", "Kısayollar"), ("hakkinda", "Hakkında"))
 
 
@@ -437,10 +437,89 @@ class SettingsPage(QWidget):
         add.returnPressed.connect(keep)
         self.line(add, self.press("Ekle", keep))
         self.lay.addWidget(note)
+        self.head("Kurallar")
+        self.say("Bir adıma ayrıca izin ver, sordur ya da yasakla. Yasak her zaman üstündür. Edit ve Read kuralı ajanın dosya araçlarını kapatır; bir komutun aynı dosyaya dokunmasını da istemiyorsan o komuta ayrıca Bash kuralı yaz. Örn. Bash(npm test:*), Edit(src/**), Read(gizli/**), WebFetch(domain:ornek.com)")
+        names = {"rules_deny": "Yasak", "rules_ask": "Hep sor", "rules_allow": "Sormadan"}
+        for key, name in names.items():
+            for r in self.settings[key]:
+                self.row(r, name, self.press("Kaldır", lambda k=key, r=r: (self.settings.set(**{k: [x for x in self.settings[k] if x != r]}), self.show_section("izinler")), "quiet"))
+        rule, said = self.field("Bash(npm test:*)"), self.say("")
+        self.lay.removeWidget(said)
+
+        def put(key):
+            from code_chat.project import problem
+            r = rule.text().strip()
+            why = problem(r) if r else ""
+            if why:
+                said.setText(why)
+            elif r:
+                self.settings.set(**{key: list(dict.fromkeys([*self.settings[key], r]))})
+                self.show_section("izinler")
+        self.line(rule, *(self.press(name, lambda k=key: put(k)) for key, name in names.items()))
+        self.lay.addWidget(said)
         self.head("Hiç değişmeyenler")
         for a, b in (("GitHub'a gönderme ve bağlantılar", "Tam yetkide de her seferinde sorulur."), ("Gizli dosyalar", ".env, anahtar ve şifre dosyaları okunmaz, modele gitmez."),
                      ("Klasörün dışı", "Yalnız seçtiğin proje klasöründe çalışır."), ("Geri dönüşü olmayan git komutları", "Zorla gönderme, reset, dal silme kapalıdır.")):
             self.row(a, b, None)
+
+    # ── Kancalar ──────────────────────────────────────────────────────────
+    def _project(self):
+        from code_chat.project import Project
+        return Project(self.view.session.folder if self.view.session else self.view.store.parent, self.view.store.parent)
+
+    def _kancalar(self):
+        from code_chat.project import SAMPLE
+        p, file = self._project(), self.view.store.parent / "kancalar.json"
+        self.say("Kanca, ajanın adımlarından önce ya da sonra kendiliğinden çalışan komuttur: her düzenlemeden sonra biçimlendirme, belli bir komutu durdurma gibi. Claude Code'un ayar biçimi kullanılır; "
+                 "2 ile biten kanca adımı durdurur ve yazdığı ajana gider. Olaylar: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop.")
+
+        def edit():
+            if not file.is_file():
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(SAMPLE, encoding="utf-8")
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(file)))
+        self.row("Senin kancaların", "Her projede geçerli. Dosya boşsa örnekle açılır.", self.press("Dosyayı aç", edit))
+
+        def shown(rows):
+            for h in rows:
+                self.row(h["command"], " · ".join(x for x in (h["event"], h["matcher"], f"en çok {h['timeout']} sn") if x), None)
+        shown(p.my_hooks)
+        if self.view.session and p.wants:
+            self.head(f"{p.folder.name} projesinin istedikleri")
+            self.say("Bunlar projeyle birlikte geldi. Komutları okuyup anlamadan güvenme: bilgisayarında senin yetkinle çalışırlar. Dosya değişirse güven düşer.", None if p.trusted else P.NUMBER)
+            shown(p.their_hooks)
+            for r in p.theirs["allow"]:
+                self.row(r, "Sormadan yapmak istiyor", None)
+            self.row("Güvenildi" if p.trusted else "Güvenilmedi, geçersiz", "", self.press("Güveni kaldır" if p.trusted else "Okudum, güveniyorum", lambda: (p.trust(not p.trusted), self.show_section("kancalar"))))
+
+    # ── Uzman ajanlar ─────────────────────────────────────────────────────
+    def _ajanlar(self):
+        from code_chat.crew import ROLES
+        room = self.view.store.parent / "ajanlar"
+        self.say("Ajan büyük işi bunlara aynı anda böler. Kendi uzmanını bir .md dosyasıyla eklersin: üstte name, description, tools; altında ona söyleyeceğin. Projedeki .claude/agents klasörü de okunur.")
+
+        def new():
+            name, ok = QInputDialog.getText(self, "Yeni ajan", "Adı (örn. mimari-cizim)")
+            if ok and name.strip():
+                from code_chat.extras import _name
+                f = room / (_name(name) + ".md")
+                room.mkdir(parents=True, exist_ok=True)
+                if not f.exists():
+                    f.write_text(f"---\nname: {_name(name)}\ndescription: Ne zaman kullanılacağı\ntools: Read, Grep, Glob\n---\nSen … uzmanısın. Şunlara dikkat et:\n", encoding="utf-8")
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(f)))
+                self.show_section("ajanlar")
+
+        def gone(f):
+            if self.sure("Ajan", f"{f.stem} silinsin mi?"):
+                f.unlink(missing_ok=True)
+                self.show_section("ajanlar")
+        self.row("Kendi ajanını ekle", "tools satırında Write ya da Edit varsa dosya yazabilir (projenin kopyasında).", self.press("Ekle…", new))
+        for k, a in self._project().agents().items():
+            self.row(k, a["about"] + (" · projeden" if a["where"] == "proje" else "") + (" · yazar" if a["writes"] else " · yalnız okur"),
+                     [self.press("Aç", lambda f=a["path"]: QDesktopServices.openUrl(QUrl.fromLocalFile(str(f))), "quiet"), *([self.press("Sil", lambda f=a["path"]: gone(f), "quiet")] if a["where"] == "senin" else [])])
+        self.head("Hazır olanlar")
+        for k, (name, writes, duty) in ROLES.items():
+            self.row(name, duty + (" · yazar" if writes else " · yalnız okur"), None)
 
     # ── GitHub ────────────────────────────────────────────────────────────
     def _github(self):
@@ -655,8 +734,8 @@ class SettingsPage(QWidget):
     def _kisayollar(self):
         enter = self.settings["enter_sends"]
         for name, keys in (("Gönder", "Enter" if enter else "Ctrl + Enter"), ("Alt satır", "Shift + Enter" if enter else "Enter"), ("Durdur", "Esc"), ("Yeni sohbet", "Ctrl + N"),
-                           ("Sohbetlerde ara", "Ctrl + F"), ("Ayarlar", "Ctrl + ,"), ("Eklenti seç", "/"), ("Projedeki dosyayı göster", "@"), ("Resim yapıştır", "Ctrl + V"),
-                           ("Editörü aç ya da kapat", "Ctrl + E"), ("Dosya bul", "Ctrl + P"), ("Komutlar", "Ctrl + Shift + P"), ("Projede ara", "Ctrl + Shift + F"), ("Terminal", "Ctrl + `"), ("Kaydet", "Ctrl + S"),
+                           ("Sohbetlerde ara", "Ctrl + F"), ("Ayarlar", "Ctrl + ,"), ("Komutlar", "/"), ("Kendi komutunu çalıştır", "!"), ("İzin kipini değiştir", "Shift + Tab"), ("Eski mesajlar", "↑ ↓, Ctrl + R"), ("Adımların ayrıntısı", "Ctrl + O"), ("Yapılacaklar", "Ctrl + T"), ("Projedeki dosyayı göster", "@"), ("Resim yapıştır", "Ctrl + V"),
+                           ("Editörü aç ya da kapat", "Ctrl + E"), ("Dosya bul", "Ctrl + P"), ("Komut paleti", "Ctrl + Shift + P"), ("Projede ara", "Ctrl + Shift + F"), ("Terminal", "Ctrl + `"), ("Kaydet", "Ctrl + S"),
                            ("Dosyada bul ve değiştir", "Ctrl + F"), ("Tanıma git", "F12"), ("Kullanıldığı yerler", "Shift + F12"), ("Adını her yerde değiştir", "F2"), ("Seçili kod için ajana söyle", "Ctrl + K"),
                            ("Burayı tamamla", "Alt + \\"), ("Biçimlendir", "Shift + Alt + F"), ("Birden çok imleç", "Alt + tık, Ctrl + D")):
             self.row(name, "", label(keys, 14, P.SOFT, mono=True))

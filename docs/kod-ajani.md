@@ -17,6 +17,10 @@ Sesle istenen kod işi de aynı ekrandaki sohbete yazılır.
 | `code_chat/insight.py` | Proje haritası, sembol bulma, inceleme, projenin kendi denetimleri, hatanın yeri |
 | `code_chat/memory.py` | Proje proje kalıcı hafıza |
 | `code_chat/crew.py` | Aynı anda çalışan uzman ajanlar |
+| `code_chat/project.py` | Projenin ve senin izin kuralların, kancalar, `.claude/agents`, `CLAUDE.md` |
+| `code_chat/control.py` | Geri dönme, dal, özetleme, arka plan işleri, `!`, hedef, yan soru |
+| `code_chat/commands.py`, `steer.py` | `/` komutları ve kısayollar; ekrandaki karşılıkları |
+| `code_chat/cli.py` | Penceresiz çalışma |
 | `code_chat/hub.py` | Açık sohbetler; ekran ile ses aynı sohbeti kullanır |
 | `code_chat/view.py`, `look.py` | Ekran; renkler, yazı, simgeler |
 | `code_chat/settings.py`, `settings_page.py` | Ayarlar, hafıza notları, kullanım sayacı; Ayarlar sayfası |
@@ -39,6 +43,32 @@ Sesle istenen kod işi de aynı ekrandaki sohbete yazılır.
 - Kodu seçip sağ tıkla: düzelt, açıkla, iyileştir, test yaz… **Ctrl+K** ile kendi sözlerinle söyle. **Alt+\\** imleçte öneri ister; Tab alır, Esc bırakır.
 - Değişiklikler panelinde her dosya ve dosyanın her parçası ayrı ayrı kabul ya da reddedilir.
 - Terminal senindir: orada yazdığın hiçbir şey sorulmaz. FRIDAY'in anahtarları terminalin ortamında yoktur.
+
+## Komutlar ve kısayollar
+
+Claude Code'daki adlarla. `/` yazınca liste açılır, `/help` hepsini gösterir.
+
+- **Sohbet:** `/clear` `/resume` `/rename` `/branch` `/rewind` `/compact` `/context` `/copy` `/export` `/btw` `/recap`
+- **İş:** `/plan` `/goal` `/loop 10m …` `/tasks` `/diff` `/stop` ve hazır akışlar: `/init` `/review` `/security-review` `/simplify` `/verify` `/debug` `/commit` `/ship` `/fix-ci` `/batch` `/deep-research`
+- **Ayar:** `/model` `/effort` `/permissions` `/hooks` `/agents` `/skills` `/mcp` `/memory` `/config` `/usage` `/status` `/doctor` `/theme` `/output-style` `/statusline`
+- `!komut` komutu senin adına çalıştırır, ajan çıktısını görür. `# not` proje hafızasına yazar. `@` dosya gösterir.
+- **Shift+Tab** izin kipi (Tam yetki bu sırada yoktur), **Esc Esc** eski mesaja dön, **↑ ↓** ve **Ctrl+R** eski mesajlar, **Ctrl+O** ayrıntı, **Ctrl+T** yapılacaklar, **1 2 3** izin sorusuna cevap.
+
+Eski mesaja dönmek yalnız ajanın dosya araçlarıyla yaptığı değişikliği geri alır; bir komutun değiştirdiği dosyayı almaz.
+
+## Kurallar, kancalar, kendi ajanların
+
+- Kural: `Bash(npm test:*)`, `Edit(src/**)`, `Read(gizli/**)`, `WebFetch(domain:ornek.com)`, `mcp__sunucu__araç`. Sıra: yasak, sor, izin. `git push` izin kuralı olsa da sorulur.
+- Dosya kuralı dosya araçları içindir. Bir komutun aynı dosyaya dokunmasını `Bash` kuralı durdurur.
+- Kancalar `kancalar.json` içinde, Claude Code'un biçimiyle: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop. 2 ile biten kanca adımı durdurur.
+- Projenin `.claude/settings.json` dosyası yasak koyabilir. Kancaları ve izinleri ise Ayarlar → Kancalar'da okuyup güvenmeden geçerli olmaz; dosya değişirse güven düşer.
+- Kendi uzmanın: `ajanlar/ad.md` ya da projede `.claude/agents/ad.md`.
+
+## Penceresiz
+
+`python -m code_chat -p "testleri çalıştır, bozuk olanı düzelt" --folder PROJE [--mode plan|edits|full] [--continue] [--json]`
+
+Onay isteyen adım reddedilir; `--mode full` ya da izin kuralı verirsen yapılır. GitHub'a gönderme bu kipte hep kapalıdır.
 
 ## Nasıl çalışır
 

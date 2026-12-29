@@ -20,12 +20,13 @@ from PyQt6.QtGui import (QColor, QDesktopServices, QFontMetrics, QIcon, QImage, 
 from PyQt6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton,
                              QScrollArea, QSizePolicy, QSplitter, QVBoxLayout, QWidget)
 
-from code_chat import engine, extras, hub, index, studio
+from code_chat import commands, control, engine, extras, hub, index, studio
 from code_chat.settings import Settings, Usage
 from code_chat.wire import model_name
 from code_chat.look import (MONO, CodeBox, P, Waiting, button, clear, code_html, copier, diff_html, font, glyph_button, icon, label, menu, plain_html,
                             plain_scroll, round_css, scroll_css, shorten, wear)
 from code_chat.preview import Preview, verdicts
+from code_chat.steer import CardRows, Steer, feedback
 from code_chat.workbench import Bench, Explorer, Finder, Once
 
 SHOWN = 250                       # rows of a long conversation drawn at once
@@ -48,6 +49,7 @@ STEPS = {"read_file": ("okuyor", "Okudu", "{} dosya okudu", "file"), "list_files
          "deliver": ("dosyayı veriyor", "Dosyayı verdi", "{} kez dosya verdi", "download"), "export_page": ("dosyayı hazırlıyor", "Dosyayı hazırladı", "{} dosya hazırladı", "file"),
          "make_image": ("resim çiziyor", "Resim çizdi", "{} resim çizdi", "write"), "ask_user": ("soruyor", "Sordu", "sana sordu", "check"),
          "delete_file": ("siliyor", "Sildi", "{} dosya sildi", "close"), "move_file": ("taşıyor", "Taşıdı", "{} dosya taşıdı", "file"),
+         "job_output": ("arka plan işine bakıyor", "Arka plan işine baktı", "{} kez arka plan işine baktı", "terminal"), "stop_job": ("arka plan işini durduruyor", "Arka plan işini durdurdu", "arka plan işini durdurdu", "terminal"),
          "use_connected_tool": ("bağlantıyı kullanıyor", "Bağlantıyı kullandı", "{} kez bağlantı kullandı", "link")}
 ENDS = {"fail": " · olmadı", "no": " · izin vermedin", "stop": " · durduruldu"}
 
@@ -119,7 +121,7 @@ def pieces(text: str) -> list[tuple[str, str, str]]:
     return out
 
 
-class Row(QWidget):
+class Row(CardRows, QWidget):
     """One item of the conversation. set() redraws it from its data."""
 
     def __init__(self, view: "CodeChatView", item: dict):
@@ -166,11 +168,29 @@ class Row(QWidget):
         self._fit_bubble()
         line = QHBoxLayout()
         line.setContentsMargins(0, 18, 0, 8)
+        line.setSpacing(6)
         line.addStretch(1)
+        self.back = glyph_button("undo", "Bu mesajın öncesine dön: sohbeti, kodu ya da ikisini geri al", 28, P.DIM)
+        keep = self.back.sizePolicy()
+        keep.setRetainSizeWhenHidden(True)                   # it comes with the mouse, and nothing moves
+        self.back.setSizePolicy(keep)
+        self.back.clicked.connect(lambda: self.view.back_to(item["id"]))
+        line.addWidget(self.back, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.back.setVisible(False)
         line.addWidget(bubble)
         holder = QWidget()
         holder.setLayout(line)
         self.lay.addWidget(holder)
+
+    def enterEvent(self, e):
+        super().enterEvent(e)
+        if self.bubble is not None and not self.view.session.busy and not self.item["text"].startswith("!"):
+            self.back.show()
+
+    def leaveEvent(self, e):
+        super().leaveEvent(e)
+        if self.bubble is not None:
+            self.back.hide()
 
     def _fit_bubble(self):
         if self.bubble is not None:
@@ -425,6 +445,8 @@ class Row(QWidget):
             once.setToolTip("Yeniden dene: son mesajını bir daha gönderir. Yapılan değişiklikler durur; istersen önce Geri al.")
             once.clicked.connect(lambda: self.view.say(self.view.session.again()))
             line.addWidget(once)
+            if item.get("planned") and not self.view.answered(item["id"]) and said and not item.get("stopped") and not files:
+                self._approve()
         note = "Geri alındı" if item.get("undone") else "Çalıştırılıp denenmedi" if item.get("unproven") else "Durduruldu" if item.get("stopped") else ""
         if note:
             line.addWidget(label(note, 13, P.DIM))
@@ -490,7 +512,7 @@ class Group(QWidget):
         self.steps = QVBoxLayout(self.body)
         self.steps.setContentsMargins(12, 0, 0, 0)
         self.steps.setSpacing(2)
-        self.body.hide()
+        self.body.setVisible(False)
         lay.addWidget(self.body)
         self.ask = QVBoxLayout()
         lay.addLayout(self.ask)
@@ -543,7 +565,7 @@ def question(view, item: dict) -> QWidget:
     run = item["tool"] == "run"
     title = (f"{item['target']} silinsin mi?" if item["tool"] == "delete_file" else "Bu uygulamayı başlatayım mı?" if item["tool"] == "start_app"
              else "GitHub'a göndereyim mi?" if run and item.get("ask") == "send" else "Bu komutu çalıştırayım mı?" if run
-             else "Bu aracı kullanayım mı?" if item["tool"] == "use_connected_tool" else f"{item['target']} dosyasını değiştireyim mi?")
+             else "Bu adıma izin veriyor musun?" if item.get("ask") == "look" else "Bu aracı kullanayım mı?" if item["tool"] == "use_connected_tool" else f"{item['target']} dosyasını değiştireyim mi?")
     card = QFrame()
     card.setObjectName("ask")
     card.setStyleSheet(f"#ask {{ background: {P.RAISED}; border: 1px solid {P.LINE}; border-radius: 14px; }}")
@@ -559,13 +581,14 @@ def question(view, item: dict) -> QWidget:
     line = QHBoxLayout()
     line.setSpacing(8)
     for text, choice, kind in (("Evet", "yes", "main"), ("Evet, bir daha sorma", "always", "plain"), ("Hayır", "no", "quiet")):
-        if choice == "always" and item.get("ask") in ("send", "delete"):
+        if choice == "always" and item.get("ask") in ("send", "delete", "look"):
             continue
         b = button(text, kind, 14, 34)
         b.clicked.connect(lambda _c, ch=choice: view.session.answer(item["id"], ch))
         line.addWidget(b)
     line.addStretch(1)
     lay.addLayout(line)
+    feedback(view, item, lay)
     return card
 
 
@@ -580,8 +603,17 @@ class Composer(QPlainTextEdit):
     sent = pyqtSignal()
     given = pyqtSignal(object)                        # QImage, or a list of file paths: pasted or dropped
     key = pyqtSignal(int)                             # arrows, Enter and Tab while the little menu is open
-    menu_open = False
+    menu_open = browsing = asking = False
     enter_sends = True
+    turned = pyqtSignal()                             # Shift+Tab
+    past = pyqtSignal(int)                            # ↑ 1, ↓ -1
+    picked = pyqtSignal(int)                          # 1, 2 or 3 while a question stands open and the box is empty
+
+    def focusNextPrevChild(self, next_: bool) -> bool:
+        if not next_:
+            self.turned.emit()
+            return True
+        return super().focusNextPrevChild(next_)
 
     def insertFromMimeData(self, source):
         paths = [u.toLocalFile() for u in source.urls() if u.isLocalFile()]
@@ -621,6 +653,15 @@ class Composer(QPlainTextEdit):
         if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and (ctrl or self.enter_sends and not shift):
             self.sent.emit()
             return
+        one = self.document().blockCount() == 1 and self.document().firstBlock().layout().lineCount() <= 1
+        if e.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down) and not (ctrl or shift) and (self.browsing or e.key() == Qt.Key.Key_Up and one):
+            self.past.emit(1 if e.key() == Qt.Key.Key_Up else -1)
+            return
+        if self.asking and not self.toPlainText() and Qt.Key.Key_1 <= e.key() <= Qt.Key.Key_3:
+            self.picked.emit(e.key() - Qt.Key.Key_1)
+            return
+        if e.text():
+            self.browsing = False
         super().keyPressEvent(e)
 
 
@@ -653,12 +694,13 @@ def _free_name(home: Path, said: str) -> Path:
     return folder
 
 
-class CodeChatView(QWidget):
+class CodeChatView(Steer, QWidget):
     event_sig = pyqtSignal(object, str, object)       # session, kind, data
     models_sig = pyqtSignal(list, str)
     taken_sig = pyqtSignal(object, object, str)       # session, attachment, problem
     hint_sig = pyqtSignal(str, int, str)              # path, where, what a model would write there
     saved_sig = pyqtSignal(object, str, str)          # button, where the download is, problem
+    later_sig = pyqtSignal(object)                    # a call to be made on the window's own thread
     closed = pyqtSignal()                             # back to FRIDAY, inside its window
 
     def __init__(self, parent=None, store: Path | None = None, brains=None, inside: bool = False):
@@ -691,6 +733,8 @@ class CodeChatView(QWidget):
         hub.listen(listener)
         weakref.finalize(self, hub.unlisten, listener)         # not on `destroyed`: gui/globe_view.py says why
         self.saved_sig.connect(self._saved)
+        self.later_sig.connect(self._call)
+        self._steer_start()
         self.hint_sig.connect(lambda path, at, text: self.bench.editor.run("ide.suggestion", path, at, text))
         self.setAcceptDrops(True)
         self._clock = QTimer(self)
@@ -701,7 +745,7 @@ class CodeChatView(QWidget):
         self._build()
         keys_here = [] if inside else [("Escape", self.escape)]      # inside, FRIDAY's window owns Esc and passes it on: two would cancel each other
         for keys, fn in (*keys_here, ("Ctrl+N", self.new), ("Ctrl+,", self.show_settings), ("Ctrl+F", self.find_here), ("Ctrl+P", lambda: self.do("files")), ("Ctrl+Shift+P", lambda: self.do("commands")),
-                         ("Ctrl+Shift+F", lambda: self.do("find")), ("Ctrl+`", lambda: self.do("terminal")), ("Ctrl+E", lambda: self.do("bench"))):
+                         ("Ctrl+Shift+F", lambda: self.do("find")), ("Ctrl+`", lambda: self.do("terminal")), ("Ctrl+E", lambda: self.do("bench")), ("Ctrl+R", self.search_past), ("Ctrl+O", self.flip_details), ("Ctrl+T", self.flip_todo)):
             QShortcut(QKeySequence(keys), self, fn, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         from code_chat.settings_page import tidy
         tidy(self.store, self.settings["keep_days"])
@@ -924,6 +968,11 @@ class CodeChatView(QWidget):
         self.queue.setContentsMargins(16, 0, 16, 0)
         self.queue.hide()
         dl.addWidget(self.queue)
+        self.todo = label("", 13, P.SOFT)
+        self.todo.setContentsMargins(16, 0, 16, 0)
+        self.todo.setToolTip("Yapılacaklar (Ctrl+T)")
+        self.todo.hide()
+        dl.addWidget(self.todo)
         self.popup = QListWidget()
         self.popup.setFont(font(14))
         self.popup.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -937,6 +986,7 @@ class CodeChatView(QWidget):
         self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.note.setMinimumHeight(24)
         dl.addWidget(self.note)
+        self._build_status(dl)
         lay.addLayout(low)
         self.below = QWidget()
         lay.addWidget(self.below, 7)
@@ -959,6 +1009,9 @@ class CodeChatView(QWidget):
         self.entry.key.connect(self._menu_key)
         self.entry.textChanged.connect(self._suggest)
         self.entry.textChanged.connect(self._draw_send)
+        self.entry.turned.connect(self.next_mode)
+        self.entry.past.connect(self.look_back)
+        self.entry.picked.connect(self._pick_answer)
         lay.addWidget(self.entry)
         row = QHBoxLayout()
         row.setSpacing(2)
@@ -1373,6 +1426,8 @@ class CodeChatView(QWidget):
         self.folder_btn.setText(" " + shorten(folder, self.folder_btn.font(), 170))
         self.folder_btn.setToolTip(str(s.folder) if s else "Klasör seçmezsen Masaüstü'ndeki proje klasöründe yeni bir proje açılır")
         self.mode_btn.setText(engine.MODES[self._mode] + " ")
+        self.mode_btn.setToolTip("Shift+Tab ile değişir")
+        self._draw_facts()
         self.model_btn.setText((model_name(self._model)[0] if self._model else "Otomatik") + " ")
 
     def _find_models(self):
@@ -1613,6 +1668,12 @@ class CodeChatView(QWidget):
         text = self.entry.toPlainText().strip()
         if not text and not self.ready:
             return
+        if text and not self.ready and self.command(text):
+            self._sent_words.append(text)
+            if self.entry.toPlainText().strip() == text:     # a command may have put words of its own there
+                self.entry.clear()
+            return
+        text = commands.rewritten(text, {k["name"] for k in self._skills().all(self.session.folder if self.session else None) if k["on"]})
         s = self.session or self._begin()
         if s and not s.items and s.folder == self._made and s.folder.name.startswith("yeni_proje"):      # made for a file, before anything was written
             named = _free_name(s.folder.parent, text)
@@ -1621,7 +1682,9 @@ class CodeChatView(QWidget):
                     s.folder = self._made = s.folder.rename(named)
             except OSError as exc:
                 print(f"[KodAjani] klasör adı kaldı: {type(exc).__name__}")
-        if s and s.send(text, [f["id"] for f in self.ready]):
+        if s and s.send(text, [f["id"] for f in self.ready], typed=True):
+            self._sent_words.append(text)
+            self._back_at, self.entry.browsing = -1, False
             self._made = None                         # the project is in use from here on
             self._bind()
             self.entry.clear()
@@ -1739,14 +1802,15 @@ class CodeChatView(QWidget):
         rows = []
         if m:
             if m.group(1) is not None:
-                rows = [("/" + k["name"], k["about"]) for k in self._skills().all(self.session.folder if self.session else None) if k["on"] and m.group(1).lower() in k["name"]]
+                rows = commands.listed(m.group(1), self._skills().all(self.session.folder if self.session else None))
             elif self.session:
                 want = m.group(2).lower()
                 rows = [("@" + f, "") for f in self._project_files() if want in f.lower()]
                 rows.sort(key=lambda r: (want not in r[0].rsplit("/", 1)[-1].lower(), len(r[0])))
         self.popup.clear()
-        for word, about in rows[:8]:
-            item = QListWidgetItem(word + (f"   {about}" if about else ""))
+        for word, about in rows[:60]:
+            item = QListWidgetItem(shorten(word + (f"   {about}" if about else ""), self.popup.font(), max(300, self.popup.width() - 60), Qt.TextElideMode.ElideRight))
+            item.setToolTip(about)
             item.setData(Qt.ItemDataRole.UserRole, word)
             self.popup.addItem(item)
         self.entry.menu_open = bool(rows)
@@ -1776,6 +1840,37 @@ class CodeChatView(QWidget):
             self.popup.setCurrentRow((self.popup.currentRow() + (1 if key == Qt.Key.Key_Down else -1)) % n)
         else:
             self._pick()
+
+    def _call(self, fn) -> None:
+        fn()
+
+    def back_to(self, item_id: str) -> None:
+        p = next((p for p in self.session.points() if p["id"] == item_id), None) if self.session and not self.session.busy else None
+        if p:
+            self._rewind_how(p)
+
+    def answered(self, end_id: str) -> bool:
+        """Has the user written something since this turn ended?"""
+        for i in reversed(self.session.items if self.session else []):
+            if i["id"] == end_id:
+                return False
+            if i["kind"] == "user":
+                return True
+        return False
+
+    def _refresh_ends(self) -> None:
+        for row in list(self.rows.values()):
+            if row.item["kind"] == "end" and row.item["id"] in self.rows:
+                item, row.item = row.item, {}
+                row.set(item)
+
+    def _pick_answer(self, n: int) -> None:
+        ask = self.session and self.session._ask
+        item = next((i for i in self.session.items if i["id"] == ask["id"]), None) if ask else None
+        if item:
+            choices = ["yes", "no"] if item.get("ask") in ("send", "delete", "look") else ["yes", "always", "no"]
+            if n < len(choices):
+                self.session.answer(item["id"], choices[n])
 
     def _pick(self):
         item = self.popup.currentItem()
@@ -1832,6 +1927,8 @@ class CodeChatView(QWidget):
             pass                                      # Esc belongs to the editor and to the shell
         elif self.session and self.session.busy:
             self.stop()
+        elif not self.inside and self.twice():
+            pass
         elif self.inside:
             self.closed.emit()
 
@@ -1854,6 +1951,11 @@ class CodeChatView(QWidget):
             return
         if kind == "item":
             self._put(data)
+            self.entry.asking = s._ask is not None
+            if data["kind"] in ("plan", "end"):
+                self._draw_todo()
+            if data["kind"] == "user":                         # what was the last end is not any more: its plan is answered
+                self._refresh_ends()
             if data["kind"] == "end" and data.get("files"):
                 self._fill_changes(data)
             if data["kind"] == "design":
@@ -1890,6 +1992,12 @@ class CodeChatView(QWidget):
             self._draw_chips()
         elif kind == "problem":
             self.note.setText(data)
+        elif kind == "reload":
+            self._show(s)
+        elif kind in ("jobs", "goal"):
+            self._draw_facts()
+            if "Arka plan işleri" in self._cards and self._cards["Arka plan işleri"] in self.rows:
+                self._do_tasks("")
 
     def _put(self, item):
         row = self.rows.get(item["id"])
@@ -1908,6 +2016,8 @@ class CodeChatView(QWidget):
                 self.talk.insertWidget(at, last)
             row.group = last
             last.add(row)
+            if self.settings["details"] and not last.open:
+                last.toggle()
         else:
             self.talk.insertWidget(at, row)
         if first:
@@ -1930,6 +2040,9 @@ class CodeChatView(QWidget):
             self.note.setText(f"Bu sohbetin %{full} kadarı dolu. Dolunca en eski adımlar özetlenir; yeni bir iş için yeni sohbet aç.")
         elif not self.note.text().startswith("Henüz bir model yok"):
             self.note.setText("")
+        self.entry.asking = False
+        self._draw_todo()
+        self._draw_facts()
         self._draw_send()
 
     def _draw_send(self):
@@ -2049,6 +2162,8 @@ class CodeChatView(QWidget):
         self.explorer.set_folder(None)
         self.panel.hide()                             # the page in it stops with it
         studio.stop_apps()
+        control.stop_jobs()
+        self._loop_clock.stop()
         hub.unlisten(self._listener)
         for s in hub.busy():
             s.stop()
