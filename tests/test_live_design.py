@@ -71,8 +71,9 @@ class Building(unittest.TestCase):
         parts = [("Sandalye 0-8", .2), ("Villa çatısı parapet", 6.9), ("Pencere front 0-2", .2), ("Dış duvar right 1", 3.5), ("İç duvar 0-4", .2), ("Dış duvar left 0", .2), ("Döşeme 1", 3.2),
                  ("Ağaç 3", 0), ("İç kapı 0-1-1", .2), ("Arazi", -.1), ("Döşeme 0", 0), ("Merdiven 0", .2)]
         got = [n for n, _z in sorted(parts, key=lambda p: addon.order_of(*p)[0])]
-        self.assertEqual(got, ["Arazi", "Döşeme 0", "Dış duvar left 0", "İç duvar 0-4", "Merdiven 0", "Döşeme 1", "Dış duvar right 1", "Villa çatısı parapet", "Pencere front 0-2", "İç kapı 0-1-1",
-                               "Sandalye 0-8", "Ağaç 3"])
+        self.assertEqual(got, ["Arazi", "Döşeme 0", "Dış duvar left 0", "İç duvar 0-4", "Merdiven 0", "Sandalye 0-8", "Döşeme 1", "Dış duvar right 1", "Villa çatısı parapet",
+                               "Pencere front 0-2", "İç kapı 0-1-1", "Ağaç 3"])      # the furniture while its storey is open above
+        self.assertEqual(addon.order_of("Armatür 0-1", 2.6)[1], "Tavan ve aydınlatma (zemin kat)")
         self.assertEqual(addon.order_of("Dış duvar right 1", 3.5)[1], "Dış duvarlar (1. kat)")
         self.assertEqual(addon.handle({"token": "x"}), {"ok": False, "error": "token"})
 

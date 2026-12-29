@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import socket
+import time
 import traceback
 from pathlib import Path
 
@@ -125,7 +126,8 @@ def _issues():
 
 
 # ── putting it together before the user's eyes ──────────────────────────────
-# What a part is, by its name: (order, what is said about it). The first that fits; whatever has no word here comes with the furniture.
+# What a part is, by its name: (order, what is said about it). The first that fits; whatever has no word here comes with the furniture,
+# and the furniture comes while its storey is still open above: under a finished roof nobody would see it.
 _KINDS = (
     (r"arazi|zemin$|çim|toprak|site|ground", 0, "Arazi"),
     (r"temel|su basman|döşeme(?!.*kapla)|bodrum", 1, "Döşemeler"),
@@ -133,23 +135,26 @@ _KINDS = (
     (r"iç duvar|galeri|asansör", 3, "İç duvarlar"),
     (r"merdiven \d|merdiven$|rampa", 4, "Merdiven"),
     (r"çatı|parapet|saçak|kalkan|alın duvarı|mahya|baca", 6, "Çatı"),
-    (r"pencere|vitrin|cam|giydirme|panjur", 7, "Pencereler"),
+    (r"pencere|vitrin|cam|giydirme|panjur|jaluzi|güneş kırıcı|cephe", 7, "Pencereler"),
     (r"kapı", 8, "Kapılar"),
     (r"korkuluk|korkuluğu|küpeşte|balkon|teras|pergola|sundurma", 9, "Balkon ve korkuluklar"),
-    (r"kaplama|seramiğ|süpürgelik|tavan", 10, "Kaplamalar"),
+    (r"tavan|armatür|avize|sarkıt|spot", 6.5, "Tavan ve aydınlatma"),
+    (r"kaplama|seramiğ|süpürgelik", 4.5, "Kaplamalar"),
     (r"ağaç|çit|bahçe|çalı|çiçek|havuz|şezlong|yol|taşma|peyzaj|araba|otopark|saksı", 12, "Bahçe ve havuz"),
 )
-_REST = (11, "Eşyalar")
+_REST = (5, "Eşyalar")
 _show = {}
 
 
 def order_of(name, low=0.0):
-    """(order, storey, words) of one part. Floors, walls and stairs go up storey by storey; the rest comes when the building stands."""
+    """(order, storey, words) of one part. A storey goes up with its floor, walls, stairs, furniture and ceiling; then the roof, the windows and the garden."""
     import re
     said = name.replace("İ", "i").replace("I", "ı").lower()
     rank, words = next(((r, w) for rx, r, w in _KINDS if re.search(rx, said)), _REST)
     storey = int(max(0.0, low + 0.6) // 2.6)
-    if 1 <= rank <= 4:
+    if rank == 6.5:                                        # it hangs at the top of its storey
+        storey = int(max(0.0, low - 1.0) // 2.8)
+    if 1 <= rank <= 5 or rank == 6.5:
         return (1, storey, rank), f"{words} ({storey}. kat)" if storey else f"{words} (zemin kat)"
     return (rank, storey if rank != 6 else 0, 0), words
 
@@ -171,7 +176,7 @@ def _stages(objects):
         rows.append((key, round(sum(c.x for c in corners) / len(corners), 2), name, words, [o.name for o in parts]))
     rows.sort(key=lambda r: r[:3])
     # a wall is worth a longer look than the twelfth chair
-    return [(r[3], r[4], 4.0 if r[0][0] <= 6 else 1.4 if r[0][0] in (7, 9, 12) else 0.6) for r in rows]
+    return [(r[3], r[4], 4.0 if r[0][0] == 6 or r[0][0] <= 1 and r[0][2] <= 4 else 1.4 if r[0][0] in (7, 9, 12) else 0.6) for r in rows]
 
 
 def _hide(name, off):
@@ -183,6 +188,41 @@ def _hide(name, off):
             o.hide_set(off, view_layer=layer)
         except RuntimeError as _exc:                       # in a collection that is switched off: nobody sees it anyway
             print(f"[yutulan hata] _blender_live_addon.py: {_exc}")
+
+
+def _paint(objects):
+    """The plain view shows each part in the colour of its own material instead of all grey; a colour somebody chose stays."""
+    for m in {slot.material for o in objects for slot in o.material_slots if slot.material}:
+        if m.node_tree is None or any(abs(c - 0.8) > 0.01 for c in m.diffuse_color[:3]):
+            continue
+        node = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if node is None:
+            continue
+        given = node.inputs.get("Base Color")
+        colour, seen = tuple(given.default_value)[:3], 0
+        while given is not None and given.is_linked and seen < 6:      # through the pattern nodes to the colours they are made of
+            seen += 1
+            src = given.links[0].from_node
+            ramp = getattr(src, "color_ramp", None)
+            if ramp is not None:
+                n = len(ramp.elements)
+                colour = tuple(sum(e.color[i] for e in ramp.elements) / n for i in range(3))
+                break
+            if src.type == "TEX_IMAGE" and src.image is not None and src.image.size[0]:
+                px = src.image.pixels
+                count = len(px) // 4
+                at = range(0, count, max(1, count // 64))
+                colour = tuple(sum(px[k * 4 + i] for k in at) / len(at) for i in range(3))
+                break
+            mine = [i for i in src.inputs if i.type == "RGBA"]
+            if not mine:
+                break
+            given = next((i for i in mine if i.is_linked), mine[0])
+            if not given.is_linked:
+                colour = tuple(sum(i.default_value[c] for i in mine) / len(mine) for c in range(3))
+        clear = node.inputs.get("Transmission Weight") or node.inputs.get("Transmission")
+        glass = clear is not None and not clear.is_linked and clear.default_value > 0.5
+        m.diffuse_color = (0.45, 0.65, 0.8, 0.35) if glass else (*colour, 1.0)
 
 
 def _views():
@@ -217,6 +257,10 @@ def begin_show(names, seconds, whole):
         return 0
     for o in objects:
         _hide(o.name, True)
+    try:
+        _paint(objects)
+    except Exception:                                      # grey is no reason not to show it
+        print(f"[yutulan hata] _blender_live_addon.py: {traceback.format_exc()}")
     solid = [o for o in objects if o.type == "MESH" and not (o.get("friday_floor") or o.get("aether_floor")) and order_of(o.name)[0][0] not in (0, 12)] or objects
     corners = [o.matrix_world @ Vector(c) for o in solid for c in o.bound_box]
     low = Vector(min(c[i] for c in corners) for i in range(3))
@@ -224,7 +268,7 @@ def begin_show(names, seconds, whole):
     size = max((high - low).length, 0.5)
     _show.clear()
     _show.update(stages=stages, i=0, words=stages[0][0], step=seconds / sum(s[2] for s in stages), done=False, total=len(stages),
-                 centre=(low + high) / 2, far=size * (1.25 if whole else 1.9), turn=math.radians(-35), last=None, his=False, tilt=Euler((math.radians(66), 0, 0)))
+                 due=time.monotonic() + 0.4, centre=(low + high) / 2, far=size * (0.95 if whole else 1.6), turn=math.radians(-35), last=None, his=False, tilt=Euler((math.radians(57), 0, 0)))
     for _area, space in _views():
         space.shading.type = "SOLID"                       # quick to draw while it grows; the real materials come at the end
         space.shading.color_type = "MATERIAL"
@@ -261,17 +305,21 @@ def show_tick():
         if _show["i"] >= _show["total"]:
             _finish_show()
             return None
-        words, names, weight = _show["stages"][_show["i"]]
-        for n in names:
-            _hide(n, False)
-        _show["i"] += 1
-        _show["words"] = words
-        _turn_view()
+        for _n in range(12):                               # a slow computer shows several parts at once: the whole takes as long as it should
+            words, names, weight = _show["stages"][_show["i"]]
+            for n in names:
+                _hide(n, False)
+            _show["i"] += 1
+            _show["words"] = words
+            _turn_view()
+            _show["due"] += _show["step"] * weight
+            if _show["i"] >= _show["total"] or _show["due"] > time.monotonic():
+                break
         for w in (bpy.context.window_manager.windows if bpy.context.window_manager else []):
             w.workspace.status_text_set(f"FRIDAY kuruyor: {words}   {_show['i']}/{_show['total']}")
         for area, _space in _views():
             area.tag_redraw()
-        return max(0.03, min(1.2, _show["step"] * weight))
+        return max(0.03, min(1.2, _show["due"] - time.monotonic()))
     except Exception:                                      # the parts must never stay hidden
         print(f"[yutulan hata] _blender_live_addon.py: {traceback.format_exc()}")
         _finish_show()

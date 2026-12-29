@@ -95,7 +95,7 @@ class LiveLink(unittest.TestCase):
                 break
             time.sleep(0.1)
         self.assertTrue(now["done"])
-        order = ["Arazi", "Döşemeler (zemin kat)", "Dış duvarlar (zemin kat)", "Çatı", "Pencereler", "Eşyalar"]
+        order = ["Arazi", "Döşemeler (zemin kat)", "Dış duvarlar (zemin kat)", "Eşyalar (zemin kat)", "Çatı", "Pencereler"]
         self.assertGreaterEqual(len(said), 3)
         self.assertEqual(said, [w for w in order if w in said])
         r = live.call("show", timeout=60, path=str(second), seconds=3)      # after a change: only what is new
