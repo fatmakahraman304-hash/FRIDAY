@@ -833,6 +833,8 @@ class YoutubePage(QWidget):
         self.auto_btn.setEnabled(not running)
         self.cut_btn.setEnabled(not running)
         self.new_btn.setEnabled(not running)
+        self.clip_btn.setEnabled(yc.connected())
+        self.clip_next.setEnabled(not running and yc.connected())
         self.look_btn.setEnabled(not running and yc.connected())
         self.watch_btn.setEnabled(not running)
         if running and now["kind"] == "youtube-watch":
@@ -1088,6 +1090,22 @@ class YoutubePage(QWidget):
             self._tick()
         self._run(params, said)
 
+    def _clip_folder(self) -> None:
+        from PyQt6.QtWidgets import QFileDialog
+        self.clip_folder = QFileDialog.getExistingDirectory(self, "Kullanma iznin olan videoların klasörü") or self.clip_folder
+        self.clip_pick.setText(Path(self.clip_folder).name[:18] if self.clip_folder else "Klasör seç")
+
+    def _clip_start(self) -> None:
+        self._clip_job({"action": "clip_channel", "topic": self.clip_who.text().strip(), "mode": self.clip_mode.currentData(), "folder": self.clip_folder})
+
+    def _clip_job(self, params: dict) -> None:
+        def said(got):
+            text = str(got)
+            self.clip_note.setText("Ekrandaki onayı bekliyor." if text.startswith("[CONFIRMATION_PENDING]") else text.removeprefix("[STARTED] ")[:1500])
+            self.clip_note.show()
+            self._tick()
+        self._run(params, said)
+
     def _fill_race(self) -> None:
         """Before the race: what each channel tries. During it: who goes on, when the owner has seen enough."""
         from core import youtube_channel as yc, youtube_film as yf
@@ -1125,6 +1143,11 @@ class YoutubePage(QWidget):
             kind = self._combo([(f["name"], k) for k, f in yf.FORMATS.items() if k not in ("uzun_belgesel", "podcast", "tanitim")], plan.get("format") or list(yf.FORMATS)[len(self.race_rows) % 7])
             kind.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             kind.setMinimumContentsLength(20)
+            clip = book["clippers"].get(c["id"])
+            if clip:                                                   # it goes on as the clip channel it is
+                topic.setText(f"{clip['who']} klipleri")
+                topic.setReadOnly(True)
+                kind.setEnabled(False)
             row.addWidget(name)
             row.addWidget(topic, 3)
             row.addWidget(kind, 2)
@@ -1135,7 +1158,7 @@ class YoutubePage(QWidget):
         if not self.race_rows:
             self._race_job({"action": "race"})
             return
-        rows = [(n, " ".join(t.text().replace("=", " ").replace(";", ",").split()), k.currentData()) for n, t, k in self.race_rows]
+        rows = [(n, " ".join(t.text().replace("=", " ").replace(";", ",").split()), k.currentData()) if k.isEnabled() else (n,) for n, t, k in self.race_rows]
         empty = next((t for _n, t, _k in self.race_rows if not t.text().strip()), None)
         if empty is not None:
             empty.setFocus()
@@ -1248,6 +1271,37 @@ class YoutubePage(QWidget):
         self.channel_note = _label("", 13, C.TEXT_MED, wrap=True)
         self.channel_note.hide()
         cl.addWidget(self.channel_note)
+        lay.addWidget(card)
+        card, cl = _card()
+        row = QHBoxLayout()
+        row.addWidget(_label("Klip kanalı", 14, C.WHITE, True), 1)
+        row.addWidget(_button("Vyro'yu aç", "dim", lambda: QDesktopServices.openUrl(QUrl("https://vyro.com")), 34))
+        row.addWidget(_button("Kampanya bağlantıları", "dim", lambda: self._clip_job({"action": "clip_links"}), 34))
+        cl.addLayout(row)
+        cl.addWidget(_label("Kullanmana izin verilen uzun videoları bir klasöre koy; FRIDAY her gün en iyi anı bulup seçili kanalda Shorts olarak yayımlar.", 13, C.TEXT_DIM, wrap=True))
+        row = QHBoxLayout()
+        self.clip_who = QLineEdit("MrBeast")
+        self.clip_who.setToolTip("Videoların sahibi")
+        self.clip_who.setFont(px_font(13))
+        self.clip_who.setMinimumHeight(36)
+        self.clip_who.setMaxLength(60)
+        self.clip_who.setStyleSheet(self.wish.styleSheet())
+        self.clip_mode = self._combo([("Vyro kampanyası: İngilizce kalır, izlenme başına ödenir", "kampanya"), ("Yorumlu: Türkçe altyazı ve kendi yorumumuz", "yorum")], "kampanya")
+        self.clip_mode.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.clip_mode.setMinimumContentsLength(24)
+        self.clip_folder = ""
+        self.clip_pick = _button("Klasör seç", "dim", self._clip_folder, 36)
+        self.clip_btn = _button("Kanalı kur", "primary", self._clip_start, 36)
+        self.clip_next = _button("Şimdi bir klip yap", "choice", lambda: self._clip_job({"action": "clip_next"}), 36)
+        row.addWidget(self.clip_who, 2)
+        row.addWidget(self.clip_mode, 4)
+        for b in (self.clip_pick, self.clip_btn, self.clip_next):
+            row.addWidget(b)
+        cl.addLayout(row)
+        self.clip_note = _label("", 13, C.TEXT_MED, wrap=True)
+        self.clip_note.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.clip_note.hide()
+        cl.addWidget(self.clip_note)
         lay.addWidget(card)
         card, cl = _card()
         row = QHBoxLayout()

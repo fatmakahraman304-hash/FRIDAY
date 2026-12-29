@@ -6,6 +6,7 @@ import {Actor} from './Actors.jsx';
 import {Cast, HOP, height, isToon} from './Toon.jsx';
 import {Place, THINGS} from './Places.jsx';
 import {Drawn, Ink} from './Drawn.jsx';
+import {Near} from './Life.jsx';
 import {Ball, World} from './World.jsx';
 import {Painted} from './Paint.jsx';
 
@@ -128,7 +129,7 @@ const Stage = ({sc, s, seed, film}) => {
   return <AbsoluteFill style={{transform: `scale(${cut ? (HOPS.has(cut.act) ? 1.22 : tall ? 1.3 : 1.42) + 0.05 * Math.min(1, (s - cut.from) / 3) : z})`, transformOrigin: `${ox * 100}% ${cut ? Math.min(tall ? 56 : 62, cutY + 8) : tall ? 56 : 62}%`}}>
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
       <defs><filter id="outline" x="-6%" y="-6%" width="112%" height="112%"><feMorphology in="SourceAlpha" operator="dilate" radius="3" result="fat" /><feFlood floodColor="#2a201e" /><feComposite in2="fat" operator="in" result="line" /><feMerge><feMergeNode in="line" /><feMergeNode in="SourceGraphic" /></feMerge></filter></defs>
-      {own[sc.place] ? <Drawn d={own[sc.place]} t={s} /> : <Place name={sc.place} light={sc.light} w={w} h={h} ground={ground} t={s} seed={`${seed}${sc.place}`} pan={p} />}
+      {own[sc.place] ? <g><Drawn d={own[sc.place]} t={s + sc.from} /><Near name="" light={sc.light} w={w} h={h} ground={ground} t={s + sc.from} seed={`${seed}${sc.place}`} /></g> : <Place name={sc.place} light={sc.light} w={w} h={h} ground={ground} t={s + sc.from} seed={`${seed}${sc.place}`} pan={p} />}
       {sc.things.map((x, i) => {
         const inn = spring({frame: Math.max(0, (s - 0.4 - i * 0.25) * 30), fps: 30, config: {damping: 11}});
         const big = (h / 1080) * (tall ? 0.8 : 1.05) * (x.size || 1), half = Math.min(0.5, (100 * big) / w);       // whole on the picture, feet on the ground

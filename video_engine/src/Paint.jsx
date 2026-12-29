@@ -22,6 +22,20 @@ const Air = ({kind, t, w, h, seed}) => {
   })}</svg>;
 };
 
+// Parts of a painted picture that move by themselves: leaves and cloth sway, water runs, lamps breathe, fire flickers, smoke climbs.
+const SWAY = {water: [0.012, 0.05, 20, 2.1], leaves: [0.016, 0.016, 22, 1.6], cloth: [0.007, 0.012, 24, 1.3], animal: [0.005, 0.005, 12, 2.4], people: [0.005, 0.005, 10, 1.9]};
+const Alive = ({picture, rows, s, w, h, tag}) => <React.Fragment>{rows.map((r, i) => {
+  const cx = r.x * w, cy = r.y * h, rx = Math.max(40, r.w * w * 0.56), ry = Math.max(40, r.h * h * 0.56), m = SWAY[r.kind];
+  if (m) {
+    const id = `${tag}-${i}`, soft = `radial-gradient(ellipse ${rx}px ${ry}px at ${cx}px ${cy}px, #000 62%, transparent 100%)`;
+    return <React.Fragment key={i}><svg width={0} height={0} style={{position: 'absolute'}}><filter id={id} x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency={`${m[0]} ${m[1]}`} numOctaves="1" seed={3 + i} result="n" /><feDisplacementMap in="SourceGraphic" in2="n" xChannelSelector="R" yChannelSelector="G" scale={m[2] * Math.sin(s * m[3] + i)} /></filter></svg>
+      <div style={{position: 'absolute', inset: 0, WebkitMaskImage: soft, maskImage: soft}}><Img src={staticFile(picture)} style={{width: '100%', height: '100%', objectFit: 'cover', filter: `url(#${id})`}} /></div></React.Fragment>;
+  }
+  if (r.kind === 'smoke') return <svg key={i} width={w} height={h} style={{position: 'absolute', inset: 0, filter: 'blur(16px)'}}>{[...Array(8).keys()].map((j) => {const k = (s * 0.17 + j / 8) % 1; return <circle key={j} cx={cx + Math.sin(k * 6 + j) * 26 + k * 40} cy={cy + ry * 0.6 - k * ry * 2.4} r={20 + k * rx * 0.7} fill="#fff" opacity={0.2 * (1 - k) * Math.min(1, k * 6)} />;})}</svg>;
+  const fire = r.kind === 'fire', glow = fire ? 0.42 + 0.2 * Math.sin(s * 13 + i) * Math.sin(s * 7.3) : 0.26 + 0.12 * Math.sin(s * 1.9 + i) - (random(`fl${tag}${i}${Math.floor(s * 12)}`) > 0.95 ? 0.18 : 0);
+  return <div key={i} style={{position: 'absolute', inset: 0, mixBlendMode: 'screen', opacity: Math.max(0, glow), background: `radial-gradient(ellipse ${rx * 2.1}px ${ry * 2.1}px at ${cx}px ${cy}px, ${fire ? '#ff9a3c' : '#ffd98a'}, transparent 70%)`}} />;
+})}</React.Fragment>;
+
 const Mark = ({m, s, w, h, z, side}) => {
   const k = spring({frame: Math.max(0, (s - m.at) * 30), fps: 30, config: {damping: 12}});
   if (k < 0.01) return null;
@@ -47,8 +61,9 @@ export const Painted = ({sc, s, i}) => {
   const was = sc.cuts[n - 1]?.aside ? 1 : 0, gone = interpolate(s - now.from, [0, 0.28], [was, now.aside ? 1 : 0], clamp);        // out of the way of what is shown
   const front = 1 + (z - 1) * 1.12, hh = h * (h > w ? 0.5 : 0.72);
   return <AbsoluteFill style={{background: '#000', overflow: 'hidden'}}>
-    <AbsoluteFill style={{transform: `translate(${dx * 100}%, ${dy * 100}%) scale(${z})`}}>
+    <AbsoluteFill style={{transform: `translate(${dx * 100}%, ${dy * 100}%) scale(${z * 1.02}) perspective(1700px) rotateY(${Math.sin(s * 0.55 + i) * 1.5}deg) rotateX(${Math.cos(s * 0.45 + i) * 0.8}deg)`}}>
       <Img src={staticFile(sc.picture)} style={{width: '100%', height: '100%', objectFit: 'cover'}} />
+      <Alive picture={sc.picture} rows={sc.alive || []} s={s + sc.from} w={w} h={h} tag={`al${i}`} />
       <svg width={w} height={h} style={{position: 'absolute', inset: 0}}>{sc.marks.map((m, k) => <Mark key={k} m={m} s={s} w={w} h={h} z={now.zoom} side={k % 2 ? 1 : -1} />)}</svg></AbsoluteFill>
     {hero && hero.poses[pose] ? <AbsoluteFill style={{transform: `translate(${dx * 108}%, ${dy * 104}%) scale(${front})`}}>
       <div style={{position: 'absolute', left: hero.x * w, bottom: h * (h > w ? 0.17 : 0.02), width: 0, transform: `translateX(${Math.max(1 - enter, gone) * (hero.x > 0.5 ? 1 : -1) * w * 0.75}px)`}}>

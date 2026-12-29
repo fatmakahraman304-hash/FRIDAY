@@ -16,6 +16,7 @@ from pathlib import Path
 from core.swallowed import note as _swallowed
 
 POSES = ("talk", "point", "surprised", "think", "happy", "worried")
+ALIVE = ("water", "leaves", "cloth", "lamp", "fire", "smoke", "animal", "people")       # what in a picture can move by itself
 AIR = ("dust", "rain", "snow", "sparks", "leaves", "bubbles", "steam")
 # the looks: "world" goes into every picture, "hero" draws the character; "" = this look has no host
 STYLES = {
@@ -146,19 +147,21 @@ def _places(pic: Path, want: list[str], what: str, see) -> dict:
     note = pic.with_suffix(".json")
     from core import statefile
     old = statefile.read(note, {}) if note.is_file() else {}
-    if isinstance(old, dict) and isinstance(old.get("at"), dict) and isinstance(old.get("wrong"), str) and all(n in (old.get("asked") or []) for n in want) and "asked" in old:
+    if isinstance(old, dict) and isinstance(old.get("at"), dict) and isinstance(old.get("alive"), list) and isinstance(old.get("wrong"), str) and all(n in (old.get("asked") or []) for n in want) and "asked" in old:
         return old
     got = see(pic, "This picture belongs to an educational film. It should show: " + what[:500] + '\nJSON only: {"wrong": "empty, or in English what is really wrong: another thing than asked, garbled letters, a body or machine that is plainly false, something unfit to publish", '
-              '"places": [{"name": "exactly as given below", "box": [ymin, xmin, ymax, xmax] from 0 to 1000}]}\nLeave out what cannot be seen. NAMES: ' + json.dumps(want, ensure_ascii=False))
-    out: dict = {"wrong": "", "at": {}, "asked": want}
+              '"places": [{"name": "exactly as given below", "box": [ymin, xmin, ymax, xmax] from 0 to 1000}], "alive": [{"kind": "' + " | ".join(ALIVE) + '", "box": [the same way]}]}\nalive: up to 5 parts of the background that would move in real life, each with a tight box. Leave out what cannot be seen. NAMES: ' + json.dumps(want, ensure_ascii=False))
+    out: dict = {"wrong": "", "at": {}, "alive": [], "asked": want}
     if not isinstance(got, dict):
         return out
     out["wrong"] = " ".join(str(got.get("wrong") or "").split())[:200]
-    for p in got.get("places") if isinstance(got.get("places"), list) else []:
+    for p in [x for k in ("places", "alive") if isinstance(got.get(k), list) for x in got[k]]:
         try:
             y0, x0, y1, x1 = (max(0.0, min(1.0, float(v) / 1000)) for v in p["box"])
         except (TypeError, ValueError, KeyError):
             continue
+        if p.get("kind") in ALIVE and x1 > x0 and y1 > y0 and len(out["alive"]) < 5:
+            out["alive"].append({"kind": p["kind"], "x": round((x0 + x1) / 2, 4), "y": round((y0 + y1) / 2, 4), "w": round(x1 - x0, 4), "h": round(y1 - y0, 4)})
         if p.get("name") in want and x1 > x0 and y1 > y0:
             out["at"][p["name"]] = [round((x0 + x1) / 2, 4), round((y0 + y1) / 2, 4), round(x1 - x0, 4), round(y1 - y0, 4)]
     note.write_text(json.dumps(out, ensure_ascii=False), "utf-8")
@@ -202,7 +205,7 @@ def fill(film: dict, public: Path, shelf: Path, tall: bool, *, style: str, stage
         shutil.copy2(pic, public / file)
         done += 1
         at = seen["at"]
-        sc.update(picture=file, marks=[{"text": m["text"], "place": m["place"], "x": at[m["place"]][0], "y": at[m["place"]][1], "at": 0.6} for m in sc["marks"] if m["place"] in at])
+        sc.update(picture=file, alive=seen["alive"], marks=[{"text": m["text"], "place": m["place"], "x": at[m["place"]][0], "y": at[m["place"]][1], "at": 0.6} for m in sc["marks"] if m["place"] in at])
         for x in sc["lines"]:
             if x.get("look") in at:
                 x["spot"] = at[x["look"]]
@@ -216,7 +219,8 @@ def fill(film: dict, public: Path, shelf: Path, tall: bool, *, style: str, stage
     ready = [s["picture"] for s in want if s.get("picture")]
     for i, sc in enumerate(want):                                      # a scene without its own picture shows its neighbour's from elsewhere
         if not sc.get("picture"):
-            sc.update(picture=ready[min(i, len(ready) - 1)], marks=[])
+            k = min(i, len(ready) - 1)
+            sc.update(picture=ready[k], alive=next(s["alive"] for s in want if s.get("picture") == ready[k]), marks=[])
     film["cover"].update(picture=ready[0], actor=None)
 
 

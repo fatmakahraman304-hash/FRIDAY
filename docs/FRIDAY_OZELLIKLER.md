@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-409 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+410 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -285,6 +285,7 @@
 - Boyama ve 3B tarzında YouTube videosu: çizgi adam boyama dünyada, kesitli çizgi, 3B bilim kesiti, oyuncak dünya, kâğıt kesme — `youtube_studio/create`
 - Ülkeler haritada konuşuyor: gerçek harita, bayraklı ülke topları, şehir iğneleri, kendi dillerinde cümleler, ülke karşılaştırması — `youtube_studio/create`
 - Kanal yarışı: her kanalda başka konu dener, hangisinin tuttuğunu sayılarla söyler, onunla devam eder — `youtube_studio/race, youtube_studio/race_end`
+- Klip kanalı: izinli uzun videoların en iyi anlarını her gün bulup Shorts yapar; kampanya ya da kendi yorumumuzla — `youtube_studio/clip_channel, youtube_studio/clip_next, youtube_studio/clip_links, youtube_studio/clip_off`
 - Video oynatıcı: oynat, duraklat, sar, sessiz — `video_player/pause, video_player/seek_to`
 - Videonun hızını değiştirme — `video_player/speed`
 

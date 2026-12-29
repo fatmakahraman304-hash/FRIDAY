@@ -89,6 +89,13 @@ export const World = ({sc, s, film}) => {
           return <g key={id}><path d={film.world.paths[id]} fill="#33456f" /><path d={film.world.paths[id]} fill={colour(id)} opacity={Math.min(1, k)} stroke={lit ? '#fff' : 'rgba(255,255,255,.75)'} strokeWidth={(lit ? 6 + Math.sin(s * 9) * 2 : 2.6) / scale} /></g>;
         })}
       </g>
+      {[0, 1, 2, 3].map((i) => <g key={`c${i}`} transform={`translate(${((i * 0.31 * w + (s + sc.from) * (16 + i * 5)) % (w + 500)) - 250},${mh * (0.3 + 0.13 * i)}) scale(${1.1 + (i % 2) * 0.5})`} fill="#fff" opacity={0.1}><ellipse rx={120} ry={30} /><circle cx={-40} cy={-20} r={38} /><circle cx={30} cy={-26} r={48} /></g>)}
+      {sc.show.length > 1 ? (() => {                                  // a plane goes from country to country all the time
+        const n = sc.show.length, k = (s + sc.from) / 3.4, j = Math.floor(k), a = film.world.boxes[sc.show[j % n]], b = film.world.boxes[sc.show[(j + 1) % n]], q = Easing.inOut(Easing.quad)(k - j);
+        const [x1, y1] = put(a[0], a[1]), [x2, y2] = put(b[0], b[1]), lift = Math.min(170, Math.hypot(x2 - x1, y2 - y1) * 0.28), at = (e) => [x1 + (x2 - x1) * e, y1 + (y2 - y1) * e - Math.sin(e * Math.PI) * lift], [px, py] = at(q), [nx, ny] = at(q + 0.01);
+        return <g><path d={`M${x1},${y1} Q${(x1 + x2) / 2},${(y1 + y2) / 2 - lift * 2} ${x2},${y2}`} fill="none" stroke="#fff" strokeWidth={4} strokeDasharray="4 16" strokeLinecap="round" opacity={0.5} />
+          <g transform={`translate(${px},${py}) rotate(${(Math.atan2(ny - py, nx - px) * 180) / Math.PI}) scale(1.15)`}><path d="M-26,-5 L16,-6 Q30,0 16,6 L-26,5Z M4,0 L-10,-26 H-18 L-10,0 L-18,26 H-10Z M-20,0 L-28,-12 H-34 L-28,0 L-34,12 H-28Z" fill="#fff" stroke="#0b1020" strokeWidth={3} /></g></g>;
+      })() : null}
       {sc.values.map((x, i) => {
         const b = film.world.boxes[x.iso], [px, py] = put(b[0], b[1]), k = pop(s, x.at);
         return <g key={i} transform={`translate(${px},${py}) scale(${k * u})`}><rect x={-x.text.length * 12 - 16} y={-30} width={x.text.length * 24 + 32} height={58} rx={14} fill="#fff" stroke={INK} strokeWidth={4} /><text textAnchor="middle" y={13} fontSize={38} fontWeight={900} fontFamily={FONT} fill={INK}>{x.text}</text></g>;

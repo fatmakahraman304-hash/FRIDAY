@@ -1361,7 +1361,7 @@ def _youtube_cut(tmp):
         out.write_bytes(b"x" * 4000)
         return True, ""
     with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(media, "probe", lambda _p: SimpleNamespace(film=True, sound=True, seconds=100.0)), patch.object(media, "speech", lambda *_a: [(0.0, film)]), \
-            patch.object(media, "trim", lambda _a, out, *_t: out.write_bytes(b"x")), patch.object(media, "frame", lambda _a, out, *_t: out.write_bytes(b"x")), patch.object(cut, "_hear", lambda _f: {"lines": lines}), \
+            patch.object(media, "upright", lambda _a, out, *_t, **_k: out.write_bytes(b"x")), patch.object(media, "frame", lambda _a, out, *_t: out.write_bytes(b"x")), patch.object(cut, "_hear", lambda _f: {"lines": lines}), \
             patch.object(yf, "_ask", lambda *_a, **_k: {"moments": [{"start": 10, "end": 40, "title": "En iyi an", "why": "Tek başına anlaşılıyor"}]}), patch.object(yc, "connected", lambda: False), patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), \
             patch.object(vs, "refresh_engine", lambda *_a: None), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
         (tmp / "motor").mkdir()
@@ -1445,6 +1445,51 @@ def _youtube_race(tmp):
         need("İkinci' açık önde" in use("youtube_studio", {"action": "race"}, scr), "tutan kanal söylenmedi")
         need("devam ediyoruz" in use("youtube_studio", {"action": "race_end", "channel": "ikinci"}, scr) and on() == ["makineler"], f"yarış bitmedi: {on()}")
     return True, "iki kanala ayrı konu, tek onay, ayrı saatler; sayılar öndekini söyledi, öteki kanalın günlük videosu durdu"
+
+
+@trial("youtube_clipper", "sahte kampanya videosu, dinleyici, model, kanal ve video motoru")
+def _youtube_clipper(tmp):
+    """A clip channel set up with one yes; the day's clip is found, cut, sent as paid promotion; the next one is another moment."""
+    from types import SimpleNamespace
+    from PIL import Image
+    from core import confirm, media, video_studio as vs, youtube_channel as yc, youtube_clipper as cl, youtube_cut as cut, youtube_film as yf
+    from core.routines import desktop
+    from core.trials.assistant import _Host, _engine
+    from core.trials.deep import _until
+    from plugins import youtube_studio as ys
+    cfg, scr, asked, sent, eng, folder = _channels_vault(("Klipler",)), Screen(), [], [], _engine(tmp, _Host()), tmp / "kaynak"
+    folder.mkdir()
+    (folder / "bolum.mp4").write_bytes(b"x" * 100)
+    lines = [{"s": i * 5.0, "e": i * 5.0 + 4.5, "text": f"Line {i}."} for i in range(24)]
+
+    def model(prompt):
+        at = float(prompt.split("\n[", 1)[1].split("-")[0])
+        return {"moments": [{"start": at, "end": at + 24, "title": f"Moment {at:.0f}"}, {"start": at + 30, "end": at + 54, "title": f"Moment {at + 30:.0f}"}]}
+
+    def yes(_key, title, detail, run, **_k):
+        asked.append(f"{title}\n{detail}")
+        return run()
+
+    def render(_e, _s, _p, out, **_k):
+        out.write_bytes(b"x" * 4000)
+        return True, ""
+    over = lambda: _until(lambda: ys._job["state"] != "running", 60) and ys._job["state"] == "done"                   # noqa: E731
+    (tmp / "motor").mkdir()
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch("memory.config_manager.get_plugin_config", lambda _n: dict(cfg)), patch("memory.config_manager.save_plugin_config", lambda _n, v: cfg.update(v)), \
+            patch.object(confirm, "request", yes), patch.object(desktop, "_engine", eng), patch.object(yf, "_ask", model), patch.object(cl, "_see", lambda *_a: {"order": [2, 1], "side": {}}), patch.object(cut, "_hear", lambda _f: {"lines": lines}), \
+            patch.object(media, "probe", lambda _p: SimpleNamespace(film=True, sound=True, seconds=120.0)), patch.object(media, "speech", lambda *_a: [(0.0, folder / "bolum.mp4")]), patch.object(media, "upright", lambda _a, out, *_t, **_k: out.write_bytes(b"x")), \
+            patch.object(media, "frame", lambda _a, out, *_t: Image.new("RGB", (64, 36), "red").save(out)), patch.object(yc, "upload", lambda _v, **k: sent.append(k) or "V"), patch.object(yc, "cover", lambda *_a: None), patch.object(yc, "state", lambda _v: {"privacy": "public"}), \
+            patch.multiple(vs, engine_dir=lambda *_a: tmp / "motor", refresh_engine=lambda *_a: None, engine_ready=lambda *_a: True, node_exe=lambda: "node", browser=lambda: "", render=render):
+        need("İki yol var" in use("youtube_studio", {"action": "clip_channel", "topic": "MrBeast"}, scr) and not asked, "yol sorulmadan kurdu")
+        need("kuruldu" in use("youtube_studio", {"action": "clip_channel", "topic": "MrBeast", "mode": "kampanya", "folder": str(folder)}, scr) and "iznin olan" in asked[0], "klip kanalı kurulmadı")
+        ys.daily(eng.find_builtin("youtube_daily")["options"], scr)
+        need(over() and len(sent) == 1 and sent[0]["paid"] and "#mrbeastpartner" in sent[0]["description"], f"günün klibi gitmedi: {ys._job}")
+        first = ys._book()["films"][-1]["title"]
+        use("youtube_studio", {"action": "clip_next"}, scr)
+        need(over() and ys._book()["films"][-1]["title"] != first and len(sent) == 1, f"aynı anı yeniden kesti ya da sormadan yükledi: {ys._job}")
+        need("shorts/V" in use("youtube_studio", {"action": "clip_links"}, scr), "bağlantı verilmedi")
+        need("kapattım" in use("youtube_studio", {"action": "clip_off"}, scr), "günlük klip kapanmadı")
+    return True, "tek onayla kuruldu; günün klibi ücretli tanıtım olarak gitti, bağlantısı verildi; sıradaki klip başka bir andı ve yüklenmedi"
 
 
 @trial("youtube_kids", "sahte model, ses ve video motoru")

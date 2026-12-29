@@ -308,7 +308,7 @@ def on_channel(title: str, since: float) -> str:
     return ""
 
 
-def upload(video: Path, *, title: str, description: str, tags: list[str], category: str = "24", privacy: str = "private", kids: bool = False, synthetic: bool = False, publish_at: str = "",
+def upload(video: Path, *, title: str, description: str, tags: list[str], category: str = "24", privacy: str = "private", kids: bool = False, synthetic: bool = False, publish_at: str = "", paid: bool = False,
            language: str = "tr", progress=lambda p: None, stop=None) -> str:
     """Send one film; its id. ChannelError.unknown: it may have arrived."""
     video = Path(video)
@@ -317,11 +317,13 @@ def upload(video: Path, *, title: str, description: str, tags: list[str], catego
         raise ChannelError("Görünürlük belli değil")
     meta = {"snippet": {"title": title[:100], "description": description, "tags": tags, "categoryId": category, "defaultLanguage": language, "defaultAudioLanguage": language},
             "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": bool(kids), "containsSyntheticMedia": bool(synthetic), "embeddable": True}}
+    if paid:                                                          # YouTube shows "includes paid promotion"
+        meta["paidProductPlacementDetails"] = {"hasPaidProductPlacement": True}
     if publish_at:                                                    # YouTube opens it by itself at that moment; until then it is private
         meta["status"].update(privacyStatus="private", publishAt=publish_at)
     httpx = _http()
     try:
-        r = httpx.post(UP + "videos", params={"uploadType": "resumable", "part": "snippet,status"}, json=meta, timeout=60,
+        r = httpx.post(UP + "videos", params={"uploadType": "resumable", "part": ",".join(meta)}, json=meta, timeout=60,
                        headers={"Authorization": "Bearer " + _bearer(), "X-Upload-Content-Length": str(size), "X-Upload-Content-Type": "video/mp4"})
     except ChannelError:
         raise

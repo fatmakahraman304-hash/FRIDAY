@@ -185,7 +185,7 @@ A line may hold <laugh>, <sigh>, <short pause> or <long pause> where the speaker
 Icons: %(icons)s.""" % {"looks": " | ".join(LOOKS), "cast": " | ".join(CAST), "places": " | ".join(PLACES), "lights": " | ".join(LIGHTS), "shots": " | ".join(SHOTS),
                          "acts": " | ".join(ACTS), "feels": " | ".join(FEELS), "doing": " | ".join(DOING), "hair": " | ".join(HAIR), "tops": " | ".join(TOPS), "bottoms": " | ".join(BOTTOMS), "hats": " | ".join(CAPS), "icons": ", ".join(ICONS), "more": "%(more)s"}
 
-PAINT = """  paint:   "draw": "in English, 25-60 words: exactly what is seen in this one picture: place, objects and their state, what happens, what is cut open; no text in it; everything it needs is said again, since each picture is painted without knowing the others",
+PAINT = """  paint:   "draw": "in English, 25-60 words: exactly what is seen in this one picture: place, objects and their state, what happens, what is cut open; no text in it; behind the main thing something that lives (water, leaves in the wind, lamps, smoke, flags, people or animals far away); everything it needs is said again, since each picture is painted without knowing the others",
            "hero": {"pose": "%s", "x": 0.25 or 0.75} when the host stands in front of it; left out when the camera is inside or close to a thing,
            "marks": [{"text": "1-3 words for the viewer", "place": "the thing in the picture it points at, in English"}] (0-3),
            "air": "%s, or empty"
