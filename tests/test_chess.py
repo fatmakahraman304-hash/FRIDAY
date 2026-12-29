@@ -212,7 +212,14 @@ class Playing(unittest.TestCase):
         row = [SimpleNamespace(name=n, interactable=True) for n in ("Sign in", "Play with the computer", "White")]
         self.assertEqual(cp.next_button(row, {}).name, "Play with the computer")
         import time
-        self.assertEqual(cp.next_button(row, {"Play with the computer": time.monotonic()}).name, "White")
+        self.assertEqual(cp.next_button(row, {cp._spot(row[1]): time.monotonic()}).name, "White")
+        # lichess: the first press opens a dialog; meanwhile the menu "PLAY" is left alone, and the dialog's own button of the same name is pressed at once
+        page, menu, dialog = (SimpleNamespace(name=n, role=r, interactable=True, center=c) for n, r, c in
+                              (("Play against computer", "button", (125, 323)), ("PLAY", "link", (112, 117)), ("Play against computer", "button", (519, 683))))
+        pressed = {cp._spot(page): time.monotonic()}
+        self.assertIsNone(cp.next_button([menu, page], pressed))
+        self.assertIs(cp.next_button([menu, page, dialog], pressed), dialog)
+        self.assertIs(cp.next_button([menu], {}), menu)
 
 
 if __name__ == "__main__":
