@@ -38,6 +38,7 @@ class HudCards(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.cards: list[dict] = []
+        self._drawn = QRectF()
         self._timer = QTimer(self)
         self._timer.setInterval(33)
         self._timer.timeout.connect(self._tick)
@@ -136,7 +137,15 @@ class HudCards(QWidget):
             want = 33 if moving else 1000
             if self._timer.interval() != want:
                 self._timer.setInterval(want)
-        self.update()
+        self._update_cards()
+
+    def _update_cards(self) -> None:
+        """Only where cards are and were: under this layer lies the core, and the whole of it was painted again with every spinner."""
+        now = QRectF()
+        for _card, r in self._layout():
+            now = now.united(r)
+        self.update(now.united(self._drawn).adjusted(-6, -6, 6, 6).toAlignedRect())
+        self._drawn = now
 
     # ── drawing ───────────────────────────────────────────────────────────
     def paintEvent(self, _):

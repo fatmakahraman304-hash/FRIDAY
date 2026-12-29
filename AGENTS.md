@@ -116,11 +116,13 @@ a small built-in fallback — instead of crashing.
 
 ## What made FRIDAY stutter (28.12.2026)
 
-- What moves all the time (the core, the face, the debate room's sheet of light) is drawn in `gui/draw_page.py`, a process of its own;
+- What moves all the time (the core, the face) is drawn in `gui/draw_page.py`, a process of its own;
   its widget orders pictures through a `Sheet` (`gui/drawn_apart.py`) and only lays them down. No numpy in a `paintEvent` or in a
   timer of the window: every such call lets go of the interpreter and waits for the busy threads to get it back.
 - `update(rect)` with what moved, not `update()`, at more than a few pictures a second.
 - `gui/pulse.py` writes down what held the window up; the audit shows it.
+- `tools/measure_smoothness.py` opens every screen and says how long the window waits and what it costs while nobody touches it. A new
+  screen should need less than a fifth of the window's thread at rest. The debate room has nothing that moves by itself: keep it so.
 
 ## General
 

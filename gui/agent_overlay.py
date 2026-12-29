@@ -41,7 +41,8 @@ class AgentOverlay(QWidget):
         self.card_until = 0.0
         self._timer = QTimer(self)
         self._timer.setInterval(33)
-        self._timer.timeout.connect(self.update)
+        self._timer.timeout.connect(self._beat)
+        self._drawn = QRectF()               # where something stood last time
 
     # ── commands (Qt thread) ──
     def status(self, text: str, sub: str = "", plan=None, progress: int = 0) -> None:
@@ -64,6 +65,24 @@ class AgentOverlay(QWidget):
         self.card_until = self.card_t0 + float(self.card.get("seconds") or 5.0)
         self._fit_and_show()
 
+    def _beat(self) -> None:
+        """The layer is as large as the screen, and Windows carries over all of it that was painted: only what moves is.
+        A line that only stands there blinks ten times a second."""
+        now, w = QRectF(), float(self.width())
+        if self.text:
+            now = now.united(QRectF(0, 0, w, 100))
+        if self.ring_at is not None:
+            now = now.united(QRectF(self.ring_at.x() - 50, self.ring_at.y() - 50, 100, 100))
+        if self.card is not None:
+            now = now.united(QRectF(w - 460, 14, 446, 180))
+        moves = self.ring_at is not None or self.card is not None
+        self._timer.setInterval(33 if moves else 100)
+        area, self._drawn = now.united(self._drawn), now
+        if area.isEmpty():
+            self.conceal()                   # nothing left to show
+        else:
+            self.update(area.toAlignedRect())
+
     def conceal(self) -> None:
         self._timer.stop()
         self.hide()
@@ -74,7 +93,8 @@ class AgentOverlay(QWidget):
             self.setGeometry(screen.geometry())
         self.show()
         self.raise_()
-        self._timer.start()
+        self.update()
+        self._timer.start(33)
 
     # ── drawing ──
     def paintEvent(self, _):

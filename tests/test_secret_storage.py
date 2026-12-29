@@ -198,6 +198,46 @@ class ProtectedSettings(unittest.TestCase):
             self.assertEqual(gemini.api_key(refresh=True), self.primary['gemini_api_key'])
 
 
+class ReadOnce(unittest.TestCase):
+    """29.12.2026: the settings page read and decrypted the file forty times a second on the window's thread."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / 'api_keys.json'
+
+    def put(self, text, age=10):
+        self.path.write_text(text, encoding='utf-8')
+        os.utime(self.path, (os.stat(self.path).st_atime - age, os.stat(self.path).st_mtime - age))
+
+    def test_the_same_file_is_decrypted_once_and_a_changed_one_again(self):
+        with patch.object(storage, '_FRESH_NS', -10 ** 12), patch.object(storage, 'decode', wraps=storage.decode) as decode:
+            self.put('{"a": {"b": 1}}')
+            first = storage.read_document(self.path)
+            first['a']['b'] = 99                                    # what one does to his copy is his own business
+            self.assertEqual(storage.read_document(self.path), {'a': {'b': 1}})
+            self.assertEqual(decode.call_count, 1)
+            self.put('{"a": {"b": 2}}', age=5)
+            self.assertEqual(storage.read_document(self.path)['a']['b'], 2)
+            self.path.unlink()
+            with self.assertRaises(FileNotFoundError):
+                storage.read_document(self.path)
+
+    def test_a_file_just_written_is_read_again(self):
+        with patch.object(storage, 'decode', wraps=storage.decode) as decode:
+            for n in (1, 2, 3):
+                self.path.write_text(json.dumps({'a': n}), encoding='utf-8')
+                self.assertEqual(storage.read_document(self.path), {'a': n})
+        self.assertEqual(decode.call_count, 3)
+
+    def test_what_cannot_be_read_is_never_remembered(self):
+        with patch.object(storage, '_FRESH_NS', -10 ** 12):
+            self.put('{"gemini_api_key": "friday-dpapi:v1:x"}')
+            for _ in range(2):
+                with self.assertRaises(storage.StorageError):
+                    storage.read_document(self.path)
+
+
 @unittest.skipUnless(os.name == 'nt', 'Real Windows DPAPI/current profile required')
 class NativeDPAPI(unittest.TestCase):
     def test_current_user_round_trip_and_wrong_field_context(self):

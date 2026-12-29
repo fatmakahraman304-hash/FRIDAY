@@ -474,21 +474,115 @@ class Views(Base):
         self.addCleanup(v.hide)
         return v
 
-    def test_it_shows_what_is_said_and_by_whom(self):
-        v = self.view()
-        v.show()
-        for kind, data in (("line", {"who": "jarvis", "text": "Kesin bilmiyoruz efendim.", "model": "kimi"}), ("consensus", {"value": 40}),
-                           ("thinking", {"who": "ultron"}), ("saying", {"who": "ultron", "text": "Biliyoruz. " * 40, "seconds": 1.0}),
-                           ("hearing", {"text": "bir dakika"}), ("line", {"who": "özet", "text": "Anlaşamadılar.", "model": "m"})):
+    def words(self, v, who):
+        return v.columns[who].text.toPlainText()
+
+    def test_each_has_a_column_and_his_words_stand_in_it(self):
+        with mock.patch("memory.config_manager.get_user_name", return_value="Işıl indigo"):
+            v = self.view()
+            v.show()
+        self.assertEqual([c.name.text() for c in v.columns.values()], ["JARVIS", "IŞIL İNDİGO", "ULTRON"])
+        left = [c.geometry() for c in v.columns.values()]
+        self.assertTrue(left[0].right() < left[1].left() and left[1].right() < left[2].left())
+        self.assertLess(max(g.width() for g in left) - min(g.width() for g in left), 2)
+        self.assertTrue(v.topics.isVisible())
+        for kind, data in (("line", {"who": "siz", "text": "Beton mu?"}), ("line", {"who": "jarvis", "text": "Kesin bilmiyoruz efendim.", "model": "kimi"}),
+                           ("consensus", {"value": 40}), ("thinking", {"who": "ultron"})):
             v._on_event(kind, data)
-            v._tick()
-            self.assertFalse(v.grab().isNull())
-        self.assertIn("Kesin bilmiyoruz", v.log.toPlainText())
+        self.assertFalse(v.topics.isVisible())
+        self.assertEqual((v.columns[ULTRON].state.text(), v.columns[JARVIS].state.text()), ("düşünüyor…", "kimi"))
+        self.assertEqual([self.words(v, w) for w in (JARVIS, USER, ULTRON)], ["Kesin bilmiyoruz efendim.", "Beton mu?", ""])
+        v._on_event("line", {"who": "kanıt", "text": "Doğru.", "sources": ["https://www.a.test/x"]})
+        v._on_event("line", {"who": SUMMARY, "text": "Anlaşamadılar."})
+        self.assertTrue(all(w in self.words(v, USER) for w in ("KANIT", "Doğru.", "a.test", "ÖZET", "Anlaşamadılar.")))
         self.assertEqual((v.consensus, v.labels["jarvis"]), (40, "kimi"))
+        self.assertEqual(v.columns[USER].state.text(), "söz sende")
         for size in ((820, 580), (1920, 1080)):
             v.resize(*size)
             v.toggle_log()
             self.assertFalse(v.grab().isNull())
+
+    def test_a_line_is_lit_with_the_voice_and_stands_once(self):
+        v = self.view()
+        v.show()
+        col = v.columns[ULTRON]
+
+        def bright():
+            from PyQt6.QtGui import QTextCursor
+            from gui.theme import C
+            cur, n = QTextCursor(col.text.document()), 0
+            for i in range(1, len(col.text.toPlainText()) + 1):
+                cur.setPosition(i)
+                n += cur.charFormat().foreground().color().name().lower() == C.WHITE.lower()
+            return n
+        v._on_event("saying", {"who": "ultron", "text": "Bir iki üç dört.", "seconds": 10})
+        self.assertTrue(v._reader.isActive())
+        first = bright()
+        v.words["from"] -= 5
+        v._read_along()
+        self.assertTrue(first < bright() < 16, (first, bright()))
+        v._on_event("saying", {"who": "ultron", "text": "Beş altı.", "seconds": 10})
+        self.assertEqual(col.text.toPlainText(), "Bir iki üç dört. Beş altı.")
+        v._on_event("cut", {})
+        v._on_event("line", {"who": "ultron", "text": "Bir iki üç dört. Beş altı.", "cut": True})
+        self.assertEqual(col.text.toPlainText(), "Bir iki üç dört. Beş altı. —")
+        self.assertFalse(v._reader.isActive())
+
+    def test_what_you_say_grows_and_then_stands_once(self):
+        v = self.view()
+        v.show()
+        for text in ("bence", "bence ahşap", "bence ahşap iyi"):
+            v._on_event("hearing", {"text": text})
+        self.assertEqual(self.words(v, USER), "bence ahşap iyi")
+        v._on_event("line", {"who": "siz", "text": "Bence ahşap iyi."})
+        self.assertEqual(self.words(v, USER).strip(), "Bence ahşap iyi.")
+
+    def test_reading_back_is_left_alone(self):
+        v = self.view()
+        v.show()
+        for i in range(30):
+            v._on_event("line", {"who": "jarvis", "text": f"Uzun bir cümle, sırası {i}. " * 4})
+        bar = v.columns[JARVIS].text.verticalScrollBar()
+        self.assertEqual(bar.value(), bar.maximum())
+        bar.setValue(0)
+        v._on_event("line", {"who": "jarvis", "text": "Yeni."})
+        self.assertEqual(bar.value(), 0)
+
+    def test_nothing_moves_while_nobody_speaks(self):
+        from PyQt6.QtCore import QEvent, QObject, QTimer
+        v = self.view()
+        v.show()
+        v._on_event("line", {"who": "jarvis", "text": "Bitti."})
+        v.entry.clearFocus()                                              # its cursor blinks
+        until(lambda: self.app.processEvents(), .3)
+        painted = []
+
+        class Look(QObject):
+            def eventFilter(self, _o, e):
+                painted.append(1) if e.type() == QEvent.Type.Paint else None
+                return False
+        look = Look()
+        for one in (v, *v.columns.values(), *(c.text.viewport() for c in v.columns.values())):
+            one.installEventFilter(look)
+        until(lambda: self.app.processEvents(), .6)
+        self.assertEqual(painted, [])
+        self.assertFalse([t for t in v.findChildren(QTimer) if t.isActive() and not t.isSingleShot()])
+
+    def test_the_word_is_given_and_taken_sides(self):
+        v = self.view()
+        v.room.turns = 1
+        v.agree(JARVIS)
+        self.assertIn("Önce", v.note_text)
+        v.say("Konu")
+        turn = lambda n: self.assertTrue(until(lambda: self.app.processEvents() or v.room.stats()["turns"] == n and not v.room.busy))
+        turn(1)
+        self.assertEqual(v.room.lines[-1]["who"], JARVIS)
+        v.room.proceed(JARVIS)
+        turn(2)
+        self.assertEqual(v.room.lines[-1]["who"], JARVIS)
+        v.agree(JARVIS)
+        turn(3)
+        self.assertEqual((v.room.lines[-2]["who"], v.room.lines[-1]["who"]), (USER, ULTRON))
 
     def test_open_tells_the_microphone_and_closing_ends_it(self):
         v, closed = self.view(), []
@@ -536,12 +630,11 @@ class Views(Base):
             self.assertFalse(v.grab().isNull())
             from PyQt6.QtCore import Qt
             from PyQt6.QtTest import QTest
-            at = v._lying_at.center().toPoint()
-            QTest.mouseClick(v, Qt.MouseButton.LeftButton, pos=at)
-            self.assertTrue(v._closely)
+            QTest.mouseClick(v.columns[USER].picture, Qt.MouseButton.LeftButton)
+            self.assertTrue(v._closely and v.near.isVisible())
             self.assertFalse(v.grab().isNull())
             v.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier))     # puts the drawing back and leaves the room open
-            self.assertEqual((v._closely, v.isVisible()), (False, True))
+            self.assertEqual((v._closely, v.near.isVisible(), v.isVisible()), (False, False, True))
             v.new_topic()
             self.assertEqual(v._lying, ("", None))
             v._followed(QUrl("sil:5.0"))

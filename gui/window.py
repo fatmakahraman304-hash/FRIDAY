@@ -229,6 +229,7 @@ class MainWindow(QMainWindow):
         self.hud.show_caption = _saved.get_caption_enabled()
         self.hud.opened = self._opening_over
         self._side_core = SideCore(self.hud, central)
+        self.hud.covered = self._side_core.covered = self._whole_screen_open
         self._side_core.setCursor(Qt.CursorShape.PointingHandCursor)
         self._side_core.setToolTip("Ana ekrana dön")
         self._side_core.installEventFilter(self)
@@ -2978,6 +2979,10 @@ class MainWindow(QMainWindow):
             self._content_display.textCursor().MoveOperation.Start
         )
         self._reveal_below_hud(self._content_panel, 220)
+
+    def _whole_screen_open(self) -> bool:
+        """The debate room, Kod Ajanı or the YouTube studio lies over everything."""
+        return any((view := getattr(self, name, None)) is not None and view.isVisible() for name in ("_debate", "_code_chat", "_youtube"))
 
     def _fit_whole_screens(self):
         for name in ("_debate", "_code_chat", "_youtube"):
