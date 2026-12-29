@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        part: [1]
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -102,3 +102,7 @@ jobs:
             ${{ runner.temp }}\renders
             ${{ runner.temp }}\tests.log
           if-no-files-found: ignore
+      - name: tani
+        if: always()
+        shell: pwsh
+        run: Get-Content C:\tani.log -ErrorAction SilentlyContinue

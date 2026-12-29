@@ -737,6 +737,7 @@ def _phone_line(tmp):
             while not camera.latest() and time.monotonic() < until:          # a slow computer needs more than one
                 sent.append(page.evaluate("""(async () => { const c = document.createElement('canvas'); c.width = 320; c.height = 240; c.getContext('2d').fillRect(0, 0, 200, 200);
                     const b = await new Promise(done => c.toBlob(done, 'image/jpeg')); const a = await b.arrayBuffer(); return [window.FridayLine.picture(a), a.byteLength, b.type]; })()"""))
+                line._tani(('POLL', camera._state['n'], camera._state['on'], len(camera._state['jpeg']), page.evaluate('performance.now()')))
                 page.wait_for_timeout(250)
             how = f"{ {k: len(v) if k == 'jpeg' else v for k, v in camera._state.items()} }, hat {line.is_open()}/{page.evaluate('window.FridayLine.up')}, {len(sent)} gönderildi, {sent[-1:]}"
             ok, frame = open_camera().read()

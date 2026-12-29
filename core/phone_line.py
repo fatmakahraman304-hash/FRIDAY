@@ -41,7 +41,7 @@ def _tell(proc, **said) -> None:
 
 
 def _tani(t):
-    with open(r'C:\\tani.log','a',encoding='utf-8') as f: f.write(f'{time.perf_counter():8.2f} {t}\n')
+    with open(r'C:\\tani.log','a',encoding='utf-8') as f: f.write(f'{time.perf_counter():8.2f} {time.monotonic():8.2f} {t}\n')
 
 
 def _heard(proc, m: dict) -> None:
