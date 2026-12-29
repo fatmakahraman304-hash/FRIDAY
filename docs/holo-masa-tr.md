@@ -29,6 +29,10 @@ adları ve ne işe yaradıkları yazılır; tanınmayan parça “Parça 7” ol
 “Parçalı bir masa lambası üret” dersen PartCrafter modeli baştan ayrı ve bütün parçalar halinde (2-16) üretir. Dokusu
 yoktur; malzemeyi FRIDAY parçayı tanıyınca seçer.
 
+**Anahtar:** huggingface.co/settings/tokens → Create new token → tür **Read**. FRIDAY kaydetmeden önce Hugging Face'e
+sorar: “Anahtar çalışıyor (hesap: …)” ya da neden çalışmadığını yazar. Üretim olmazsa da nedeni ayrı söylenir: anahtar
+mı, dolan günlük süre mi, kapalı Space mi.
+
 Üçü de ücretsiz Hugging Face anahtarı ister ve günlük ücretsiz ekran kartı süresini harcar; süre dolunca söylenir.
 Tencent'in **Hunyuan3D** motorları yalnız Anahtarlar menüsünden izin verirsen kullanılır: lisansı AB, Birleşik Krallık
 ve Güney Kore'de geçerli değildir. Kemikli (yürüyen, dans eden) karakterler bölünmez.

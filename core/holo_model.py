@@ -74,6 +74,46 @@ def token() -> str:
     return _find_hf(_config())
 
 
+def clean(text: str) -> str:
+    """The key out of whatever was pasted: spaces, line ends, quotes and "Bearer" around it do not count. "" when there is none."""
+    import re
+    found = re.search(r"hf_[A-Za-z0-9_]{20,}", "".join(str(text).split()))
+    return found.group(0) if found else ""
+
+
+def ask_owner(tok: str, seconds: float = 12) -> tuple[bool | None, str]:
+    """Asks Hugging Face whose key this is. (True, account), (False, why it does not work), (None, why it could not be asked)."""
+    import requests
+    try:
+        r = requests.get("https://huggingface.co/api/whoami-v2", headers={"Authorization": f"Bearer {tok}"}, timeout=seconds)
+    except requests.RequestException as exc:
+        _swallowed(exc)
+        return None, "Hugging Face'e ulaşılamadı; internet bağlantısını kontrol et"
+    if r.status_code in (401, 403):
+        return False, "Hugging Face bu anahtarı kabul etmiyor: silinmiş, yenilenmiş ya da eksik kopyalanmış"
+    if r.status_code != 200:
+        return None, f"Hugging Face şu an yanıt vermiyor ({r.status_code})"
+    try:
+        return True, str(r.json().get("name") or "hesabın")
+    except (ValueError, AttributeError):
+        return None, "Hugging Face'in yanıtı anlaşılmadı"
+
+
+def why(exc: Exception) -> str:
+    """A Space's error in words that say what to do; whether it is the key, the free time or the Space itself."""
+    text = str(exc).strip().splitlines()[0][:160] if str(exc).strip() else type(exc).__name__
+    low = text.lower()
+    if "quota" in low:
+        return "bugünkü ücretsiz ekran kartı süren dolmuş, yarın yenilenir (anahtarın çalışıyor)"
+    if "401" in low or "invalid user token" in low or "invalid username or password" in low or "unauthorized" in low:
+        return "Hugging Face anahtarını kabul etmedi; Anahtarlar menüsünden yenisini ekle"
+    if "show_error" in low or "verbose error" in low:
+        return "Space kendi içinde hata verdi (anahtarınla ilgisi yok)"
+    if any(m in low for m in SPACE_DOWN):
+        return "Space şu an kapalı ya da yanıt vermiyor (anahtarınla ilgisi yok)"
+    return text
+
+
 def save_settings(hf_token: str | None = None, space: str | None = None) -> None:
     from memory.config_manager import save_plugin_config
     values = {}
@@ -205,6 +245,9 @@ def generate(image_path: str | Path, log=print) -> Path:
     tok = token()
     if not tok:
         raise RuntimeError("Hugging Face anahtarı kayıtlı değil. Holo Masa'da 'Hugging Face anahtarı' düğmesiyle ekle.")
+    good, said = ask_owner(tok)
+    if good is False:
+        raise RuntimeError(f"{said}. huggingface.co/settings/tokens adresinden yeni bir anahtar al (türü: Read) ve yeniden ekle.")
     image = str(image_path)
     reasons = []
     for space in spaces():
@@ -220,7 +263,7 @@ def generate(image_path: str | Path, log=print) -> Path:
             log(f"Model hazır ({space}, {time.monotonic() - started:.0f} sn): {out.name}")
             return out
         except Exception as exc:
-            text = str(exc).strip().splitlines()[0][:160] if str(exc).strip() else type(exc).__name__
+            text = why(exc)
             reasons.append(f"{space}: {text}")
             log(f"{space} olmadı: {text}")
     raise RuntimeError("Hiçbir 3D motoru model üretemedi — " + " | ".join(reasons))
@@ -236,6 +279,12 @@ def check(timeout: float = 15.0) -> tuple[str, str]:
         import gradio_client  # noqa: F401
     except Exception:
         return "fail", "gradio_client paketi kurulu değil (pip install gradio_client)"
+    good, said = ask_owner(tok, 8)
+    if good is False:
+        return "fail", said
+    if good is None:
+        return "warn", said
+    owner = f"Anahtar çalışıyor ({said})"
 
     def probe():
         errors = []
@@ -255,9 +304,9 @@ def check(timeout: float = 15.0) -> tuple[str, str]:
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
     if space:
-        return "ok", f"Anahtar kayıtlı · {space} hazır ({n} uç nokta)"
+        return "ok", f"{owner} · {space} hazır ({n} uç nokta)"
     if errors and all(any(m in e.lower() for m in SPACE_DOWN) for e in errors):
-        return "warn", ("Anahtar kayıtlı ama Hugging Face'teki 3D motorlarının hepsi şu an kapalı ya da bozuk "
+        return "warn", (f"{owner} ama Hugging Face'teki 3D motorlarının hepsi şu an kapalı ya da bozuk "
                         "(sahiplerinin sorunu) — " + " | ".join(e[:70] for e in errors))
     return "fail", "3D motorlarına ulaşılamadı — " + " | ".join(errors)
 

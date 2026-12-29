@@ -852,10 +852,19 @@ class HoloDesk(QWidget):
         from core import holo_model
         text,ok=QInputDialog.getText(self,"Hugging Face anahtarı","huggingface.co → Settings → Access Tokens'tan aldığın anahtar (hf_…):",
                                      QLineEdit.EchoMode.Password,"")
-        if ok and text.strip():
-            if not text.strip().startswith("hf_"):
-                self._tell("Bu bir Hugging Face anahtarına benzemiyor (hf_ ile başlamalı).");return
-            holo_model.save_settings(hf_token=text.strip());self._tell("Hugging Face anahtarı kaydedildi.")
+        if not (ok and text.strip()):return
+        key=holo_model.clean(text)
+        if not key:
+            self._tell("Bu bir Hugging Face anahtarına benzemiyor: hf_ ile başlar ve uzundur. Tamamını kopyaladığından emin ol.");return
+        self._tell("Anahtarı Hugging Face'e soruyorum…")
+        def work():
+            good,said=holo_model.ask_owner(key)
+            if good is False:
+                self._status.emit(f"Anahtar kaydedilmedi. {said}. huggingface.co/settings/tokens'tan yenisini al (türü: Read).");return
+            try:holo_model.save_settings(hf_token=key)
+            except Exception as exc:self._status.emit(f"Anahtar kaydedilemedi: {exc}");return
+            self._status.emit(f"Anahtar çalışıyor ve kaydedildi (hesap: {said})." if good else f"Anahtar kaydedildi ama denenemedi: {said}.")
+        threading.Thread(target=work,daemon=True,name="friday-hf-anahtar").start()
 
     def model_from_camera(self):
         frame=self._last_rgb

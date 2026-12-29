@@ -523,7 +523,7 @@ def _holo_real_parts(tmp):
     client, asked = Mock(), []
     client.view_api.return_value = {"named_endpoints": {k: {"parameters": [{"parameter_name": n} for n in v]} for k, v in ends.items()}}
     client.predict.side_effect = lambda **_k: {"path": str(theirs)}
-    with patch.dict("sys.modules", {"gradio_client": Mock(handle_file=lambda p: p)}), patch.object(holo_model, "token", lambda: "hf_x"), patch.object(holo_model, "_client", lambda s, _t: asked.append(s) or client), \
+    with patch.dict("sys.modules", {"gradio_client": Mock(handle_file=lambda p: p)}), patch.object(holo_model, "token", lambda: "hf_x"), patch.object(holo_model, "ask_owner", lambda *_: (True, "x")), patch.object(holo_model, "_client", lambda s, _t: asked.append(s) or client), \
             patch.object(he, "folder", lambda: tmp), patch.object(holo_model, "tencent_allowed", lambda: False), patch("core.gemini.as_json", lambda *_a, **_k: {"parts": [{"n": 2, "name": "Mil"}]}):
         thing = he.find_parts(str(ours), "Pompa", log=lambda *_: None)
         doc, binary = holo_glb._chunks(Path(thing["file"]).read_bytes())
@@ -626,7 +626,7 @@ def _holo_scan(tmp):
     body = struct.pack("<II", len(doc), 0x4E4F534A) + doc + struct.pack("<II", 44, 0x004E4942) + pts + tri
     made = tmp / "uzak.glb"
     made.write_bytes(b"glTF" + struct.pack("<II", 2, 12 + len(body)) + body)
-    with patch.object(hm, "token", lambda: "deneme"), patch.object(hm, "spaces", lambda: ["bozuk/a", "iyi/b"]), \
+    with patch.object(hm, "token", lambda: "deneme"), patch.object(hm, "ask_owner", lambda *_: (True, "deneme")), patch.object(hm, "spaces", lambda: ["bozuk/a", "iyi/b"]), \
             patch.object(hm, "_client", lambda s, _t: s), patch.object(hm, "models_dir", lambda: tmp), \
             patch.object(hm, "_recipe", lambda s: (lambda *_a: None) if s == "bozuk/a" else (lambda *_a: str(made))):
         out = hm.generate(tmp / "foto.png", log=lambda *_: None)

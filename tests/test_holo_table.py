@@ -209,7 +209,7 @@ class RealParts(unittest.TestCase):
                 raise RuntimeError("You have exceeded your GPU quota")
             return self.space(path or self.answer(), asked)
         fake = type("gradio_client", (), {"handle_file": staticmethod(lambda p: p)})
-        with patch.dict("sys.modules", {"gradio_client": fake}), patch.object(holo_model, "token", lambda: "hf_x"), patch.object(holo_model, "_client", client), patch.object(holo_model, "tencent_allowed", lambda: allowed):
+        with patch.dict("sys.modules", {"gradio_client": fake}), patch.object(holo_model, "token", lambda: "hf_x"), patch.object(holo_model, "ask_owner", lambda *_: (True, "x")), patch.object(holo_model, "_client", client), patch.object(holo_model, "tencent_allowed", lambda: allowed):
             try:
                 return holo_parts.find(self.model, self.tmp / "out.glb", lambda *_: None), spaces, asked
             except RuntimeError as exc:
@@ -251,7 +251,7 @@ class RealParts(unittest.TestCase):
         from core import holo_model, holo_parts
         asked, answer = [], self.answer()
         fake = type("gradio_client", (), {"handle_file": staticmethod(lambda p: p)})
-        with patch.dict("sys.modules", {"gradio_client": fake}), patch.object(holo_model, "token", lambda: "hf_x"), patch.object(holo_model, "_client", lambda *_: self.space(answer, asked)):
+        with patch.dict("sys.modules", {"gradio_client": fake}), patch.object(holo_model, "token", lambda: "hf_x"), patch.object(holo_model, "ask_owner", lambda *_: (True, "x")), patch.object(holo_model, "_client", lambda *_: self.space(answer, asked)):
             out, count, _who = holo_parts.craft("a.png", self.tmp / "p.glb", 99, lambda *_: None)
         self.assertEqual((count, asked[0][1]["num_parts"]), (3, 16))
         doc, _b = holo_glb._chunks(out.read_bytes())
@@ -274,6 +274,42 @@ class RealParts(unittest.TestCase):
             self.assertEqual(holo_parts.names("Araba", None, 3, True)[0]["mat"], "steel")
         with patch("core.gemini.as_json", return_value=None):
             self.assertEqual(holo_parts.names("Araba", None, 3), [])
+
+
+class Key(unittest.TestCase):
+    KEY = "hf_" + "a1B2" * 8
+
+    def test_whatever_was_pasted_around_it(self):
+        from core import holo_model
+        for text in (self.KEY, f"  {self.KEY}\n", f'"{self.KEY}"', f"Bearer {self.KEY}", self.KEY[:12] + "\n" + self.KEY[12:]):
+            self.assertEqual(holo_model.clean(text), self.KEY)
+        for text in ("", "hf_", "hf_kisa", "sk-" + "a" * 40):
+            self.assertEqual(holo_model.clean(text), "")
+
+    def test_the_owner_is_asked(self):
+        import requests
+
+        from core import holo_model
+        for code, body, good in ((200, {"name": "murat"}, True), (401, {}, False), (503, {}, None)):
+            with patch("requests.get", return_value=Mock(status_code=code, json=lambda b=body: b)):
+                self.assertEqual(holo_model.ask_owner(self.KEY)[0], good)
+        with patch("requests.get", side_effect=requests.ConnectionError("x")):
+            self.assertIsNone(holo_model.ask_owner(self.KEY)[0])
+
+    def test_a_refused_key_starts_nothing_and_is_not_called_working(self):
+        from core import holo_model
+        with patch.object(holo_model, "token", lambda: self.KEY), patch.object(holo_model, "ask_owner", lambda *_: (False, "kabul etmiyor")), patch.object(holo_model, "_client") as client:
+            with self.assertRaisesRegex(RuntimeError, "kabul etmiyor"):
+                holo_model.generate("a.png", log=lambda *_: None)
+            with patch.dict("sys.modules", {"gradio_client": Mock()}):
+                self.assertEqual(holo_model.check()[0], "fail")
+            client.assert_not_called()
+
+    def test_the_reason_says_whose_fault_it_is(self):
+        from core import holo_model
+        for text, word in (("You have exceeded your ZeroGPU quota (120s requested vs. 40s left)", "yarın"), ("401 Client Error: Unauthorized", "yenisini ekle"), ("has not enabled verbose error reporting. show_error=True", "anahtarınla ilgisi yok"),
+                           ("The current space is in the invalid state: PAUSED", "kapalı"), ("başka", "başka")):
+            self.assertIn(word, holo_model.why(RuntimeError(text)))
 
 
 class Files(unittest.TestCase):
