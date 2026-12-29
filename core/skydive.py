@@ -1843,7 +1843,11 @@ class Session:
         p.reading = True                                  # the pointer is moved here; his hand is noticed by check()
         self.show("aside", {"look": True}, wait=0.3)
         try:
-            seen = chess.find(eyes())
+            seen, late = chess.find(eyes()), time.monotonic() + 6.0
+            while seen is None and time.monotonic() < late and re.search(r"\b(?:satranc|chess|lichess)", plain(self.front_title())):      # its page is in front and still opening
+                check()
+                time.sleep(0.4)
+                seen = chess.find(eyes())
             self.show("back", {})
             if seen is None:
                 self._status("working", "Satranç açıyorum")

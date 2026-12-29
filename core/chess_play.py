@@ -174,7 +174,7 @@ def _window(picture, cells, ox, oy, step, w, h):
 
 # ── reading it ─────────────────────────────────────────────────────────────
 def squares(picture, seen: Seen) -> list[tuple[float, float]]:
-    """For each square, as the screen shows them: (how much of it is covered, how light what covers it is). A white piece on a white square
+    """For each square, as the screen shows them: (how much of it is covered, how much of that is bright, 0 to 255). A white piece on a white square
     is only an outline: what an outline closes in belongs to it."""
     import cv2
     import numpy as np
@@ -193,7 +193,7 @@ def squares(picture, seen: Seen) -> list[tuple[float, float]]:
         if big:
             cv2.drawContours(whole, big, -1, 1, cv2.FILLED)
         share = float(whole.mean())
-        light = float(np.percentile(part[whole > 0].mean(axis=1), 65)) if share > 0.02 else 0.0
+        light = 255.0 * float((part[whole > 0].mean(axis=1) > 165).mean()) if share > 0.02 else 0.0      # how much of it is bright: a white queen is half outline
         out.append((share, light))
     return out
 
@@ -215,7 +215,7 @@ def beginning(rows: list[tuple[float, float]]) -> tuple[float, bool, "brain.Boar
     if len(up) < 14 or len(down) < 14:
         return None
     a, b = up[len(up) // 2], down[len(down) // 2]
-    if abs(a - b) < 25:
+    if abs(a - b) < 50:
         return None
     low, high = (down, up) if a > b else (up, down)
     middle = (low[-1] + high[0]) / 2 if low[-1] < high[0] else (a + b) / 2      # between the lightest black piece and the darkest white one
@@ -335,9 +335,8 @@ class Match:
                     return self._over(f"hamlem: {brain.name(move[0])}-{brain.name(move[1])}")
                 continue
             got = follow(self.board, self.colours())
-            if got:
-                for m in got:
-                    self._took(m)
+            if got and len(got) == 1:                      # two at once cannot be: the second would be mine
+                self._took(got[0])
                 waited = self.clock()
                 continue
             if self.clock() - waited > self.PATIENCE_S:

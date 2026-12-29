@@ -126,7 +126,10 @@ def main() -> int:
     for black in (False, True):
         page = Page(black, 0.15)
         proc = chrome(page.url)
-        time.sleep(5)
+        ready = time.monotonic() + 40
+        while time.monotonic() < ready and "Satran" not in screenview._foreground()[1]:      # the first Chrome of a day takes its time
+            time.sleep(0.5)
+        time.sleep(1.5)
         s, states = session()
         s.tell("satranç oyna")
         began = time.monotonic()
