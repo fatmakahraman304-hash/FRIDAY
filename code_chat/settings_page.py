@@ -400,6 +400,7 @@ class SettingsPage(QWidget):
         self.say("Bu sayılar bu bilgisayarda tutulur. Ücretsiz sağlayıcılar kalan hakkını bildirmiyor; o yüzden burada kalan hak yazmaz, sınıra gelince model kendisi söyler.")
         self.head("Senin sınırların")
         self.choice("day_limit", "Günlük istek sınırı", "Dolunca ajan durur ve söyler.", {0: "Sınırsız", 50: "50", 100: "100", 250: "250", 500: "500", 1000: "1.000"})
+        self.choice("wait_models", "Modeller dolunca beklesin", "Bütün ücretsiz modeller o an dolu ya da internet kopuksa iş bırakılmaz; bu süre içinde açılınca kendiliğinden sürer.", {0: "Beklemesin", 5: "5 dakika", 20: "20 dakika", 60: "1 saat"})
         self.choice("max_steps", "Bir işte en çok adım", "Dolunca “devam et” dersen sürer.", {30: "30", 80: "80", 150: "150", 300: "300"})
         self.choice("command_seconds", "Bir komut en çok ne kadar sürsün", "", {60: "1 dakika", 120: "2 dakika", 300: "5 dakika", 600: "10 dakika"})
 

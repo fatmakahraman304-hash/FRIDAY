@@ -92,6 +92,10 @@ class Pages(unittest.TestCase):
 
 
 class Shown(Desk):
+    def setUp(self):
+        super().setUp()
+        (self.dir / "a.js").write_text("")                   # the page asks for it
+
     def fake(self, *problems):
         """look() without a browser: one list of problems for each time."""
         from PIL import Image

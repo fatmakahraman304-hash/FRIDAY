@@ -156,8 +156,8 @@ class Streams(Desk):
         s._brains = lambda: [s._agent.OpenAIBrain(server.url, "k", m, "FREE cloudflare") for m in ("@cf/openai/x", "b", "c")]
         self.talk(s, "yaz")
         self.assertEqual([i["text"] for i in s.items if i["kind"] == "notice"],
-                         ["x (cloudflare): yanıtı yarıda kesildi. b (cloudflare): iş bu ücretsiz modele büyük geldi (413). c (cloudflare) ile sürüyor."])
-        self.assertEqual([b.get("max_tokens") for b in server.bodies], [16384, None, None])
+                         ["x (cloudflare): iş bu ücretsiz modele büyük geldi (413). b (cloudflare) ile sürüyor."])      # cut short: first asked again, in pieces
+        self.assertEqual([b.get("max_tokens") for b in server.bodies], [16384, 16384, None])
 
     def test_groqs_words_for_how_long(self):
         for said, want in (("Please try again in 7.66s.", 7.66), ("try again in 1m2.5s", 62.5), ("try again in 15m", 900), ("try again in 1h2m3s", 3723),

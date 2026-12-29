@@ -1098,8 +1098,12 @@ class Finder(QFrame):
                 return super().eventFilter(thing, e)
             return True
         if thing is self.entry and e.type() == QEvent.Type.FocusOut:
-            QTimer.singleShot(120, lambda: None if self.entry.hasFocus() or self.list.underMouse() else self.hide())
+            QTimer.singleShot(120, self._left)               # a method, not a lambda: when this window is gone by then, nothing is called
         return super().eventFilter(thing, e)
+
+    def _left(self) -> None:
+        if not (self.entry.hasFocus() or self.list.underMouse()):
+            self.hide()
 
 
 class Once:

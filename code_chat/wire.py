@@ -44,6 +44,17 @@ def called(name: str) -> str:
     return f"{what} ({who})" if who else what
 
 
+def cut_short(said) -> bool:
+    """The answer was longer than the model may write."""
+    return bool(re.search(r"token sınırında|MAX_TOKENS|parametreleri bozuk", str(said)))
+
+
+def passing(said) -> bool:
+    """Trouble that goes away by itself: a limit for the moment, a busy server, a lost connection."""
+    why, _rest = trouble(said)
+    return bool(re.search(r"\((?:429|5\d\d)\)|süresinde yanıt|ulaşılamadı", why))
+
+
 def trouble(said: str) -> tuple[str, float]:
     """(why a model did not answer, in plain words; how many seconds the others should go before it)."""
     text = str(said)
