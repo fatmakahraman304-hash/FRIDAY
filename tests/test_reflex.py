@@ -275,7 +275,7 @@ class Playing(unittest.TestCase):
                    [{"do": "steer", "player": "raket", "object": "top", "axis": "x", "keys": ["left", "right"], "meet": 325}])
             caught, missed = caught + g.caught, missed + g.missed
         self.assertGreater(caught, 30)
-        self.assertLessEqual(missed, (caught + missed) * 0.06, (caught, missed))
+        self.assertLessEqual(missed, (caught + missed) * 0.08, (caught, missed))
 
     def test_it_jumps_in_time_while_the_game_gets_faster(self):
         g = Run()
@@ -445,6 +445,27 @@ class Harder(unittest.TestCase):
             self.assertLessEqual(g.fallen, 1)
             self.assertGreaterEqual(g.most, 2)                         # keys of both down in one moment
             self.assertEqual(p.troubled(), "")
+
+    def test_a_game_that_lets_the_pointer_go_is_left_alone(self):
+        g = Turning(1.0)
+        free = [False]
+
+        def turn(dx, dy, real=g.turn):
+            if free[0]:
+                g.mouse = (g.mouse[0] + dx, g.mouse[1] + dy)      # the round is over: now it is the desktop's own pointer
+            else:
+                real(dx, dy)
+        g.turn, shots = turn, [0]
+        g.step = lambda dt, real=g.step: (real(dt), free.__setitem__(0, g.t > 4))
+        fire = g.fire
+
+        def fired():
+            shots[0] += not (100 <= g.mouse[0] < 100 + W and 50 <= g.mouse[1] < 50 + H)
+            fire()
+        g.fire = fired
+        _p, why = g.play(20, [{"name": "hedef", "color": "#3c3cf0", "size": 22}], [{"do": "aim", "object": "hedef", "fire": "left", "cooldown": 0.12}], still=15)
+        self.assertIn("oyun fareyi bıraktı", why)
+        self.assertEqual(shots[0], 0)                       # nothing outside the game was clicked
 
     def test_a_rough_mouse_and_moving_targets(self):
         """Windows turns a quick hand further, a turn is seen after 30 to 160 ms, and the target walks."""

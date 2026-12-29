@@ -10,6 +10,7 @@ What is looked for goes out as a short name; the user's screen does not. No Qt; 
 from __future__ import annotations
 
 import io
+import os
 import re
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -125,6 +126,8 @@ def _numbered(images: list) -> bytes:
 
 def _kept(im) -> str:
     im.thumbnail((1600, 1200))
-    path = Path(tempfile.mkstemp(prefix="friday-kart-", suffix=".jpg")[1])
+    handle, name = tempfile.mkstemp(prefix="friday-kart-", suffix=".jpg")
+    os.close(handle)                                       # left open, Windows would never let the file go
+    path = Path(name)
     im.save(path, "JPEG", quality=90)
     return str(path)

@@ -142,7 +142,9 @@ class Picture(Case):
 
     def test_words_and_picture_come_side_by_side(self):
         go = threading.Event()
-        path = Path(tempfile.mkstemp(suffix=".jpg")[1])
+        handle, name = tempfile.mkstemp(suffix=".jpg")
+        os.close(handle)
+        path = Path(name)
         path.write_bytes(jpeg("red"))
         self.addCleanup(lambda: path.unlink(missing_ok=True) if os.name != "nt" else None)      # Windows keeps it while the document reads it
 

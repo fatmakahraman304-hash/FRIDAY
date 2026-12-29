@@ -951,7 +951,7 @@ class Pilot(sa.ScreenAgent):
         frame = getattr(view, "window_rect", None)
         if frame and frame[2] > 50 and (l < frame[0] - 12 or t < frame[1] - 12 or l + w > frame[0] + frame[2] + 12 or t + h > frame[1] + frame[3] + 12):
             return no("region öndeki pencerenin dışına taşıyor; yalnız oyunun alanını ver")
-        if any(r["do"] == "click" for r in plan.rules):     # clicks fall anywhere in there: nothing that sends, buys or deletes may lie in it
+        if any(r["do"] in ("click", "aim") for r in plan.rules):     # clicks fall anywhere in there: nothing that sends, buys or deletes may lie in it
             for e in getattr(view, "elements", ()):
                 x, y = e.center
                 if l <= x < l + w and t <= y < t + h and e.interactable and e.name and self._risk({"action": "click", "_role": e.role}, e.label):

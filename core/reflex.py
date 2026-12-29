@@ -677,6 +677,7 @@ class Player:
         self.sent: dict[int, deque] = {}                   # [from, to, direction] of the keys that steer
         self.paces: dict[int, deque] = {}                  # how fast each steered thing goes: seen
         self.clicked: list[tuple] = []
+        self.astray = False
         self.ways = {i: Way(r) for i, r in enumerate(self.plan.rules) if r["do"] == "path"}
         self.sights = {i: Sight() for i, r in enumerate(self.plan.rules) if r["do"] == "aim"}
 
@@ -693,6 +694,10 @@ class Player:
 
     def play(self) -> str:
         eyes = self.eyes or Eyes(self.plan.region)
+        if self.sights:                                    # the pointer begins inside the game
+            l, u, w, h = self.plan.region
+            self.hands.move(l + w / 2, u + h / 2)
+            self.hands.put = None                          # from here on the game moves it, not the user
         began = now = self.clock()
         program, asked, moved, before, own = self.front(), began, began, None, 0
         try:
@@ -731,6 +736,8 @@ class Player:
                     if own >= 3:
                         return self._over(began, now, "fareyi kullanıcı aldı")
                 self._act(picture, now)
+                if self.astray:
+                    return self._over(began, now, "oyun fareyi bıraktı; tur bitmiş olabilir")
                 if self.ways and all(w.done for w in self.ways.values()):
                     return self._over(began, now, "yol bitti")
                 lost = next((w for w in self.ways.values() if w.tries >= TRIES), None)
@@ -869,7 +876,11 @@ class Player:
 
     def _aim(self, i: int, r: dict, now: float, wait: bool) -> None:
         t, sight = self.tracks[r["object"]], self.sights[i]
-        _l, _u, w, h = self.plan.region
+        l, u, w, h = self.plan.region
+        x, y = self.hands.where()
+        if not (l <= x < l + w and u <= y < u + h):        # a game that holds the pointer keeps it inside: it has let go, and the next shot would hit something else
+            self.astray = True
+            return
         seen = t.all if t.thing.many else [(t.at[0] - t.size[0] / 2, t.at[1] - t.size[1] / 2, *t.size)] if t.there(now) else []
         if not seen:
             turn = sight.search(now, w)

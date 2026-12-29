@@ -367,7 +367,7 @@ def _text(_tmp):
         d.s.tell("ben oynarken yorum yap")
         need(d.until(lambda: any(b["text"] == "Güzel başladın, devam et!" and not b["busy"] for b in bubbles())), f"balon yazmadı: {bubbles()[:2]}")
         need(bubbles()[0]["busy"] and len(bubbles()) > 1, "yazılırken görünmedi")
-        need(any(n == "sketch" for n, _x in d.shown), "ekranın üstüne çizmedi")
+        need(d.until(lambda: any(n == "sketch" for n, _x in d.shown)), "ekranın üstüne çizmedi")
         d.hands.did.append(("oyun", "sahne"))
         need(d.until(lambda: any("yakındı" in b["text"] for b in bubbles())), "ekran değişince yeniden yazmadı")
         d.s.tell("dur")
