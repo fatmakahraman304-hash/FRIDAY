@@ -22,6 +22,8 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+from core.swallowed import note as _swallowed
+
 NS = "youtube"
 API = "https://www.googleapis.com/youtube/v3/"
 UP = "https://www.googleapis.com/upload/youtube/v3/"
@@ -49,6 +51,10 @@ class ChannelError(RuntimeError):
     def __init__(self, text: str, unknown: bool = False):
         super().__init__(text)
         self.unknown = unknown
+
+
+class WrongChannel(ChannelError):
+    """Leave was given for another channel than the one asked about; nothing was kept."""
 
 
 def _http():
@@ -157,8 +163,11 @@ def has_client() -> bool:
     return bool(_cfg().get("client_id"))
 
 
-def sign_in(open_page, wait: float = 300.0) -> str:
-    """Google's page in the user's browser; the channel's name when they agreed. Blocks: call it on a thread."""
+def sign_in(open_page, wait: float = 300.0, *, expect: str = "", account: str = "", trouble=None) -> str:
+    """Google's page in the user's browser; the channel's name when they agreed. Blocks: call it on a thread.
+
+    expect: the id of the channel this is for; another one that is chosen by mistake is not taken. account: the Google address it belongs
+    to. trouble: says why Google's page will never answer, so that nobody waits for it."""
     cfg = _cfg()
     if not cfg.get("client_id"):
         raise ChannelError("Önce Google istemci dosyası gerekli")
@@ -186,12 +195,15 @@ def sign_in(open_page, wait: float = 300.0) -> str:
         back = f"http://127.0.0.1:{door.server_port}"
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
         open_page(AUTH + "?" + urllib.parse.urlencode({"client_id": cfg["client_id"], "redirect_uri": back, "response_type": "code", "scope": f"{SCOPE} {WATCHED} {EARNED}", "state": state,
-                                                       "code_challenge": challenge, "code_challenge_method": "S256", "access_type": "offline", "prompt": "consent select_account"}))
+                                                       "code_challenge": challenge, "code_challenge_method": "S256", "access_type": "offline", "prompt": "consent" if account else "consent select_account", **({"login_hint": account} if account else {})}))
         end = time.monotonic() + wait
         while not answer and time.monotonic() < end:
             door.handle_request()
+            why = "" if answer or trouble is None else trouble()
+            if why:
+                raise ChannelError(why)
     if not answer:
-        raise ChannelError("Giriş sayfasında onay gelmedi; süre doldu")
+        raise ChannelError("Google sayfasında onay gelmedi, süre doldu. Sayfada '403 access_denied' yazdıysa Google Cloud → Audience'ta uygulamayı yayınla; yoksa yeniden bağla")
     if not answer.get("code"):
         raise ChannelError("Google girişine izin verilmedi")
     got = _post_token({"grant_type": "authorization_code", "code": answer["code"], "redirect_uri": back, "code_verifier": verifier})
@@ -206,6 +218,8 @@ def sign_in(open_page, wait: float = 300.0) -> str:
         _here.bearer = ""
     if not rows:
         raise ChannelError("Bu Google hesabında YouTube kanalı yok; youtube.com'da bir kanal oluşturup yeniden bağla")
+    if expect and rows[0]["id"] != expect:
+        raise WrongChannel(f"Google sayfasında '{rows[0]['snippet']['title']}' kanalını seçtin; bu izin başka bir kanal içindi. Hiçbir ayarı değiştirmedim")
     new = {"refresh_token": got["refresh_token"], "channel": rows[0]["snippet"]["title"], "channel_id": rows[0]["id"], "uploads": rows[0]["contentDetails"]["relatedPlaylists"]["uploads"], "scopes": str(got.get("scope") or "")}
     _keep(channels={**_vault(_cfg()), new["channel_id"]: new}, **new)
     with _lock:
@@ -276,14 +290,25 @@ def _why(r) -> str:
 
 
 def _call(method: str, path: str, *, params=None, body=None, content=None, headers=None, base: str = API, timeout: float = 40) -> dict:
-    for turn in range(2):
+    slow = 0
+    turn = 0
+    while turn < 2:
         try:
             r = _http().request(method, base + path, params=params, json=body, content=content, timeout=timeout, headers={"Authorization": "Bearer " + _bearer(turn > 0), **(headers or {})})
         except ChannelError:
             raise
         except Exception as exc:
+            if method == "GET" and slow < 2:                           # reading may be tried again; a deed might have happened
+                slow += 1
+                time.sleep(slow * 1.5)
+                continue
             raise ChannelError(f"YouTube'a ulaşılamadı ({type(exc).__name__})", unknown=method != "GET") from None
+        if r.status_code >= 500 and method == "GET" and slow < 2:
+            slow += 1
+            time.sleep(slow * 1.5)
+            continue
         if r.status_code == 401 and turn == 0:
+            turn += 1
             continue
         if r.status_code >= 400:
             raise ChannelError(_why(r), unknown=method != "GET" and r.status_code >= 500)
@@ -478,7 +503,12 @@ def dress(*, description: str = "", keywords: list[str] | None = None, country: 
         if not url:
             raise ChannelError("YouTube banner resmini almadı")
         c = {k: v for k, v in branding()["channel"].items() if k in ("description", "keywords", "country", "defaultLanguage", "unsubscribedTrailer", "title")}
-        _call("PUT", "channels", params={"part": "brandingSettings"}, body={"id": now["id"], "brandingSettings": {"channel": c, "image": {"bannerExternalUrl": url}}})
+        image = {"image": {"bannerExternalUrl": url}}
+        try:                                                           # Google's two pages disagree on whether the picture goes alone or with the texts
+            _call("PUT", "channels", params={"part": "brandingSettings"}, body={"id": now["id"], "brandingSettings": {"channel": c, **image}})
+        except ChannelError as exc:
+            _swallowed(exc)
+            _call("PUT", "channels", params={"part": "brandingSettings"}, body={"id": now["id"], "brandingSettings": image})
         if branding()["image"].get("bannerExternalUrl"):
             took.append("banner")
     return took

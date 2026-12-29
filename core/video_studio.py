@@ -215,7 +215,7 @@ def write_scene(request: str, *, kind: str, seconds: float, size: tuple, picture
 # ── rendering ───────────────────────────────────────────────────────────────
 def render(engine: Path, scene: str, props: dict, out: Path, *, on_progress=lambda p: None,
            browser_exe: str | None = None, timeout_s: int = RENDER_TIMEOUT_S,
-           node: str | None = None, cover: Path | None = None, sheet: bool = False, brand: bool = False, still: bool = False, stop: threading.Event | None = None) -> tuple[bool, str]:
+           node: str | None = None, cover: Path | None = None, sheet: bool = False, brand: bool = False, still: bool = False, check: bool = False, stop: threading.Event | None = None) -> tuple[bool, str]:
     """(ok, error text). Writes Scene.jsx and props, runs render.mjs, reads its JSON lines."""
     node = node or node_exe()
     if not node:
@@ -273,7 +273,33 @@ def render(engine: Path, scene: str, props: dict, out: Path, *, on_progress=lamb
         if tail.strip():
             print("[Video] render stderr:\n" + tail)
         return False, (err or tail or f"render çıkış kodu {proc.returncode}").strip()
-    return True, ""
+    why = broken(out, float(props.get("seconds") or 0)) if check else ""
+    return not why, why
+
+
+def broken(film: Path, seconds: float) -> str:
+    """What is wrong with a finished film: cut short, silent, black. "" when it is as it should be."""
+    import tempfile
+    from core import media
+    try:
+        m = media.probe(film)
+        if not m.film or not m.sound:
+            return "videoda görüntü ya da ses yok"
+        if seconds and abs(m.seconds - seconds) > max(1.5, seconds * 0.04):
+            return f"video {seconds:.0f} saniye olacaktı, {m.seconds:.0f} saniye çıktı"
+        if media.loudest(film) < -40:
+            return "videonun sesi yok denecek kadar kısık"
+        from PIL import Image, ImageStat
+        flat = 0
+        with tempfile.TemporaryDirectory() as d:
+            for i, part in enumerate((0.15, 0.4, 0.65, 0.9)):
+                pic = Path(d) / f"{i}.jpg"
+                media.frame(film, pic, m.seconds * part)
+                with Image.open(pic) as im:
+                    flat += ImageStat.Stat(im.convert("L")).stddev[0] < 3
+        return "videonun görüntüsü boş" if flat >= 2 else ""
+    except media.MediaError as exc:
+        return f"video denetlenemedi: {exc}"
 
 
 def _pictures(request: str, n: int, engine: Path, say) -> list[str]:

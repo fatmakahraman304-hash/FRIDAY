@@ -1307,6 +1307,9 @@ class _ChannelPage:
         async def set_input_files(self, path):
             self[0]["file"] = path
 
+        async def input_value(self):
+            return self[0].get("text", "")
+
         async def click(self):
             self[0]["do"]()
 
@@ -1318,22 +1321,25 @@ class _ChannelPage:
 
     def __init__(self, new: str):
         self.url, self.open, self.made, self.new = "", False, [], new
-        self.name, self.tag, self.pic, self.box = {}, {}, {}, {}
+        self.name, self.tag, self.pic, self.box = {"text": "Fatma Kahraman"}, {}, {}, {}
+        self.session = "0"                                            # whose YouTube it is now
 
     async def goto(self, url, **_k):
-        self.url = url
+        if "/signin?" in url:
+            self.session = url.split("authuser=")[1].split("&")[0]
+        n = url.split("/u/")[1].split("/")[0] if "/u/" in url else ""
+        self.url = url.replace(f"/u/{n}/", "/u/0/") if n and int(n) > 1 else url
 
     async def content(self):
         return "UC" + "a" * 22
 
-    async def eval_on_selector_all(self, *_a):
-        return ["A@gmail.com", "b@gmail.com"]
-
-    async def evaluate(self, _js):
-        return ""
+    async def evaluate(self, js):
+        if "aria-label" in js:
+            return ["Google Hesabı: Fatma Kahraman \n(fatmakahraman@gmail.com)"] if "/u/0/" in self.url else ["Google Hesabı: Kanal \n(b@gmail.com)"]
+        return self.session if "SESSION_INDEX" in js else ""
 
     def _create(self):
-        self.made.append((self.name.get("text"), self.tag.get("text"), bool(self.pic.get("file")), self.box.get("on")))
+        self.made.append((self.session, self.name.get("text"), self.tag.get("text"), bool(self.pic.get("file")), self.box.get("on")))
         self.url = f"https://www.youtube.com/channel/{self.new}"
 
     def locator(self, css):
@@ -1378,12 +1384,16 @@ def _youtube_new_channel(tmp):
             patch.object(confirm, "request", lambda *a, **_k: asked.append(a) or "SORULDU"):
         use("youtube_studio", {"action": "new_channel", "topic": "tarih"}, scr)
         need(_until(lambda: asked) and not page.made, "onay sorulmadan kanal açtı ya da hiç sormadı")
-        need("@gmail.com" in asked[0][2] and "Zaman Kapsülü" in asked[0][2], f"hesap ve ad gösterilmedi: {asked[0]}")
+        need("b@gmail.com" in asked[0][2] and "Zaman Kapsülü" in asked[0][2], f"hesap ve ad gösterilmedi: {asked[0]}")
         asked[0][3]()
-        need(_until(lambda: len(asked) > 1) and page.made == [("Zaman Kapsülü", "zamankapsulu", True, True)], f"kanal bir kez, adı ve resmiyle açılmadı: {page.made} {ys._job}")
+        need(_until(lambda: len(asked) > 1) and page.made == [("1", "Zaman Kapsülü", "zamankapsulu", True, True)], f"kanal bir kez, adı ve resmiyle açılmadı: {page.made} {ys._job}")
         need("bağlansın" in asked[1][1], "yeni kanal için izin istenmedi")
         need(over(), "iş bitmedi")
-        use("youtube_studio", {"action": "brand", "topic": "tarih"}, scr)
+        need("dokunmuyorum" in use("youtube_studio", {"action": "brand", "topic": "tarih"}, scr), "sahibinin kendi kanalına sormadan el attı")
+        need("işaretli" in use("youtube_studio", {"action": "accounts", "account": "b@gmail.com", "mine": True}, scr), "hesap işaretlenmedi")
+        use("youtube_studio", {"action": "accounts"}, scr)
+        need(over() and "senin" in ys._job["note"], f"hesaplar okunmadı: {ys._job}")
+        use("youtube_studio", {"action": "brand", "topic": "tarih", "own": True}, scr)
         need(_until(lambda: len(asked) > 2) and not dressed, "kanalın görünümünü sormadan değiştirdi")
         asked[2][3]()
         need(over() and dressed and dressed[0]["description"] == "Tarih videoları." and "banner" in ys._job["note"], f"görünüm uygulanmadı: {ys._job}")

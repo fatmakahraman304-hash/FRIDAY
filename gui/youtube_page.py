@@ -826,13 +826,14 @@ class YoutubePage(QWidget):
         rows = {r["key"]: r for r in now["steps"]}
         for key, row in self.steps.items():
             row.set_state(rows.get(key))
-            row.setVisible(key in rows if now["kind"] in ("youtube-upload", "youtube-connect", "youtube-engine", "youtube-watch", "youtube-learn", "youtube-voices", "youtube-design", "youtube-open", "youtube-brand", "youtube-cover") else key not in ("yukleme", "izleme", "kanal") or key in rows)
+            row.setVisible(key in rows if now["kind"] in ("youtube-upload", "youtube-connect", "youtube-engine", "youtube-watch", "youtube-learn", "youtube-voices", "youtube-design", "youtube-open", "youtube-brand", "youtube-cover", "youtube-accounts") else key not in ("yukleme", "izleme", "kanal") or key in rows)
         self.steps_title.setVisible(any(not r.isHidden() for r in self.steps.values()))
         self.make_btn.setEnabled(not running)
         self.learn_btn.setEnabled(not running)
         self.auto_btn.setEnabled(not running)
         self.cut_btn.setEnabled(not running)
         self.new_btn.setEnabled(not running)
+        self.accounts_btn.setEnabled(not running)
         self.clip_btn.setEnabled(yc.connected())
         self.clip_next.setEnabled(not running and yc.connected())
         self.look_btn.setEnabled(not running and yc.connected())
@@ -854,7 +855,8 @@ class YoutubePage(QWidget):
             self._seen = (now["state"], now["note"])
             if now["state"] in ("done", "failed"):
                 self.job_note.setText(now["note"])
-                if now["kind"] in ("youtube-design", "youtube-open", "youtube-brand", "youtube-connect"):
+                if now["kind"] in ("youtube-design", "youtube-open", "youtube-brand", "youtube-connect", "youtube-accounts"):
+                    self._fill_accounts()
                     self.channel_note.setText(now["note"])
                     self.channel_note.show()
                 if now["kind"] == "youtube-watch":
@@ -1183,6 +1185,45 @@ class YoutubePage(QWidget):
             self.race_text.setText(outcome.unwrap(text))
         self._run(params, said)
 
+    def _look(self) -> None:
+        """The look of the chosen channel. His own is changed only when he says so a second time."""
+        from core import youtube_channel as yc
+        from plugins import youtube_studio as ys
+        cid = yc.channel_id()
+        own = (ys._book()["plans"].get(cid) or {}).get("opened") is not True
+        if own and self._own_asked != cid:
+            self._own_asked = cid
+            self.channel_note.setText(f"'{yc.channel_name()}' senin kendi kanalın; FRIDAY ona kendiliğinden dokunmaz. Yine de değişsin istiyorsan düğmeye bir kez daha bas.")
+            self.channel_note.show()
+            return
+        self._own_asked = ""
+        self._channel_job({"action": "brand", "topic": self.wish.text().strip(), "own": own})
+
+    def _fill_accounts(self) -> None:
+        from plugins import youtube_studio as ys
+        book = ys._book()
+        rows, mine = [a for a in book["accounts"] if a], [m for m in book["mine"] if m]
+        now = (tuple(rows), tuple(mine))
+        if now == self._accounts_shown:
+            return
+        self._accounts_shown, chosen = now, self.account.currentData()
+        self.account.clear()
+        self.account.addItem("Rastgele (benim hesabım hariç)", "")
+        for a in rows:
+            self.account.addItem(a + ("  (benim, dokunma)" if a in mine else ""), a)
+        self.account.setCurrentIndex(max(0, self.account.findData(chosen)))
+        self._mine_text()
+
+    def _mine_text(self) -> None:
+        a = self.account.currentData()
+        self.mine_btn.setVisible(bool(a))
+        self.mine_btn.setText("Bu benim değil, kullan" if a in self._accounts_shown[1] else "Bu benim, dokunma")
+
+    def _mark_mine(self) -> None:
+        a = self.account.currentData()
+        if a:
+            self._run({"action": "accounts", "account": a, "mine": a not in self._accounts_shown[1]}, lambda got: (self.channel_note.setText(str(got)), self.channel_note.show(), self._fill_accounts()))
+
     def _choose_channel(self) -> None:
         cid = self.which.currentData()
         if not cid:
@@ -1252,22 +1293,37 @@ class YoutubePage(QWidget):
         lay.addWidget(self.numbers)
         card, cl = _card()
         cl.addWidget(_label("Yeni kanal aç", 14, C.WHITE, True))
-        cl.addWidget(_label("FRIDAY adı, konuyu, hakkında yazısını, profil resmini ve banner'ı hazırlar, açık Google hesaplarından birini seçer ve sana gösterir. Onaylarsan kanalı açar.", 13, C.TEXT_DIM, wrap=True))
+        cl.addWidget(_label("FRIDAY adı, konuyu, hakkında yazısını, profil resmini ve banner'ı hazırlar, kendi hesabın dışındaki bir Google hesabını seçer ve sana gösterir. Onaylarsan kanalı açar. Senin adın ve fotoğrafın kanala konmaz.", 13, C.TEXT_DIM, wrap=True))
         row = QHBoxLayout()
         self.wish = QLineEdit()
-        self.wish.setPlaceholderText("Ne hakkında olsun? Boş bırakırsan kendisi seçer")
+        self.wish.setPlaceholderText("Ne hakkında olsun? Boş bırakırsan çocuklar için bir kanal olur")
         self.wish.setFont(px_font(13))
         self.wish.setMinimumHeight(38)
         self.wish.setMaxLength(300)
         self.wish.setStyleSheet(f"QLineEdit {{ {_field_css()} }} QLineEdit:focus {{ border-color: {C.PRI}; }}")
         row.addWidget(self.wish, 1)
-        self.new_btn = _button("Yeni kanal aç", "primary", lambda: self._channel_job({"action": "new_channel", "topic": self.wish.text().strip()}), 38)
-        self.look_btn = _button("Seçili kanalı tasarla", "choice", lambda: self._channel_job({"action": "brand", "topic": self.wish.text().strip()}), 38)
+        self.new_btn = _button("Yeni kanal aç", "primary", lambda: self._channel_job({"action": "new_channel", "topic": self.wish.text().strip(), "account": self.account.currentData() or ""}), 38)
+        self.look_btn = _button("Seçili kanalı tasarla", "choice", self._look, 38)
         self.look_btn.setToolTip("Seçili kanalın hakkında yazısını, banner'ını ve profil resmini yeniler; önce sana gösterir.")
         row.addWidget(self.new_btn)
         row.addWidget(self.look_btn)
         row.addWidget(_button("Kanal bağla", "dim", lambda: self._channel_job({"action": "connect"}), 38))
         cl.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(_label("Hesap", 13, C.TEXT_MED))
+        self.account = self._combo([("Rastgele (benim hesabım hariç)", "")], "")
+        self.account.setMinimumWidth(300)
+        self.account.setToolTip("Yeni kanalın açılacağı Google hesabı; FRIDAY'in Chrome'unda açık olanlar.")
+        self.account.activated.connect(lambda _i: self._mine_text())
+        row.addWidget(self.account)
+        self.accounts_btn = _button("Hesapları göster", "dim", lambda: self._channel_job({"action": "accounts"}), 34)
+        self.mine_btn = _button("", "dim", self._mark_mine, 34)
+        row.addWidget(self.accounts_btn)
+        row.addWidget(self.mine_btn)
+        row.addStretch(1)
+        cl.addLayout(row)
+        self._accounts_shown: tuple = ()
+        self._fill_accounts()
         self.channel_note = _label("", 13, C.TEXT_MED, wrap=True)
         self.channel_note.hide()
         cl.addWidget(self.channel_note)
@@ -1316,6 +1372,7 @@ class YoutubePage(QWidget):
         self.race_box.setSpacing(8)
         cl.addLayout(self.race_box)
         self.race_rows: list[tuple] = []
+        self._own_asked = ""
         lay.addWidget(card)
         card, cl = _card()
         cl.addWidget(_label("Ne işe yarıyor, ne yaramıyor?", 14, C.TEXT_MED, True))
