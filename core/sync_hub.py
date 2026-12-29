@@ -1343,7 +1343,7 @@ CAP_NAMES = {
     "holo": "Holo Masa", "apps": "150+ uygulama (Composio)", "sync": "ortak hafıza",
     "tasks": "arka plan görevleri", "screen_share": "ekranını gösterme",
     "keys": "kumanda tuşları", "touch_agent": "kendi başına kullanma (dokunma/kaydırma)",
-    "relay": "telefondan anlık komut", "panel": "telefondan ekranla kullanma", "home": "FRIDAY ana ekranı", "store": "Play Store'dan kurma",
+    "relay": "telefondan anlık komut", "panel": "telefondan ekranla kullanma", "studio": "telefondan resim, site, oyun ve oda planı işleri", "home": "FRIDAY ana ekranı", "store": "Play Store'dan kurma",
 }
 KIND_NAMES = {"phone": "telefon", "tablet": "tablet", "tv": "televizyon", "projector": "projeksiyon",
               "watch": "akıllı saat", "pc": "bilgisayar", "receiver": "projeksiyon alıcısı"}
@@ -1360,7 +1360,7 @@ def capabilities() -> list[str]:
     if time.time() - _caps_cache["at"] < 600 and _caps_cache["caps"]:
         return list(_caps_cache["caps"])
     from importlib.util import find_spec
-    caps = ["screen", "computer", "files", "code", "tasks", "sync", "holo", "screen_share", "panel"]
+    caps = ["screen", "computer", "files", "code", "tasks", "sync", "holo", "screen_share", "panel", "studio"]
     try:
         import sounddevice as sd
         devs = sd.query_devices()

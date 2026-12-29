@@ -55,8 +55,8 @@
     const up = await L.open(f.size > SLOW);
     if (!up && L.why) throw new Error(L.why);
     if (!up && f.size > SLOW) throw new Error(`Laptopla doğrudan hat kurulamadı. ${nice(f.size)} dosya için telefon laptopla aynı Wi-Fi'de olmalı.`);
-    const id = F.newId('d'), size = up ? PIECE : Math.max(1, f.size), of = Math.max(1, Math.ceil(f.size / size)); let got = {};
-    for (let n = 0; n < of; n++) { got = (await L.ask('file.put', { id, name: f.name, n, of, data: await b64(f.slice(n * size, (n + 1) * size)) }, { seconds: 90 })).got; note((n + 1) / of); }
+    const id = f.askId = f.askId || F.newId('d'), size = up ? PIECE : Math.max(1, f.size), of = Math.max(1, Math.ceil(f.size / size)); let got = {};
+    for (let n = 0; n < of; n = Math.max(n + 1, got.next || 0)) { got = (await L.ask('file.put', { id, name: f.name, n, of, data: await b64(f.slice(n * size, (n + 1) * size)) }, { seconds: 90 })).got; note((n + 1) / of); }
     return got;
   }
   $('ek-send').onclick = async () => {
@@ -69,6 +69,7 @@
     } catch (e) { say('Gönderilemedi: ' + (e.message || e)); } finally { lock(false); }
   };
   $('t-clip').hidden = false; $('t-clip').onclick = () => F.openSheet('s-ek');
+  F.b64 = b64; F.smaller = smaller;
   F.panel = F.panel || {}; F.panel.dosya = () => F.openSheet('s-ek');
   F.tool({ name: 'take_file', description: 'Kullanıcı telefondan dosya, PDF, ödev, kroki ya da resim vermek / laptopa göndermek isteyince dosya seçme ekranını aç.', parameters: { type: 'OBJECT', properties: { ask: { type: 'STRING', description: 'dosyayla ne yapılacağı, söylediyse' } } } },
     a => { $('ek-ask').value = String(a.ask || ''); F.openSheet('s-ek'); return 'Dosya ekranı açıldı; kullanıcı fotoğraf çekebilir ya da dosya seçebilir.'; });

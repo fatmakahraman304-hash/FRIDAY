@@ -91,7 +91,7 @@
  const TOOLS={'t-cam':'M3 7h4l2-3h6l2 3h4v12H3ZM12 9.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z','t-screen':'M3 4h18v12H3ZM8 20h8M12 16v4','t-devs':'M3 5h13v9H3ZM1 18h13M18 9h4v11h-6v-2',
   't-image':'M3 4h18v16H3ZM3 16l5-5 4 4 4-5 5 6','t-pc':'M5 5h14v10H5ZM2 19h20','t-agenda':'M4 6h16v14H4ZM4 10h16M8 3v4M16 3v4','t-remote':'M8 2h8v20H8ZM12 6v3M10.5 7.5h3M11 14h2M11 17h2',
   't-plan':'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5M8 14h3M8 17h6',
-  't-laptop':'M4 5h16v10H4ZM2 19h20M10 8l5 3-2.3.6L11.5 14Z','t-kod':'M8 8l-5 4 5 4M16 8l5 4-5 4M14 5l-4 14','t-yt':'M3 6h18v12H3ZM10 9.5v5l4.5-2.5Z',
+  't-eye':'M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4M7 16V8h10v8ZM12 8v4h5','t-is':'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2ZM19 16v5M16.5 18.5h5','t-laptop':'M4 5h16v10H4ZM2 19h20M10 8l5 3-2.3.6L11.5 14Z','t-kod':'M8 8l-5 4 5 4M16 8l5 4-5 4M14 5l-4 14','t-yt':'M3 6h18v12H3ZM10 9.5v5l4.5-2.5Z',
   't-site':'M3 20 20 3v17ZM8 20v-3M12 20v-3M16 20v-3',
   't-fal':'M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5ZM16 10h4v5h-4M8 3v3M12 3v3','t-update':'M12 20V6M6 11l6-6 6 6M5 21h14'};
  for(const [id,path] of Object.entries(TOOLS)){const b=document.getElementById(id);if(!b)continue;

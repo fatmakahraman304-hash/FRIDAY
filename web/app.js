@@ -494,7 +494,7 @@ S.name = "FRIDAY";
     touch: 'dokunmatik', notify: 'bildirim', vibrate: 'titreşim', wakelock: 'ekranı açık tutma', geo: 'konum', battery: 'pil bilgisi',
     remote: 'kumanda ile yönetim', computer: 'bilgisayar kontrolü', files: 'dosyalar', code: 'kod yazma', blender: 'Blender',
     projector: 'projeksiyon kontrolü', holo: 'Holo Masa', apps: '150+ uygulama', sync: 'ortak hafıza', tasks: 'arka plan görevleri',
-    screen_share: 'ekranını gösterme', panel: 'telefondan ekranla kullanma' };
+    screen_share: 'ekranını gösterme', panel: 'telefondan ekranla kullanma', studio: 'telefondan resim, site, oyun ve oda planı işleri' };
   // what was just said on another device becomes context in this conversation (no answer to it)
   let seenTurns = null;
   function watchTurns() {
@@ -1246,6 +1246,8 @@ S.name = "FRIDAY";
         // Drawing can take half a minute; the conversation goes on meanwhile and
         // FRIDAY says so when the picture is on screen.
         const edit = String(a.mode || 'new') === 'edit';
+        const there = window.FridayJobs?.image(String(a.prompt || ''), edit, String(a.aspect_ratio || ''));      // the laptop's better painter, when it is on
+        if (there) return there;
         if (imgBusy) return 'Önceki resmi hâlâ çiziyorum; o bitince bunu yaparım.';
         if (edit && !lastImage) return 'Değiştirilecek resim yok; önce yeni bir resim çizeyim mi?';
         makeImage(String(a.prompt || ''), edit, String(a.aspect_ratio || ''))
@@ -2742,6 +2744,8 @@ S.name = "FRIDAY";
       catch (e) { return `İş bilgisayara bırakılamadı: ${e.message || e}`; }
       return online(pc) ? `${pc.name} işe başladı.` : `${pc.name} şu an kapalı; açıldığında bu işi ilk iş yapacak.`;
     },
+    get lastImage() { return lastImage; }, keepImage, showImage, paint: (...a) => makeImage(...a).then(m => { toast(m); tellBrain(m); }),
+    see(data) { if (ws && ready) send({ realtimeInput: { video: { data, mimeType: 'image/jpeg' } } }); },
     askPc, newId, get noAsk() { return noAsk(); }, get source() { return Source; }, connect,
     ask(text) { $('inp').value = String(text); $('ask').requestSubmit(); },
     // the user said it: send to the brain without putting it in the input box

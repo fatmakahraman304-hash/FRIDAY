@@ -788,13 +788,13 @@ class HoloDesk(QWidget):
         camera=None;tracker=None
         try:
             import cv2
-            from actions.screen_processor import _cv2_backend,_get_camera_index
+            from actions.screen_processor import open_camera
             try:
                 from core.holo_desk import HandTracker
                 tracker=HandTracker()
             except Exception as exc:self._status.emit(f"Kamera yerel önizleme · El takibi hazır değil: {exc}")
             if stop.is_set() or generation!=self._generation:return
-            camera=cv2.VideoCapture(_get_camera_index(),_cv2_backend())
+            camera=open_camera()
             camera.set(cv2.CAP_PROP_FRAME_WIDTH,640);camera.set(cv2.CAP_PROP_FRAME_HEIGHT,360)
             if not camera.isOpened():raise RuntimeError("Kamera açılamadı; başka uygulamanın kullanmadığından emin ol.")
             if tracker:self._status.emit("Kamera açık · El görüntüleri yerelde işleniyor. Çimdik: tut · İki el: ölçekle")

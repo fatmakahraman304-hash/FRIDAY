@@ -141,6 +141,8 @@ def main() -> int:
     def from_page(m: dict) -> None:                   # on Qt's thread
         if "room" in m:
             room.set()
+        elif "eye" in m:
+            tell(eye=m["eye"])
         elif "heard" in m:
             try:
                 ask = json.loads(m["heard"])
@@ -150,6 +152,8 @@ def main() -> int:
             if op == "screen.got":
                 if state["screen"] is not None:
                     state["screen"].arrived.set()
+            elif op == "ping":                        # answered here: a busy FRIDAY is not a dead line
+                threading.Thread(target=send, args=({"n": n, "ok": True, "got": {}},), daemon=True).start()
             elif op == "screen.stop":
                 stop_screen()
             elif op.startswith("screen."):
@@ -197,11 +201,13 @@ def main() -> int:
         elif "answer" in said:                        # FRIDAY's answer to what the phone asked
             path = said.get("path")
             threading.Thread(target=_guard, args=(send, said["answer"], None, said.get("mime") or "", Path(path) if path else None), daemon=True).start()
+        elif "push" in said:                          # FRIDAY has something to say by herself: a job has ended
+            threading.Thread(target=_guard, args=(send, said["push"]), daemon=True).start()
         elif "shut" in said:
             stop_screen()
             page.runJavaScript("shut()")
 
-    def _guard(fn, *a):
+    def _guard(fn, *a):                           # a[0]: the words
         try:
             fn(*a)
         except OSError as exc:

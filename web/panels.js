@@ -149,7 +149,7 @@
   addEventListener('popstate', closeLive);
   function live(html, title) {
     stage.querySelector('iframe')?.remove(); stage.querySelector('span').textContent = title;
-    const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.title = 'Tasarım'; f.src = 'onizleme.html';
+    const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts allow-pointer-lock'); f.allow = 'fullscreen; gyroscope; accelerometer'; f.title = 'Tasarım'; f.src = 'onizleme.html';
     stage.append(f); stage.hidden = false; history.pushState({ live: 1 }, '');
     return new Promise(done => { f.onload = () => { f.onload = null; f.contentWindow.postMessage({ html }, '*'); done(); }; });
   }
@@ -220,6 +220,7 @@
   }
 
   // ── opening them ─────────────────────────────────────────────────────────
+  F.live = live;                           // web/jobs.js shows sites and games with it
   F.panel = F.panel || {};
   F.panel.kod = () => { F.openSheet('s-kod'); go(at); L.open().then(kodAgain); };
   F.panel.youtube = () => { F.openSheet('s-yt'); state(yt, 'Laptopa bağlanıyorum…'); ytAgain(); L.open().then(ytAgain); };
@@ -227,7 +228,7 @@
   // the screens used most stand open on a phone tall enough for them; on a small one they stay among the modules
   if (F.is('phone') && matchMedia('(min-height: 760px)').matches) {
     const row = document.createElement('nav'); row.id = 'quick'; row.setAttribute('aria-label', 'Sık kullanılanlar');
-    row.append(...['t-laptop', 't-kod', 't-yt', 't-agenda'].map($)); $('ask').before(row);
+    row.append(...['t-laptop', 't-eye', 't-is', 't-kod'].map($)); $('ask').before(row);
   }
   F.tool({ name: 'open_panel', description: 'Telefonda laptopun bir ekranını aç: laptop ("laptopu telefondan kullanayım", "laptopun ekranını telefona ver": dokunarak kullanır) | kod ("kod ajanını aç": istek yazar, tasarımı görür) | youtube ("YouTube stüdyosunu aç": video üretir, izler, yükler). Yalnız ekranda ne olduğunu sormak için computer_screen kullan.',
     parameters: { type: 'OBJECT', properties: { panel: { type: 'STRING', description: 'laptop | kod | youtube' } }, required: ['panel'] } },

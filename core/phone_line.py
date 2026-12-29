@@ -43,6 +43,9 @@ def _tell(proc, **said) -> None:
 def _heard(proc, m: dict) -> None:
     if "ask" in m:
         threading.Thread(target=_answer, args=(proc, m["ask"]), daemon=True, name="phone-panel").start()
+    elif "eye" in m:
+        from core import phone_camera
+        phone_camera.feed(m["eye"])
     elif "id" in m:
         box = _line["answers"].get(m["id"])
         if box:
@@ -51,8 +54,24 @@ def _heard(proc, m: dict) -> None:
     elif "state" in m:
         _line["open"], _line["since"] = m["state"] == "open", time.monotonic()
         print(f"[Telefon hattı] {'açıldı' if _line['open'] else 'kapandı'}")
+        if not _line["open"]:
+            from core import phone_camera
+            phone_camera.stop()
     elif m.get("missing"):
         _line["missing"] = True
+
+
+def push(words: dict) -> bool:
+    """Something FRIDAY says to the phone by herself. False when nobody is on the line."""
+    proc = _line["proc"]
+    if not _line["open"] or proc is None:
+        return False
+    try:
+        _tell(proc, push=words)
+        return True
+    except (OSError, ValueError) as exc:
+        _swallowed(exc)
+        return False
 
 
 def _answer(proc, ask: dict) -> None:
@@ -72,8 +91,12 @@ def _listen(proc) -> None:
         except ValueError as exc:
             _swallowed(exc)
     with _lock:
-        if _line["proc"] is proc:
+        gone = _line["proc"] is proc
+        if gone:
             _line.update(proc=None, open=False)
+    if gone:
+        from core import phone_camera
+        phone_camera.stop()
     for box in list(_line["answers"].values()):
         box["event"].set()
 
@@ -81,7 +104,7 @@ def _listen(proc) -> None:
 def _complaints(proc) -> None:
     for line in proc.stderr:
         text = line.decode("utf-8", "replace").rstrip()
-        if text and (not text.startswith(("DevTools", "[")) or ":ERROR:" in text):
+        if text and (not text.startswith(("DevTools", "[")) or "sandbox" in text):
             print(f"[Telefon hattı] {text[:300]}")
 
 

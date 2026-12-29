@@ -4365,6 +4365,10 @@ class FridayLive:
                     ui.show_image(target, title)
                 elif kind in ("code", "text"):
                     ui.show_content(title, text)
+                elif kind == "camera":                       # the phone became this computer's camera, or stopped being it
+                    ui.start_camera_stream() if target else ui.stop_camera_stream()
+                elif kind == "web":
+                    ui.show_web(target, title)
                 elif kind == "say":
                     self.plugin_say(f"[FROM_DEVICE] The user's other device ({target}) sent this to be told here: "
                                     f"{outcome.untrusted('device', text)}\nSay it in one or two natural sentences.")

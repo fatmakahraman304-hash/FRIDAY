@@ -188,9 +188,13 @@ PAGE_MOST = 12_000_000
 
 def _code_page(a):
     """The page the agent made, with its own styles, scripts and pictures inside it, so that the phone can show it alive (web/onizleme.html)."""
+    return _alive(_session(a), _t(a, "path", 400))
+
+
+def _alive(s, path: str):
+    """`s`: anything with a .folder."""
     import mimetypes
-    s = _session(a)
-    page = _inside(s, _t(a, "path", 400))
+    page = _inside(s, path)
     if page.suffix.lower() not in (".html", ".htm"):
         raise Refused("Bu tasarım canlı gösterilemiyor; resmi aşağıda.")
     size = [0]
@@ -340,6 +344,8 @@ def _file_put(a):
         if n + 1 < of:
             return {"next": n + 1}
         _coming.pop(fid)
+    if a.get("photo") is True:                        # for a job (core/phone_jobs.py), not for the owner's folder
+        return {"token": _photo(row["tmp"])}
     name = sync_hub._safe_name(_t(a, "name", 200), "dosya")
     to = sync_hub._received_dir() / name
     count = 2
@@ -353,7 +359,119 @@ def _file_put(a):
     return {"path": str(to), "folder": to.parent.name, "name": to.name}
 
 
+PHOTO_DAYS = 2
+
+
+def _photo(tmp: Path) -> str:
+    """The picture upright, as a JPEG, under a name of its own."""
+    import uuid
+
+    from core import pictures
+    room = _room() / "foto"
+    room.mkdir(exist_ok=True)
+    for old in room.glob("*.jpg"):
+        if time.time() - old.stat().st_mtime > PHOTO_DAYS * 86400:
+            old.unlink(missing_ok=True)
+    try:
+        im = pictures.flat(pictures.load(tmp)).convert("RGB")
+    except (OSError, ValueError):
+        raise Refused("Fotoğraf açılamadı.") from None
+    finally:
+        tmp.unlink(missing_ok=True)
+    im.thumbnail((2400, 2400))
+    token = uuid.uuid4().hex
+    im.save(room / f"{token}.jpg", "JPEG", quality=88)
+    return token
+
+
+# ── work in the background ───────────────────────────────────────────────────
+def _job_start(a):
+    from core import phone_jobs
+    photos = []
+    for token in (a.get("photos") or [])[:16]:
+        p = _room() / "foto" / f"{token}.jpg"
+        if not re.fullmatch(r"[0-9a-f]{32}", str(token)) or not p.is_file():
+            raise Refused("Fotoğraflardan biri gelmedi; yeniden gönder.")
+        photos.append(p)
+    options = a.get("options") if isinstance(a.get("options"), dict) else {}
+    try:
+        return phone_jobs.start(_t(a, "kind", 20), _t(a, "text", 4000), to=_t(a, "to", 80), photos=photos, options=options, after=_t(a, "after", 40), tag=_t(a, "tag", 40))
+    except phone_jobs.CannotDo as exc:
+        raise Refused(str(exc)) from None
+
+
+def _job_pic(a):
+    from core import phone_jobs
+    n = a.get("n") if isinstance(a.get("n"), int) else 0
+    try:
+        data = phone_jobs.picture(_t(a, "id", 40), n)
+    except phone_jobs.CannotDo as exc:
+        raise Refused(str(exc)) from None
+    out = _room() / f"is-{re.sub(r'[^0-9a-f]', '', _t(a, 'id', 40))}-{n}.jpg"
+    out.write_bytes(data)
+    return _File(out, "image/jpeg")
+
+
+def _job(a) -> dict:
+    from core import phone_jobs
+    try:
+        return phone_jobs.get(_t(a, "id", 40))
+    except phone_jobs.CannotDo as exc:
+        raise Refused(str(exc)) from None
+
+
+def _job_file(a):
+    import mimetypes
+    path = next((Path(p) for p in _job(a).get("files") or [] if Path(p).name == a.get("name")), None)
+    if path is None:
+        raise Refused("Bu dosya bu işin değil.")
+    return _File(path, mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+
+
+def _job_page(a):
+    from types import SimpleNamespace
+    j = _job(a)
+    if j["kind"] not in ("site", "game") or not j.get("dir"):
+        raise Refused("Bunun açılacak bir sayfası yok.")
+    return _alive(SimpleNamespace(folder=Path(j["dir"]).resolve()), "index.html")
+
+
+def _job_show(a):
+    from core import phone_jobs
+    _job(a)
+    phone_jobs.show_here(_t(a, "id", 40))
+    return {}
+
+
+def _job_list(_a):
+    from core import phone_jobs
+    return {"rows": phone_jobs.listing()}
+
+
+# ── the phone as this computer's camera ──────────────────────────────────────
+def _eye(a):
+    from core import phone_camera, sync_hub
+    if a.get("on") is True:
+        phone_camera.start()
+        # the window opens its live view once the first picture is there; before that there is no camera to open
+        threading.Thread(target=_eye_show, daemon=True, name="phone-eye").start()
+    else:
+        phone_camera.stop()
+        sync_hub._show("camera", "", "")
+    return {}
+
+
+def _eye_show():
+    from core import phone_camera, sync_hub
+    for _ in range(50):
+        time.sleep(0.1)
+        if phone_camera.latest():
+            sync_hub._show("camera", "phone", "Telefon kamerası")
+            return
+
+
 _OPS = {
+    "job.start": _job_start, "job.list": _job_list, "job.pic": _job_pic, "job.file": _job_file, "job.page": _job_page, "job.show": _job_show, "eye": _eye,
     "hello": lambda _a: {"v": 1},
     "code.list": _code_list, "code.open": _code_open, "code.send": _code_send, "code.stop": _code_stop, "code.answer": _code_answer, "code.verdict": _code_verdict,
     "code.shot": _code_shot, "code.file": _code_file, "code.page": _code_page,
