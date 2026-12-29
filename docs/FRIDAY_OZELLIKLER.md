@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-454 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+456 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -497,6 +497,8 @@
 - Telefon laptopun kamerası olur: canlı görüntü, tarama ve holo masa telefondan görür
 - Telefonla gösterilen odanın planı: fotoğraftan tahminle ya da köşeleri ölçerek; ofis standardında DXF, PDF, tefriş önerisi
 - Resim, site ve oyun telefondan istenir, laptopta arka planda yapılır, bitince telefonda öne gelir
+- Laptop kapalıyken telefonun kendi atölyesi: site, oyun, kod, fotoğraftan plan ve AutoCAD dosyası, YouTube senaryosu; resmi yalnız Gemini çizer
+- iPhone'da bütün pencerelerin çarpısı saat çubuğunun altında, kaydırınca da yerinde
 - Telefondan fotoğraf, PDF, ödev, DWG verme: FRIDAY okur ya da laptopa gönderir
 - Sayfa her cihazda: telefon, tablet, TV, projeksiyon, saat
 - İnternet yokken telefon sayfası

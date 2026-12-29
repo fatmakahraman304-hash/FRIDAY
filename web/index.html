@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <!-- Only this site's own script files run; the page talks only to the services listed. Styles may be inline
        (the page sets sizes and colours that way); scripts may not. Tested in tests/test_web_hardening.py. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' data: blob:; font-src 'self'; manifest-src 'self'; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://www.google.com; connect-src 'self' https://api.github.com https://gist.githubusercontent.com https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com https://ntfy.sh https://api.open-meteo.com https://geocoding-api.open-meteo.com https://api.frankfurter.dev https://api.gold-api.com https://overpass-api.de https://nominatim.openstreetmap.org https://api.openverse.org https://commons.wikimedia.org https://image.pollinations.ai; form-action 'self' http:; base-uri 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' data: blob:; font-src 'self'; manifest-src 'self'; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://www.google.com; connect-src 'self' https://api.github.com https://gist.githubusercontent.com https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com https://ntfy.sh https://api.open-meteo.com https://geocoding-api.open-meteo.com https://api.frankfurter.dev https://api.gold-api.com https://overpass-api.de https://nominatim.openstreetmap.org https://api.openverse.org https://commons.wikimedia.org; form-action 'self' http:; base-uri 'none'; object-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#07050a">
   <meta name="color-scheme" content="dark">
@@ -69,7 +69,7 @@
     .chip.new { border-color: var(--green); color: var(--green); box-shadow: 0 0 10px rgba(94,240,168,.35); }
     .chip.on { border-color: var(--pri); color: var(--acc); box-shadow: 0 0 10px rgba(var(--pri-c),.3); }
     body.quiet .core { opacity: .5; filter: saturate(.6); }
-    #preview { position: fixed; right: 12px; top: 70px; width: 110px; border-radius: 12px; border: 1px solid var(--line2); z-index: 5; background: #000; }
+    #preview { position: fixed; right: 12px; top: calc(env(safe-area-inset-top) + 70px); width: 110px; border-radius: 12px; border: 1px solid var(--line2); z-index: 5; background: #000; }
 
     /* sheets */
     .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.65); z-index: 20; }
@@ -109,7 +109,7 @@
     .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--dim); } .dot.on { background: var(--green); box-shadow: 0 0 8px var(--green); }
     pre.code { background: var(--dark); border: 1px solid var(--line2); border-radius: 12px; padding: 12px; overflow: auto; max-height: 52vh;
                font: 12.5px/1.45 ui-monospace, Consolas, monospace; color: #cfefff; white-space: pre; }
-    #toast { position: fixed; top: 14px; left: 50%; transform: translate(-50%, -10px); opacity: 0; transition: .2s; z-index: 40;
+    #toast { position: fixed; top: max(14px, calc(env(safe-area-inset-top) + 6px)); left: 50%; transform: translate(-50%, -10px); opacity: 0; transition: .2s; z-index: 40;
              background: rgba(var(--panel-c),.96); border: 1px solid var(--line2); color: var(--acc); padding: 8px 16px; border-radius: 99px; font-size: 13px; pointer-events: none; }
     #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
@@ -216,7 +216,7 @@
   <div class="scrim" id="scrim" hidden></div>
 
   <section class="sheet" id="s-setup" hidden>
-    <h2>FRIDAY KURULUMU</h2>
+    <h2>FRIDAY KURULUMU <button class="ib" data-close type="button" aria-label="Kapat">✕</button></h2>
     <div class="note" id="f-ios" hidden><b>Ana ekrandaki FRIDAY, Safari'deki ayarları göremez</b> (Apple uygulamayı ayrı tutar). Hafızan kaybolmadı, ortak hafızada duruyor.
       Safari'de FRIDAY'ı aç → ⚙️ → <b>"Ana ekran için kopyala"</b>, sonra buraya dön ve:
       <div class="row" style="margin-top:8px"><button class="btn pri" id="f-paste" type="button">📋 Kurulumu yapıştır</button></div></div>
@@ -243,18 +243,18 @@
   </section>
 
   <section class="sheet" id="s-chat" hidden>
-    <h2>KONUŞMA <button class="ib" data-close type="button">✕</button></h2>
+    <h2>KONUŞMA <button class="ib" data-close type="button" aria-label="Kapat">✕</button></h2>
     <div id="log"></div>
   </section>
 
   <section class="sheet" id="s-devs" hidden>
-    <h2>CİHAZLAR <button class="ib" data-close type="button">✕</button></h2>
+    <h2>CİHAZLAR <button class="ib" data-close type="button" aria-label="Kapat">✕</button></h2>
     <p>Hepsi aynı hafızayı kullanır. Bilgisayarlara buradan ya da sesle komut verebilirsin: <i>"laptopta sunumu aç"</i>.</p>
     <div id="devs"></div>
   </section>
 
   <section class="sheet" id="s-remote" hidden>
-    <h2>PROJEKSİYON / TV <button class="ib" data-close type="button">✕</button></h2>
+    <h2>PROJEKSİYON / TV <button class="ib" data-close type="button" aria-label="Kapat">✕</button></h2>
     <p id="rm-note">Projeksiyon kontrolü</p>
     <div class="pad">
       <span></span><button class="btn" data-k="up" type="button">▲</button><span></span>
@@ -294,7 +294,7 @@
   </section>
 
   <section class="sheet" id="s-fal" hidden>
-    <h2>KAHVE FALI <button class="ib" data-close type="button">✕</button></h2>
+    <h2>KAHVE FALI <button class="ib" data-close type="button" aria-label="Kapat">✕</button></h2>
     <p>Fincanı tabağa kapat, soğuyunca aç; fincanın içinin ve tabağın fotoğrafını çek (1–3 fotoğraf). <small>(Eğlence içindir.)</small></p>
     <div class="row"><label class="btn pri" for="fal-in">📷 Fotoğraf çek / seç</label><input id="fal-in" type="file" accept="image/*" capture="environment" multiple hidden>
       <button class="btn" id="fal-go" type="button" disabled>☕ Falıma bak</button></div>
@@ -303,13 +303,13 @@
   </section>
 
   <section class="sheet" id="s-agenda" hidden>
-    <h2>AJANDA <button class="ib" data-close type="button">✕</button></h2>
+    <h2>AJANDA <button class="ib" data-close type="button" aria-label="Kapat">✕</button></h2>
     <div id="agenda-body"></div>
     <form class="ask" id="agenda-add" autocomplete="off" style="margin-top:12px"><input id="agenda-inp" placeholder="Yapılacaklara ekle…" enterkeyhint="done"><button class="mic send" type="submit" aria-label="Ekle">＋</button></form>
   </section>
 
   <section class="sheet" id="s-pc" hidden>
-    <h2>BİLGİSAYAR <button class="ib" data-close type="button">✕</button></h2>
+    <h2>BİLGİSAYAR <button class="ib" data-close type="button" aria-label="Kapat">✕</button></h2>
     <p id="pc-note">Bilgisayardaki FRIDAY'a doğrudan komut.</p>
     <div class="pcgrid">
       <button class="btn" data-q="volume_down" type="button">🔉 Ses −</button><button class="btn" data-q="mute" type="button">🔇 Sessiz</button><button class="btn" data-q="volume_up" type="button">🔊 Ses +</button>
@@ -320,14 +320,14 @@
   </section>
 
   <section class="sheet" id="s-code" hidden>
-    <h2><span id="code-name">KOD</span> <button class="ib" data-close type="button">✕</button></h2>
+    <h2><span id="code-name">KOD</span> <button class="ib" data-close type="button" aria-label="Kapat">✕</button></h2>
     <p id="code-note"></p>
     <pre class="code" id="code-body"></pre>
     <div class="row"><button class="btn pri" id="code-copy" type="button">Kopyala</button><button class="btn" id="code-dl" type="button">İndir</button></div>
   </section>
 
   <section class="sheet" id="s-image" hidden>
-    <h2>RESİM <button class="ib" data-close type="button">✕</button></h2>
+    <h2>RESİM <button class="ib" data-close type="button" aria-label="Kapat">✕</button></h2>
     <img id="img-view" alt="FRIDAY'ın çizdiği resim" style="width:100%;max-height:62vh;object-fit:contain;border-radius:12px;border:1px solid var(--line2);background:#000">
     <p id="img-note" style="margin-top:8px"></p>
     <form class="ask" id="img-edit" autocomplete="off" style="margin-top:10px">
@@ -339,7 +339,7 @@
   </section>
 
   <section class="sheet" id="s-update" hidden>
-    <h2>GÜNCELLEME <button class="ib" data-close type="button">✕</button></h2>
+    <h2>GÜNCELLEME <button class="ib" data-close type="button" aria-label="Kapat">✕</button></h2>
     <p id="upd-text">Sürüm kontrol ediliyor…</p>
     <div class="row">
       <button class="btn pri" id="upd-this" type="button">Bu cihazı güncelle</button>
@@ -372,6 +372,8 @@
   <script src="dev-phone.js"></script>
   <script src="line.js"></script>
   <script src="laptop.js"></script>
+  <script src="roomplan.js"></script>
+  <script src="workshop.js"></script>
   <script src="eye.js"></script>
   <script src="jobs.js"></script>
   <script src="panels.js"></script>

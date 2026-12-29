@@ -146,7 +146,7 @@ def _picture(job: dict) -> dict:
     if job["kind"] != "image":
         source = (get(job["after"]).get("pics") or [""])[0] if job["after"] else job["photos"][0]
     text = DESIGN + (job["text"] or "a calm, modern, warm room") if job["kind"] == "design" else job["text"]
-    path, why = image_studio.make(text, edit_from=source, aspect=str(job["options"].get("aspect") or ""), say=lambda t: _set(job, stage=t))
+    path, why = image_studio.make(text, edit_from=source, aspect=str(job["options"].get("aspect") or ""), say=lambda t: _set(job, stage=t), free=False)       # Gemini draws the phone's pictures, nobody else
     if path is None:
         raise CannotDo(why or "Resim çıkmadı.")
     return {"pics": [str(path)], "files": [str(path)], "note": why}
