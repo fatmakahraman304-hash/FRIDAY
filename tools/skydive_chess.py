@@ -107,21 +107,26 @@ def main() -> int:
     from core import screenview
     bad = 0
     if "--real" in sys.argv:
-        proc = chrome("about:blank", False)
-        time.sleep(4)
-        s, states = session(open_page=lambda url: bool(chrome(url, False)))
-        s.tell("satranç oyna")
-        end, shown = time.monotonic() + 240, 0
-        while time.monotonic() < end and (s.busy or not s.jobs.empty() or time.monotonic() < end - 235):
-            time.sleep(0.5)
-            if len(states) != shown:
-                shown = len(states)
-                print("  ", states[-1])
-        v = screenview.look()
-        print("SONUÇ:", s.played, "| önde:", v.title, [(e.role, e.name[:40]) for e in v.elements if e.name][:70])
-        dump()
-        s.close()
-        proc.terminate()
+        won = 0
+        for _game in range(3):
+            proc = chrome("about:blank", False)
+            time.sleep(4)
+            s, states = session(open_page=lambda url: bool(chrome(url, False)))
+            s.tell("satranç oyna")
+            end, shown = time.monotonic() + 240, 0
+            while time.monotonic() < end and (s.busy or not s.jobs.empty() or time.monotonic() < end - 235):
+                time.sleep(0.5)
+                if len(states) != shown:
+                    shown = len(states)
+                    print("  ", states[-1])
+            v = screenview.look()
+            print("SONUÇ:", s.played, "| yeniden okunan:", getattr(s, "put_right", "-"), "| önde:", v.title, [(e.role, e.name[:40]) for e in v.elements if e.name][:70])
+            dump()
+            s.close()
+            proc.terminate()
+            won += "mat ettim" in str(s.played)
+            time.sleep(3)
+        print("GERÇEK SİTE:", won, "/ 3 kazanıldı")
         return 0
     for black in (False, True):
         page = Page(black, 0.15)

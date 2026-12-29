@@ -1870,6 +1870,9 @@ class Session:
             if hasattr(eyes, "close"):
                 eyes.close()
         self.played = f"{why}; {match.moves} hamle"
+        self.put_right = match.put_right
+        if "almadı" in why or "değişti" in why:
+            self.log("SYS: 🪂 Skydive — satranç, bildiğim: " + "/".join("".join(match.board.at)[y * 8:y * 8 + 8] for y in range(8)))
         self.log(f"SYS: 🪂 Skydive — satranç: {self.played}")
         p.history.append(sa.Step(1, "play", "", "satranç", note=self.played))
         good = match.moves > 0

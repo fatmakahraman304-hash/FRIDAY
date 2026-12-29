@@ -176,6 +176,11 @@ def _window(picture, cells, ox, oy, step, w, h):
 def squares(picture, seen: Seen) -> list[tuple[float, float]]:
     """For each square, as the screen shows them: (how much of it is covered, how much of that is bright, 0 to 255). A white piece on a white square
     is only an outline: what an outline closes in belongs to it."""
+    return [got[:2] for got in _pieces(picture, seen)]
+
+
+def _pieces(picture, seen: Seen) -> list[tuple]:
+    """For each square (covered, bright, the filled shape, its picture); [] when a square cannot be read."""
     import cv2
     import numpy as np
     out = []
@@ -198,11 +203,26 @@ def squares(picture, seen: Seen) -> list[tuple[float, float]]:
             tone = part[whole > 0].astype(np.int16)
             if (250 - own).max() > 30:
                 tone = tone[np.abs(tone - own).max(axis=1) > 26]
+            tone = tone[(tone[:, 2] - tone[:, 1] < 30) | (tone[:, 2] < 200)]      # the red glow under a king in check is neither
             grey = tone.mean(axis=1)
             bright, dark = float((grey > 165).sum()), float((grey < 95).sum())
             light = 255.0 * bright / max(1.0, bright + dark)
-        out.append((share, light))
+        out.append((share, light, whole, part))
     return out
+
+
+def _form(whole, part):
+    """A piece as something to compare: its shape and its light, small and a little blurred."""
+    import cv2
+    import numpy as np
+    shape = cv2.GaussianBlur(cv2.resize(whole.astype(np.float32), (28, 28), interpolation=cv2.INTER_AREA), (3, 3), 0)
+    grey = cv2.GaussianBlur(cv2.resize(part.mean(axis=2).astype(np.float32) / 255.0, (28, 28), interpolation=cv2.INTER_AREA), (3, 3), 0)
+    return shape, grey * shape
+
+
+def _apart(a, b) -> float:
+    import numpy as np
+    return float(np.abs(a[0] - b[0]).mean() + 0.5 * np.abs(a[1] - b[1]).mean())
 
 
 COVERED = 0.12                                             # a round mark for "you may go here" covers up to 0.1
@@ -271,6 +291,69 @@ class Match:
         self.past: list = []
         self.moves = 0
         self.why = ""
+        self.forms: dict = {}                              # how each piece looks on this page, learnt from a position that is known
+        self.telling = False                               # do the kinds differ enough to be told apart?
+        self.put_right = 0                                 # how often the position was read anew
+
+    def _learn(self, picture) -> None:
+        got = _pieces(picture, self.seen)
+        at = self.board.at[::-1] if self.turned else self.board.at
+        if len(got) == 64 and all((g[0] >= COVERED) == (c != ".") for g, c in zip(got, at)):
+            for g, c in zip(got, at):
+                if c != ".":
+                    self.forms.setdefault(c, []).append(_form(g[2], g[3]))
+            kinds = [(a, b) for a in self.forms for b in self.forms if a < b and a.isupper() == b.isupper()]
+            self.telling = bool(kinds) and min(_apart(x, y) for a, b in kinds for x in self.forms[a] for y in self.forms[b]) > 0.09
+
+    def _letters(self, picture) -> list[str] | None:
+        """The 64 pieces as they look, like Board.at; None when one of them cannot be told. What is believed already wins a close call."""
+        got = _pieces(picture, self.seen)
+        if len(got) != 64 or len(self.forms) != 12 or not self.telling:
+            return None
+        believed = self.board.at[::-1] if self.turned else self.board.at
+        out, near = [], []
+        for n, (share, light, whole, part) in enumerate(got):
+            if share < COVERED:
+                out.append(".")
+                near.append({})
+                continue
+            form, white = _form(whole, part), light > self.middle
+            far = {c: min(_apart(form, k) for k in kept) for c, kept in self.forms.items() if c.isupper() == white}
+            best = min(far, key=far.get)
+            if far.get(believed[n], 9.0) < max(0.09, far[best] * 1.8):      # measured on lichess's pieces: the right one is within 0.07, a wrong one from 0.12
+                best = believed[n]
+            out.append(best)
+            near.append(far)
+        for king in "Kk":
+            if out.count(king) == 0:                       # the glow of a check hides its shape: the one that fits its own kind worst
+                own = [n for n, c in enumerate(out) if c != "." and c.isupper() == king.isupper()]
+                if not own:
+                    return None
+                out[max(own, key=lambda n: near[n][out[n]])] = king
+            elif out.count(king) > 1:
+                return None
+        return out[::-1] if self.turned else out
+
+    def _put_right(self) -> bool:
+        """True when the pieces stand otherwise than believed and the position was taken over from the screen, with me to move."""
+        letters = self._letters(self._steady())
+        if letters is None or letters == self.board.at:
+            return False
+        self.sleep(0.35)
+        if self._letters(self._steady()) != letters:       # still moving
+            return False
+        side = "w" if self.mine_white else "b"
+        rows = ["".join(letters[y * 8:y * 8 + 8]) for y in range(8)]
+        fen = "/".join(re.sub(r"\.+", lambda m: str(len(m[0])), row) for row in rows)
+        try:
+            board = brain.Board.fen(f"{fen} {side} {self.board.rights or '-'} -")
+        except ValueError:
+            return False
+        if not board.safe() or not board.legal():
+            return False
+        self.board = board
+        self.put_right += 1
+        return True
 
     def begin(self) -> str:
         """'' when the board is found and understood, else what is wrong. A page that is still opening, or a note over the board, gets a few seconds."""
@@ -298,6 +381,7 @@ class Match:
             pieces = sorted(l for s, l in rows if s >= COVERED)
             self.middle = (pieces[0] + pieces[-1]) / 2
         self.mine_white = not self.turned                  # whose pieces stand below
+        self._learn(picture)
         return ""
 
     def _steady(self):
@@ -333,9 +417,13 @@ class Match:
                 lost = end == "mat" and self.board.white == self.mine_white
                 return self._over("mat oldum" if lost else "mat ettim" if end == "mat" else "pat: berabere" if end == "pat" else "berabere")
             if self.board.white == self.mine_white:
+                if self.moves and self._put_right():
+                    continue
                 move = brain.best(self.board, self.THINK_S, seen=self.past[:-1], stop=self._stopped)
                 self.check()
                 if not self._make(move):
+                    if self.put_right < 6 and self._put_right():
+                        continue
                     return self._over(f"tahta hamlemi almadı ({brain.name(move[0])}-{brain.name(move[1])})")
                 waited = self.clock()
                 if self.one:
@@ -344,6 +432,9 @@ class Match:
             got = follow(self.board, self.colours())
             if got and len(got) == 1:                      # two at once cannot be: the second would be mine
                 self._took(got[0])
+                waited = self.clock()
+                continue
+            if got is None and self.clock() - waited > 3.0 and self.put_right < 6 and self._put_right():      # no single move explains it
                 waited = self.clock()
                 continue
             if self.clock() - waited > self.PATIENCE_S:

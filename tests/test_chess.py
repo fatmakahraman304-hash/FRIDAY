@@ -150,6 +150,41 @@ class Playing(unittest.TestCase):
             m = t.match()
             self.assertEqual((m.play(), m.board.at == t.board.at), ("mat ettim", True), m.moves)
 
+    def test_a_wrong_belief_is_put_right_from_the_screen(self):
+        """Each kind of piece has its own shape, the king in check stands in a red glow, and in the middle of the game FRIDAY believes something wrong."""
+        import cv2
+        kinds = {"p": ((-14, 20), (14, 20), (0, -14)), "r": ((-17, 22), (17, 22), (17, -20), (-17, -20)), "n": ((-14, 22), (22, 22), (10, -24), (-22, -6)),
+                 "b": ((-8, 24), (8, 24), (8, -24), (-8, -24)), "q": ((-26, -20), (26, -20), (12, 24), (-12, 24)), "k": ((-25, 0), (0, -26), (25, 0), (0, 26))}
+
+        class Shapes(Table):
+            def look(self):
+                self.sleep(0.02)
+                p = painted(cb.Board(["."] * 64), turned=self.black, last=self.last)
+                king = self.board.at.index("K" if self.board.white else "k") if self.board.check() else -1
+                for i, c in enumerate(self.board.at):
+                    n = 63 - i if self.black else i
+                    x, y = n % 8 * 60 + 100, n // 8 * 60 + 70
+                    if i == king:
+                        for q in range(28, 0, -2):
+                            cv2.circle(p, (x, y), q, (28 * 5 - q * 2, 28 * 5 - q * 2, 255), -1)
+                    if c != ".":
+                        shape = np.array(kinds[c.lower()], np.int32) + (x, y)
+                        cv2.fillPoly(p, [shape], (248, 248, 248) if c.isupper() else (40, 40, 40))
+                        cv2.polylines(p, [shape], True, (15, 15, 15), 2)
+                return p
+        for black in (False, True):
+            t = Shapes(black)
+            m = t.match()
+            took = m._took
+
+            def wrong(move, m=m, took=took):
+                took(move)
+                if m.moves in (8, 9) and m.board.white == m.mine_white:
+                    n = next(i for i in ((15, 8, 14) if m.mine_white else (55, 48, 54)) if m.board.at[i] in "pP")
+                    m.board.at[n] = "."
+            m._took = wrong
+            self.assertEqual((m.play(), m.board.at == t.board.at, m.put_right), ("mat ettim", True, 1), m.moves)
+
     def test_one_move_a_deaf_board_and_no_board(self):
         t = Table()
         self.assertIn("hamlem:", t.match(one=True).play())
