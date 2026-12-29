@@ -124,6 +124,40 @@ class HisVoice(unittest.TestCase):
         self.assertLess(long(v.clip(now)), hear.MOST_S + 1)
         self.assertEqual(v.clip(now + 20), b"")
 
+    def test_the_microphone_reaches_it_only_while_skydive_is_open(self):
+        import asyncio
+
+        from core.trials.deep import _session
+        _main, live = _session()
+        sent = []
+
+        class Line:
+            async def send_realtime_input(self, **k):
+                sent.append(k)
+
+        async def go(blocks):
+            live.session, live._awake, live.out_queue = Line(), True, asyncio.Queue()
+            for b in blocks:
+                live.out_queue.put_nowait({"data": b, "mime_type": "audio/pcm"})
+            task = asyncio.create_task(live._send_realtime())
+            while live.out_queue.qsize():
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(0.05)
+            task.cancel()
+        blocks = [QUIET] * 20 + [LOUD] * 20 + [QUIET] * 20
+        hear.voice.clear()
+        hear.voice.over(-1e9)
+        asyncio.run(go(blocks))
+        self.assertEqual(hear.voice.clip(time.monotonic()), b"")
+        d = Desk(["A"])
+        with mock.patch.object(sky, "_now", d.s):
+            asyncio.run(go(blocks))
+            long = (len(hear.voice.clip(time.monotonic())) - 44) / 2 / hear.RATE
+            self.assertTrue(20 * 0.064 < long < 40 * 0.064, long)      # the sentence and a little around it, not the silence before
+        d.s.close()
+        self.assertEqual(hear.voice.clip(time.monotonic()), b"")
+        self.assertGreater(len([k for k in sent if "audio" in k]), 80)
+
     def desk(self, *answers, **parts):
         sounds = []
 
