@@ -578,6 +578,7 @@ class Sight:
         self.per = 0.0                                     # dots for one step of the mouse; 0: not known yet
         self.last = None                                   # (when, how far it was off, step)
         self.drift = (0.0, 0.0)                            # it moves by itself: dots a second
+        self.seen_at = None
         self.calm = None                                   # how far off it was at the look before
         self.sure = 0                                      # so many turns ended where they should
         self.gone = None                                   # (since when nothing is seen, how often was looked around, when last)
@@ -608,13 +609,20 @@ class Sight:
                 return 0, 0
         if not self.per:
             if self.last is None:
+                if self.seen_at is None or now - self.seen_at[0] > 0.6:
+                    self.seen_at = (now, off)
+                    return 0, 0
+                if now - self.seen_at[0] < 0.12:
+                    return 0, 0                            # first: does it move by itself?
+                was_at, was = self.seen_at
+                self.drift, self.seen_at = tuple((off[i] - was[i]) / (now - was_at) for i in (0, 1)), None
                 a = 0 if abs(off[0]) >= abs(off[1]) else 1
                 step = tuple(int(math.copysign(24, off[i])) if i == a else 0 for i in (0, 1))
                 self.last = (now, off, step)
                 return step
-            _at, was, step = self.last
+            at, was, step = self.last
             a = 0 if step[0] else 1
-            per = (was[a] - off[a]) / step[a]
+            per = (was[a] + self.drift[a] * (now - at) - off[a]) / step[a]
             self.per, self.last = max(0.05, min(20.0, per)) if per > 0.02 else 0.0, None
             if not self.per:
                 return 0, 0                                # nothing turned yet: the first step is taken again
@@ -654,7 +662,8 @@ class Player:
         self.last: dict[int, float] = {}
         self.lift_at: dict[str, float] = {}
         self.first: dict[int, object] = {}
-        self.held_by: dict[int, set] = {}
+        self.sent: dict[int, deque] = {}                   # [from, to, direction] of the keys that steer
+        self.paces: dict[int, float] = {}                  # how fast each steered thing goes: seen
         self.clicked: list[tuple] = []
         self.ways = {i: Way(r) for i, r in enumerate(self.plan.rules) if r["do"] == "path"}
         self.sights = {i: Sight() for i, r in enumerate(self.plan.rules) if r["do"] == "aim"}
@@ -777,13 +786,37 @@ class Player:
                 me, spot = self.tracks[r["player"]], self._goal(r, now)
                 if me.there(now) and spot is not None:
                     a = 1 if r["axis"] == "y" else 0
-                    gap = spot[a] - me.ahead(self.lag + 0.02)[a]
+                    pace = self.paces[i] = max(self.paces.get(i, 0.0), min(3000.0, abs(me.v[a])))
+                    if pace > 100:                         # what the hands did and the picture does not show yet is added: else it would be done twice
+                        sent, since = self.sent.setdefault(i, deque(maxlen=24)), now - self.lag - LATE_S
+                        if sent and sent[-1][1] is None and not (r["keys"][1 if sent[-1][2] > 0 else 0]) in self.hands.down:
+                            sent[-1][1] = now
+                        on = sum(d * max(0.0, (e if e is not None else now) - max(b, since)) for b, e, d in sent if e is None or e > since)
+                        gap = spot[a] - min(max(me.at[a] + pace * on, 0), w if a == 0 else h)
+                    else:
+                        gap = spot[a] - me.ahead(self.lag + 0.02)[a]
                     dead = float(r.get("dead") or max(6.0, me.size[a] * 0.2))
                     if r.get("away"):
                         gap = (-gap or 1.0) if abs(gap) < float(r.get("dead") or me.size[a] * 1.6) else 0.0
                         dead = 0.0
                     if abs(gap) > dead:
-                        want.add(r["keys"][1 if gap > 0 else 0])
+                        k = r["keys"][1 if gap > 0 else 0]
+                        if not r.get("away") and pace > 100 and abs(gap) / pace < self.lag * 1.2:      # it would be past before the next look: just as long as needed
+                            self.hands.lift(r["keys"][0 if gap > 0 else 1])
+                            b = self.clock()
+                            self.hands.press(k)
+                            self.sleep(abs(gap) / pace)
+                            self.hands.lift(k)
+                            if sent and sent[-1][1] is None:
+                                sent[-1][1] = b
+                            sent.append([b, self.clock(), 1 if gap > 0 else -1])
+                            self.acts += 1
+                        else:
+                            want.add(k)
+                            if pace > 100 and (not sent or sent[-1][1] is not None or sent[-1][2] * gap < 0):
+                                if sent and sent[-1][1] is None:
+                                    sent[-1][1] = now
+                                sent.append([now, None, 1 if gap > 0 else -1])
             elif do == "path":
                 way, me = self.ways[i], self.tracks[r["player"]]
                 steered |= set(r["keys"].values())
