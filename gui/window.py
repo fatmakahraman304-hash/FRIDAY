@@ -2661,23 +2661,10 @@ class MainWindow(QMainWindow):
         self._hud_cam_stack.setCurrentWidget(self._settings_page)
 
     def _show_route(self, result):
-        """A way found by voice: on the globe, or on the flat map where the globe cannot be drawn."""
+        """A way found by voice: on the globe, or on the flat map that stands in its place."""
         self._show_world_map(True)
         self._log.append_log(f"YOL: {result['start']} → {result['end']} · {result['words']}")
-        if self._earth_explorer.view is not None:
-            self._earth_explorer.show_route(result)
-            return
-        self._flat_route(result)
-
-    def _flat_instead(self, route):
-        """The globe gave up on this graphics card: the way that was on it goes on on the flat map."""
-        if route and self._hud_cam_stack.currentWidget() is self._earth_explorer:
-            self._flat_route(route)
-
-    def _flat_route(self, result):
-        self._explore_city_map()
-        self._large_city_map.set_route(result['points'])
-        self._map_place_label.setText(f"{result['start']} → {result['end']}\n{result['words']}, canlı trafik hesaba katılmadan")
+        self._earth_explorer.show_route(result)
 
     def _show_map_places(self, places):
         if not places:
@@ -2685,18 +2672,7 @@ class MainWindow(QMainWindow):
         chosen = places[0]
         self._log.append_log('HARİTA: ' + chosen['name'])
         self._show_world_map(True)
-        if self._earth_explorer.view is not None:
-            self._earth_explorer.show_place(chosen)
-            return
-        self._flat_place(chosen)
-
-    def _flat_place(self, chosen):
-        self._explore_city_map()
-        self._large_city_map.route_points = []
-        self._large_city_map.show_center_marker = True
-        self._large_city_map.zoom = chosen['zoom']
-        self._large_city_map.set_location(chosen['lat'], chosen['lon'])
-        self._map_place_label.setText(chosen['name'])
+        self._earth_explorer.show_place(chosen)
 
     def _show_world_layer(self, name, spot):
         """Earthquakes, aircraft or events by voice; "clear" takes everything off."""
@@ -2788,7 +2764,6 @@ class MainWindow(QMainWindow):
                 from gui.earth_panel import EarthPanel
                 self._earth_explorer = EarthPanel(self)
                 self._earth_explorer.back_requested.connect(lambda: self._show_world_map(False))
-                self._earth_explorer.globe_gone.connect(self._flat_instead)
                 self._earth_explorer.normal_map_requested.connect(lambda: self._explore_city_map(world=True))
                 self._hud_cam_stack.addWidget(self._earth_explorer)
             self._hud_cam_stack.setCurrentWidget(self._earth_explorer)
