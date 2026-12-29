@@ -222,15 +222,16 @@ def check(plan: dict) -> list[str]:
             short = min(abs(x1 - x0), abs(y1 - y0))
             if WET.search(name) and win_area.get(name, 0.0) <= 0:
                 out.append(f"{label} · {name}: dışarıya penceresi yok — havalandırma bacası (şaft) gerekir.")
-            if BEDROOM.search(name) and a < 9:
+            sleeps = BEDROOM.search(name) and not re.search(r"teknik|depo|çamaşır|giyinme|hobi|spor|sinema", name, re.I)
+            if sleeps and a < 9:
                 out.append(f"{label} · {name}: {a:.1f} m² — yatak odası için küçük (genelde ≥ 9 m²).")
             if LIVING.search(name) and a < 16:
                 out.append(f"{label} · {name}: {a:.1f} m² — salon için küçük (genelde ≥ 16 m²).")
-            if (BEDROOM.search(name) or LIVING.search(name)) and short < 2.5:
+            if (sleeps or LIVING.search(name)) and short < 2.5:
                 out.append(f"{label} · {name}: dar kenar {short:.2f} m — yaşama odası için dar (genelde ≥ 2.5 m).")
             if CORRIDOR.search(name) and short < 1.1:
                 out.append(f"{label} · {name}: genişlik {short:.2f} m — koridor dar (genelde ≥ 1.10 m).")
-            needs_light = not re.search(r"teknik|depo", name, re.I) and (BEDROOM.search(name) or LIVING.search(name) or re.search(r"mutfak|kitchen", name, re.I))
+            needs_light = sleeps or LIVING.search(name) or re.search(r"mutfak|kitchen", name, re.I)
             if needs_light and a > 0:
                 ratio = win_area.get(name, 0.0) / a
                 if ratio < 1 / 8:
