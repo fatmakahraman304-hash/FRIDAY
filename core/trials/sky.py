@@ -582,6 +582,73 @@ def _card_picture(_tmp):
     return True, "parçalı resim bulundu; bulunamayınca önce fotoğraf, sonra çizim olduğu yazılı çizim geldi"
 
 
+@trial("skydive_chess", "sahte tahta")
+def _chess(tmp):
+    """The rules, a board found in a picture and read, the other side's move, a page against people, and going on when the quota is gone."""
+    import cv2
+    import numpy as np
+
+    from core import chess_brain, chess_play, gemini, skydive, skydive_play
+    board = chess_brain.Board()
+    need(sum(len(board.after(m).legal()) for m in board.legal()) == 400, "satranç kuralları")
+    m = chess_brain.best(chess_brain.Board.fen("6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1"), 1.0)
+    need((chess_brain.name(m[0]), chess_brain.name(m[1])) == ("a1", "a8"), "bir hamlede matı görmedi")
+    board = board.after((52, 36, ""))
+    p = np.full((560, 700, 3), 25, np.uint8)
+    for n in range(64):
+        x, y = 90 + n % 8 * 60, 30 + n // 8 * 60
+        p[y:y + 60, x:x + 60] = (181, 217, 240) if (n % 8 + n // 8) % 2 == 0 else (99, 136, 181)
+        if board.at[n] != ".":
+            cv2.circle(p, (x + 30, y + 30), 18, (250, 250, 250) if board.at[n].isupper() else (30, 30, 30), -1)
+            cv2.circle(p, (x + 30, y + 30), 18, (15, 15, 15), 2)
+    seen = chess_play.find(p)
+    need(seen is not None and abs(seen.left - 90) < 2 and abs(seen.cell - 60) < 0.5, "tahtayı bulamadı")
+    start = chess_play.beginning(chess_play.squares(p, seen))
+    need(start is not None and not start[1] and start[2].at == board.at, "tahtayı okuyamadı")
+    need(chess_play.against_people("lichess.org", "Rated Blitz") and not chess_play.against_people("lichess.org", "Stockfish level 3"), "insana karşı oyunu ayırmadı")
+    need(chess_play.wanted(skydive.plain("Satranç oyna")), "“satranç oyna” anlaşılmadı")
+    asked = []
+
+    def stream(parts, **_k):
+        asked.append(len(parts))
+        return iter(()) if any(not isinstance(x, str) for x in parts) else iter(["tamam"])
+    with patch.object(gemini, "stream", stream):
+        need("".join(skydive._with_words(["soru", object()], gemini.FAST, 1000)) == "tamam" and asked == [2, 2], "kota bitince yazıyla sürmedi")
+    f, m = tmp / "o.json", {"w": 320, "h": 200, "left": 0, "top": 0, "k": 1.0}
+    pic = np.full((200, 320, 3), 20, np.uint8)
+    pic[60:72, 100:112] = 240
+    from core import reflex
+    d = {"region": [0, 0, 320, 200], "objects": [{"name": "top", "x": 106, "y": 66}], "rules": [{"do": "mouse", "object": "top"}]}
+    skydive_play.keep("Bilinen Oyun", skydive_play.with_colours(d, reflex.Plan.from_model(d, pic, m), m, pic), m, 20, False, f)
+    need(skydive_play.again("Bilinen Oyun", pic, m, f) is not None, "bildiği oyunu tanımadı")
+    need(skydive_play.again("Bilinen Oyun", 255 - pic, m, f) is None, "başka ekranı bildiği oyun sandı")
+    return True, "satrancı okudu ve oynadı; bildiği oyunu modelsiz açtı; kota bitince yazıyla sürdü"
+
+
+@trial("live_design", "ekransız pencere")
+def _live_design(_tmp):
+    """A plan sheet drawn line by line to its last dimension."""
+    from PyQt6.QtWidgets import QApplication
+
+    from core import arch_office, live_plan
+    from gui.live_plan import LivePlan
+    from plugins import architect
+    sheet = arch_office.drawing_set(dict(architect.SAMPLE))[0]
+    plan = live_plan.steps(sheet)
+    need([w for w, _r in plan["steps"]][-1] == "Ölçüler", "çizim sırası")
+    app = QApplication.instance() or QApplication(["friday-deneme"])
+    w, told = LivePlan(2.0), []
+    w.on_done = lambda: told.append(1)
+    w.play([plan])
+    w.timer.stop()
+    for _ in range(200):
+        w._tick()
+    need(told and w.sheet.done == len(w.sheet.flat), "pafta tamamlanmadı")
+    w.close()
+    app.processEvents()
+    return True, f"{len(w.sheet.flat)} çizgi sırayla çizildi, sonunda pafta tamam"
+
+
 @trial("skydive_guard", "sahte ekran, model ve onay")
 def _guard(_tmp):
     """Asked once before a deletion; nothing secret in what a model gets; and the way back from what was done."""

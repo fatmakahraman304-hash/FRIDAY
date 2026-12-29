@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-405 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+410 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -87,6 +87,9 @@
 - Skydive: mimari programları adıyla açar, kurulu değilse hemen söyler; AutoCAD türü programda komut satırıyla gözünün önünde çizer
 - Skydive: anlattığı cismin parçalarına ayrılmış resmini kartta özetin üstüne koyar; bulamazsa çizer ve çizim olduğunu yazar
 - Skydive: “şakacı ol” ve “ciddi ol” ile üslup değiştirir, istediğin emojiyi kullanır
+- Skydive: “satranç oyna” deyince bilgisayara karşı oyun açar ve kendisi oynar; hiçbir modele sormaz, kota harcamaz
+- Skydive: daha önce iyi giden oyunu modele sormadan yeniden oynar
+- Skydive: Gemini'nin kotası bitince bağlı öbür servislerle, kontrol listesine bakarak sürer
 - Skydive: “yaptığını geri al”: alan, kutu, liste, yazı ve çizim eski haline döner; geri alınamayanı söyler — `skydive/undo`
 - Skydive: şifre, kart numarası ve doğrulama kodu modele gitmez: listeden çıkar, görüntüde karartılır; kart numarasını yazmaz
 - Skydive: internet kesilince işi saklar, gelince sürdürür; kapanıp açılınca “devam et” ile sürer
@@ -287,6 +290,8 @@
 ## T. Blender ile 3D
 - Yeni proje, düzenleme, betik, önizleme, render — `blender_studio/new, blender_studio/edit, blender_studio/render`
 - Gölge çalışması: istenen gün ve saatte, o şehrin güneşiyle, arsanın kuzeyine göre — `blender_studio/shadows`
+- Blender'da canlı kurulum: zemin, duvarlar, çatı, pencereler, eşyalar gözünün önünde sırayla gelir; değişiklikte yalnız değişen
+- Plan paftası gözünün önünde çizgi çizgi çizilir: akslar, duvarlar, kapılar, yazılar, ölçüler
 - Geri al / yinele, canlı Blender — `blender_studio/undo, blender_studio/redo`
 - Blender kılavuzunu öğrenme, öğrendiğini anlatma — `blender_studio/learn_all, blender_studio/lessons`
 - GLB dışa aktarma, animasyon — `blender_studio/glb, blender_studio/animation`

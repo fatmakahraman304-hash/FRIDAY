@@ -198,7 +198,7 @@ def squares(picture, seen: Seen) -> list[tuple[float, float]]:
     return out
 
 
-COVERED = 0.14                                             # a round mark for "you may go here" covers up to 0.1
+COVERED = 0.12                                             # a round mark for "you may go here" covers up to 0.1
 
 
 def colours(rows: list[tuple[float, float]], middle: float) -> str:
@@ -266,19 +266,26 @@ class Match:
         self.why = ""
 
     def begin(self) -> str:
-        """'' when the board is found and understood, else what is wrong."""
-        picture = self.look()
-        self.seen = find(picture)
+        """'' when the board is found and understood, else what is wrong. A page that is still opening, or a note over the board, gets a few seconds."""
+        end = self.clock() + 5.0
+        while True:
+            self.check()
+            picture = self.look()
+            self.seen = find(picture)
+            rows = squares(picture, self.seen) if self.seen else []
+            start = beginning(rows)
+            if start or self.clock() > end:
+                break
+            self.sleep(0.4)
         if self.seen is None:
             return "ekranda satranç tahtası göremiyorum"
-        rows = squares(picture, self.seen)
-        start = beginning(rows)
         if start:
             self.middle, self.turned, self.board = start
         else:
             got = self.position(self) if self.position else None       # in the middle of a game somebody has to say which piece is which
             if got is None:
-                self.rows = rows
+                if sum(s > 0.8 for s, _l in rows) or not rows:
+                    return "tahtanın bir kısmının üstünde başka bir şey duruyor; önünü açarsan oynarım"
                 return "oyun ortasından başlıyor; taşları tanıyamadım. Yeni bir oyun açarsan kendim oynarım"
             self.board, self.turned = got
             pieces = sorted(l for s, l in rows if s >= COVERED)
@@ -286,8 +293,22 @@ class Match:
         self.mine_white = not self.turned                  # whose pieces stand below
         return ""
 
+    def _steady(self):
+        """The board once nothing glides over it: a piece on its way would be read on a square it only passes."""
+        import numpy as np
+        s = self.seen
+        l, t, r, b = (max(0, int(v)) for v in (s.left, s.top, s.left + 8 * s.cell, s.top + 8 * s.cell))
+        before, end = None, self.clock() + 1.5
+        while True:
+            picture = self.look()
+            now = picture[t:b:3, l:r:3].astype(np.int16)
+            if before is not None and before.shape == now.shape and float((np.abs(now - before).max(axis=2) > 24).mean()) < 0.0008 or self.clock() > end:
+                return picture
+            before = now
+            self.sleep(0.07)
+
     def colours(self) -> str:
-        rows = squares(self.look(), self.seen)
+        rows = squares(self._steady(), self.seen)
         text = colours(rows, self.middle) if rows else ""
         return text[::-1] if self.turned else text
 

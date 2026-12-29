@@ -19,12 +19,15 @@ from pathlib import Path
 args = sys.argv[sys.argv.index("--") + 1:]
 root, token, stop = args
 env = {"__name__": "friday_live"}
-code = Path(root, "plugins", "_blender_live_addon.py").read_text(encoding="utf8").replace("__FRIDAY_DIR__", root)
+code = Path(root, "plugins", "_blender_live_addon.py").read_text(encoding="utf8").replace("__FRIDAY_DIR__", root).replace("__FRIDAY_WORK__", str(Path(stop).parent))
 exec(compile(code, "friday_live", "exec"), env)
 env["_token"] = lambda: token
 end = time.time() + 400
+due = 0
 while time.time() < end and not Path(stop).exists():
     time.sleep(env["serve_once"]())
+    if env["_show"].get("stages") and time.time() >= due:      # no window, no timers: they are run here
+        due = time.time() + (env["show_tick"]() or 0)
 """
 
 RED = """import bpy
@@ -72,6 +75,32 @@ class LiveLink(unittest.TestCase):
         self.assertIn("Cube", [o["name"] for o in st["objects"]])
         live.run("import bpy\nfor o in bpy.context.view_layer.objects: o.select_set(o.name == 'Cube')\n")
         self.assertEqual(live.state()["selected"], ["Cube"])
+
+    def test_9_a_scene_is_put_together_before_his_eyes(self):
+        make = ("import bpy\nfrom mathutils import Vector\nbpy.ops.object.select_all(action='SELECT')\nbpy.ops.object.delete()\n"
+                "for n, z in (('Arazi', 0), ('Döşeme 0', .1), ('Dış duvar left 0', 1.5), ('Pencere front 0-1', 1.5), ('Villa çatısı', 3.1), ('Sandalye 1', .5)):\n"
+                "    bpy.ops.mesh.primitive_cube_add(location=(z, 0, z))\n    bpy.context.object.name = n\n")
+        first, second = Path(self.tmp.name) / "bir.blend", Path(self.tmp.name) / "iki.blend"
+        for path, more in ((first, ""), (second, "bpy.ops.mesh.primitive_cube_add(location=(9, 0, 0))\nbpy.context.object.name = 'Havuz'\n")):
+            subprocess.run([shutil.which("blender"), "-b", "--factory-startup", "--python-exit-code", "2", "--python-expr",
+                            make + more + f"bpy.ops.wm.save_as_mainfile(filepath={str(path)!r})"], check=True, stdout=subprocess.DEVNULL)
+        said = []
+        r = live.call("show", timeout=60, path=str(first), seconds=3)
+        self.assertEqual((r["ok"], r["stages"], r["whole"]), (True, 6, True), r)
+        for _ in range(60):
+            now = live.call("progress")
+            if now["words"] and now["words"] not in said:
+                said.append(now["words"])
+            if now["done"]:
+                break
+            time.sleep(0.1)
+        self.assertTrue(now["done"])
+        order = ["Arazi", "Döşemeler (zemin kat)", "Dış duvarlar (zemin kat)", "Çatı", "Pencereler", "Eşyalar"]
+        self.assertGreaterEqual(len(said), 3)
+        self.assertEqual(said, [w for w in order if w in said])
+        r = live.call("show", timeout=60, path=str(second), seconds=3)      # after a change: only what is new
+        self.assertEqual((r["ok"], r["whole"], r["new"]), (True, False, ["Havuz"]), r)
+        self.assertFalse(live.call("show", path="/etc/hosts")["ok"])
 
     def test_2_this_means_the_selection(self):
         from core import gemini

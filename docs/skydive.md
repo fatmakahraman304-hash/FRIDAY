@@ -18,6 +18,7 @@ Sen konuşurken (ya da yazarken) FRIDAY fareyi ve klavyeyi kullanır. "Skydive a
 | `core/skydive_play.py` | Oyun planının dili, her oyunda en iyi giden plan, film resmi |
 | `core/skydive_programs.py` | Mimari programların adları, kurulu mu, nasıl kullanılır, komut satırı |
 | `core/skydive_picture.py` | Özet kartındaki resim: önce gerçek parçalı resim, yoksa fotoğraf ve çizim |
+| `core/chess_brain.py`, `core/chess_play.py` | Satranç: kurallar ve düşünme; tahtayı ekranda bulma, okuma, oynama |
 | `core/skydive_undo.py` | "Sence bu hangi yıl?", "bir laf at" | Cevap ekranda, sözünü ettiği yerin yanında, hiçbir şeyi örtmeyen bir balonda; yazılırken görünür |
 | "Ekrana Merhaba yaz" | Tam o yazı ekranda durur; "ekrandaki yazıları sil" deyince gider |
 | "Balonları sarı yap", "ekrandaki yazıları büyüt" | Balonların rengi ve boyu; hatırlar |
@@ -25,6 +26,7 @@ Sen konuşurken (ya da yazarken) FRIDAY fareyi ve klavyeyi kullanır. "Skydive a
 | "Şu oyunu oyna" | Sıra tabanlı oyunda bakıp düşünerek, hızlı oyunda refleksle oynar. "Dur", yeni söz, iki kez Esc ya da farenin sende olması durdurur |
 | "AutoCAD'i aç", "LibreCAD'de iki odalı plan çiz" | Programı açar (kurulu değilse söyler), komut satırına yazarak gözünün önünde çizer |
 | "Bu motor ne işe yarıyor, özetle" | Kartta özet, üstünde parçalarına ayrılmış resim; "resimsiz özetle" yalnız yazı |
+| "Satranç oyna" | Bilgisayara karşı oyun açar ya da açık tahtada oynar; modele sormaz, kota harcamaz |
 | "Şakacı ol" / "Ciddi ol" | Ekrandaki sözlerinin üslubu; ayarlarda da var |
 | "Söylediklerimi İngilizce altyazı yap" | Her cümlen altta çevrilmiş yazılır; dil söylemezsen sözün olduğu gibi. "Altyazıyı kapat" |
 | "Yaptığını geri al" |
@@ -65,6 +67,9 @@ iki saniyeden dört kare gider.
 İki karakterli oyunda (Ateş ve Su gibi) model her karakter için ayrı bir yol çizer; ikisi aynı anda yürür, zıplar, düğmede birbirini bekler. Takılan adım beş kez denenir, sonra model yolu
 yeniden çizer. Tek kişilik üç boyutlu oyunda görüş hedefe çevrilir ve ateş edilir. En iyi giden plan `memory/skydive_games.json` içinde kalır. Oyun iyi giderken model gittikçe seyrek
 sorulur (7 saniyeden 45 saniyeye); bu, Gemini kotasını korur. Film, son sorudan beri olan her şeyi (en çok 6 saniye) tek resimde 9 ya da 16 kare olarak taşır.
+
+Kota bitince durmaz: satrancı ve daha önce iyi giden oyunları modele hiç sormadan oynar; öbür işlerde Ayarlar → Zekâ'da bağlı servisler ya da bilgisayarındaki Ollama, ekrandaki
+kontrollerin listesine bakarak sürdürür. Satrançta gerçek insana karşı oynamaz: siteler bunu hile sayar ve hesabı kapatır.
 
 İyi olduğu: top ve raket, koşup zıplama, çıkan hedefe tıklama, işarete tepki. Zayıf olduğu: uzun bölümler ve bulmacalar (yolu model bulmalı), her an başka kural isteyen karmaşık sahneler, rengi zeminden ayrılmayan
 nesneler. Hile korumalı çevrim içi oyunlarda (Valorant, CS2, Fortnite, LoL, Roblox…) oynamaz: hesabın kapanabilir; yorum yapıp yol gösterir.

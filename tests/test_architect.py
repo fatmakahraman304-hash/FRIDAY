@@ -113,7 +113,8 @@ class Studio(unittest.TestCase):
 
     def test_sample_then_show_areas_check(self):
         shown = []
-        player = mock.Mock(show_image=lambda path, title: shown.append((path, title)))
+        player = mock.Mock(show_image=lambda path, title: shown.append((path, title)),
+                           show_drawing=lambda _plans, path, title: shown.append((path, title)))       # drawn live, the picture stands at its end
         out = architect.run({"action": "sample"}, player=player)
         self.assertIn("A-A KESİTİ", out)
         self.assertTrue(shown and Path(shown[0][0]).is_file())
