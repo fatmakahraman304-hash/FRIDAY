@@ -16,11 +16,16 @@ _state = {"on": False, "jpeg": b"", "n": 0, "at": 0.0}
 
 
 def start() -> None:
+    from core.phone_line import _tani
+    _tani('START')
     with _new:
         _state.update(on=True, jpeg=b"", n=0, at=time.monotonic())
 
 
 def stop() -> None:
+    import traceback
+    from core.phone_line import _tani
+    _tani(('STOP', [f.name for f in traceback.extract_stack()[-5:-1]]))
     with _new:
         _state.update(on=False, jpeg=b"")
         _new.notify_all()

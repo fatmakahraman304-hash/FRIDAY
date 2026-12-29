@@ -40,7 +40,12 @@ def _tell(proc, **said) -> None:
         proc.stdin.flush()
 
 
+def _tani(t):
+    with open(r'C:\\tani.log','a',encoding='utf-8') as f: f.write(f'{time.perf_counter():8.2f} {t}\n')
+
+
 def _heard(proc, m: dict) -> None:
+    _tani({k: (len(v) if isinstance(v, str) and len(v) > 200 else v) for k, v in m.items()})
     if "ask" in m:
         threading.Thread(target=_answer, args=(proc, m["ask"]), daemon=True, name="phone-panel").start()
     elif "eye" in m:
@@ -104,6 +109,7 @@ def _listen(proc) -> None:
 def _complaints(proc) -> None:
     for line in proc.stderr:
         text = line.decode("utf-8", "replace").rstrip()
+        _tani('err '+text)
         if text and (not text.startswith(("DevTools", "[")) or "sandbox" in text):
             print(f"[Telefon hattı] {text[:300]}")
 
