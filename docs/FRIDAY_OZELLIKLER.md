@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-376 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+378 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -260,6 +260,8 @@
 - Kendi resimlerinden video: yavaş kamera, yumuşak geçiş, başlık; yatay, dik ya da kare — `video_studio/slides`
 - YouTube stüdyosu: çizgi film, anlatım, liste, bilmece, belgesel; kendi senaryosu, sesi, müziği ve kapağıyla — `youtube_studio/create, youtube_studio/templates, youtube_studio/ideas`
 - YouTube ekranı: konuyu yaz, adımları izle, filmi seyret, değiştir, beğenirsen yükle; kütüphane, analiz, kurulum — `youtube_studio/open, youtube_studio/change, youtube_studio/analyze, youtube_studio/engine`
+- YouTube videosu analizi: bağlantıyı izler, transkriptini ve görüntülerini çıkarır, neden işe yaradığını anlatır — `youtube_studio/watch`
+- En çok izlenen Shorts'ları kendisi bulup izler, yapılış tarzını öğrenir, fikir getirir, isterse filmini de yapar — `youtube_studio/learn`
 - Videolarda bütün sesler: her karaktere kendi sesi ve duygusu, anlatıcıyı dinleyip seçme, bilgisayarda sınırsız konuşan sesler — `youtube_studio/voices, youtube_studio/voice, youtube_studio/local_voices`
 - Konuya özel el çizimi sahneler: çizer, bakar, düzeltir, kütüphanesine koyar — `youtube_studio/create`
 - Gerçek görüntülü video: ücretsiz stok ya da kendi klasörün; kendi metnini okuma; aynı konuda birkaç video — `youtube_studio/create`

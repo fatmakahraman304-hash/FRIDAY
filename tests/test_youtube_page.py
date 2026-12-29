@@ -114,7 +114,7 @@ class Screen(unittest.TestCase):
         self.assertEqual((sent[0]["privacy"], sent[0]["kids"]), ("unlisted", True))
         p._tick()
         self.assertFalse(p.upload_btn.isEnabled())
-        p.go(1)
+        p.go(2)
         self.assertEqual(p.films.count(), 1)
 
     def test_without_a_channel_it_cannot_be_sent(self):
@@ -154,7 +154,7 @@ class Screen(unittest.TestCase):
         for w, h in ((820, 580), (1200, 700), (1900, 1050)):
             self.page.resize(w, h)
             self.wait(lambda: False, 0.1)
-            for i in range(4):
+            for i in range(5):
                 self.page.go(i)
                 self.wait(lambda: False, 0.05)
                 self.assertLessEqual(self.page.minimumSizeHint().width(), w)

@@ -122,7 +122,7 @@ export const Actor = ({kind = 'fox', color, act = 'idle', mood = 'normal', t = 0
   const q = Math.max(0, t - at);                                // since this act began: a jump starts on the ground, not in the air
   const step = act === 'run' ? 2.6 : 1.5;
   const go = act === 'walk' || act === 'run' ? Math.sin(q * TAU * step) : 0;
-  const hop = act === 'jump' || act === 'cheer' ? Math.abs(Math.sin(q * TAU * 0.85)) * 88
+  const hop = act === 'jump' || act === 'cheer' ? Math.abs(Math.sin(q * TAU * 0.625)) * 88
     : act === 'dance' ? Math.abs(Math.sin(q * TAU * 1.2)) * 24 : act === 'walk' || act === 'run' ? Math.abs(go) * 12 : 0;
   const breath = Math.sin((t + seed) * TAU * 0.32) * 0.012;
   const squash = act === 'jump' || act === 'cheer' ? Math.max(0, 1 - hop / 26) * 0.1 : at > 0 && q < 0.36 ? Math.sin((q / 0.36) * Math.PI) * 0.07 : 0;   // a new pose begins with a small crouch

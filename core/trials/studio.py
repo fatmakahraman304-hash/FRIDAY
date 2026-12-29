@@ -900,6 +900,53 @@ def _youtube_voices(tmp):
     return True, "her karakter kendi sesi ve duygusuyla konuştu; günlük hak bitince film bilgisayar sesleriyle baştan seslendirildi"
 
 
+@trial("youtube_watch", "sahte kanal, model, ses ve video motoru")
+def _youtube_watch(tmp):
+    """An address becomes a transcript and a reading; the best Shorts become a way of working, five ideas and, when asked, a film of its own."""
+    import numpy as np
+    from core import video_studio as vs, youtube_channel as yc, youtube_film as yf, youtube_sound as snd, youtube_voices as yv, youtube_watch as yw
+    from core.trials.deep import _until
+    from plugins import youtube_studio as ys
+    scr, prompts, looked = Screen(), [], []
+
+    def see(vid, _prompt):
+        looked.append(vid)
+        return {"language": "Türkçe", "summary": "Bir ahtapot üç kalbini gösterir.", "transcript": [{"at": "0:01", "who": "Ahtapot", "text": "Benim üç kalbim var"}], "scenes": [{"at": "0:00", "to": "0:03", "seen": "Ahtapot yaklaşır"}],
+                "hook": "Soru ilk saniyede", "why": ["Merak"], "guide": "Open with the claim. OGREN-BUNU"}
+
+    def call(_method, path, **k):
+        if path == "search":
+            return {"items": [{"id": {"videoId": f"aaaaaaaaaa{i}"}} for i in range(5)]}
+        return {"items": [{"id": i, "snippet": {"title": f"Short {i}", "channelTitle": i, "publishedAt": "2026-12-01T00:00:00Z"}, "statistics": {"viewCount": "900000"}, "contentDetails": {"duration": "PT40S"}, "status": {"privacyStatus": "public"}} for i in k["params"]["id"].split(",")]}
+
+    def model(prompt):
+        prompts.append(prompt)
+        if prompt.startswith("Two YouTube"):
+            return {"tr": "hayvan bilgileri", "en": "animal facts"}
+        if prompt.startswith("Several of"):
+            return {"text": "Soruyla açılıyorlar.", "guide": "Ask first. OGREN-BUNU", "ideas": [{"topic": "Flamingo neden pembe", "format": "cocuk_bilgi", "why": "Merak"}, {"topic": "Bulut kaç fil", "format": "yok"}]}
+        got = _film_script(prompt)
+        return {**got, "title": "Pembe tüyler", "scenes": got["scenes"][:5] + [{"kind": "title", "title": "Son"}]} if got.get("scenes") else got
+
+    def render(_e, _s, _film, out, **_k):
+        out.write_bytes(b"x" * 4000)
+        return True, ""
+    over = lambda: _until(lambda: ys._job["state"] != "running", 60) and ys._job["state"] == "done"                   # noqa: E731
+    tone = (0.4 * np.sin(np.arange(24000 * 5) / 20)).astype(np.float32)
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yw, "shelf", lambda: tmp / "izlenen"), patch.object(yw, "_see", see), patch.object(yc, "_call", call), patch.object(yc, "connected", lambda: True), patch.object(yc, "channel_name", lambda: "Deneme"), \
+            patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(snd, "say_gemini", lambda *_a: tone), patch.object(yv, "local_ready", lambda: False), \
+            patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
+        need("bağlantısını ver" in use("youtube_studio", {"action": "watch", "url": "https://example.com/x"}, scr), "YouTube olmayan adresi kabul etti")
+        use("youtube_studio", {"action": "watch", "url": "https://youtube.com/shorts/bbbbbbbbbb1?x=1"}, scr)
+        need(over() and "üç kalbim" in yw.as_text(yw.kept("bbbbbbbbbb1")), f"video incelenmedi: {ys._job}")
+        use("youtube_studio", {"action": "learn", "topic": "hayvanlar", "kids": True}, scr)
+        need(over() and len(ys._book()["lesson"]["ideas"]) == 2 and len(looked) == 4, f"Shorts'lardan öğrenmedi: {ys._job}")
+        use("youtube_studio", {"action": "learn", "topic": "hayvanlar", "kids": True, "make": True}, scr)
+        need(over() and len(looked) == 4 and ys._book()["films"][-1]["format"] == "cocuk_bilgi" and ys._book()["films"][-1]["tall"], f"kendi seçtiği filmi yapmadı: {ys._job}")
+        need(any("OGREN-BUNU" in p and "FORMAT:" in p for p in prompts), "öğrendiği senaryoya geçmedi")
+    return True, "bağlantıdan transkript ve inceleme çıktı; en iyi Shorts'lar izlendi, fikirler bulundu, birini kendi seçip filmini yaptı; hiçbir şey yüklenmedi"
+
+
 @trial("youtube_channel", "sahte kanal")
 def _youtube_channel(tmp):
     """The channel side: asked before it uploads, once a day by itself, numbers, comments, privacy, sign-in and sign-out."""
