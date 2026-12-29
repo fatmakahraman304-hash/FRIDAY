@@ -20,12 +20,13 @@ from PyQt6.QtGui import (QColor, QDesktopServices, QFontMetrics, QIcon, QImage, 
 from PyQt6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton,
                              QScrollArea, QSizePolicy, QSplitter, QVBoxLayout, QWidget)
 
-from code_chat import commands, control, engine, extras, hub, index, studio
+from code_chat import arena, commands, control, engine, extras, hub, index, studio
 from code_chat.settings import Settings, Usage
 from code_chat.wire import model_name
 from code_chat.look import (MONO, CodeBox, P, Waiting, button, clear, code_html, copier, diff_html, font, glyph_button, icon, label, menu, plain_html,
                             plain_scroll, round_css, scroll_css, shorten, wear)
 from code_chat.preview import Preview, verdicts
+from code_chat.git_side import GitSide
 from code_chat.steer import CardRows, Steer, feedback
 from code_chat.workbench import Bench, Explorer, Finder, Once
 
@@ -50,6 +51,7 @@ STEPS = {"read_file": ("okuyor", "Okudu", "{} dosya okudu", "file"), "list_files
          "make_image": ("resim çiziyor", "Resim çizdi", "{} resim çizdi", "write"), "ask_user": ("soruyor", "Sordu", "sana sordu", "check"),
          "delete_file": ("siliyor", "Sildi", "{} dosya sildi", "close"), "move_file": ("taşıyor", "Taşıdı", "{} dosya taşıdı", "file"),
          "job_output": ("arka plan işine bakıyor", "Arka plan işine baktı", "{} kez arka plan işine baktı", "terminal"), "stop_job": ("arka plan işini durduruyor", "Arka plan işini durdurdu", "arka plan işini durdurdu", "terminal"),
+         "arena_design": ("Arena'ya yaptırıyor", "Arena'ya yaptırdı", "Arena'yı {} kez çalıştırdı", "eye"),
          "shell": ("kabukta çalıştırıyor", "Kabukta çalıştırdı", "{} kabuk komutu çalıştırdı", "terminal"), "console": ("programla konuşuyor", "Programı denedi", "programı {} adımda denedi", "terminal"),
          "look_at_screen": ("ekrana bakıyor", "Ekrana baktı", "{} kez ekrana baktı", "eye"), "use_computer": ("bilgisayarı kullanıyor", "Bilgisayarı kullandı", "{} kez bilgisayarı kullandı", "eye"),
          "use_connected_tool": ("bağlantıyı kullanıyor", "Bağlantıyı kullandı", "{} kez bağlantı kullandı", "link")}
@@ -274,7 +276,26 @@ class Row(CardRows, QWidget):
         card, lay = sheet()
         view, shot = self.view, item.get("shot")
         seen = QPixmap(str(view.session.picture_path(shot))) if shot else QPixmap()
-        if not seen.isNull():
+        both = [(v["letter"], QPixmap(str(view.session.picture_path(v["shot"]))) if v.get("shot") else QPixmap()) for v in item.get("variants") or []]
+        if len(both) > 1:
+            line = QHBoxLayout()
+            line.setSpacing(10)
+            for letter, seen in both:
+                col = QVBoxLayout()
+                pic = QLabel("Yanda aç" if seen.isNull() else "")
+                if not seen.isNull():
+                    seen = seen.scaledToWidth(390, Qt.TransformationMode.SmoothTransformation)
+                    seen.setDevicePixelRatio(2)
+                    pic.setPixmap(seen)
+                pic.setCursor(Qt.CursorShape.PointingHandCursor)
+                pic.setToolTip(f"{letter} tasarımını yanda canlı aç")
+                pic.mousePressEvent = lambda _e, x=letter: view.show_design(item["id"], x)
+                col.addWidget(pic)
+                col.addWidget(label(f"{letter} tasarımı", 13, P.SOFT))
+                line.addLayout(col)
+            line.addStretch(1)
+            lay.addLayout(line)
+        elif not seen.isNull():
             pic = QLabel()
             wide = 400                                # fits the narrow column beside the open page
             seen = seen.scaledToWidth(wide * 2, Qt.TransformationMode.SmoothTransformation)
@@ -459,6 +480,8 @@ class Row(CardRows, QWidget):
         if note and not files:
             line.addWidget(label(note, 13, P.DIM))
         line.addStretch(1)
+        if item.get("tried"):
+            self.lay.addWidget(label("Denendi: " + " · ".join(item["tried"]), 13, P.DIM, wrap=True))
         if note and files:                                   # beside the names of the files it was cut off in a narrow talk
             self.lay.addWidget(label(note, 13, P.DIM))
         if line.count() > 1:
@@ -1080,7 +1103,7 @@ class CodeChatView(Steer, QWidget):
         head = QHBoxLayout()
         head.setSpacing(4)
         self.tabs = {}
-        for key, text in (("preview", "Önizleme"), ("changes", "Değişiklikler")):
+        for key, text in (("preview", "Önizleme"), ("changes", "Değişiklikler"), ("git", "Git")):
             b = self.tabs[key] = button(text, "quiet", 14, 30)
             b.setCheckable(True)
             b.setStyleSheet(b.styleSheet() + f"QPushButton:checked {{ background: {P.HOVER}; color: {P.TEXT}; }}")
@@ -1096,7 +1119,7 @@ class CodeChatView(Steer, QWidget):
         self.preview.ai.connect(self._about_code)
         self.preview.told.connect(self.tell)
         self.preview.answered.connect(self.verdict)
-        self.preview.take.connect(lambda path: self.download(path, self.preview.down_btn))
+        self.preview.take.connect(lambda path: self.download(path.split("/")[0] if path.startswith("tasarim-") else path, self.preview.down_btn))
         pl.addWidget(self.preview, 1)
         holder = QWidget()
         self.files = QVBoxLayout(holder)
@@ -1104,6 +1127,8 @@ class CodeChatView(Steer, QWidget):
         self.files.setSpacing(6)
         self.changes_area = plain_scroll(holder)
         pl.addWidget(self.changes_area, 1)
+        self.git = GitSide(self)
+        pl.addWidget(self.git, 1)
         self.show_tab("changes")
         return self.panel
 
@@ -1113,6 +1138,11 @@ class CodeChatView(Steer, QWidget):
             b.setChecked(k == key)
         self.preview.setVisible(key == "preview")
         self.changes_area.setVisible(key == "changes")
+        self.git.setVisible(key == "git")
+
+    def show_git(self) -> None:
+        self.show_tab("git")
+        self.panel.show()
 
     def _changes_pressed(self) -> None:
         if self.panel.isVisible() and self._tab == "changes":
@@ -1294,10 +1324,12 @@ class CodeChatView(Steer, QWidget):
         threading.Thread(target=work, daemon=True, name="kod-oneri").start()
 
     # ── designs and files of the agent ────────────────────────────────────
-    def show_design(self, item_id: str) -> None:
+    def show_design(self, item_id: str, letter: str = "") -> None:
         item = next((i for i in self.session.items if i["id"] == item_id), None) if self.session else None
         if item is None:
             return
+        if letter:
+            item = {**item, "at": letter}
         self._open_preview(item, self.session.picture_path(item["shot"]) if item.get("shot") else None)
 
     def show_page(self, path: str) -> None:
@@ -1331,7 +1363,10 @@ class CodeChatView(Steer, QWidget):
             self.entry.setPlaceholderText("Tasarımda neyi değiştireyim?")
             self.entry.setFocus()
         else:
-            self.say(studio.LIKED if what == "yes" else studio.AGAIN)
+            letter = self.preview.letter if what == "yes" else ""
+            if letter:                                       # one of two: the talk goes on with that one
+                self.session.pick_design(letter)
+            self.say((f"{letter} tasarımını seçtim (tasarim-{letter.lower()}). " if letter else "") + (studio.LIKED if what == "yes" else studio.AGAIN))
 
     def say(self, text: str) -> None:
         """A button that speaks for the user. What is half written in the box stays there."""
@@ -1615,11 +1650,17 @@ class CodeChatView(Steer, QWidget):
             return
         self._show(s)
 
-    def show_session(self, session_id: str) -> None:
-        """Bring one conversation up (FRIDAY's voice started it)."""
+    def show_session(self, session_id: str, page: str = "") -> None:
+        """Bring one conversation up (FRIDAY's voice started it). page: "design" opens what was made, "A" / "B" one of two."""
         s = hub.get(session_id)
         if s is not None and s is not self.session:
             self._show(s)
+        if s is not None and page:
+            many, letter = arena.designs(s.folder), page if page in ("A", "B") else arena.read(s.folder).get("pick") or ""
+            if many:
+                self._open_preview({"path": "", "variants": many, "at": letter or many[0]["letter"], "past": True}, None)
+            elif (s.folder / "index.html").is_file():
+                self.show_page("index.html")
 
     def _show(self, s):
         if s is not self.session and self.session is not None and not self.session.items and not self.session.busy:
@@ -1629,6 +1670,7 @@ class CodeChatView(Steer, QWidget):
             self.session.delete()
             hub.forget(self.session.id)
         self.session = s
+        self.git.set_folder(s.folder if s else None)
         hub.current["id"] = s.id if s else ""
         QTimer.singleShot(0, self._bind)
         self._mode, self._model = (s.mode, s.model) if s else (self.settings["mode"], self.settings["model"])

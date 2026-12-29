@@ -8,8 +8,8 @@ side and each result runs live in Arena's own preview. FRIDAY:
      the FRIDAY Köprüsü extension (core/chrome_bridge.py) — their sign-in;
   2. types the request and sends it;
   3. waits until both models have finished;
-  4. collects each answer's live preview address (A and B) and shows A on the
-     HUD (B on request);
+  4. collects each answer's live preview address (A and B); Kod Ajanı
+     (code_chat/arena.py) brings their files down and shows both;
   5. keeps the conversation's address, so "başlığı büyüt" continues the same
      conversation and both builds are changed.
 
@@ -165,14 +165,51 @@ class Arena:
         return {"url": url, "previews": previews, "answers": answers}
 
 
-def build(prompt: str, *, conversation: str = "", say=lambda t: None, stage=lambda t: None) -> dict:
-    """Blocking, never raises: {"ok", "url", "previews", "note"}."""
+SITE = ("Design and build a premium, distinctive, fully responsive website for this request. Real, "
+        "specific copy in the request's language (Turkish unless it says otherwise) — no lorem ipsum. "
+        "Strong typography, generous spacing, a defined palette, subtle motion, working navigation and "
+        "mobile menu.")
+GAME = ("Build a complete, polished, PLAYABLE browser game for this request: title screen, the game, "
+        "score / lives / levels, increasing difficulty, game over and restart, keyboard AND touch "
+        "controls, juicy feedback (particles, screen shake, sounds made in code). Original — no real "
+        "game's characters or names. Text in the request's language (Turkish unless it says otherwise).")
+# A page made of plain files can be brought down and worked on in Kod Ajanı; one that needs a server cannot.
+ALONE = " Use plain HTML, CSS and JavaScript files with an index.html, no framework, no build step and no server."
+
+
+def asked(request: str, kind: str = "site") -> str:
+    return (GAME if kind == "game" else SITE) + ALONE + "\n\nREQUEST: " + request
+
+
+def ready(stage=lambda t: None) -> tuple[bool, str]:
+    """Arena needs the FRIDAY Köprüsü in the owner's Chrome: when Chrome is closed it is opened (minimised) and
+    the extension waited for. (ready, why not)."""
+    if available():
+        return True, ""
+    try:
+        from core import chrome_bridge
+        stage("Chrome köprüsü hazırlanıyor")
+        if chrome_bridge.ensure() and available():
+            return True, ""
+        return False, chrome_bridge.why_not() or "Chrome köprüsü kullanılamıyor."
+    except Exception as e:
+        _swallowed(e)
+        return False, str(e)[:160]
+
+
+def build(prompt: str, *, conversation: str = "", say=lambda t: None, stage=lambda t: None, stop=None) -> dict:
+    """Blocking, never raises: {"ok", "url", "previews", "note"}. `stop` (an Event) ends the waiting; Arena itself may go on in Chrome."""
     if not available():
         return {"ok": False, "note": "FRIDAY Köprüsü bağlı değil (ya da uzantı eski)."}
     if not _lock.acquire(blocking=False):
         return {"ok": False, "note": "Arena'da başka bir tasarım sürüyor."}
     try:
-        res = Arena().run(prompt, conversation=conversation, say=say, stage=stage)
+        def wait(seconds):
+            if stop is None:
+                time.sleep(seconds)
+            elif stop.wait(seconds):
+                raise ArenaError("Durduruldu.")
+        res = Arena(sleep=wait).run(prompt, conversation=conversation, say=say, stage=stage)
         return {"ok": True, **res, "note": ""}
     except Exception as e:
         return {"ok": False, "note": str(e)[:300]}

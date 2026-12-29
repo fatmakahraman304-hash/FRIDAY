@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import struct
 import sys
 import time
@@ -608,6 +609,70 @@ def _code_laptop(tmp):
         control.stop_jobs()
         s.delete()
     return True, "kabukta çalıştırdı, soru soran programa cevap yazdı, izin alıp ekrana baktı ve fareyi kullandı; silme sorulmadan yapılmadı, gizli dosya açılmadı"
+
+
+@trial("code_arena", "sahte Arena, GitHub ve model")
+def _code_arena(tmp):
+    """A site asked for in Kod Ajanı: Arena makes two, both open there, the code comes down where it can; a change goes to the same talk but not over work
+    done here; a turn says what was tried from its steps; git keeps the work; a skill comes in from a repository without running anything."""
+    from PIL import Image
+
+    from code_chat import arena, engine, extras, git_side, studio
+    from core import arena_web
+    proj, asked = tmp / "kafe", []
+    proj.mkdir()
+
+    def build(prompt, conversation="", **_k):
+        asked.append((prompt, conversation))
+        return {"ok": True, "url": "https://arena.ai/c/9", "previews": {"A": "https://a.test/", "B": "https://b.test/"}, "note": ""}
+
+    def bring(url):
+        if "b.test" in url:
+            raise arena.NotWhole("sunucusuz çalışmıyor")
+        return {"index.html": b"<html><body>Kafe</body></html>"}
+
+    def look(_url, room, *_a):
+        room.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (320, 200), (90, 60, 30)).save(room / "m.png")
+        return [("masaüstü", room / "m.png")], []
+    c = lambda **a: ("", [{"id": f"a{len(str(a))}", "name": "arena_design", "args": a}], None)                 # noqa: E731
+    turns = [c(request="kafe sitesi"), c(request="başlık büyük", change=True), c(request="renk", change=True), ("Kendim yaptım.", [], None)]
+    brain = Mock(turn=lambda _h: turns.pop(0) if turns else ("Bitti.", [], None))
+    brain.name = "deneme"
+    ended = []
+    s = engine.Session(proj, None, tmp / "kod" / "sohbetler", lambda: [brain])
+    s.mode = engine.FULL
+    s.settings.set(second_look=False)
+    try:
+        with patch.object(arena_web, "ready", lambda *_a: (True, "")), patch.object(arena_web, "build", build), patch.object(arena, "bring", bring), patch.object(studio, "look", look):
+            for n, words in enumerate(("kafe sitesi yap", "başlığı büyüt", "rengi değiştir"), 1):
+                if n == 3:
+                    (proj / "tasarim-a/index.html").write_text("elle", encoding="utf-8")
+                s.done.append(ended.append)
+                s.send(words)
+                need(_until(lambda n=n: len(ended) == n, 60), "iş bitmedi")
+        shown = next(i for i in s.items if i["kind"] == "design")
+        need([v["path"] for v in shown["variants"]] == ["tasarim-a/index.html", ""] and "alınamadı" in shown["note"], "iki tasarım doğru gösterilmedi")
+        need([a[1] for a in asked] == ["", "https://arena.ai/c/9"], f"değişiklik aynı sohbete gitmedi ya da elle yapılanın üstüne yazıldı: {asked}")
+        need((proj / "tasarim-a/index.html").read_text(encoding="utf-8") == "elle", "elle yapılan değişiklik silindi")
+        if shutil.which("git"):
+            r = git_side.Repo(proj)
+            r.git("init", "-b", "main")
+            r.git("config", "user.name", "deneme")
+            r.git("config", "user.email", "deneme@ornek.test")
+            (proj / ".env").write_text("K=gizli", encoding="utf-8")
+            r.put([f["path"] for f in r.state()["files"] if not f["secret"]], True)
+            r.commit("ilk")
+            need([f["path"] for f in r.state()["files"]] == [".env"], "gizli dosya kaydedildi ya da iş kaydedilmedi")
+        kit = tmp / "depo" / "ciz"
+        kit.mkdir(parents=True)
+        (kit / "SKILL.md").write_text("---\nname: ciz\ndescription: Çizer\n---\nÇiz.", encoding="utf-8")
+        with patch.dict(extras._brought, {"ben/depo": kit.parent}):
+            got = extras.offered("ben/depo")
+        need(s.skills.add(got[0]["path"], "https://github.com/ben/depo") == "ciz" and s.skills.body("ciz"), "eklenti gelmedi")
+    finally:
+        s.delete()
+    return True, "iki tasarım Kod Ajanı'nda açıldı, kodu alınan projeye kondu; değişiklik aynı Arena sohbetine gitti, elle yapılanın üstüne yazılmadı; git kaydı gizli dosyasız, eklenti geldi"
 
 
 # ── account, devices, updates ────────────────────────────────────────────────
@@ -1865,19 +1930,12 @@ def _video_tool(tmp):
 
 @trial("site_engine", "sahte tasarım sitesi")
 def _site_engine(_tmp):
-    from core import web_studio as ws
-    from plugins import web_studio as pw
+    from actions import dev_agent
     got = []
-
-    def build(prompt, **k):
-        got.append((prompt, k["engine"], k["kind"]))
-        return {"ok": True, "url": "https://yerel.test", "name": "Büro", "dir": ""}
-    with patch.object(ws, "build", build):
+    with patch.object(dev_agent, "start", lambda _d, wish, *_a: got.append(wish) or "[STARTED]"):
         for p in ({"prompt": "büro sitesi"}, {"prompt": "büro sitesi", "engine": "gemini"}, {"prompt": "yılan", "kind": "game"}):
-            n = len(got)
             use("web_studio", {"action": "create", **p}, Screen())
-            need(_until(lambda n=n: len(got) == n + 1 and pw._job["state"] != "running"), f"iş başlamadı: {p}")
-    need(got == [("büro sitesi", "", "site"), ("büro sitesi", "gemini", "site"), ("yılan", "", "game")], f"motor seçimi karıştı: {got}")
+    need("Arena" in got[0] and "sitesi" in got[0] and "Gemini ile yap" in got[1] and "Arena" in got[2] and "oyunu" in got[2], f"motor seçimi karıştı: {got}")
     return True, "söylenmeyince Arena, 'Gemini ile yap' denince Gemini; oyun oyun olarak gitti"
 
 

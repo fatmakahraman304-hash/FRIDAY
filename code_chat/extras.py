@@ -5,7 +5,9 @@ instructions). They are instructions, never programs: nothing in a skill's folde
 """
 from __future__ import annotations
 
+import atexit
 import json
+import os
 import re
 import shutil
 import uuid
@@ -232,7 +234,7 @@ class Skills:
             return ""
         return path.read_text(encoding="utf-8", errors="replace")[:60_000]
 
-    def add(self, source) -> str:
+    def add(self, source, where_from: str = "") -> str:
         """A folder, a SKILL.md / .md file, or a .zip / .skill package. Returns the skill's name."""
         source = Path(source)
         if source.is_dir():
@@ -270,10 +272,49 @@ class Skills:
         for rel, data in files:
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_bytes(data)
+        if where_from:
+            (root / "KAYNAK.txt").write_text(where_from + "\n", encoding="utf-8")
         return name
 
     def remove(self, name: str) -> None:
         shutil.rmtree(self.room / _name(name), ignore_errors=True)
+
+
+KNOWN = (("anthropics/skills", "Anthropic'in eklentileri: tasarım, belge, web denemesi"), ("obra/superpowers", "Planlama, hata bulma, test yazma çalışma biçimleri"))
+_brought: dict[str, Path] = {}
+
+
+def offered(name: str) -> list[dict]:
+    """[{name, about, path, scripts, license}]: the skills in a public GitHub repository, brought to a room of their own; nothing of it is run."""
+    import subprocess
+    import tempfile
+    name = re.sub(r"^https?://github\.com/|\.git$|/$", "", str(name).strip())
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/[\w.-]+", name) or name.split("/")[1] in (".", ".."):
+        raise CannotRead("Depo adını sahip/depo biçiminde yaz, örneğin anthropics/skills.")
+    if not shutil.which("git"):
+        raise CannotRead("git kurulu değil. Kurmak için: winget install Git.Git")
+    if name not in _brought or not _brought[name].is_dir():
+        room = Path(tempfile.mkdtemp(prefix="kod-eklenti-"))
+        hide = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+        try:
+            r = subprocess.run(["git", "-c", "core.symlinks=false", "-c", "protocol.ext.allow=never", "clone", "-q", "--depth", "1", f"https://github.com/{name}", str(room / "depo")], stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240, env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_LFS_SKIP_SMUDGE="1"), **hide)
+        except subprocess.TimeoutExpired:
+            shutil.rmtree(room, ignore_errors=True)
+            raise CannotRead("Depo dört dakikada inmedi.") from None
+        if r.returncode:
+            shutil.rmtree(room, ignore_errors=True)
+            raise CannotRead(f"{name} indirilemedi: " + ((r.stderr.strip().splitlines() or ["bilinmeyen neden"])[-1][:200]))
+        _brought[name] = room / "depo"
+        atexit.register(shutil.rmtree, room, True)
+    out = []
+    for f in sorted(_brought[name].rglob("SKILL.md"))[:200]:
+        head, body = _front(f.read_text(encoding="utf-8", errors="replace")[:200_000])
+        scripts = sum(p.suffix.lower() in (".py", ".js", ".ts", ".sh", ".ps1", ".bat", ".mjs", ".cjs") for p in f.parent.rglob("*") if p.is_file())
+        out.append({"name": _name(head.get("name") or f.parent.name), "about": head.get("description") or " ".join(body.split())[:140], "path": f.parent, "scripts": scripts, "license": head.get("license", "")})
+    if not out:
+        raise CannotRead(f"{name} içinde eklenti (SKILL.md) yok.")
+    return out
 
 
 def _name(text: str) -> str:

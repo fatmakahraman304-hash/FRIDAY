@@ -243,6 +243,10 @@ class SettingsPage(QWidget):
         self.choice("text_size", "Yazı boyutu", "", {90: "Küçük", 100: "Normal", 115: "Büyük", 130: "Çok büyük"}, lambda _v: self.relook.emit())
         self.switch("enter_sends", "Enter ile gönder", "Kapalıyken Enter alt satıra geçer, Ctrl+Enter gönderir.")
         self.switch("notify", "İş bitince haber ver", "Pencere arkadayken görev çubuğunda yanıp söner; izin beklediğinde de.")
+        self.head("Site ve oyun")
+        self.choice("designer", "Baştan istenen siteyi ve oyunu kim yapsın?", "Arena senin Chrome'unda iki güçlü modele aynı anda yaptırır; isteğin arena.ai'ye gider. ‘Gemini ile yap’ dersen Gemini yapar.",
+                    {"arena": "Arena", "own": "Kod Ajanı'nın modelleri"})
+        self.switch("design_code", "Tasarımın altında kodunu göster", "")
         self.head("Editör")
         self.switch("ide", "Editörle aç", "Dosyalar, editör ve terminal sohbetin yanında durur (Ctrl+E).")
         self.switch("autosave", "Otomatik kaydet", "Yazmayı bırakınca dosya kaydedilir. Kapalıyken Ctrl+S.")
@@ -645,6 +649,12 @@ class SettingsPage(QWidget):
         self.row("Eklenti ekle", "Klasör, .md, .zip ya da .skill", [
             self.press("Dosyadan", lambda: add(QFileDialog.getOpenFileName(self, "Eklenti seç", "", "Eklenti (*.md *.zip *.skill)")[0])),
             self.press("Klasörden", lambda: add(QFileDialog.getExistingDirectory(self, "İçinde SKILL.md olan klasör")))])
+        self.head("GitHub'dan")
+        repo = self.field("sahip/depo")
+        self.line(repo, self.press("Bak", lambda: repo.text().strip() and self.view.skills_from_github(repo.text().strip())))
+        for name, about in extras.KNOWN:
+            self.row(name, about, self.press("Bak", lambda n=name: self.view.skills_from_github(n)))
+        self.head("Eklentilerin")
         for s in skills.all(project):
             sw = Switch(s["on"], s["name"])
             sw.toggled.connect(lambda on, n=s["name"]: skills.switch(n, on))

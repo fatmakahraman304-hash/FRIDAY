@@ -300,7 +300,7 @@ class Window(Desk):
             before = len(self.cards(view))
             self.type(view, "/" + name)
             self.until(lambda: not s.busy, 5)
-            seen = view.note.text() or view.page or view.finder.isVisible() or len(self.cards(view)) > before or name in ("compact", "recap", "stop", "statusline")
+            seen = view.note.text() or view.page or view.finder.isVisible() or len(self.cards(view)) > before or name in ("compact", "recap", "stop", "statusline") or view.git.isVisible()
             self.assertTrue(seen, name)
             if view.page:
                 view.close_settings() if hasattr(view, "close_settings") else view.escape()

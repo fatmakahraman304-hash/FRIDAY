@@ -11,7 +11,7 @@ import uuid
 
 from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter
-from PyQt6.QtWidgets import QApplication, QHBoxLayout, QInputDialog, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QApplication, QHBoxLayout, QInputDialog, QMessageBox, QVBoxLayout, QWidget
 
 from code_chat import commands, control, engine, extras, hub, studio
 from code_chat.look import P, CodeBox, button, diff_html, font, glyph_button, label, plain_html, shorten
@@ -402,6 +402,53 @@ class Steer:
         else:
             self.tell("Kaydedilmemiş değişiklik yok.")
 
+    def _do_git(self, _rest):
+        if self.session is None:
+            self.tell("Önce bir proje aç.")
+        else:
+            self.show_git()
+
+    def _do_skills(self, rest):
+        m = re.fullmatch(r"(?:add|ekle)\s+(\S+)", rest)
+        self.skills_from_github(m[1]) if m else self.show_settings("eklentiler")
+
+    def skills_from_github(self, name: str) -> None:
+        """Bring a repository down out of sight, and let the user choose which of its skills come in."""
+        self.tell(f"{name} indiriliyor…")
+
+        def work():
+            try:
+                got, why = extras.offered(name), ""
+            except (extras.CannotRead, OSError) as exc:
+                got, why = None, str(exc)
+            try:
+                self.later_sig.emit(lambda: self._offered(name, got, why))
+            except RuntimeError:
+                print("[KodAjani] pencere kapandı")
+        threading.Thread(target=work, daemon=True, name="kod-eklenti").start()
+
+    def _offered(self, name: str, got, why: str) -> None:
+        if why:
+            self.tell(why)
+            return
+        self.tell("")
+        rows = [(f"/{s['name']}   {s['about'][:110]}" + (f"   · {s['scripts']} betik" if s["scripts"] else "") + (f"   · {s['license'][:30]}" if s["license"] else ""), lambda s=s: self._take_skill(name, s)) for s in got]
+        self.finder.ask("pick", f"{name}: hangi eklenti gelsin?", rows)
+
+    def _take_skill(self, name: str, s: dict) -> None:
+        text = (f"/{s['name']} eklensin mi?\n\nKaynak: github.com/{name}\n{s['about'][:300]}\n\nEklenti ajana yönerge verir. Güvendiğin kaynaktan al."
+                + (f" İçinde {s['scripts']} betik var; ajan onları çalıştırmak isterse izinlerin geçerlidir." if s["scripts"] else ""))
+        if QMessageBox.question(self, "Eklenti", text) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            added = self._skills().add(s["path"], f"https://github.com/{name}")
+        except (extras.CannotRead, OSError) as exc:
+            self.tell(str(exc))
+            return
+        self.tell(f"/{added} eklendi.")
+        if self.page:
+            self.show_settings("eklentiler")
+
     def _do_resume(self, rest):
         rows = engine.sessions(self.store)
         hit = next((r for r in rows if rest and rest.lower() in r["title"].lower()), None)
@@ -493,7 +540,7 @@ class Steer:
 
     def _open_settings(section):                             # noqa: N805 - makes the commands that only open a page of the settings
         return lambda self, _rest: self.show_settings(section)
-    _do_permissions, _do_hooks, _do_agents, _do_skills = _open_settings("izinler"), _open_settings("kancalar"), _open_settings("ajanlar"), _open_settings("eklentiler")
+    _do_permissions, _do_hooks, _do_agents = _open_settings("izinler"), _open_settings("kancalar"), _open_settings("ajanlar")
     _do_mcp, _do_memory, _do_config, _do_usage = _open_settings("baglantilar"), _open_settings("proje"), _open_settings("genel"), _open_settings("limitler")
     del _open_settings
 

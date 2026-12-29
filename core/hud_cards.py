@@ -124,7 +124,7 @@ NO_CARD = {
     "gemini_accounts": "status / settings; account switches are written to the log",
     "full_authority": "status / off switch; the HUD shows a red TAM YETKİ mark while it is on",
     "chrome_bridge": "status / setup; opens Chrome's extensions page",
-    "web_studio": "draws its own WEB STÜDYOSU job card (stage by stage, then ✓ / ✕) and opens the site",
+    "web_studio": "hands the work to Kod Ajanı, whose own screen shows it",
 }
 
 # Tools deliberately WITHOUT a card, and why (kept here so the decision is

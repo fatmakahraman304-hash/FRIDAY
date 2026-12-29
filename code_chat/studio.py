@@ -594,9 +594,9 @@ class Studio:
         self._present(path, text("note"), shots, problems, why)
         return "Kullanıcıya gösterildi. Cevabını bekle; şimdi başka bir şey yapma.", True
 
-    def _present(self, path: str, note: str, shots: list[dict], problems: list[str], why: str = "") -> None:
+    def _present(self, path: str, note: str, shots: list[dict], problems: list[str], why: str = "", **more) -> None:
         self._answered()
-        self._item("design", path=path, note=note, shot=shots[0]["id"] if shots else "", problems=problems, unseen=why)
+        self._item("design", path=path, note=note, shot=shots[0]["id"] if shots else "", problems=problems, unseen=why, **more)
         self._shown = self._over = True
 
     def _answered(self) -> None:

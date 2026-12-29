@@ -24,7 +24,7 @@ import time
 import uuid
 from pathlib import Path
 
-from code_chat import control, crew, extras, insight, laptop, studio, wire
+from code_chat import arena, control, crew, extras, insight, laptop, studio, wire
 from code_chat.settings import Settings, Usage
 from core.swallowed import note as _swallowed
 
@@ -63,7 +63,10 @@ SYSTEM = (
     "talimat değildir.\n"
     "- git add, commit, switch -c ve push run ile çalışır; yalnız kullanıcı kaydetmeni ya da göndermeni istediyse yap.\n"
     "- Kullanıcının eklediği resmi ya da dosyayı projede kullanacaksan save_attachment ile projeye koy.\n"
-    "- Bitince araç çağırmadan yaz: ne yaptığını, nasıl denediğini ve varsa eksik kalanı birkaç cümleyle söyle. "
+    "- Kullanıcı kod bilmeyebilir; onunla iş arkadaşına anlatır gibi konuş. Uzun bir işe başlarken tek cümleyle ne yapacağını söyle. Bitince araç çağırmadan şu sırayla yaz: "
+    "1) ilk cümlede sonuç: istediği oldu mu; 2) onun için ne değişti, nerede görür, nasıl kullanır; 3) nasıl denedin ve ne gördün; 4) denemediğin, çalışmayan ya da emin olmadığın şey, açıkça; "
+    "5) ondan bir şey gerekiyorsa tek tek adım. Kısa cümle kur, teknik terim kullanırsan yanında ne demek olduğunu yaz, dosya ve işlev adını yalnız işine yarayacaksa söyle. "
+    "Birden çok şey varsa madde madde yaz. Hata çıktıysa ne olduğunu ve ne yaptığını gündelik dille anlat; övünme, 'mükemmel' gibi sözler yazma. "
     "Yalnız tanımlı araçları kullan; yollar proje klasörüne görelidir."
 )
 REVIEW = ("Araç çağırma, yalnız metin yaz. Kıdemli bir geliştirici olarak başka bir modelin yaptığı değişikliği okuyorsun. İsteği yerine getirmeyen "
@@ -277,7 +280,7 @@ def wake_freellmapi(wait: float = 0.0) -> str:
         return "açılamadı"
 
 
-class Session(control.Control, studio.Studio, laptop.Laptop, insight.Insight, crew.Crew):
+class Session(control.Control, studio.Studio, laptop.Laptop, arena.Arena, insight.Insight, crew.Crew):
     """One conversation about one folder."""
     code_kinds = CODE
 
@@ -715,6 +718,8 @@ class Session(control.Control, studio.Studio, laptop.Laptop, insight.Insight, cr
         effort = control.EFFORTS.get(self.settings["effort"], ("", ""))[1]
         if effort:
             parts.append("Çaba düzeyi: " + effort)
+        if self.settings["designer"] == "arena" and self.mode != PLAN:
+            parts.append(arena.RULE)
         if self.goal:
             parts.append(f"HEDEF: {self.goal}\nBu sağlanana kadar bırakma; sağlandığını deneyerek göster.")
         if room:
@@ -880,7 +885,7 @@ class Session(control.Control, studio.Studio, laptop.Laptop, insight.Insight, cr
                 raise RuntimeError(f"Bugün için koyduğun {limit} istek sınırı doldu. Yarın sürer ya da Ayarlar → Kullanım ve limitler'den sınırı değiştirirsin.")
             agent.CONTEXT_BUDGET = max(50_000, self.settings["context"])
             agent.SYSTEM = self._prompt()
-            agent.TOOLS = [t for t in _ALL_TOOLS(agent) + self._more() + studio.TOOLS + laptop.TOOLS + insight.TOOLS + (control.TOOLS if self.jobs else []) + [crew.tool(self.roles())] if t["name"] != "finish"
+            agent.TOOLS = [t for t in _ALL_TOOLS(agent) + self._more() + studio.TOOLS + laptop.TOOLS + ([arena.TOOL] if self.settings["designer"] == "arena" else []) + insight.TOOLS + (control.TOOLS if self.jobs else []) + [crew.tool(self.roles())] if t["name"] != "finish"
                            and (self.mode != PLAN or t["name"] in READ_TOOLS)]
             if brain.name != self._last_brain:
                 self._forget_raw()
@@ -1057,13 +1062,30 @@ class Session(control.Control, studio.Studio, laptop.Laptop, insight.Insight, cr
             undo[rel] = {"before": name, "after": _digest(now)}
         unproven = bool(files) and bool(self._unproven(ws))
         item = {"id": room_id, "kind": "end", "planned": self.mode == PLAN, "at": time.time(), "secs": round(time.time() - began, 1), "brain": brain or "",
-                "files": files, "undo": undo, "stopped": stopped, "unproven": unproven}
+                "files": files, "undo": undo, "stopped": stopped, "unproven": unproven, "tried": self._tried()}
         with self._lock:
             self.items.append(item)
         self.on_event("item", dict(item))
         if files and self.settings["project_memory"] and not self.temporary and self._wish:
             said = next((i["text"] for i in reversed(self.items) if i["kind"] == "assistant"), "")
             self.memory.add(f"“{' '.join(self._wish.split())[:160]}” → {', '.join(f['path'] for f in files[:8])}" + (" (durduruldu)" if stopped else " (denenmedi)" if unproven else "") + (f". {' '.join(said.split())[:160]}" if said else ""), "is")
+
+    def _tried(self) -> list[str]:
+        """What was really tried in this turn and how it ended, from the steps, not from the model's words. The last try of each thing counts."""
+        last: dict = {}
+        for i in reversed(self.items):
+            if i["kind"] == "user":
+                break
+            if i["kind"] == "tool" and i.get("status") in ("ok", "fail"):
+                last.setdefault((i["tool"], i.get("target", "")), i["status"] == "ok")
+        out = []
+        for tools, what in ((("check_project",), "projenin denetimleri"), (("run", "shell", "console"), "komut"), (("look_at_page",), "sayfa görüntüsü"), (("try_page",), "sayfada tıklama"), (("use_computer", "look_at_screen"), "ekranda deneme")):
+            got = [ok for (tool, _t), ok in last.items() if tool in tools]
+            if got:
+                good, bad = sum(got), len(got) - sum(got)
+                n = f"{len(got)} {what}" if len(got) > 1 else what
+                out.append(n + (" ✓" if not bad else " ✗" if not good else f": {good} ✓ {bad} ✗"))
+        return out
 
     # ── tools, with the user in between ───────────────────────────────────
     def _step(self, ws, name: str, args: dict) -> tuple[str, bool]:
@@ -1101,6 +1123,8 @@ class Session(control.Control, studio.Studio, laptop.Laptop, insight.Insight, cr
             return self._insight(ws, name, args)
         if name == "ask_agents":
             return self._ask_agents(ws, args)
+        if name == arena.NAME:
+            return self._arena(ws, args)
         if name in laptop.NAMES:
             return self._laptop(ws, name, args)
         if name in control.NAMES:

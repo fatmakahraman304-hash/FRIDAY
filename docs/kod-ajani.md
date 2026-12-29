@@ -10,6 +10,8 @@ Sesle istenen kod işi de aynı ekrandaki sohbete yazılır.
 | `code_chat/extras.py` | Ekler, eklentiler (`SKILL.md`), bağlantılar (MCP ve uygulamalar) |
 | `code_chat/studio.py` | Sayfaya bakma ve gösterme, dosya verme, uygulamayı açık tutma, web araması, resim, seçenekli soru |
 | `code_chat/preview.py`, `beside.py` | Sohbetin yanındaki canlı önizleme; altındaki kod; göster ve söyle |
+| `code_chat/arena.py` | Arena ve Gemini'nin yaptığı siteler; kodunu indirme |
+| `code_chat/git_side.py` | Git ekranı |
 | `code_chat/laptop.py` | Laptopta deneme: kabuk, konsol, ekran, fare ve klavye |
 | `code_chat/workbench.py` | Dosya ağacı, editör, terminal sekmeleri, bulucu |
 | `code_chat/web/` | Editör ve terminal sayfaları. `tools/kod_editoru` içinde `npm install && npm run build` ile üretilir; FRIDAY'in çalışması için gerekmez |
@@ -40,6 +42,28 @@ Sesle istenen kod işi de aynı ekrandaki sohbete yazılır.
 - Ajan bir sayfa ya da oyun yazınca hemen yanda açılır; altında dosyaları durur. Kodu değiştirirsen kaydolur ve sayfa yenilenir. **Kod** düğmesi gizler.
 - **Göster ve söyle:** sayfada bir yere tıkla, neyin değişeceğini yaz. Ajana o yerin adı ve resmi gider. Oyun çiziminde (canvas) tıkladığın nokta gider.
 - Kullanırken çıkan JavaScript hatası altta görünür; **Düzelt** onu ajana verir.
+
+## Site ve oyunları Arena yapar
+
+Baştan istenen siteyi ve oyunu, yazarak ya da sesle, Arena senin Chrome'unda yapar (`code_chat/arena.py`, `core/arena_web.py`). FRIDAY'in ana ekranında ayrı bir web paneli yoktur.
+
+- İki model aynı isteği yapar. İkisi de yanda açılır; **A** ve **B** arasında geçip beğendiğini seçersin. Değişiklik istersen aynı Arena sohbetinde yapılır.
+- Kodu `tasarim-a`, `tasarim-b` klasörlerine iner. İnen kopya tarayıcıda denenir; tek başına çalışmıyorsa tutulmaz, canlı sayfa gösterilir ve nedeni yazılır.
+- İnen dosyayı sen ya da ajan burada değiştirdiyse Arena'ya gidilmez, üstüne yazılmasın; değişikliği ajan dosyada yapar.
+- Arena çalışmazsa nedeni yazılır ve Kod Ajanı'nın modelleri sürdürür. "Gemini ile yap" dersen Gemini yapar. Ayarlar → Genel'den Arena'yı kapatabilirsin.
+- İsteğin arena.ai'ye gider. Giriş ya da doğrulama isterse pencere öne gelir, onu sen yaparsın.
+
+## Git ekranı (/git)
+
+Dal, değişen dosyalar ve farkları, kaydetme, son kayıtlar, getirme ve gönderme. Gönderirken sorar. `.env` gibi gizli dosyalar seçilemez.
+
+## GitHub'dan eklenti
+
+Ayarlar → Eklentiler ya da `/skills add sahip/depo`. Depo indirilir, içindeki eklentiler listelenir, seçtiğin kurulur; hiçbir betik kendiliğinden çalışmaz.
+
+## Ne denendi
+
+Her işin altındaki **Denendi** satırı ajanın sözünden değil, gerçekten çalışan adımlardan yazılır.
 
 ## Laptopta deneme
 

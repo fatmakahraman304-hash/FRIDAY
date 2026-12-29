@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-383 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+387 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -360,6 +360,10 @@
 - Web sitesi / oyun tasarlama (Arena) — `web_studio/create, web_studio/edit`
 - Siteyi yayına hazırlama: kopuk bağlantı, eksik resim, unutulmuş örnek bilgi; yüklenecek paket — `web_studio/check, web_studio/pack`
 - Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince — `web_studio/create`
+- Kod Ajanı: Arena'nın iki tasarımı yan yana; kodu projeye iner, seçilen değiştirilir
+- Kod Ajanı: Git ekranı (dal, kaydet, getir, gönder)
+- Kod Ajanı: GitHub'dan eklenti kurma
+- Kod Ajanı: her işin sonunda gerçekten ne denendiği
 - Kod Ajanı: ayarlar (modeller, limitler, bağlam, izinler, hafıza, veri)
 - Kod Ajanı: GitHub hesabı, depo açma, gönderme
 

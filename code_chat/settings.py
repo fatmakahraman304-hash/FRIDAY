@@ -21,7 +21,7 @@ DEFAULTS = {
     # permissions
     "mode": "edits", "allowed": [""], "rules_allow": [""], "rules_ask": [""], "rules_deny": [""],
     # the editor beside the talk
-    "ide": False, "autosave": True, "minimap": True, "wrap": False, "editor_size": 14, "design_code": True, "hidden_files": False,
+    "ide": False, "autosave": True, "minimap": True, "wrap": False, "editor_size": 14, "design_code": True, "designer": "arena", "hidden_files": False,
     # keeping
     "keep_days": 0,
 }

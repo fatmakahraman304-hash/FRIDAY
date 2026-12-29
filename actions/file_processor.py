@@ -563,38 +563,14 @@ def _process_code(path: Path, action: str, params: dict, speak=None) -> str:
         words = len(content.split())
         return f"Code file: {lines} lines, {words} words, {_file_size_str(path)}"
 
-    prompt_map = {
-        "explain":   f"Explain this {ext} code clearly:\n\n```{ext}\n{content[:30000]}\n```",
-        "review":    f"Review this {ext} code for bugs, issues, and improvements:\n\n```{ext}\n{content[:30000]}\n```",
-        "fix":       f"Fix any bugs in this {ext} code and return the corrected version:\n\n```{ext}\n{content[:30000]}\n```",
-        "optimize":  f"Optimize this {ext} code for performance and readability:\n\n```{ext}\n{content[:30000]}\n```",
-        "document":  f"Add proper documentation/comments to this {ext} code:\n\n```{ext}\n{content[:30000]}\n```",
-        "summarize": f"Summarize what this {ext} code does:\n\n```{ext}\n{content[:30000]}\n```",
-        "test":      f"Write unit tests for this {ext} code:\n\n```{ext}\n{content[:30000]}\n```",
-    }
+    from actions.dev_agent import work_on_file              # every work on code is done in Kod Ajanı
+    wish = {"explain": "bu kod ne yapıyor, sade bir dille açıkla. Dosyayı değiştirme.", "summarize": "bu kod ne yapıyor, birkaç cümleyle özetle. Dosyayı değiştirme.",
+            "review": "bu kodu incele: gerçek hataları ve riskleri önem sırasıyla yaz. Dosyayı değiştirme.", "fix": "içindeki hataları bul, düzelt ve deneyerek göster.",
+            "optimize": "davranışını değiştirmeden hızlandır ve sadeleştir, deneyerek göster.", "document": "anlaşılması zor yerlerine kısa açıklama ekle; davranışını değiştirme.",
+            "test": "için testler yaz ve çalıştır."}.get(action, action)
+    more = str(params.get("instruction") or "").strip()
+    return work_on_file(path, f"{wish}\n{more}".strip(), speak, params.get("_player"))
 
-    instruction = params.get("instruction", "")
-    if action not in prompt_map:
-        prompt = f"{action}\n\n```{ext}\n{content[:30000]}\n```"
-        if instruction:
-            prompt = f"{instruction}\n\n```{ext}\n{content[:30000]}\n```"
-    else:
-        prompt = prompt_map[action]
-
-    try:
-        model    = _gemini_client()
-        response = model.generate_content(prompt)
-        result   = response.text.strip()
-
-        if action in ("fix", "optimize", "document") and params.get("save", True):
-            out = _output_path(path, action)
-            code_match = re.search(r"```(?:\w+)?\n(.*?)```", result, re.DOTALL)
-            code_to_save = code_match.group(1) if code_match else result
-            out.write_text(code_to_save, encoding="utf-8")
-            return f"{result[:400]}...\n\nSaved: {out.name}"
-        return result
-    except Exception as e:
-        return f"AI processing failed: {e}"
 
 def _free_path(out: Path) -> Path:
     """`out`, or the same name with a number when an earlier result is already there."""
@@ -954,10 +930,10 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
 
     try:
         try:
-            result = handler(path, action, params, speak)
+            result = handler(path, action, {**params, "_player": player}, speak)
         except Unreadable as exc:
             return f"failed: {exc}"
-        if action == "run" and str(result).startswith("[CONFIRMATION_PENDING]"):
+        if str(result).startswith(("[CONFIRMATION_PENDING]", "[STARTED]")):
             return result                        # our own question, on its way to the user
         # A document's contents are not the user speaking. A PDF, a spreadsheet
         # or a text file can carry anything its author put there, including a
