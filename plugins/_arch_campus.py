@@ -195,6 +195,8 @@ def arrange(plan: dict, want: dict | None = None) -> dict:
     old = new.pop("campus", None) or {}
     new.pop("site", None)
     want = want or {}
+    if str(new.get("name") or "") in ("", "Apartman", "Villa", "Modern villa", "Ev"):
+        new["name"] = "Villa Sitesi" if (want.get("noun") or old.get("noun")) == "Villa" else "Konut Sitesi"
     n = max(2, min(MOST, int(want.get("n") or len(old.get("blocks") or []) or 3)))
     camp = {"noun": want.get("noun") or old.get("noun") or "Blok", "blocks": [], "types": dict(old.get("types") or {})}
     before = {b["name"]: b for b in old.get("blocks") or []}

@@ -9,7 +9,7 @@ import numpy as np
 from core import arch_model as am
 from core import arch_office as ao
 from plugins import _arch_campus as campus
-from plugins._arch_layout import Building, triangulate
+from plugins._arch_layout import Building, inside as within, triangulate
 
 SUN = np.array([-0.45, -0.62, 0.64])
 SKY, NEAR = (0.985, 0.99, 1.0), 0.12
@@ -50,10 +50,10 @@ def _cross(q):
     return n / size if size > 1e-12 else None
 
 
-def polygons(solids, faces):
-    """[(kind, points n × 3, normal)] of the solids' outer faces and the roof's."""
+def polygons(solids, faces, b=None):
+    """[(kind, points n × 3, normal)] of the solids' outer faces and the roof's. With the building the inside of an outer wall is plaster, whatever it is clad with."""
     out = []
-    for kind, _n, poly, z0, h, _b in solids:
+    for kind, name, poly, z0, h, _b in solids:
         if len(poly) < 3 or h < 1e-4:
             continue
         area = sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(poly, poly[1:] + poly[:1]))
@@ -64,7 +64,11 @@ def polygons(solids, faces):
         for (ax_, ay), (bx, by) in zip(ring, ring[1:] + ring[:1]):
             L = math.hypot(bx - ax_, by - ay)
             if L > 1e-6:
-                out.append((kind, np.array([(ax_, ay, z0), (bx, by, z0), (bx, by, z1), (ax_, ay, z1)]), np.array([(by - ay) / L, (ax_ - bx) / L, 0.0])))
+                own = kind
+                if b is not None and str(name).startswith("Dış duvar"):
+                    p = ((ax_ + bx) / 2 + (by - ay) / L * 0.4, (ay + by) / 2 + (ax_ - bx) / L * 0.4)
+                    own = "IC_DUVAR" if within(b.polys[0], p) or within(b.polys[-1], p) else kind
+                out.append((own, np.array([(ax_, ay, z0), (bx, by, z0), (bx, by, z1), (ax_, ay, z1)]), np.array([(by - ay) / L, (ax_ - bx) / L, 0.0])))
     for kind, _n, pts, _b in faces:
         q = np.array(pts, float)
         n = _cross(q)
@@ -168,12 +172,14 @@ class Picture:
             code[i] = rows.setdefault(key, len(rows) + 1)
         self.surface = code[self.face]                                        # -1 → the last one: 0, nothing there
 
-    def shaded(self, colours):
+    def shaded(self, colours, indoors=False):
         from PIL import Image
         tone = np.zeros((len(self.polys) + 1, 3))
         for i, (kind, _q, n) in enumerate(self.polys):
             c = np.array((0.10, 0.10, 0.11) if kind == CUT else colours.get(kind, (0.8, 0.8, 0.8)))
             light = 1.0 if kind == CUT else 0.60 + 0.42 * max(0.0, float(n @ SUN)) + 0.06 * float(n[2] > 0.5)
+            if indoors and kind != CUT:                                                       # light from the eye and the ceiling: a room has no sun side
+                light = 0.74 + 0.24 * abs(float(n @ self.cam.f)) + 0.05 * float(abs(n[2]) > 0.5)
             tone[i] = np.clip(np.power(np.clip(c, 0, 1), 1 / 1.6) * light, 0, 1)
         tone[-1] = SKY
         return Image.fromarray((tone[self.face][::-1] * 255).astype(np.uint8), "RGB")
@@ -289,7 +295,76 @@ def views(plan: dict) -> list[str]:
             out.append("BODRUM KAT 3B PLANI")
         out += [_floor_title(b, k) for k in ao.drawn_floors(b)[:3]]
         out.append("KESİT PERSPEKTİFİ")
+        room = _room(b)
+        if room:
+            out.append(f"İÇ PERSPEKTİF {_upper(room[1])}")
     return out
+
+
+def _upper(text):
+    from core.turkish import upper
+    return upper(str(text))
+
+
+def _room(b, said=""):
+    """(level, name, rect) of the room meant, or the living room."""
+    from core.turkish import fold
+    rooms = [(f.level, str(r.get("name")), [float(v) for v in r["rect"]]) for f in b.levels + (b.cellar.levels if b.cellar else []) for r in f.rooms if "rect" in r]
+    if b.cellar:
+        n = sum(len([r for r in f.rooms if "rect" in r]) for f in b.levels)
+        rooms = rooms[:n] + [(-1, name, q) for _k, name, q in rooms[n:]]
+    words = [w for w in fold(said).split() if len(w) > 2 and w not in ("perspektif", "perspektifi", "ciz", "goster", "ic", "icten", "kat", "oda", "odasi", "odanin")]
+    best = max(((sum(any(p.startswith(w[:5]) for p in fold(n).split()) for w in words), -i, (k, n, q)) for i, (k, n, q) in enumerate(rooms)), default=None, key=lambda t: t[:2])
+    if best and best[0]:
+        return best[2]
+    return None if said else next((r for r in rooms if any(w in fold(r[1]) for w in ("salon", "oturma", "yasam", "living"))), None)
+
+
+def from_words(plan: dict, words: str) -> list[str]:
+    """The views meant by "salonun iç perspektifi", "arka soldan kuşbakışı", "3B kat planı"; every view when the words name none."""
+    from core.turkish import fold
+    said = fold(words)
+    every = views(plan)
+    b = Building(campus.base(plan))
+    if _any(said, "3b plan", "3d plan", "3b kat", "3d kat", "maket plan", "uc boyutlu plan", "3 boyutlu plan", "uc boyutlu kat"):
+        hits = [t for t in every if "3B PLANI" in t]
+        named = [t for t in hits if fold(t).split()[0].strip(".") in said.replace(".", " ").split()]
+        return named or hits
+    if "kesit" in said:
+        return [t for t in every if "KESİT" in t]
+    inside = _any(said, "ic perspektif", "icten", "iceri", "icinden", "ic mekan")
+    room = _room(b, said)
+    if room and (inside or not _any(said, "cephe", "kus", "izometri", "aksonometri")):
+        return [f"İÇ PERSPEKTİF {_upper(room[1])}"]
+    if inside:
+        return [t for t in every if t.startswith("İÇ")]
+    out = []
+    if _any(said, "izometri", "aksonometri"):
+        out += [t for t in every if "İZOMETR" in t]
+    corner = _corner(said)
+    bird = _any(said, "kus", "havadan", "tepeden", "yukaridan")
+    if corner is not None and not out:
+        return [f"{'KUŞBAKIŞI' if bird else 'PERSPEKTİF'} {corner[1]}"]
+    if bird:
+        out += [t for t in every if "KUŞ" in t]
+    if "site" in said and not out:
+        out = [t for t in every if t.startswith("SİTE")]
+    return out or every
+
+
+def _any(said, *words):
+    return any(w in said for w in words)
+
+
+CORNERS = {"ÖN SAĞDAN": 34, "ÖN SOLDAN": -34, "ARKA SAĞDAN": 146, "ARKA SOLDAN": 214, "SAĞDAN": 90, "SOLDAN": -90, "ÖNDEN": 0, "ARKADAN": 180}
+
+
+def _corner(said):
+    import re
+    side = "SAĞ" if re.search(r"\bsag", said) else "SOL" if re.search(r"\bsol", said) else ""
+    face = "ARKA" if re.search(r"\barka", said) else "ÖN" if re.search(r"\bon(?:den|u)?\b", said) else ""
+    name = f"{face} {side}DAN" if face and side else f"{side}DAN" if side else "ARKADAN" if face == "ARKA" else "ÖNDEN" if re.search(r"\bonden", said) else ""
+    return (CORNERS[name], name) if name else None
 
 
 def _floor_title(b, level):
@@ -313,7 +388,7 @@ def _model(plan, title):
         x0, y0, x1, y1 = s["boundary"][0][0], s["boundary"][0][1], s["boundary"][2][0], s["boundary"][2][1]
         top = am.bounds(solids, faces)[5]
         box = (x0, y0, 0, x1, y1, top)
-        around = 60 if "GİRİŞ" in title else 3
+        around = 60
         solids += [("ZEMIN", n, q, z0 - 0.02, h, b_) for _k, n, q, z0, h, b_ in _ground((x0 - 7, y0 - 11, 0, x1 + 7, y1 + 7, 0), around)]
         if title == "SİTE İZOMETRİĞİ":
             return polygons(solids, faces), _iso(box)
@@ -329,14 +404,16 @@ def _model(plan, title):
         z = (b.cellar.base if level < 0 else level * b.fh)
         cut = z + (b.ts if level >= 0 else b.ts) + 1.30
         part = [(k, n, p, max(z0, z), min(z0 + h, cut) - max(z0, z), "") for k, n, p, z0, h in solids if z0 < cut - 0.02 and z0 + h > z + 0.01 and k not in ("ELEKTRIK", "CATI", "CIM")
-                and not (k == "DOSEME" and z0 > z + 0.5) and any(b.x0 - 2.6 < x < b.x1 + 2.6 and b.y0 - 2.6 < y < b.y1 + 2.6 for x, y in p[:1])
+                and not (k == "DOSEME" and z0 > z + 0.5) and b.x0 - 1.6 < sum(q[0] for q in p) / len(p) < b.x1 + 1.6 and b.y0 - 1.6 < sum(q[1] for q in p) / len(p) < b.y1 + 1.6
                 and not (level < 0 and all(x < b.x0 or x > b.x1 or y < b.y0 or y > b.y1 for x, y in p))]
-        walls = [(k, n, p, z0, h) for k, n, p, z0, h, _b in part if k in ("DUVAR", "IC_DUVAR", "BEYAZ", "AHSAP", "TAS", "BETON", "METAL") and z0 + h > cut - 0.01]
+        walls = [(k, n, p, z0, h) for k, n, p, z0, h, _b in part if " duvar " in f" {n} " and z0 + h > cut - 0.01]
         part += [(CUT, n, p, cut, 0.012, "") for _k, n, p, _z, _h in walls]                          # what the knife went through is black
         box = am.bounds(part, [])
-        return polygons(part, []), _iso(box, 25, 52)
+        return polygons(part, [], b), _iso(box, 25, 52)
     if title == "KESİT PERSPEKTİFİ":
         return _section(own, b)
+    if title.startswith("İÇ PERSPEKTİF"):
+        return _inside(own, b, title)
     solids, faces = am.scene(own)
     solids = _above(solids)
     box = am.bounds(solids, faces)
@@ -347,8 +424,39 @@ def _model(plan, title):
     if title == "KUŞBAKIŞI PERSPEKTİF":
         eye, c = _around(box, 38, None, 40)
         return polygons(solids + ground, faces), Camera(eye, c, 40)
-    eye, c = _around(box, 34 if title.startswith("ÖN") else 214, max(1.65, high * 0.12), 48)
+    corner = next((yaw for name, yaw in CORNERS.items() if title.endswith(" " + name)), None)
+    if corner is not None and title.startswith("KUŞ"):
+        eye, c = _around(box, corner, None, 40)
+        return polygons(solids + ground, faces), Camera(eye, c, 40)
+    eye, c = _around(box, corner if corner is not None else 34 if title.startswith("ÖN") else 214, max(1.65, high * 0.12), 48)
     return polygons(solids + ground, faces), Camera(eye, c, 48, upright=True)
+
+
+def _inside(plan, b, title):
+    """A room from the corner it is best seen from, at eye height: the longest look, with a door or nothing behind, the windows ahead."""
+    name = title.removeprefix("İÇ PERSPEKTİF ")
+    rooms = [(f.level, f.z, [float(v) for v in r["rect"]]) for f in b.levels for r in f.rooms if "rect" in r and _upper(r.get("name")) == name]
+    if not rooms and b.cellar:
+        rooms = [(-1, f.z, [float(v) for v in r["rect"]]) for f in b.cellar.levels for r in f.rooms if "rect" in r and _upper(r.get("name")) == name]
+    level, z, q = rooms[0]
+    x0, x1, y0, y1 = min(q[0], q[2]), max(q[0], q[2]), min(q[1], q[3]), max(q[1], q[3])
+    f = (b.cellar if level < 0 else b).levels[0 if level < 0 else level]
+    glass = [w.point(o.u) for w in f.walls if w.side for o in w.openings if o.kind in ("window", "balcony") and x0 - 0.4 < w.point(o.u)[0] < x1 + 0.4 and y0 - 0.4 < w.point(o.u)[1] < y1 + 0.4]
+    m = ((x0 + x1) / 2, (y0 + y1) / 2)
+    from core import arch_interior as ai
+    tall = [p.rect for p in ai.furniture(b.cellar if level < 0 else b, 0 if level < 0 else level) if p.height > 1.1]
+    from_ = [(x, y) for x in (x0 + 0.35, x1 - 0.35) for y in (y0 + 0.35, y1 - 0.35)]
+    free = [p for p in from_ if not any(r[0] - 0.25 < p[0] < r[2] + 0.25 and r[1] - 0.25 < p[1] < r[3] + 0.25 for r in tall)] or from_
+    eye = max(free, key=lambda p: sum(math.dist(p, g) for g in glass) / max(1, len(glass)) if glass else math.dist(p, m))
+    aim = (2 * m[0] - eye[0], 2 * m[1] - eye[1])
+    solids, faces = am.building(plan)
+    top = z + b.wall_h + 0.5
+    near = [(k, n, p, z0, h, "") for k, n, p, z0, h in solids if z0 < top and z0 + h > z - 0.3]
+    out = [s for s in near if s[0] != "ELEKTRIK"]
+    cam = Camera((*eye, z + 1.55), (*aim, z + 1.35), 78, upright=True)
+    t = math.tan(math.radians(78) / 2) * cam.k
+    cam.window = (-t, -t * 0.62, t, t * 0.62)
+    return polygons(out + _ground((b.x0, b.y0, 0, b.x1, b.y1, 0), 60), faces if level == b.floors - 1 else [], b), cam
 
 
 def _section(plan, b):
@@ -395,7 +503,7 @@ def _section(plan, b):
     mid = (box[0] + box[3]) / 2
     fov = 40
     eye = (mid, y - wide / 2 / math.tan(math.radians(fov) / 2) * 1.15, (max(0, box[2]) + box[5]) / 2)
-    return polygons(part, cut_faces) + black, Camera(eye, (mid, y, eye[2]), fov, upright=True)
+    return polygons(part, cut_faces, b) + black, Camera(eye, (mid, y, eye[2]), fov, upright=True)
 
 
 LAYER = {CUT: "duvar", "CAM": "0.20", "KAPI": "0.20", "MOBILYA": "TEFRİŞ", "KUMAS": "TEFRİŞ", "SIHHI": "TEFRİŞ", "CATI": "030", "CIM": "TARAMA", "YAPRAK": "TARAMA", "ASFALT": "TARAMA", "PARKE": "TARAMA",
@@ -406,20 +514,20 @@ WIDE = {"3B PLANI": 13.0, "SİTE": 22.0}
 def draw(plan: dict, title: str, dots: int = 1700, colour=True):
     """The view as a drawing of the office's: its lines, its shaded picture under them, its name."""
     polys, cam = _model(plan, title)
-    pic = Picture(polys, cam, dots)
+    pic = Picture(polys, cam, dots, window=getattr(cam, "window", None))
     d = ao.Drawing(title, 100)
     width = next((w for k, w in WIDE.items() if k in title), 18.0)
     k = width / pic.W
     if pic.H * k > 17.0:
         k = 17.0 / pic.H
     if colour:
-        d.items.append(("image", "duvar", ((0.0, 0.0), pic.W * k, pic.H * k, pic.shaded(am.colours(plan)))))
+        d.items.append(("image", "duvar", ((0.0, 0.0), pic.W * k, pic.H * k, pic.shaded(am.colours(plan), title.startswith("İÇ")))))
     for kind, a, b in pic.lines():
         d.line((a[0] * k, a[1] * k), (b[0] * k, b[1] * k), LAYER.get(kind, "duvar"))
     d.text((pic.W * k / 2, -0.9), title, 0.45, "OLCU")
     if not cam.flat:
         d.text((pic.W * k / 2, -1.45), "Perspektif, ölçü alınmaz", 0.2, "yazı")
-    d.camera = cam
+    d.camera, d.free = cam, True                                      # no scale: a picture is not measured
     return d
 
 

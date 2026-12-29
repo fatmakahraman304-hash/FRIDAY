@@ -44,13 +44,14 @@ def _kit_env():
     import types
     for lay, modname in ((Path(FRIDAY_DIR) / "plugins" / "_arch_layout.py", "_arch_layout"),
                          (Path(FRIDAY_DIR) / "plugins" / "_arch_parts.py", "_arch_parts"),
+                         (Path(FRIDAY_DIR) / "plugins" / "_arch_campus.py", "_arch_campus"),
                          (Path(FRIDAY_DIR) / "core" / "arch_interior.py", "_arch_interior")):
         if lay.is_file():                               # building geometry and interiors, as their own modules
             mod = types.ModuleType(modname)
             mod.__file__ = str(lay)
             sys.modules[modname] = mod
             exec(compile(lay.read_text(encoding="utf8"), str(lay), "exec"), mod.__dict__)
-    for name in ("_blender_kit.py", "_blender_arch.py", "_blender_modern.py"):
+    for name in ("_blender_kit.py", "_blender_arch.py", "_blender_modern.py", "_blender_campus.py"):
         f = Path(FRIDAY_DIR) / "plugins" / name
         if f.is_file():
             exec(compile(f.read_text(encoding="utf8"), str(f), "exec"), env)

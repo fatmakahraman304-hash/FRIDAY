@@ -131,9 +131,9 @@ def draw_items(ms, drawing, ox=0.0, oy=0.0) -> int:
 
 def plan2d(plan: dict) -> str:
     """The office's own sheets, 1 unit = 1 cm, frames and title blocks with them."""
-    from core import arch_office as ao, office_sheets as sheet, office_style as st
+    from core import arch_office as ao, arch_site, office_sheets as sheet, office_style as st
     from core.com_apps import with_app
-    pages = sheet.sheets(plan, ao.drawing_set(plan))
+    pages = sheet.sheets(plan, arch_site.full_set(plan))
     drawings, places, x = [], [], 0.0
     for p in pages:
         flat, big = ao.Drawing(p.name), ao.Drawing(p.name)

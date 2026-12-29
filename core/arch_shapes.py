@@ -88,7 +88,7 @@ def shapes(p) -> list:
         legs(H - 0.1, 0.05, 0.02, "METAL")
         box(0, 0, W, D, H - 0.1, H, "KUMAS")
     elif k in ("wc", "shower", "washer", "fridge"):
-        box(0, 0, W, D, 0, H, "SIHHI" if k != "fridge" else "METAL")
+        box(0, 0, W, D, 0, H, "SIHHI")
     else:
         box(0, 0, W, D, 0, H)
     return out

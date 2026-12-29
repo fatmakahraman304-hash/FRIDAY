@@ -66,7 +66,8 @@ ASCII = str.maketrans("ÇĞİÖŞÜçğıöşü ", "CGIOSUcgiosu_")
 def saved_views(plan) -> list[tuple[str, object]]:
     """[(name, camera)] of the views that look at the whole project."""
     from core import arch_perspective as ap
-    return [(t.translate(ASCII), ap._model(plan, t)[1]) for t in ap.views(plan) if "3B PLANI" not in t and "KESİT" not in t]
+    return [(t.translate(ASCII), ap._model(plan, t)[1]) for t in ap.views(plan)
+            if (t.startswith("SİTE") if campus.is_campus(plan) else "3B PLANI" not in t and "KESİT" not in t)]
 
 
 def _view(name, cam, box):

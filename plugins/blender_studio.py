@@ -526,7 +526,17 @@ def shadow_study(binary, source, folder, p) -> tuple[Path, str]:
 
 def building_project(binary, folder, request, plan=None, player=None):
     """A building from a checked plan, built by the architecture engine (exact geometry, no guessed coordinates)."""
-    from plugins import _blender_brain as brain
+    from plugins import _arch_campus as campus, _blender_brain as brain
+    if not plan and (want := campus.wanted(request)):            # a site: the building it repeats, then the blocks, the road and the garden
+        one = campus.one_of_them(request)
+        try:
+            first = brain.make_plan(one)
+        except Exception as exc:
+            from plugins._arch_templates import fallback_plan
+            print(f"[Blender] Model blok planı veremedi, sözden kuruyorum: {str(exc)[:120]}")
+            first = fallback_plan(one)
+        plan = campus.arrange(first, want)
+        plan["brief"] = request
     if not plan:
         try:
             plan = brain.make_plan(request)
@@ -542,7 +552,7 @@ def building_project(binary, folder, request, plan=None, player=None):
             if player is not None:
                 player.write_log(f"🟧 {note}")
     if player is not None:
-        player.write_log(f"🟧 Bina planı: {plan.get('floors')} kat, {plan.get('width')}×{plan.get('depth')} m, "
+        player.write_log(f"🟧 {campus.said(plan)}" if campus.is_campus(plan) else f"🟧 Bina planı: {plan.get('floors')} kat, {plan.get('width')}×{plan.get('depth')} m, "
                          f"{len(plan.get('rooms') or [])} oda/kat, çatı: {(plan.get('roof') or {}).get('type', 'beşik')}")
     for _ in range(3):
         # the plan travels as a JSON string the script parses: true/false/null are JSON, not Python

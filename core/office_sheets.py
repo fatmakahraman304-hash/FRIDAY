@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from core import arch_drawings as ad
+from plugins import _arch_campus as campus
 from core import arch_office as ao
 from core import office_style as st
 from core.turkish import upper
@@ -50,29 +51,42 @@ def place(target, d, ox, oy, k=1.0):
         target.items.append((kind, layer, v))
 
 
-def _group(drawings):
-    """[(sheet's name, scale, drawings on it)] in the office's order; the site plan and the tables make MO1."""
-    by = {d.title: d for d in drawings}
-    out, used = [], set()
+PAIRS = {"A-A KESİTİ": ("A-A + B-B KESİTLERİ", ["B-B KESİTİ", "A-A KESİTİ"]),
+         "ÖN GÖRÜNÜŞ": ("ÖN + ARKA GÖRÜNÜŞ", ["ARKA GÖRÜNÜŞ", "ÖN GÖRÜNÜŞ"]),
+         "SAĞ GÖRÜNÜŞ": ("SAĞ + SOL YAN GÖRÜNÜŞ", ["SOL GÖRÜNÜŞ", "SAĞ GÖRÜNÜŞ"]),
+         "ÖN PERSPEKTİF": ("ÖN + ARKA PERSPEKTİF", ["ÖN PERSPEKTİF", "ARKA PERSPEKTİF"]),
+         "KUŞBAKIŞI PERSPEKTİF": ("KUŞBAKIŞI + İZOMETRİK", ["KUŞBAKIŞI PERSPEKTİF", "İZOMETRİK GÖRÜNÜŞ"]),
+         "SİTE KUŞBAKIŞI": ("SİTE KUŞBAKIŞI + İZOMETRİ", ["SİTE KUŞBAKIŞI", "SİTE İZOMETRİĞİ"])}
 
-    def take(name, titles):
-        got = [by[t] for t in titles if t in by]
-        if got:
-            used.update(t for t in titles if t in by)
-            out.append((name, got[0].scale, got))
-    take("VAZİYET PLANI + TABLOLAR" if "VAZİYET PLANI" in by else "TABLOLAR", ["VAZİYET PLANI", "ALAN TABLOSU"])
-    for d in drawings:
-        if d.title in used:
-            continue
-        pair = {"A-A KESİTİ": ("A-A + B-B KESİTLERİ", ["B-B KESİTİ", "A-A KESİTİ"]),
-                "ÖN GÖRÜNÜŞ": ("ÖN + ARKA GÖRÜNÜŞ", ["ARKA GÖRÜNÜŞ", "ÖN GÖRÜNÜŞ"]),
-                "SAĞ GÖRÜNÜŞ": ("SAĞ + SOL YAN GÖRÜNÜŞ", ["SOL GÖRÜNÜŞ", "SAĞ GÖRÜNÜŞ"])}.get(d.title)
-        if pair:
-            take(*pair)
-        elif d.title.startswith("+") and "HAVUZ" in d.title:
-            take(d.title.replace("PLANI", "PLANI + KESİTLER"), [d.title, "C-C KESİTİ", "D-D KESİTİ"])
-        else:
-            take(d.title, [d.title])
+
+def _group(drawings):
+    """[(sheet's name, scale, drawings on it)] in the office's order; the site plan and the tables make MO1. On a site with different
+    blocks each block's own sheets follow one another."""
+    out, blocks = [], list(dict.fromkeys(getattr(d, "block", "") for d in drawings))
+    for block in blocks:
+        mine = [d for d in drawings if getattr(d, "block", "") == block]
+        short = lambda d: d.title.split(" · ", 1)[-1] if block else d.title            # noqa: E731
+        by, used = {short(d): d for d in mine}, set()
+
+        def take(name, titles):
+            got = [by[t] for t in titles if t in by]
+            if got:
+                used.update(t for t in titles if t in by)
+                out.append((f"{block} {name}" if block else name, got[0].scale, got))
+        if not block:
+            lead = [t for t in ("VAZİYET PLANI", "SİTE TABLOSU", "ALAN TABLOSU") if t in by]
+            if lead:
+                take("VAZİYET PLANI + TABLOLAR" if "VAZİYET PLANI" in by else "TABLOLAR", lead)
+        for d in mine:
+            t = short(d)
+            if t in used:
+                continue
+            if t in PAIRS:
+                take(*PAIRS[t])
+            elif t.startswith("+") and "HAVUZ" in t:
+                take(t.replace("PLANI", "PLANI + KESİTLER"), [t, "C-C KESİTİ", "D-D KESİTİ"])
+            else:
+                take(t, [t])
     return out
 
 
@@ -82,7 +96,7 @@ def sheets(plan: dict, drawings, info: dict | None = None) -> list[Sheet]:
     out = []
     for k, (name, scale, group) in enumerate(_group(drawings), 1):
         q = scale / 100
-        first = k == 1 and group[-1].title == "ALAN TABLOSU"
+        first = k == 1 and group[-1].title in ("ALAN TABLOSU", "SİTE TABLOSU")
         number = "MO1" if first else f"M:{k}"
         boxes = [d.bounds() for d in group]
         gap, edge, block = 1.2 * q, st.EDGE / 100 * q, st.TITLE_W / 100 * q
@@ -176,7 +190,7 @@ def _title_block(t, H, name, scale, number, plan, info, group):
     for k, s in enumerate(lines):
         _cell(t, 2.20, 0.87 + ((len(lines) - 1) / 2 - k) * 0.48, s, _fit(s, 6.7, 0.32))
     _cell(t, 9.25, 1.25, "Ölçek:", 0.30)
-    _cell(t, 9.25, 0.62, f"1/{scale}", 0.34)
+    _cell(t, 9.25, 0.62, "Ölçeksiz" if all(getattr(d, "free", False) for d in group) else f"1/{scale}", 0.34)
     _cell(t, 11.75, 0.87, number, 0.70)
     # MAHAL LİSTESİ, from the top down
     rows = next((d.finishes for d in group if d.finishes), ())
@@ -236,12 +250,17 @@ def _first_block(t, H, b, plan, info, scale):
                   [site.get(k) or legal.get(k) or "" for k in ("district", "municipality", "village", "block", "map", "parcel")]], (2.5, 5.0, 7.5, 10.0, 12.5, W))
     y = table(y - 0.2, [("YAPININ",)], (W,), 0.7, 0.30)
     _r, totals, gross, _bal = ad.area_rows(b)
+    whole = campus.figures(plan) if campus.is_campus(plan) else None                 # a site: every block together
+    foot = whole["foot"] if whole else abs(ad.area2(b.polys[0])) / 2
+    gross = whole["gross"] if whole else gross
     unit = legal.get("unit_cost")
     try:
         unit = float(unit) if unit else None
     except (TypeError, ValueError):
         unit = None
     storeys = "ZEMİN" + (f"+{b.floors - 1}" if b.floors > 1 else "")
+    if whole:
+        storeys = f"{whole['blocks']} BLOK|Z+" + "/".join(str(n) for n in sorted({r["floors"] - 1 for r in whole["rows"]}))
     y = table(y, [("YAPI|SINIFI", "İNŞAAT|SİSTEMİ", "BİRİM|MALİYET", "İNŞAAT|ALANI", "YAKLAŞIK|MALİYET", "KAT ADEDİ", "KULLANIM|AMACI", "SÜRE"),
                   (legal.get("class") or "", "B/A", f"{unit:,.0f}" if unit else "", f"{gross:.2f} m2", f"{unit * gross:,.2f}" if unit else "", storeys,
                    upper(str(legal.get("use") or "KONUT")), legal.get("duration") or "")], (1.7, 3.4, 5.3, 7.4, 9.7, 11.4, 13.6, W), 1.0, 0.23)
@@ -249,11 +268,11 @@ def _first_block(t, H, b, plan, info, scale):
     t.line((3.0, 0), (3.0, 1.7), L)
     t.line((10.5, 0), (10.5, 1.7), L)
     t.text((1.5, 0.85), "ÖLÇEK", 0.30, L)
-    t.text((6.75, 1.2), f"VAZİYET 1/{scale}" if b.site else "TABLOLAR", 0.28, L)
+    t.text((6.75, 1.2), f"VAZİYET 1/{scale}" if b.site or whole else "TABLOLAR", 0.28, L)
     t.text((6.75, 0.5), "MİMARİ PROJE 1/100", 0.28, L)
     t.text((12.75, 0.85), "MO1", 0.75, L)
-    if b.site:
-        parcel = abs(ad.area2(b.site["boundary"])) / 2
+    if b.site or whole:
+        parcel = whole["parcel"] if whole else abs(ad.area2(b.site["boundary"])) / 2
         rows = [("TOPLAM ARSA ALANI", f"{parcel:.2f} M2")]
         road = float(legal.get("road_area") or 0)
         if road:
@@ -261,7 +280,7 @@ def _first_block(t, H, b, plan, info, scale):
         green = legal.get("green_percent")
         if green:
             rows += [(f"% {float(green):g} YEŞİL ALAN", f"{(parcel - road) * float(green) / 100:.2f} M2")]
-        rows += [("TABAN ALANI", f"{abs(ad.area2(b.polys[0])) / 2:.2f} M2"), ("TOPLAM İNŞAAT ALANI", f"{gross:.2f} M2")]
+        rows += [("TABAN ALANI", f"{foot:.2f} M2"), ("TOPLAM İNŞAAT ALANI", f"{gross:.2f} M2")]
         table(min(y - 0.3, 1.9 + 0.55 * len(rows)), rows, (8.5, W), 0.55, 0.25)
 
 
