@@ -206,5 +206,6 @@ return t*b;}`;
     }
     return a.index ? a.toNonIndexed() : a;
   }
+  window.holoMaterial = name => material(LOOK[name], { value: 1 });
   window.HOLO_LOOKS = Object.keys(LOOK);
 })();

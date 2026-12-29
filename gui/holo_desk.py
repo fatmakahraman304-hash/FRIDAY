@@ -244,6 +244,7 @@ class HoloDesk(QWidget):
     _model_done=pyqtSignal(str,str)
     _brought=pyqtSignal(object,str)
     _looked=pyqtSignal(object)
+    _named=pyqtSignal(object)
 
     def __init__(self,parent=None,*,notes_path=None,web=False):
         """web: the full 3D table (gui/holo_stage.py) stands where the light drawing is; without PyQt6-WebEngine the light one stays."""
@@ -285,6 +286,7 @@ class HoloDesk(QWidget):
         self._status.connect(self._tell)
         self._brought.connect(self._put)
         self._looked.connect(self._second)
+        self._named.connect(lambda go:go())
         self._setup_done.connect(self._installed)
         self._model_done.connect(self._model_ready)
         self._model_thread=None;self._last_rgb=None;self.last_model=None
@@ -328,6 +330,9 @@ class HoloDesk(QWidget):
         menu=QMenu(self.keys)
         menu.addAction("Hugging Face anahtarı (gerçekçi model üretir)",self.ask_hf_token)
         menu.addAction("Sketchfab anahtarı (daha çok hazır model)",self.ask_sketchfab_token)
+        self.tencent=menu.addAction("Hunyuan3D'yi de kullan (Tencent koşulları)");self.tencent.setCheckable(True)
+        from core import holo_model
+        self.tencent.setChecked(holo_model.tencent_allowed());self.tencent.triggered.connect(self.ask_tencent)
         self.keys.setMenu(menu);self.keys.show()
         root.insertWidget(root.indexOf(self.canvas),self.stage,1)
         self.setAcceptDrops(True);self.stage.view.setAcceptDrops(False)
@@ -346,12 +351,14 @@ class HoloDesk(QWidget):
         when the thing stands there, or could not be brought."""
         if self.stage is None:return "Bunun için PyQt6-WebEngine gerekiyor (pip install PyQt6-WebEngine)."
         if params.get("mode")=="save":return self._save(params,report)
+        if params.get("mode")=="name_parts":return self._name_now(report)
+        if params.get("mode")=="find_parts" and not params.get("path"):return self._find_parts(params,report)
         if self._bringing and params.get("mode") in ("change","undo","adjust"):      # said one after another: done one after another
             if len(self._line)>=12:return "Sırada çok değişiklik var; bunlar bitince yenisini söyle."
             self._line.append((dict(params),report));return ""
         if self._bringing:return f"Şu an “{self._bringing}” hazırlanıyor; bitince yenisini getiririm."
         mode=params.get("mode","show");said=str(params.get("query") or "").strip();now=self._other
-        self._bringing=said or {"next":"başka model","blender":"Blender projesi","undo":"önceki hali","adjust":"ayar","make":"resimdeki nesne"}.get(mode,"dosya")
+        self._bringing=said or {"next":"başka model","blender":"Blender projesi","undo":"önceki hali","adjust":"ayar","make":"resimdeki nesne","find_parts":"gerçek parçaları"}.get(mode,"dosya")
         self._report=report;self.stage.work(f"{self._bringing} hazırlanıyor…")
         size=params.get("size_m") or 0
         ref,picked=str(self.stage.state.get("ref") or ""),str(params.get("part") or self.stage.state.get("picked") or "")
@@ -366,10 +373,14 @@ class HoloDesk(QWidget):
                 elif mode=="change":thing=engine.change(ref,said,picked,self._status.emit)
                 elif mode=="undo":thing=engine.undo(ref)
                 elif mode=="adjust":thing=engine.adjust(ref,picked,**{k:params[k] for k in ("scale","shift","mat","color") if params.get(k)})
+                elif mode=="find_parts":thing=engine.find_parts(params["path"],params["title"],params.get("key",""),self._status.emit)
+                elif mode=="show" and params.get("how")=="pieces" and seen:thing=engine.craft(said,"",self._status.emit,seen,params.get("count") or 8)
                 elif mode=="ready":thing=engine.ready(said)
                 elif mode=="own":thing=engine.from_shelf(said)
                 else:thing=engine.bring(said,str(params.get("english") or ""),params.get("how") or "auto",self._status.emit)
                 if size and not thing.get("size_m"):thing["size_m"]=float(size)
+                if params.get("replaces"):thing["replaces"]=params["replaces"]
+                elif mode=="find_parts":thing["replace"]=True
                 if mode=="next":thing["replace"]=True
                 error=""
             except Exception as exc:
@@ -401,8 +412,71 @@ class HoloDesk(QWidget):
             if thing.get("look_again") and not said.get("error"):
                 self._first=(thing,lambda:finish(result),1);self.stage.work("Çizdiğime bir de kendim bakıyorum…")
                 QTimer.singleShot(2300,self._look_again)
+            elif thing.get("name_parts") and not said.get("error"):
+                self.order({"do":"explode"},lambda _r:None)
+                QTimer.singleShot(1900,lambda:self._name(thing.get("key",""),thing["title"],lambda found,_why="":finish({**result,"named":len(found)})))
             else:finish(result)
         self.stage.put(thing,stands)
+
+    def _find_parts(self,params,report):
+        """The model on the table goes to a parts finder: its own file, or a GLB of it when it came as another kind."""
+        if self._bringing:return f"Şu an “{self._bringing}” hazırlanıyor; bitince parçalarını bulurum."
+        state=dict(self.stage.state)
+        if not state.get("items"):return "Masada bir şey yok; önce ne getireceğimi söyle."
+        if state.get("ref"):return "Bu zaten parça parça çizilmiş; ‘parçala’ demen yeter."
+        if state.get("picture"):return "Bu bir resim. İstersen resimdekini parçalı 3D model olarak üretirim."
+        from core import holo_engine as engine
+        key=str(state.get("key") or "")
+        go={"mode":"find_parts","title":state["current"],"key":key,"replaces":key}
+        row=next((r for r in engine._rows() if r["key"]==key and r["file"].endswith(".glb")),None)
+        if row:return self.bring({**go,"path":str(engine.folder()/row["file"])},report)
+        self._bringing="gerçek parçaları"
+        def packed(data,error):
+            self._bringing=None
+            if data is not None:
+                path=engine.folder()/"bolunecek.glb"
+                try:self._atomic(path,data);error=self.bring({**go,"path":str(path)},report)
+                except OSError as exc:error=str(exc)
+            if error:
+                self.stage.say(error)
+                if report:report({"asked":state["current"],"error":error})
+        self.stage.pack("glb",packed);return ""
+
+    def _name_now(self,report=None):
+        if self._bringing:return f"Şu an “{self._bringing}” hazırlanıyor; bitince parçaları adlandırırım."
+        state=dict(self.stage.state)
+        if not state.get("items"):return "Masada bir şey yok; önce ne getireceğimi söyle."
+        self._bringing="parça adları"
+        def done(found,why=""):
+            self._bringing=None;self.stage.work("") if self.stage is not None else None
+            result={"did":f"{len(found)} parçanın adı bulundu."} if found else {"error":why or "Parçaları tanıyamadım; adlarını uydurmadım."}
+            self._tell(result.get("did") or result["error"])
+            if report:report({"asked":state["current"],**result})
+        self._name(str(state.get("key") or ""),state["current"],done);return ""
+
+    def _name(self,key,title,done):
+        """Looks at the numbered parts and writes on each what it is. done(list): empty when nothing was recognised."""
+        if self.stage is None:done([]);return
+        self.stage.work("Parçaların ne olduğuna bakıyorum…")
+        def seen(got):
+            head,_,body=str(got.get("data","")).partition(",")
+            if not body or self.stage is None:
+                done([],got.get("error",""));return
+            count=int(got.get("count") or 0)
+            def work():
+                import base64
+                from core import holo_engine as engine
+                from core.swallowed import note
+                try:found=engine.name_parts(key,title,base64.b64decode(body),count,bool(got.get("bare")))
+                except Exception as exc:                    # the parts are there; only their names are missing
+                    note(exc);found=[]
+                try:self._named.emit(lambda:written(found))
+                except RuntimeError as exc:note(exc)
+            def written(found):
+                if found and self.stage is not None:self.stage.command({"do":"names","key":key,"count":count,"list":found},lambda _r:done(found))
+                else:done(found)
+            threading.Thread(target=work,daemon=True,name="friday-holo-ad").start()
+        self.stage.command({"do":"numbers"},seen)
 
     def _follow(self,params,report):
         why=self.bring(params,report)
@@ -477,6 +551,7 @@ class HoloDesk(QWidget):
         elif name=="change":self._start({"mode":"change","query":str(said.get("q",""))[:600]})
         elif name=="undo":self._start({"mode":"undo"})
         elif name=="save":self._ask_save()
+        elif name in ("find_parts","name_parts"):self._start({"mode":name})
         elif name=="adjust" and said.get("ref")==self.stage.state.get("ref"):self._start({"mode":"adjust","part":str(said.get("part","")),**{k:said[k] for k in ("scale","shift","mat","color") if k in said}})
         elif name in ("ready","own") and "key" in said:self._start({"mode":name,"query":str(said["key"])})
         elif name=="other":self._start({"mode":"next","n":int(said.get("n",0))})
@@ -530,6 +605,16 @@ class HoloDesk(QWidget):
 
     def dropEvent(self,event):
         self._start({"mode":"file","path":event.mimeData().urls()[0].toLocalFile()});event.acceptProposedAction()
+
+    def ask_tencent(self,on):
+        """Tencent's licence is the user's to accept, not FRIDAY's."""
+        from core import holo_model
+        if on:
+            from PyQt6.QtWidgets import QMessageBox
+            yes=QMessageBox.question(self,"Hunyuan3D koşulları","Hunyuan3D Tencent'indir. Lisansı Avrupa Birliği, Birleşik Krallık ve Güney Kore'de kullanım izni vermez.\n\n"
+                "Model Hugging Face üzerindeki Tencent sayfasına gönderilir. Bu ülkelerde değilsen ve koşulları kabul ediyorsan Evet de. Hayır dersen SegviGen ve öteki motorlar kullanılmaya devam eder.")
+            on=yes==QMessageBox.StandardButton.Yes
+        holo_model.allow_tencent(on);self.tencent.setChecked(on)
 
     def ask_sketchfab_token(self):
         from core import holo_engine

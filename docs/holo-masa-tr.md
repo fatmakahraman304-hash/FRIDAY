@@ -19,6 +19,20 @@ Kendi dosyan: **Dosya aç**, dosyayı masaya sürükle ya da “şu dosyayı mas
 DAE, 3MF, BLEND (Blender kuruluysa), DXF plan (katmanları ayrı ayrı kalkar) ve resim açılır. DWG, SKP, RVT ve IFC
 doğrudan açılmaz; ne olarak kaydetmen gerektiğini söyler. “Blender'daki projeyi masaya koy” son projeyi getirir.
 
+## Gerçek parçaları bulma
+
+İnternetten ya da yapay zekâdan gelen birçok model tek bir kabuktur. **Gerçek parçalarını bul** düğmesi (ya da
+“parçalarını bul”) modeli Hugging Face'teki SegviGen'e gönderir; nerede hangi parça olduğunu öğrenip **senin** modelini
+o yerlerden böler. Dokular, renkler ve ölçü aynen kalır, bölünmemiş hali rafta durur. Ardından parçalara bakılıp
+adları ve ne işe yaradıkları yazılır; tanınmayan parça “Parça 7” olarak kalır, ad uydurulmaz.
+
+“Parçalı bir masa lambası üret” dersen PartCrafter modeli baştan ayrı ve bütün parçalar halinde (2-16) üretir. Dokusu
+yoktur; malzemeyi FRIDAY parçayı tanıyınca seçer.
+
+Üçü de ücretsiz Hugging Face anahtarı ister ve günlük ücretsiz ekran kartı süresini harcar; süre dolunca söylenir.
+Tencent'in **Hunyuan3D** motorları yalnız Anahtarlar menüsünden izin verirsen kullanılır: lisansı AB, Birleşik Krallık
+ve Güney Kore'de geçerli değildir. Kemikli (yürüyen, dans eden) karakterler bölünmez.
+
 ## Olmayanı sözle tasarla
 
 “Üç ayaklı, üstünde cam kubbe olan bir uzay evi yap” de. FRIDAY çizer, çizdiğine bir kez kendi bakıp hatasını

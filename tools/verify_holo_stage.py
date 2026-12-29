@@ -117,6 +117,23 @@ def main() -> int:
         desk.bring({"mode": "file", "path": str(obj)}, told.append)
         until(lambda: told, "own file")
         assert told[0].get("triangles") == 4, told
+        # the model of one skin gets its real parts and their names (the Space and the language model are played here)
+        from core import holo_parts
+
+        def found(path, out_file, log):
+            log("Bakıyorum…")
+            import numpy as np
+            doc, binary = holo_glb._chunks(Path(path).read_bytes())
+            pieces = holo_parts._pieces(doc, binary)
+            n = sum(len(p["faces"]) for p in pieces)
+            return out_file, holo_parts.divide(doc, binary, pieces, np.arange(n) % 2, Path(out_file)), "SegviGen"
+        with patch("core.holo_parts.find", found), patch("core.gemini.as_json", lambda *_a, **_k: {"parts": [{"n": 1, "name": "Tabla", "info": "Üstü."}]}):
+            told.clear()
+            assert not desk.bring({"mode": "find_parts"}, told.append)
+            until(lambda: told, "real parts")
+        assert not told[0].get("error") and told[0]["parts"] == 2 and told[0]["named"] == 1, told
+        assert ask(do="state")["state"]["parts"] == ["Tabla", "Parça 2"], desk.stage.state
+        shot("8-gercek-parcalar", 4)
         bad = Path(tmp) / "bozuk.stl"
         bad.write_bytes(b"solid nothing")
         told.clear()

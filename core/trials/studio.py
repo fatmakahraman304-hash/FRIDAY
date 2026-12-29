@@ -502,6 +502,54 @@ def _holo_hand(tmp):
     return True, "resme bakıp çizdi; kol uzadı ve kızardı, geri alındı; iki dosya ayrı ayrı kaydedildi, Blender'a gönderildi"
 
 
+@trial("holo_real_parts", "sahte Hugging Face")
+def _holo_real_parts(tmp):
+    """One skin is divided where a parts finder says so; the user's own triangles stay, names come only for what was recognised."""
+    import numpy as np
+
+    from core import holo_engine as he, holo_glb, holo_model, holo_parts
+    rng = np.random.default_rng(3)
+    corners = np.concatenate([rng.random((60, 1, 3)) + rng.random((60, 3, 3)) * .2 + (4 * i, 0, 0) for i in range(2)])
+    pos = corners.reshape(-1, 3).astype("<f4")
+
+    def file(name, colour):
+        col = np.repeat(np.array([[9, 9, 200, 255], [200, 9, 9, 255]], np.uint8), 180, 0)
+        doc = {"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0, **({"COLOR_0": 1} if colour else {})}}]}],
+               "accessors": [{"bufferView": 0, "componentType": 5126, "count": 360, "type": "VEC3"}, {"bufferView": 1, "componentType": 5121, "normalized": True, "count": 360, "type": "VEC4"}],
+               "bufferViews": [{"buffer": 0, "byteLength": pos.nbytes}, {"buffer": 0, "byteOffset": pos.nbytes, "byteLength": col.nbytes}]}
+        return holo_glb.write(doc, bytearray(pos.tobytes() + col.tobytes()), tmp / name)
+    ours, theirs = file("tek.glb", False), file("cevap.glb", True)
+    ends = {"/run_seg": ["glb_in", "map_mode", "img_in"], "/run_refine_segmentation": [], "/run_partcrafter": ["image_path", "num_parts"], "/segment": ["mesh_path"]}
+    client, asked = Mock(), []
+    client.view_api.return_value = {"named_endpoints": {k: {"parameters": [{"parameter_name": n} for n in v]} for k, v in ends.items()}}
+    client.predict.side_effect = lambda **_k: {"path": str(theirs)}
+    with patch.dict("sys.modules", {"gradio_client": Mock(handle_file=lambda p: p)}), patch.object(holo_model, "token", lambda: "hf_x"), patch.object(holo_model, "_client", lambda s, _t: asked.append(s) or client), \
+            patch.object(he, "folder", lambda: tmp), patch.object(holo_model, "tencent_allowed", lambda: False), patch("core.gemini.as_json", lambda *_a, **_k: {"parts": [{"n": 2, "name": "Mil"}]}):
+        thing = he.find_parts(str(ours), "Pompa", log=lambda *_: None)
+        doc, binary = holo_glb._chunks(Path(thing["file"]).read_bytes())
+        need([len(p["faces"]) for p in holo_parts._pieces(doc, binary)] == [60, 60] and "SegviGen" in thing["credit"], "parçalar yanlış bölündü")
+        need(asked == ["fenghora/SegviGen"], "izin verilmeden Tencent'e gidildi")
+        from PIL import Image
+        import io
+        pic = io.BytesIO()
+        Image.new("RGB", (8, 8)).save(pic, "JPEG")
+        need([n["name"] for n in he.name_parts(thing["key"], "Pompa", pic.getvalue(), 2)] == ["Mil"] and he.from_shelf(thing["key"])["names"]["count"] == 2, "ad rafta kalmadı")
+        need(he.craft("pompa", "pump", lambda *_: None, picture="a.png")["bare"] is True, "parçalı üretim olmadı")
+        client.predict.side_effect = RuntimeError("GPU quota exceeded")
+        try:
+            he.find_parts(str(ours), "Pompa", log=lambda *_: None)
+            need(False, "yapamadığını yaptım dedi")
+        except RuntimeError as exc:
+            need("yarın" in str(exc), "neden olmadığı söylenmedi")
+
+    class W(Screen):
+        def holo_desk_command(self, c):
+            return {"status": "started", "mode": c["mode"]}
+    for mode in ("find_parts", "name_parts"):
+        need("Not done yet" in use("holo_desk", {"mode": mode}, W()), f"{mode} bitmeden bitti dedi")
+    return True, "iki gerçek parça bulundu, üçgenler korundu; ad rafta kaldı; süre dolunca açıkça söylendi"
+
+
 @trial("holo_files", "sahte pencere")
 def _holo_files(tmp):
     """The user's own files go to the table, the page may read them and nothing else, and what cannot be opened is said."""

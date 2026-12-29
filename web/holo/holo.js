@@ -120,12 +120,12 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
   // ── something on the table ────────────────────────────────────────────────
   class Item {
     constructor(meta, model, clips) {
-      Object.assign(this, { id: ++seq, title: meta.title || 'Model', info: meta.info || '', credit: meta.credit || '', key: meta.key || '', ref: meta.ref || '', undo: !!meta.undo, picture: meta.picture || '', apart: 0, apartTo: 0, scale: 1, shrink: 1, born: performance.now(), running: false, look: null, spot: new T.Vector3(), solid: !!meta.solid });
+      Object.assign(this, { id: ++seq, title: meta.title || 'Model', info: meta.info || '', credit: meta.credit || '', key: meta.key || '', ref: meta.ref || '', undo: !!meta.undo, picture: meta.picture || '', known: meta.names || null, bare: !!meta.bare, apart: 0, apartTo: 0, scale: 1, shrink: 1, born: performance.now(), running: false, look: null, spot: new T.Vector3(), solid: !!meta.solid });
       this.root = new T.Group(); this.spin = new T.Group(); this.fit = new T.Group(); this.root.add(this.spin); this.spin.add(this.fit);
       this.reveal = new T.Plane(new T.Vector3(0, -1, 0), 0); this.clips = [this.reveal];
       this.parts = []; this.live = null; this.names = false;
       if (Array.isArray(model)) this.fromPlan(model); else this.fromScene(model, clips || []);
-      this.measure(meta.size_m); this.base = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), (meta.turn || 0) * Math.PI / 180); this.spin.quaternion.copy(this.base);
+      this.call(); this.measure(meta.size_m); this.base = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), (meta.turn || 0) * Math.PI / 180); this.spin.quaternion.copy(this.base);
       this.dress();
     }
     fromPlan(list) {
@@ -164,6 +164,12 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
         }
         flat.push([o, g, world]);
       }
+      const mark = o => o.userData.part || o.parent?.userData.part;
+      if (flat.length && flat.every(([o]) => mark(o))) {                      // divided by core/holo_parts.py: the pieces of one part stay together
+        const by = new Map(); for (const x of flat) { const k = mark(x[0]); by.has(k) ? by.get(k).push(x) : by.set(k, [x]); }
+        for (const [k, l] of by) this.addPart(l.map(([o, g, w]) => { const m = new T.Mesh(g, this.bare ? holoMaterial('aluminium') : o.material); m.matrixAutoUpdate = false; m.matrix.copy(w); if (!g.attributes.normal) g.computeVertexNormals(); return m; }), { name: 'Parça ' + k });
+        this.wise = true; return;
+      }
       const nice = (o, i) => { const pick = [o.name, o.parent?.name, Array.isArray(o.material) ? '' : o.material?.name].map(tidy).find(Boolean); return pick || 'Parça ' + (i + 1); };
       const wrap = (o, g, w) => { const m = new T.Mesh(g, o.material); m.matrixAutoUpdate = false; m.matrix.copy(w); if (!g.attributes.normal) g.computeVertexNormals(); return m; };
       if (flat.length > MOST_PARTS) {                                         // thousands of screws: kept together by the branch they hang on
@@ -174,6 +180,11 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
       } else flat.forEach(([o, g, w], i) => this.addPart([wrap(o, g, w)], { name: nice(o, i) }));
       const seen = {}; for (const p of this.parts) { seen[p.name] = (seen[p.name] || 0) + 1; if (seen[p.name] > 1) p.name += ' ' + seen[p.name]; }
       for (const l of lines) { const w = l.matrixWorld.clone(); l.removeFromParent(); l.matrixAutoUpdate = false; l.matrix.copy(w); this.fit.add(l); const p = this.addPart([], { name: tidy(l.name) || 'Çizgi' }); p.holder.add(l); }
+    }
+    call() {                                                                  // the names that were found for these very parts
+      const k = this.known; if (!k || k.count !== this.parts.length) return;
+      const seen = {}; for (const d of k.list) { const p = this.parts[d.n - 1]; if (!p) continue; seen[d.name] = (seen[d.name] || 0) + 1; p.name = seen[d.name] > 1 ? d.name + ' ' + seen[d.name] : d.name; p.info = d.info || ''; if (d.mat && this.bare) for (const m of p.meshes) m.userData.real = holoMaterial(d.mat); }
+      this.names = true;
     }
     measure(real) {
       this.fit.position.set(0, 0, 0); this.fit.scale.setScalar(1); this.root.updateMatrixWorld(true);
@@ -214,7 +225,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
       real.forEach(p => { this.fit.remove(p.holder); });
       this.parts = this.parts.filter(p => !real.includes(p));
       made.forEach(([m, g, p], i) => { const x = new T.Mesh(g, m.userData.real); x.matrixAutoUpdate = false; x.matrix.copy(m.matrix); this.addPart([x], { name: (base === '' ? 'Parça ' : p.name + ' ') + (i + 1) }); });
-      this.parts.forEach((p, i) => p.n = i + 1); this.measure(); this.dress(); dirtyList = true; return how;
+      this.parts.forEach((p, i) => p.n = i + 1); this.call(); this.measure(); this.dress(); dirtyList = true; return how;
     }
     meshes(f) { this.live ? this.live.traverse(o => o.isMesh && f(o, null)) : this.parts.forEach(p => p.meshes.forEach(m => f(m, p))); }
     dress() {                                                                 // puts the chosen look, the cut and the selection on every mesh
@@ -352,7 +363,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     if (d.kind === 'lines') it.flat = true;
     if (d.kind === 'lines') it.parts.forEach((p, i) => { p.given = [0, Math.max(it.size.x, it.size.z) * .09 * i, 0]; }), it.plan();
     for (const old of items.filter(i => i.intro)) remove(old, true);              // the first picture makes room for what was asked for
-    it.intro = !!d.intro; const was = d.replaces && items.find(i => i.ref === d.replaces), sliced = cut.on && was === cur ? { ...cut } : null, front = !was || was === cur;
+    it.intro = !!d.intro; const was = d.replaces && items.find(i => i.ref === d.replaces || i.key && i.key === d.replaces), sliced = cut.on && was === cur ? { ...cut } : null, front = !was || was === cur;
     if (d.replace && cur) remove(cur, true);
     if (was) {                                                                // the same thing, changed: it stays as it stood
       it.spin.quaternion.copy(was.spin.quaternion); it.root.position.copy(was.root.position); it.spot.copy(was.spot); for (const k of ['scale', 'shrink', 'small', 'moved', 'apart', 'apartTo', 'look']) it[k] = was[k];
@@ -483,7 +494,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     const flat = v => { v.project(cam); return v.z > 1 ? null : [(v.x + 1) / 2 * w, (1 - v.y) / 2 * h]; };
     if (cur && !cur.live) {
       const mid = p => { v1.copy(p.mid); return flat(p.holder.localToWorld(v1)); };
-      let show = cur.names && cur.apart > .55 ? cur.parts.filter(p => !p.hidden && !p.faint).sort((a, b) => b.vol - a.vol).slice(0, 14) : []; if (cur.pick && !cur.pick.hidden && !show.includes(cur.pick)) show = [...show, cur.pick];
+      let show = cur.names && cur.apart > .55 ? cur.parts.filter(p => !p.hidden && !p.faint && !/^Parça \d+$/.test(p.name)).sort((a, b) => b.vol - a.vol).slice(0, 14) : []; if (cur.pick && !cur.pick.hidden && !show.includes(cur.pick)) show = [...show, cur.pick];
       const c = flat(cur.root.getWorldPosition(v2)) || [w / 2, h / 2], L = [], Rr = []; for (const p of show) { const a = mid(p); if (a && a[0] > 0 && a[0] < w && a[1] > 0 && a[1] < h) (a[0] < c[0] ? L : Rr).push({ p, a }); }
       const wide = $('parts').hidden ? 20 : $('parts').offsetWidth + 34, left = w > 1100 ? 60 : 0;
       const lay = (list, right) => { list.sort((a, b) => a.a[1] - b.a[1]); const gap = 30, y0 = 110, y1 = h - 120; let y = y0; list.forEach((o, i) => { o.y = Math.max(y, Math.min(o.a[1], y1 - (list.length - 1 - i) * gap)); y = o.y + (o.p === cur.pick && o.p.info ? 62 : gap); }); const edge = right ? w - wide - 195 : left + 195;
@@ -524,7 +535,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     dirtyList = false; const ul = $('items'); ul.textContent = ''; if (items.length > 1) for (const it of items) { const li = el('li', it === cur ? 'on' : ''), b = el('button', 'n', it.title), x = el('button', 'x', '×'); b.onclick = () => choose(it); x.onclick = () => remove(it); x.setAttribute('aria-label', it.title + ' kalksın'); li.append(b, x); ul.append(li); }
     const box = $('parts'); box.hidden = !cur; aside(); if (!cur) { $('chg').hidden = $('undob').hidden = true; return; } $('ptitle').textContent = cur.title; $('pinfo').textContent = [cur.info, cur.parts.length > 1 ? cur.parts.length + ' parça' : ''].filter(Boolean).join(' · '); $('credit').textContent = cur.credit;
     const ol = $('plist'), top = ol.scrollTop; ol.textContent = ''; if (cur.parts.length > 1) for (const p of cur.parts) { const li = el('li', (p === cur.pick ? 'on ' : '') + (p.hidden ? 'off' : '')), b = el('button', 'n', p.name), e = el('button', 'e', p.hidden ? 'Göster' : 'Gizle'); b.onclick = () => pick(cur.pick === p ? null : p); b.ondblclick = () => only(p); e.onclick = () => { p.hidden = !p.hidden; cur.dress(); dirtyList = true; state(); }; li.append(b, e); ol.append(li); if (p === cur.pick) requestAnimationFrame(() => li.scrollIntoView({ block: 'nearest' })); } ol.scrollTop = top;
-    tuneUI(); $('chg').hidden = !cur.ref; $('undob').hidden = !(cur.ref && cur.undo); $('q').placeholder = cur.ref ? 'Ne getireyim ya da neyi değiştireyim?' : 'Masaya ne getireyim?'; $('runb').hidden = !cur.moves; $('runb').textContent = cur.running ? 'Durdur' : 'Çalıştır'; $('runb').setAttribute('aria-pressed', cur.running);
+    tuneUI(); $('wise').hidden = !!cur.ref || !!cur.flat || !!cur.picture; $('findb').hidden = !!cur.wise || cur.parts.length > 12 && !cur.split; $('nameb').hidden = cur.parts.length < 2; $('chg').hidden = !cur.ref; $('undob').hidden = !(cur.ref && cur.undo); $('q').placeholder = cur.ref ? 'Ne getireyim ya da neyi değiştireyim?' : 'Masaya ne getireyim?'; $('runb').hidden = !cur.moves; $('runb').textContent = cur.running ? 'Durdur' : 'Çalıştır'; $('runb').setAttribute('aria-pressed', cur.running);
     const L = cur.look || look; document.querySelectorAll('[data-look]').forEach(b => b.setAttribute('aria-pressed', b.dataset.look === L));
   }
   function setTool(t) { tool = t; document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t)); if (t !== 'olc') mark = []; else say('Ölçmek için modelin üstünde iki noktaya tıkla.'); if (t === 'parca') say('Bir parçayı tut ve çek. İki elinle çekersen model açılır.'); }
@@ -533,7 +544,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
   function work(t) { $('work').hidden = !t; $('work').querySelector('span').textContent = t || ''; }
   function cards(id, list, act) { const b = $(id); b.textContent = ''; for (const d of list) { const x = el('button'); if (d.img) { const i = el('img'); i.src = d.img; i.alt = ''; x.append(i); } x.append(el('span', '', d.title)); x.title = d.title; if (d.on) x.setAttribute('aria-pressed', 'true'); x.onclick = () => act(d); b.append(x); } if (!list.length && id === 'own') b.append(el('p', 'empty', 'Henüz bir şey yok. Yukarıya ne istediğini yaz ya da FRIDAY’e söyle.')); }
   let st = 0; function state() { clearTimeout(st); st = setTimeout(() => tell('state', { state: report() }), 60); }
-  function report() { return { ref: cur?.ref || '', drawn: !!cur?.ref, picture: cur?.picture || '', items: items.map(i => i.title), current: cur?.title || '', info: cur?.info || '', parts: cur ? cur.parts.slice(0, MOST_PARTS * 2).map(p => p.name) : [], hidden: cur ? cur.parts.filter(p => p.hidden).map(p => p.name) : [], picked: cur?.pick?.name || '', picked_info: cur?.pick?.info || '', apart: cur ? Math.round(cur.apartTo * 100) : 0, look: cur?.look || look, cut: cut.on ? cut.axis : '', running: !!cur?.running, moves: !!cur?.moves, measured: distance()?.text || '', size: cur && cur.meters ? ['x', 'y', 'z'].map(a => long(cur.size[a] * cur.meters)).join(' × ') : '' }; }
+  function report() { return { ref: cur?.ref || '', key: cur?.key || '', drawn: !!cur?.ref, picture: cur?.picture || '', items: items.map(i => i.title), current: cur?.title || '', info: cur?.info || '', parts: cur ? cur.parts.slice(0, MOST_PARTS * 2).map(p => p.name) : [], hidden: cur ? cur.parts.filter(p => p.hidden).map(p => p.name) : [], picked: cur?.pick?.name || '', picked_info: cur?.pick?.info || '', apart: cur ? Math.round(cur.apartTo * 100) : 0, look: cur?.look || look, cut: cut.on ? cut.axis : '', running: !!cur?.running, moves: !!cur?.moves, measured: distance()?.text || '', size: cur && cur.meters ? ['x', 'y', 'z'].map(a => long(cur.size[a] * cur.meters)).join(' × ') : '' }; }
   let dims = false; function setDims(on) { dims = on; $('dimb').setAttribute('aria-pressed', on); if (on && cur && !cur.meters) say('Gerçek ölçüsü bilinmiyor. “Bu 4,5 metre” dersen metre olarak yazarım.'); }
   function buttons() {
     tuneOn();
@@ -542,7 +553,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
       if (d.tool) setTool(d.tool); else if (d.look) setLook(d.look); else if (d.axis) setCut(true, d.axis);
       else if (d.open) { const s = $(d.open), was = s.hidden; document.querySelectorAll('.sheet').forEach(x => x.hidden = true); s.hidden = !was; if (d.open === 'shelf' && was) tell('shelf', {}); } else if (d.close) $(d.close).hidden = true;
       else if (d.act === 'apart') apart(1); else if (d.act === 'together') apart(0); else if (d.act === 'cut') setCut(!cut.on); else if (d.act === 'run') { cur?.run(!cur.running); dirtyList = true; state(); }
-      else if (d.act === 'turn') { turning = !turning; b.setAttribute('aria-pressed', turning); } else if (d.act === 'reset') run({ do: 'reset' }); else if (d.act === 'shot') tell('shot', { data: photo() }); else if (d.act === 'file') tell('file', {}); else if (d.act === 'save') tell('save', {}); else if (d.act === 'dims') setDims(!dims); else if (d.act === 'pin') { const p = cur?.pick; if (p) tell('adjust', { ref: cur.ref, part: p.name, shift: p.pull.toArray() }); } else if (d.act === 'undo') tell('undo', {}); else if (d.act === 'change') { const t = $('q').value.trim(); if (t) { tell('change', { q: t }); $('q').value = ''; } else { $('q').focus(); say('Neyi değiştireceğimi yaz: “kanatları daha büyük olsun” gibi.'); } }
+      else if (d.act === 'turn') { turning = !turning; b.setAttribute('aria-pressed', turning); } else if (d.act === 'reset') run({ do: 'reset' }); else if (d.act === 'shot') tell('shot', { data: photo() }); else if (d.act === 'file') tell('file', {}); else if (d.act === 'save') tell('save', {}); else if (d.act === 'find') tell('find_parts', {}); else if (d.act === 'nameb') tell('name_parts', {}); else if (d.act === 'dims') setDims(!dims); else if (d.act === 'pin') { const p = cur?.pick; if (p) tell('adjust', { ref: cur.ref, part: p.name, shift: p.pull.toArray() }); } else if (d.act === 'undo') tell('undo', {}); else if (d.act === 'change') { const t = $('q').value.trim(); if (t) { tell('change', { q: t }); $('q').value = ''; } else { $('q').focus(); say('Neyi değiştireceğimi yaz: “kanatları daha büyük olsun” gibi.'); } }
     });
     $('explode').addEventListener('input', e => { if (!cur) return; const t = e.target.value / 100; if (t > 0) cur.pieces(); cur.apart = cur.apartTo = t; if (!t) cur.parts.forEach(p => tween(p.pull)); });
     $('explode').addEventListener('change', state); $('cut').addEventListener('input', e => { cut.at = e.target.value / 100; });
@@ -557,6 +568,22 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     const box = it.box3(), c = box.getCenter(new T.Vector3()), d = box.getSize(v1).length() / 2 / Math.sin(cam.fov * Math.PI / 360) * .86;
     [[.8, .55, 1], [1, .12, 0], [-.8, .45, -1], [.001, 1, .02]].forEach((a, i) => { cam.position.copy(c).addScaledVector(new T.Vector3(...a).normalize(), d); cam.lookAt(c); cam.updateMatrixWorld(); composer.render(); const s = R.domElement, k = Math.min(s.width / W, s.height / H); g.drawImage(s, (s.width - W * k) / 2, (s.height - H * k) / 2, W * k, H * k, i % 2 * W, (i >> 1) * H, W, H); });
     cam.position.copy(keep.p); cam.quaternion.copy(keep.q); table.visible = true; bloom.enabled = quality > 0; scene.background = back; scene.backgroundIntensity = dim; others.forEach(i => i.root.visible = true); it.look = keep.L; it.pick = keep.k; cut.on = wasCut; it.dress(); aside(); return sheet.toDataURL('image/jpeg', .88);
+  }
+  /* The parts pulled apart, each with its number, from the front and from behind: what they are named by. */
+  function numbers() {
+    const it = cur, W = 900, H = 720, sheet = document.createElement('canvas'); sheet.width = W * 2; sheet.height = H; const g = sheet.getContext('2d'), now = performance.now();
+    const keep = { p: cam.position.clone(), q: cam.quaternion.clone(), a: it.apart, t: it.apartTo, k: it.pick, L: it.look, b: it.born }, others = items.filter(i => i !== it), wasCut = cut.on, back = scene.background, dim = scene.backgroundIntensity;
+    it.apart = it.apartTo = 1; it.born = -1e6; it.pick = null; it.look = it.bare ? 'clay' : 'real'; cut.on = false; it.dress(); for (let i = 0; i < 40; i++) it.step(now, .2);
+    others.forEach(i => i.root.visible = false); table.visible = false; bloom.enabled = false; scene.background = new T.Color('#5b6068'); scene.backgroundIntensity = 1; cam.clearViewOffset(); scene.updateMatrixWorld(true);
+    const box = it.box3(), c = box.getCenter(new T.Vector3()), d = box.getSize(v1).length() / 2 / Math.sin(cam.fov * Math.PI / 360) * .9;
+    [[.8, .5, 1], [-.8, .5, -1]].forEach((a, i) => {
+      cam.position.copy(c).addScaledVector(new T.Vector3(...a).normalize(), d); cam.lookAt(c); cam.updateMatrixWorld(); composer.render(); const s = R.domElement, k = Math.min(s.width / W, s.height / H), ox = (s.width - W * k) / 2, oy = (s.height - H * k) / 2; g.drawImage(s, ox, oy, W * k, H * k, i * W, 0, W, H);
+      g.save(); g.beginPath(); g.rect(i * W, 0, W, H); g.clip(); g.font = '600 17px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      for (const p of [...it.parts].sort((a, b) => b.vol - a.vol).slice(0, 48)) { p.holder.localToWorld(v2.copy(p.mid)).project(cam); if (v2.z > 1) continue; const x = i * W + ((v2.x + 1) / 2 * s.width - ox) / k, y = ((1 - v2.y) / 2 * s.height - oy) / k; g.fillStyle = '#000'; g.beginPath(); g.arc(x, y, 13, 0, 7); g.fill(); g.fillStyle = '#ffe08a'; g.fillText(p.n, x, y + 1); }
+      g.restore();
+    });
+    cam.position.copy(keep.p); cam.quaternion.copy(keep.q); table.visible = true; bloom.enabled = quality > 0; scene.background = back; scene.backgroundIntensity = dim; others.forEach(i => i.root.visible = true);
+    it.apart = keep.a; it.apartTo = keep.t; it.pick = keep.k; it.look = keep.L; it.born = keep.b; cut.on = wasCut; it.dress(); for (let i = 0; i < 40; i++) it.step(now, .2); aside(); return sheet.toDataURL('image/jpeg', .9);
   }
   function loners() {
     const l = cur.parts.filter(p => p.box && !p.box.isEmpty()), near = Math.max(cur.size.x, cur.size.y, cur.size.z) * .012, up = l.map((_, i) => i), root = i => up[i] === i ? i : up[i] = root(up[i]);
@@ -602,6 +629,8 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
       case 'reset': need(); only(null); apart(0); setCut(false); cur.stop(); cur.scale = 1; cur.spin.quaternion.copy(cur.base); cur.moved = false; mark = []; turning = false; $('turnb').setAttribute('aria-pressed', false); arrange(); home(); return yes();
       case 'photo': need(); return yes({ data: photo() });
       case 'views': need(); return yes({ data: views(), loose: cur.parts.length > 1 ? loners() : [] });
+      case 'numbers': need(); cur.pieces(); if (cur.parts.length < 2) return no('Bu model tek parça; önce gerçek parçalarını bulmak gerekir.'); return yes({ data: numbers(), count: cur.parts.length, bare: cur.bare });
+      case 'names': { const it = items.find(i => i.key === c.key) || cur; if (!it) return no(EMPTY); it.known = { count: c.count, list: c.list }; it.call(); it.dress(); dirtyList = true; state(); return yes({ parts: it.parts.map(p => p.name) }); }
       case 'dims': need(); setDims(c.on !== false); return yes({ size: report().size });
     }
     return no('Bilinmeyen masa işlemi.');
