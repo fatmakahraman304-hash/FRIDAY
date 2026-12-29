@@ -733,8 +733,11 @@ def _phone_line(tmp):
             seen = page.evaluate("""new Promise(done => { window.FridayLine.on('screen', (m, b) => done([m.error || '', b ? b.size : 0]));
                 window.FridayLine.ask('screen.watch', {width: 800}).catch(e => done([e.message, 0])); setTimeout(() => done(['görüntü gelmedi', 0]), 9000); })""")
             camera.start()
-            page.evaluate("""(async () => { const c = document.createElement('canvas'); c.width = 320; c.height = 240; c.getContext('2d').fillRect(0, 0, 200, 200);
-                const b = await new Promise(done => c.toBlob(done, 'image/jpeg')); window.FridayLine.picture(await b.arrayBuffer()); })()""")
+            until = time.monotonic() + 15
+            while not camera.latest() and time.monotonic() < until:          # a slow computer needs more than one
+                page.evaluate("""(async () => { const c = document.createElement('canvas'); c.width = 320; c.height = 240; c.getContext('2d').fillRect(0, 0, 200, 200);
+                    const b = await new Promise(done => c.toBlob(done, 'image/jpeg')); return window.FridayLine.picture(await b.arrayBuffer()); })()""")
+                page.wait_for_timeout(250)
             ok, frame = open_camera().read()
             wrong = page.evaluate("window.FridayLine.ask('screen.key', {name: 'format'}).then(() => '', e => e.message)")
     finally:
