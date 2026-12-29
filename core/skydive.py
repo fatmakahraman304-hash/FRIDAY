@@ -1888,6 +1888,14 @@ class Session:
             view = self.read()
             el = chess.next_button(getattr(view, "elements", ()), pressed)
             if el is not None:
+                over = self.covered(el, view)
+                self.log(f"SYS: 🪂 Skydive — satranç: “{' '.join(re.findall(r'[^\W_]+', el.name))}” düğmesi" + (f" ({over} altında, kaydırıyorum)" if over else ""))
+                if over or self.pilot._out_of_sight(el, view):      # low window, high dialog: it is brought into view first
+                    el, _view = self.pilot.bring(el, view)
+                    if el is None or self.covered(el, _view):
+                        self.pilot._act(self.pilot.hands.press, "f11")      # the whole screen has room for it
+                        time.sleep(1.2)
+                        continue
                 pressed[el.name] = time.monotonic()
                 self.pilot._act(self.pilot.hands.click, el)
         return False
