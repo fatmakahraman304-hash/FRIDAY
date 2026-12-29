@@ -43,7 +43,7 @@ class HudFrameRate(unittest.TestCase):
         from PyQt6.QtWidgets import QApplication
         app = QApplication.instance() or QApplication([])
         from gui.hud import HudCanvas
-        w = HudCanvas("")
+        w = HudCanvas()
         w.end_opening()
         w._tmr.stop()
         w.state, w.speaking = "LISTENING", False

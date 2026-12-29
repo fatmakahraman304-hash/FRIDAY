@@ -112,7 +112,7 @@ class FridayFace(unittest.TestCase):
     def test_unreadable_artwork_falls_back_to_the_core(self):
         from gui.hud import HudCanvas
         with patch("memory.config_manager.get_hud_style", return_value="face"):
-            hud = HudCanvas("")
+            hud = HudCanvas()
         self.addCleanup(hud.close)
         hud._tmr.stop()
         self.assertTrue(hud._face_shown())

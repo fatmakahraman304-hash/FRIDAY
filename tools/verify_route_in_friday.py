@@ -23,7 +23,7 @@ def main() -> int:
     from PyQt6.QtWidgets import QWidget
 
     from ui import FridayUI
-    ui = FridayUI("")
+    ui = FridayUI()
     app, win = ui._app, ui._win
     from core import window_flash
     window_flash.start(app, win, notify=ui.write_log)

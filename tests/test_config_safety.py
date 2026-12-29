@@ -33,7 +33,7 @@ class ConfigSafety(unittest.TestCase):
         self.assertEqual(cm.get_assistant_name(), "FRIDAY")
 
     def test_key_survives_a_broken_file(self):
-        cm.save_api_keys("AIza-test-key-1234")
+        cm._patch_config(gemini_api_key="AIza-test-key-1234")
         cm.save_wake_word_enabled(True)                     # second write: the first becomes the backup
         self.file.write_text('{"gemini_api_key": "AIza', encoding="utf-8")   # cut off mid-write
         self.assertEqual(cm.load_api_keys().get("gemini_api_key"), "AIza-test-key-1234")
@@ -68,44 +68,44 @@ class ConfigSafety(unittest.TestCase):
                  cm._backup_file().with_name(cm._backup_file().name + ".tmp")]
         for path in names:
             path.write_bytes(b"existing local file")
-        cm.save_api_keys("synthetic-key")
+        cm._patch_config(gemini_api_key="synthetic-key")
         cm.save_wake_word_enabled(True)
         for path in names:
             self.assertEqual(path.read_bytes(), b"existing local file")
 
     def test_flush_failure_keeps_primary_backup_and_cleans_staging_file(self):
-        cm.save_api_keys("synthetic-key")
+        cm._patch_config(gemini_api_key="synthetic-key")
         cm.save_wake_word_enabled(True)
         old = {path: path.read_bytes() for path in (self.file, cm._backup_file())}
         before = set(self.file.parent.iterdir())
         with patch.object(cm.os, "fsync", side_effect=OSError("flush error")):
             with self.assertRaisesRegex(OSError, "flush error"):
-                cm.save_voice("Charon")
+                cm._patch_config(voice_name="Charon")
         for path, content in old.items():
             self.assertEqual(path.read_bytes(), content)
         self.assertEqual(set(self.file.parent.iterdir()), before)
 
     def test_backup_flush_failure_does_not_publish_new_settings(self):
-        cm.save_api_keys("synthetic-key")
+        cm._patch_config(gemini_api_key="synthetic-key")
         cm.save_wake_word_enabled(True)
         old = {path: path.read_bytes() for path in (self.file, cm._backup_file())}
         before = set(self.file.parent.iterdir())
         with patch.object(cm.os, "fsync", side_effect=[None, OSError("backup flush error")]):
             with self.assertRaisesRegex(OSError, "backup flush"):
-                cm.save_voice("Charon")
+                cm._patch_config(voice_name="Charon")
         for path, content in old.items():
             self.assertEqual(path.read_bytes(), content)
         self.assertEqual(set(self.file.parent.iterdir()), before)
 
     def test_locked_backup_preserves_settings_and_cleans_temporary_files(self):
-        cm.save_api_keys("synthetic-key")
+        cm._patch_config(gemini_api_key="synthetic-key")
         cm.save_wake_word_enabled(True)
         old = {path: path.read_bytes() for path in (self.file, cm._backup_file())}
         before = set(self.file.parent.iterdir())
         with patch.object(cm.os, "replace", side_effect=PermissionError("file locked")), \
                 patch.object(cm.time, "sleep"):
             with self.assertRaises(PermissionError):
-                cm.save_voice("Charon")
+                cm._patch_config(voice_name="Charon")
         for path, content in old.items():
             self.assertEqual(path.read_bytes(), content)
         self.assertEqual(set(self.file.parent.iterdir()), before)

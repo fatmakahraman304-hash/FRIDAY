@@ -61,7 +61,7 @@ def _pages(tmp):
     app = QApplication.instance() or QApplication(["friday-deneme"])
     wrong, n = [], 0
     with patch("core.wake_word.is_ready", return_value=False):
-        w = MainWindow("")
+        w = MainWindow()
         w._ready = True
         w.resize(1366, 728)                                          # a common laptop's screen, less its task bar
         w.show()

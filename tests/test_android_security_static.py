@@ -24,25 +24,11 @@ class AndroidCredentialSecurity(unittest.TestCase):
         self.assertIn("ReceiverTokenStore.getToken", service)
         self.assertNotIn('.getString("tok"', service)
 
-    def test_webview_capability_is_injected_into_the_main_frame_only(self):
-        bridge = source("android-receiver/app/src/main/java/com/aether/alici/Bridge.java")
-        activity = source("android-receiver/app/src/main/java/com/aether/alici/FridayActivity.java")
-        page = source("web/android.js")
-
-        self.assertIn("pageNonceScript", bridge)
-        self.assertNotIn("hello()", bridge)
-        self.assertIn("onPageCommitVisible", activity)
-        self.assertIn("evaluateJavascript(script", activity)
-        self.assertIn("window.__FRIDAY_ANDROID_NONCE", page)
-        self.assertNotIn("native.hello()", page)
-        self.assertIn("MessageDigest.isEqual", bridge)
-
-    def test_webview_disables_local_content_and_rejects_foreign_permissions(self):
-        activity = source("android-receiver/app/src/main/java/com/aether/alici/FridayActivity.java")
-        self.assertIn("setAllowFileAccess(false)", activity)
-        self.assertIn("setAllowContentAccess(false)", activity)
-        self.assertIn("MIXED_CONTENT_NEVER_ALLOW", activity)
-        self.assertIn("Bridge.trustedOrigin(r.getOrigin())", activity)
+    def test_the_projector_app_asks_for_nothing_of_a_phone(self):
+        """The phone app is gone (December 2026): no microphone, camera, calls, contacts or texts."""
+        manifest = source("android-receiver/app/src/main/AndroidManifest.xml")
+        for word in ("RECORD_AUDIO", "CAMERA", "CALL_PHONE", "READ_CONTACTS", "READ_CALL_LOG", "SEND_SMS", "NOTIFICATION_LISTENER"):
+            self.assertNotIn(word, manifest)
 
 
 if __name__ == "__main__":

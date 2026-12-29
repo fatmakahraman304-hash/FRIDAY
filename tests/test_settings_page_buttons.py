@@ -53,7 +53,7 @@ class SettingsButtons(unittest.TestCase):
                 self.addCleanup(own.stop)
             memory_manager.remember("deneme kaydı", "unutulacak", "notes")
             from gui.window import MainWindow
-            w = MainWindow("")
+            w = MainWindow()
 
             def _dispose():
                 w.close()

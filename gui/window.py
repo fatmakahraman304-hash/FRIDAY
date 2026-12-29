@@ -60,7 +60,6 @@ from gui.hud import (
 from gui.widgets import (
     FileDropZone,
     LogWidget,
-    _CameraPreview,
     _FILE_ICONS,
     _file_category,
     _fmt_size,
@@ -138,7 +137,6 @@ class MainWindow(QMainWindow):
     _youtube_sig    = pyqtSignal(str)          # YouTube stüdyosu: "open" | "close" (gui/youtube_page.py)
     _debate_sig     = pyqtSignal(str, object)  # Tartışma Odası: command, data (gui/debate_room.py)
     _reconfig_sig   = pyqtSignal()           # trigger setup overlay from any thread
-    _camera_sig     = pyqtSignal(bytes)      # show camera frame preview (small overlay)
     _cam_stream_sig = pyqtSignal(bool)       # True=start live stream, False=stop
     _cam_frame_sig  = pyqtSignal(bytes)      # live camera frame → HUD area
     _video_open_sig  = pyqtSignal(str, str, bool, str)  # video, title, muted, audio
@@ -157,12 +155,10 @@ class MainWindow(QMainWindow):
     _quiz_sig       = pyqtSignal(str, object, object)  # (topic, questions, grader)
     _quiz_hide_sig  = pyqtSignal()
     _control_center_sig = pyqtSignal(bool)   # open / close the Control Centre
-    def __init__(self, face_path: str):
+    def __init__(self):
         super().__init__()
-        self._face_path = face_path
 
         # Load customization from config
-        _cfg = _read_full_config()
         self._assistant_name: str = "FRIDAY"
         _display = self._assistant_name.upper()
 
@@ -198,7 +194,6 @@ class MainWindow(QMainWindow):
         self._muted            = False
         self._conversation_state = "INITIALISING"
         self._engine_phase = "initial"
-        self._voice_ptt = False
         self._current_file: str | None = None
 
         central = QWidget()
@@ -225,7 +220,7 @@ class MainWindow(QMainWindow):
 
         # Center column: HUD + resizable content panel via QSplitter
         self._backdrop = Backdrop(central)
-        self.hud = HudCanvas(face_path, _display)
+        self.hud = HudCanvas()
         self.hud.show_caption = _saved.get_caption_enabled()
         self.hud.opened = self._opening_over
         self._side_core = SideCore(self.hud, central)
@@ -469,7 +464,6 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             print(f"[UI] click effects unavailable: {exc}")
         self._reconfig_sig.connect(self._show_setup)
-        self._camera_sig.connect(self._show_camera_frame)
         self._confirm_sig.connect(self._show_confirm_banner)
         self._confirm_hide_sig.connect(self._hide_confirm_banner)
         self._cam_stream_sig.connect(self._on_cam_stream)
@@ -491,7 +485,6 @@ class MainWindow(QMainWindow):
         self._cam_stop = threading.Event()
 
         # Camera preview overlay (child of central widget, positioned in resizeEvent)
-        self._cam_preview = _CameraPreview(self.centralWidget())
 
         # Clipboard panel (child of central widget, bottom-center)
         self._clipboard_panel = ClipboardPanel(self.centralWidget())
@@ -516,18 +509,6 @@ class MainWindow(QMainWindow):
 
         if sys.platform != "win32":                            # on Windows it is heard in every program (main.py)
             QShortcut(QKeySequence("Ctrl+Shift+Space"), self).activated.connect(self._open_skydive)
-
-    def _show_camera_frame(self, img_bytes: bytes):
-        """Slot — display camera preview overlay (main thread)."""
-        self._cam_preview.show_frame(img_bytes)
-        cw = self.centralWidget()
-        pw = _CameraPreview._W
-        ph = self._cam_preview.height()
-        self._cam_preview.setGeometry(
-            cw.width() - self._right_inset() - pw - 22,
-            cw.height() - ph - self._DOCK_H - 44,
-            pw, ph,
-        )
 
     # --- Live camera stream in HUD area ------------------------------------
     def _on_cam_stream(self, start: bool) -> None:
@@ -1525,16 +1506,7 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._fit_side_columns()
-        cw = self.centralWidget()
         self._place_setup_overlay()
-        # Camera preview — bottom-right corner of the center/HUD area
-        pw = _CameraPreview._W
-        ph = self._cam_preview.height() or _CameraPreview._H
-        self._cam_preview.setGeometry(
-            cw.width() - self._right_inset() - pw - 22,
-            cw.height() - ph - self._DOCK_H - 44,
-            pw, ph,
-        )
         # Clipboard panel — bottom-center
         if hasattr(self, '_clipboard_panel') and self._clipboard_panel.isVisible():
             self._position_clipboard_panel()
@@ -2232,8 +2204,7 @@ class MainWindow(QMainWindow):
     def _refresh_identity_rows(self) -> None:
         """The voice, read from config — on start and whenever it changes."""
         try:
-            from memory.config_manager import get_push_to_talk_enabled, get_voice
-            self._voice_ptt = bool(get_push_to_talk_enabled())
+            from memory.config_manager import get_voice
             voice = str(get_voice() or "--").upper()
         except Exception:
             voice = "--"
@@ -3223,11 +3194,6 @@ class MainWindow(QMainWindow):
     # arrives the way everything else does: FRIDAY says it out loud.
     _REVIEW_MARKS = {"serious": ("RED", "▲"), "caution": ("ACC2", "●"), "note": ("PRI_DIM", "·")}
 
-    @staticmethod
-    def _esc(s) -> str:
-        return (str(s or "").replace("&", "&amp;").replace("<", "&lt;")
-                .replace(">", "&gt;").replace("\n", "<br>"))
-
     # ── quiz panel ───────────────────────────────────────────────────────────
     # An interactive twin of the content panel. The plugin only ever hands over
     # questions; everything about asking, marking and reporting happens here,
@@ -3691,7 +3657,6 @@ class MainWindow(QMainWindow):
                 save_push_to_talk_enabled(False)
                 want = False
         self._apply_ptt_shortcut(want and scope != "global")
-        self._voice_ptt = bool(want)
         self._sync_voice_presentation()
         self._style_mute_btn()
 

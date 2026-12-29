@@ -21,7 +21,6 @@ import numpy as np
 
 RATE = 48_000
 TTS_RATE = 24_000
-MOODS = ("happy", "calm", "adventure", "mystery", "funny")
 on_air = threading.Event()              # a film is playing aloud on FRIDAY's own screen: main.py does not listen to it
 WAITS = (20, 40, 60)                    # the free key allows a few voices a minute: it waits instead of giving up
 

@@ -26,7 +26,7 @@ class InterfaceTour(unittest.TestCase):
         from gui.window import MainWindow
         from gui import ui_tour
         cls.tour = ui_tour
-        cls.w = MainWindow("")
+        cls.w = MainWindow()
         cls.w._ready = True
         cls.w.resize(1600, 1000)
         cls.w.show()

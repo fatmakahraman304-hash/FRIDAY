@@ -16,7 +16,7 @@ class PlaybackAnimationTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(HudCanvas, "paintEvent", lambda *_: None))
         self.enterContext(patch("memory.config_manager.get_hud_style", return_value="face"))
-        self.hud = HudCanvas("")
+        self.hud = HudCanvas()
         self.hud._avatar = Mock(looks=dict)
         self.hud.show()
         self.hud.speaking = True

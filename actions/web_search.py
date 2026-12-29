@@ -127,23 +127,8 @@ def _grounds(response) -> str:
 
 
 def _get_ddgs():
-    """
-    Returns the DDGS class.  The package was renamed duckduckgo-search -> ddgs;
-    the legacy package's endpoints are now rejected by DuckDuckGo (news() gets a
-    403 Ratelimit, text() silently returns zero results), so warn loudly if we
-    end up on it instead of failing in silence.
-    """
-    try:
-        from ddgs import DDGS
-        return DDGS
-    except ImportError:
-        from duckduckgo_search import DDGS
-        print(
-            "[WebSearch] ⚠️ Using the deprecated 'duckduckgo-search' package — "
-            "DuckDuckGo blocks its endpoints, so every search will come back "
-            "empty.  Fix with:  pip install -U ddgs"
-        )
-        return DDGS
+    from ddgs import DDGS
+    return DDGS
 
 
 # Asked at the same moment, each on its own; the first proper answer wins. ddgs' own "auto" waits for whichever engine it

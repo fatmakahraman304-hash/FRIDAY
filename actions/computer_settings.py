@@ -873,8 +873,6 @@ _IRREVERSIBLE = {
                     "Wi-Fi kapanırsa FRIDAY'in bağlantısı kesilir; yeniden sesle açamaz."),
 }
 
-# Kept so anything still importing the old name keeps working.
-_DANGEROUS_ACTIONS = set(_IRREVERSIBLE)
 
 
 # ── Local intent resolution ──────────────────────────────────────────────────

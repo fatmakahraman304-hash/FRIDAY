@@ -90,7 +90,6 @@ class ClickFx(QObject):
     def __init__(self, app: QApplication):
         super().__init__(app)
         self.enabled = True
-        self.pulses = 0
         app.focusWindowChanged.connect(self.watch)
         for window in app.topLevelWindows():
             self.watch(window)
@@ -116,7 +115,6 @@ class ClickFx(QObject):
         if button is None or button is host or not button.isEnabled():
             return
         Pulse(host, pos, C.ACC if button.property("danger") else C.PRI)
-        self.pulses += 1
 
 
 def install(app: QApplication | None = None) -> ClickFx | None:

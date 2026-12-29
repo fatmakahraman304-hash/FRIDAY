@@ -45,7 +45,7 @@ class Base(unittest.TestCase):
 
     def core(self):
         from gui.hud import HudCanvas
-        v = HudCanvas("")
+        v = HudCanvas()
         v.resize(700, 600)
         v.show()
         v.end_opening()
@@ -132,7 +132,7 @@ class Pictures(Base):
         from gui.hud import HudCanvas
         box = QWidget()
         lay = QVBoxLayout(box)
-        hud = HudCanvas("")
+        hud = HudCanvas()
         lay.addWidget(hud)
         box.resize(700, 600)
         box.show()

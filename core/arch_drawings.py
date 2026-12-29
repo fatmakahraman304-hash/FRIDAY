@@ -43,8 +43,8 @@ SIDE_TR = {"front": "ÖN", "back": "ARKA", "left": "SOL", "right": "SAĞ"}
 
 
 # ── the building: one geometry for drawings, AutoCAD and Blender ─────────────
-from plugins._arch_layout import (Building, Floor, Opening, WallLine, area2, inset, inside, interior_segments,  # noqa: F401
-                                  net_area as _net_area, scan, triangulate, rect_cells)
+from plugins._arch_layout import (Building, Opening, WallLine, area2, inset, inside,  # noqa: F401 - asked for here by the other drawing files
+                                  net_area as _net_area, scan, triangulate)
 
 
 def net_area(room, b: Building, level: int = 0) -> float:
@@ -149,7 +149,7 @@ def floor_plan(b: Building, level: int, cuts=None) -> Drawing:
     if b.floors > 2 and level > 0 and all(_same_floor(b, level, k) for k in range(1, b.floors)):
         name = "NORMAL KAT PLANI" if level == 1 else name
     d = Drawing(name)
-    cx, cy = (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2
+    cx = (b.x0 + b.x1) / 2
     plan_shell(b, level, d)
     taken = _in_the_way(b, level, cuts)
     for r in f.rooms:
@@ -656,7 +656,6 @@ VIEW = {"front": (0, -1), "back": (0, 1), "left": (-1, 0), "right": (1, 0)}
 
 def elevation(b: Building, side: str) -> Drawing:
     d = Drawing(f"{SIDE_TR[side]} GÖRÜNÜŞ")
-    o = b.overhang
     hmap = {"front": lambda x, y: x, "back": lambda x, y: -x, "left": lambda x, y: -y, "right": lambda x, y: y}[side]
     view = VIEW[side]
     hs_all = [hmap(x, y) for poly in b.polys for x, y in poly]
@@ -867,7 +866,7 @@ def site_plan(b: Building) -> Drawing:
         _dash(d, p, q, "PARSEL", 1.2, 0.3, dot=True)
         L = math.dist(p, q)
         ox, oy = (q[1] - p[1]) / L, -(q[0] - p[0]) / L         # outward
-        d.dim(p, q, -1.6 if True else 1.6, h=0.35)
+        d.dim(p, q, -1.6, h=0.35)
         if i in st["road"]:                                     # the road along the parcel's front
             w = 7.0
             a2 = (p[0] + ox * 0.8, p[1] + oy * 0.8)

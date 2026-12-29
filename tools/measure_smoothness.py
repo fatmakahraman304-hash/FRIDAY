@@ -73,7 +73,7 @@ def main() -> int:
     with mock.patch("webbrowser.open", return_value=True), mock.patch("core.wake_word.is_ready", return_value=False), \
             mock.patch.object(MainWindow, "_check_config", lambda self: True):
         at = time.perf_counter()
-        w = MainWindow("")
+        w = MainWindow()
         w.resize(1920, 1080)
         w.show()
         print(f"pencere {time.perf_counter() - at:.2f} sn", flush=True)

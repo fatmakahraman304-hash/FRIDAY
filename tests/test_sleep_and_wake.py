@@ -156,7 +156,7 @@ class UnderTheCore(unittest.TestCase):
             self.skipTest(str(exc))
         self.app = QApplication.instance() or QApplication([])
         from gui import hud
-        w = hud.HudCanvas("")
+        w = hud.HudCanvas()
         w.resize(900, 700)
         w.state = "SLEEPING"
         plain = w.grab().toImage()

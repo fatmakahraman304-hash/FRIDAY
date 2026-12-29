@@ -209,15 +209,6 @@ def _read_for_write() -> dict:
         return good
     return {}
 
-@_locked
-def save_api_keys(gemini_api_key: str) -> None:
-    ensure_config_dir()
-
-    data = _read_for_write()
-
-    data["gemini_api_key"] = gemini_api_key.strip()
-    _write_config(data)
-
 def normalized_assistant_name(value):
     """FRIDAY is the single assistant identity, including upgraded settings."""
     return "FRIDAY"
@@ -295,17 +286,6 @@ def get_voice() -> str:
     v = load_api_keys().get("voice_name", DEFAULT_VOICE) or DEFAULT_VOICE
     # FRIDAY always speaks in her own voice; Charon is JARVIS's (debate room).
     return v if v == FRIDAY_VOICE else DEFAULT_VOICE
-
-
-@_locked
-def save_voice(voice_name: str) -> None:
-    """Persist the chosen Live voice. Unknown names collapse to the default so a
-    bad value can never reach the API and break the session."""
-    ensure_config_dir()
-    data = _read_for_write()
-    v = (voice_name or "").strip()
-    data["voice_name"] = v if v in AVAILABLE_VOICES else DEFAULT_VOICE
-    _write_config(data)
 
 
 def get_wake_word_enabled() -> bool:

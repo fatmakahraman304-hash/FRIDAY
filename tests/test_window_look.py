@@ -37,7 +37,7 @@ class WindowLook(unittest.TestCase):
             patch.start()
             cls.addClassCleanup(patch.stop)
         with mock.patch.object(MainWindow, "_check_config", lambda self: True):
-            w = cls.w = MainWindow("")
+            w = cls.w = MainWindow()
         cls.addClassCleanup(theme.wear_core, look.DEFAULT)
         cls.addClassCleanup(w.deleteLater)
         cls.addClassCleanup(w.close)

@@ -148,12 +148,5 @@ class NewJobs(unittest.TestCase):
             status, detail, _ = r.t_arch_from_brief()
         self.assertEqual(status, "ok", detail)
 
-    def test_long_jobs_never_ring_a_phone(self):
-        from core import sync_hub
-        with mock.patch("core.sync_hub._queue_to") as q:
-            self.assertEqual(sync_hub.call_when_done("iş"), "")
-            self.assertFalse(sync_hub.ring_phone("deneme")[0])
-        q.assert_not_called()
-
 if __name__ == "__main__":
     unittest.main()

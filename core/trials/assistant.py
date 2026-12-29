@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import re
 import runpy
 import sys
 import time
@@ -402,7 +403,7 @@ def _reminder(_tmp):
         use("reminder", {"action": "set", "date": "yarın", "time": "akşam 8", "message": "Proje toplantısı"})
         use("reminder", {"action": "set", "date": "yarın", "time": "gece 12", "message": "Sunucuyu kapat"})
         listed = use("reminder", {"action": "list"})
-        need(f"{datetime.now() + timedelta(days=2):%d}" in next((x for x in listed.splitlines() if "Sunucuyu" in x), "") and "00:00 — Sunucuyu" in listed, f"'yarın gece 12' yanlış güne kuruldu: {listed}")
+        need(re.search(rf"\b{(datetime.now() + timedelta(days=2)).day}\b", next((x for x in listed.splitlines() if "Sunucuyu" in x), "")) and "00:00 — Sunucuyu" in listed, f"'yarın gece 12' yanlış güne kuruldu: {listed}")
         need("Fırını kapat" in listed and "yarın 20:00 — Proje toplantısı" in listed, f"liste yanlış: {listed}")
         gone = use("reminder", {"action": "cancel", "message": "toplantıyı"})
         need("Proje toplantısı" in gone and "Proje" not in use("reminder", {"action": "list"}), f"iptal edilmedi: {gone}")

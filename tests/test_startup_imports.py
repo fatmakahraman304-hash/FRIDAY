@@ -65,7 +65,7 @@ class NoSDK(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0, NoSDK())
 sys.modules['sounddevice'] = types.ModuleType('sounddevice')
 import main
-ui = main.FridayUI('')
+ui = main.FridayUI()
 ui._app.processEvents()
 assert ui._win.isVisible()
 assert 'google.genai' not in sys.modules

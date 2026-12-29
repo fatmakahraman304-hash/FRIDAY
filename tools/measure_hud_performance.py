@@ -23,7 +23,7 @@ def measure(root: Path, out: Path):
     app = QApplication.instance() or QApplication([])
     with patch("memory.config_manager.get_hud_style", return_value="face"):
         started = time.perf_counter()
-        widget = HudCanvas("")
+        widget = HudCanvas()
         construct_ms = (time.perf_counter() - started) * 1000
     callbacks = []
     widget._tmr.timeout.connect(lambda: callbacks.append(time.monotonic()))

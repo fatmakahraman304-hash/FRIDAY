@@ -96,7 +96,7 @@ def _task_backup(tmp):
     eng.start("Cephe analizi")
     bt, scr = "background_tasks", Screen()
     with patch.object(desktop, "_engine", eng):
-        for action, extra in (("task_checkpoint", {}), ("task_checkpoint", {}), ("task_checkpoint_limit", {"limit_mib": 64}), ("task_checkpoint_verify", {}), ("task_migration_preflight", {})):
+        for action, extra in (("task_checkpoint", {}), ("task_checkpoint", {}), ("task_checkpoint_limit", {"limit_mib": 64}), ("task_checkpoint_verify", {})):
             said = use(bt, {"action": action, **extra}, scr)
             need("status=done" in said, f"{action}: {said[:140]}")
         need("'id': 1" in use(bt, {"action": "task_checkpoint_history"}, scr), "kayıt geçmişi boş")

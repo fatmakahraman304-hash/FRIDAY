@@ -374,7 +374,6 @@ def draw(plan: dict, folder: Path, architect: str = "") -> dict:
     from core import arch_drawings as ad
     from core import arch_exchange as ax
     from core import arch_office as ao, arch_site, office_sheets as sheet
-    from plugins import _arch_campus as campus
     folder.mkdir(parents=True, exist_ok=True)
     for name in FOLDERS:
         (folder / name).mkdir(exist_ok=True)
@@ -411,7 +410,6 @@ def draw(plan: dict, folder: Path, architect: str = "") -> dict:
     files["obj"] = ax.write_obj(plan, fresh(sub["06_Render"] / f"{base}_model.obj"))
     files["rb"] = ax.write_sketchup_rb(plan, fresh(sub["05_SketchUp"] / f"{base}_kur.rb"),
                                        skp_out=sub["05_SketchUp"] / f"{base}.skp")
-    b = ad.Building(plan)
     files["areas"] = areas_text(plan)
     fresh(sub["02_Konsept"] / f"{base}_alan-tablosu.txt").write_text(files["areas"], encoding="utf-8")
     notes = check(plan)
@@ -1338,7 +1336,6 @@ def _short_error(exc) -> str:
 
 def _background(player, title, work):
     """Long work off the voice thread; the result is shown and spoken when it is done."""
-    global _status
     if not _busy.acquire(blocking=False):
         return "Bir önceki mimari işi hâlâ çiziyorum; bitince bunu da yaparım."
 

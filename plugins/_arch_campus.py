@@ -513,10 +513,3 @@ def _moved(plan, names, dx, dy, spin):
             b["spin"] = (float(b.get("spin") or 0) + spin) % 360
     _trees(new)
     return new
-
-
-def after_edit(old: dict, new: dict) -> dict:
-    """The building every block repeats was changed: the site is laid again around it (another width, other storeys)."""
-    if not is_campus(old):
-        return new
-    return arrange({**new, "campus": copy.deepcopy(old["campus"])}, {})

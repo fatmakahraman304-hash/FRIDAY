@@ -232,7 +232,7 @@ class HologramPanels(unittest.TestCase):
              patch.object(config_manager, "CONFIG_DIR", Path(home) / "config"), \
              patch.object(config_manager, "CONFIG_FILE", Path(home) / "config" / "api_keys.json"):
             from gui.window import MainWindow
-            w = MainWindow("")
+            w = MainWindow()
             self.addCleanup(w.deleteLater)
             w.resize(1400, 900)
             w.show()

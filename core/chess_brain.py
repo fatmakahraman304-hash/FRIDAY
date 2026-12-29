@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import time
 
-START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 WORTH = {"p": 100, "n": 320, "b": 332, "r": 500, "q": 950, "k": 0}
 # How good a square is for a white piece, a8 first. Black reads them upside down.
 _P = (0, 0, 0, 0, 0, 0, 0, 0, 78, 83, 86, 73, 102, 82, 85, 90, 7, 29, 21, 44, 40, 31, 44, 7, -17, 16, -2, 15, 14, 0, 15, -13,

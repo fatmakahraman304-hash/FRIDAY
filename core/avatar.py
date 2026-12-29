@@ -114,7 +114,6 @@ class HoloAvatar:
         # rounded (/u/). They come from a formant read of the audio actually
         # being played — see `_pcm_visemes` in main.py.
         self._v_open = 1.0
-        self._v_wide = 0.0
         self._wide = 0.0           # smoothed lip spread, -1 round .. +1 spread
         self._v_peak = 0.18        # running estimate of this voice's loud level
 

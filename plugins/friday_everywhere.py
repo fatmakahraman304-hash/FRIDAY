@@ -61,7 +61,6 @@ def _show(player, title: str, text: str) -> None:
 def _qr_file(link: str) -> Path | None:
     try:
         import qrcode
-        from core.sync_hub import settings  # noqa: F401  (ensures config is importable)
         base = Path(__file__).resolve().parent.parent / "config"
         base.mkdir(parents=True, exist_ok=True)
         path = base / "friday_kurulum_qr.png"

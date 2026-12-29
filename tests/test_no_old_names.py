@@ -31,18 +31,18 @@ ALLOWED = (
     ".aether-update", ".aether-backups", "aether-backup/", "AETHER/1", "AETHER/2", "AETHER/3",
     ".aether-new", "aether-dev/",
     # identity's legacy stores, wire salts and discovery
-    "LEGACY_", "AETHER-DASHBOARD-v1", "OLD_BRAND", "AetherMurat", "AetherDevelopment", "AetherProjects", "'Aether' if logs", "AetherUI", "AetherLive",
+    "LEGACY_", "AETHER-DASHBOARD-v1", "OLD_BRAND", "AetherMurat", "AetherDevelopment", "AetherProjects", "'Aether' if logs",
     # device wire formats shared with separately updated devices
     "aether-presence", "aether-p-", "aether-v1-", "'aether-' + hex", '"aether-" + digestHex', "aether-https-relay",
     # lines that only read or move an old name
     "before the rename", "old name", "older version", "eski ad", "aether_')", "aether_…",
-    "AETHER_MANAGED_RESTART", "AETHER_RESTART_RECEIPT", "AETHER_BLENDER", "AETHER_ROUTER_URL", "AETHER_GEOCODER_URL",
+    "AETHER_MANAGED_RESTART", "AETHER_ROUTER_URL", "AETHER_GEOCODER_URL",
     '"AETHER_GameUpdater")', '"com.aether.gameupdater")', '"AETHER_AI")', '"com.aether.assistant.plist")',
     '"aether.desktop")', '(certs / "aether.key", certs / "aether.crt")', 'folder / "aether_live.py"',
     'o.get("aether_floor")', 'o.get("aether_hangs")', '"aether" + "_agent"', "speaker === 'aether'",
-    'act in ("friday", "aether")', 'case "aether"', '"aether".equals(back)', "OLD_PREFIX = 'aether-web:",
+    'case "aether"', '"aether".equals(back)', "OLD_PREFIX = 'aether-web:",
     '("/opt/aether-cloud")', 'SERVICE_USER = "aether"', 'SERVICE = "aether-cloud"', 'LEGACY_SCHEME = "aether-cloud"',
-    '"shutdown_aether"', "/.aether_backup/", "'.aether')", "'.aether_profiles'", "'.aether_backup'", "= '.aether'",
+    "/.aether_backup/", "'.aether')", "'.aether_profiles'", "'.aether_backup'", "= '.aether'",
 )
 SKIP_DIRS = ("tests/", "docs/")          # tests name old values to prove they are read; docs keep history
 TEXT = (".py", ".js", ".html", ".css", ".json", ".txt", ".md", ".yml", ".yaml", ".java", ".xml", ".gradle",

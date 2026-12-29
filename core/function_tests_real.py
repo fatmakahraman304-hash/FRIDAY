@@ -1039,7 +1039,6 @@ def _read_only_tools(tools: list) -> list:
     out = []
     for t in tools:
         slug = str(t.get("slug", "")).upper()
-        words = slug.split("_")
         if not composio.only_reads(slug):
             continue
         if "*" in str(t.get("inputs", "")):
@@ -1048,11 +1047,6 @@ def _read_only_tools(tools: list) -> list:
     rank = lambda t: (0 if {"LIST", "SEARCH", "FIND", "FETCH"} & set(str(t.get("slug", "")).upper().split("_"))  # noqa: E731
                       else 1)
     return sorted(out, key=rank)
-
-
-def _read_only_tool(tools: list) -> dict | None:
-    found = _read_only_tools(tools)
-    return found[0] if found else None
 
 
 NEEDS_INPUT = re.compile(r"required|missing|must (be )?provide|not provided|invalid .*id|spreadsheet_?id|"

@@ -882,8 +882,6 @@ def _debate(_tmp):
 @trial("drawn_apart")
 def _drawn_apart(_tmp):
     """The core comes from the drawing process, looks like the one drawn here, and the process starts again when it ends."""
-    import math
-
     import numpy as np
     from PyQt6.QtGui import QGuiApplication, QImage
 

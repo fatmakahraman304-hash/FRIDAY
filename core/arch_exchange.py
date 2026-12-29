@@ -152,7 +152,6 @@ def elements(plan: dict) -> dict:
                 st["points"].append({"name": name, "ifc": ifc, "kind": kind, "z": z, "h": h,
                                      "outline": _ccw([(x - w / 2, y - d / 2), (x + w / 2, y - d / 2),
                                                       (x + w / 2, y + d / 2), (x - w / 2, y + d / 2)])})
-            ceiling = f.z + b.wall_h
             for l in sv["lights"]:
                 if l["kind"] in ("cove", "linear"):
                     continue
@@ -169,7 +168,6 @@ def elements(plan: dict) -> dict:
                 point(sv["panel"]["at"], 0.5 if sv["panel"].get("side", "S") in ("S", "N") else 0.12,
                       0.12 if sv["panel"].get("side", "S") in ("S", "N") else 0.5, f.z + 1.4, 0.6,
                       sv["panel"]["name"].title(), "board", "board")
-            del ceiling
         b = whole
     by_level = {}
     for k, p, q in b.terrace_edges():
@@ -781,7 +779,6 @@ def verify(path: Path) -> tuple[bool, str]:
             return ok, f"{path.name}: {v} köşe, {f} yüz" + ("" if ok else " — malzeme dosyası eksik")
         if ext == ".rb":
             text = path.read_text(encoding="utf-8")
-            opens = sum(text.count(k) for k in ("module ", "def ", " do", "begin")) - text.count("rescue") * 0
             ok = "FridayArch.build" in text and text.count("start_operation") == 1 and "commit_operation" in text
             return ok, f"{path.name}: SketchUp betiği, {text.count('prism(')} katı"
         return True, f"{path.name}: {path.stat().st_size // 1024} KB"
