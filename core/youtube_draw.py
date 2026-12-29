@@ -115,7 +115,7 @@ def draw(want: dict, w: int, h: int, ground: int, *, wrong: str = "", ask=None) 
           '<svg viewBox="-100 -100 200 200">: centred, it fills the area, feet or base at y=88, NO background. Recognisable at once by its outline; friendly; eyes with a highlight when it lives.\n'))
     p += (f"WHAT: {want['what']}\nSTYLE: a warm children's-book cartoon, flat colours with one darker shade for shadow, dark outline (stroke #241a16, width {5 if place else 3}, round), rich detail, original.\n"
           "ALLOWED ONLY: g, path, rect, circle, ellipse, line, polyline, polygon, linearGradient, radialGradient, stop, defs. No text, no image, no style element, no filter, no script.\n"
-          f'A group may live: <g data-move="{"|".join(MOVES)}" data-at="x,y"> (the point it turns around); two to five of them.\n'
+          f'A group may live: <g data-move="{"|".join(MOVES)}" data-at="x,y"> (the point it turns around); a place needs three to six of them (leaves, water, smoke, a sign, a lamp, an animal far away): nothing behind the characters stands still.\n'
           f"{40 if place else 15}-{160 if place else 70} shapes. Reply with the <svg> only.")
     if wrong:
         p += f"\n\nThe last try had this fault; draw it anew without it: {wrong}"

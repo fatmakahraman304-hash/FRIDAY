@@ -157,7 +157,7 @@ class Around(unittest.TestCase):
     def test_feet_are_heard_when_they_land(self):
         sc = {"actors": [{"id": "a", "act": "idle", "enter": False}, {"id": "b", "act": "walk", "enter": False}], "lines": [{"who": "a", "from": 2.0, "dur": 1.0, "act": "jump"}]}
         got = yf._feet(sc, 5)
-        self.assertEqual([round(t, 2) for t, n in got if n == "land"], [2.59, 3.18])
+        self.assertEqual([round(t, 2) for t, n in got if n == "land"], [2.7])
         self.assertTrue(any(n == "step" for _t, n in got))
 
     def test_everyone_is_as_loud(self):

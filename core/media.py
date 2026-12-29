@@ -266,6 +266,17 @@ def trim(path, out, start=None, end=None) -> tuple[Path, Media, str]:
     return out, _checked(out, b - a), ""
 
 
+def upright(path, out, start: float, end: float, *, fill: bool = False, side: float = 0.5) -> tuple[Path, Media]:
+    """A piece as a 1080 × 1920 film: whole on a soft ground made of itself, or filling the screen with the side that matters."""
+    path, out = Path(path), Path(out)
+    a, b = _span(probe(path), start, end)
+    how = (f"[0:V:0]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920:(iw-ow)*{max(0.0, min(1.0, side)):.3f}:(ih-oh)/2,setsar=1[v]" if fill else
+           "[0:V:0]split[p][q];[p]scale=108:192:force_original_aspect_ratio=increase,crop=108:192,boxblur=5:2,scale=1080:1920,eq=brightness=-0.16:saturation=0.8,setsar=1[g];"
+           "[q]scale=1080:1920:force_original_aspect_ratio=decrease,setsar=1[f];[g][f]overlay=(W-w)/2:(H-h)/2[v]")
+    _run(["-ss", f"{a:.3f}"], path, ["-t", f"{b - a:.3f}", "-filter_complex", how, "-map", "[v]", "-map", "0:a:0?", "-r", 30, "-c:v", "libx264", "-crf", 17, "-preset", "veryfast", *_SAFE, "-c:a", "aac", "-b:a", "192k"], out, _patience(b - a))
+    return out, _checked(out, b - a)
+
+
 def shrink(path, out, crf: int = 28, megabytes: float = 0.0) -> tuple[Path, Media]:
     """Smaller, playable everywhere. With `megabytes` it fits under that size. A result that is not smaller is not kept."""
     path, out = Path(path), Path(out)

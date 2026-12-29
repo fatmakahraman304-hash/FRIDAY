@@ -44,6 +44,10 @@ KINDS = {
     "rabbit": (("Leda", "Laomedeia"), 1.2, False), "owl": (("Gacrux", "Sadaltager"), 1.0, False), "penguin": (("Zubenelgenubi", "Puck"), 1.14, False), "dragon": (("Fenrir", "Orus"), 0.86, False),
     "robot": (("Iapetus", "Schedar"), 1.04, True), "alien": (("Laomedeia", "Autonoe"), 1.3, False), "girl": (("Leda", "Zephyr"), 1.12, False), "boy": (("Sadachbia", "Puck"), 1.26, False),
     "grandpa": (("Sadaltager", "Algenib"), 0.95, False), "person": (("Achird", "Callirrhoe"), 1.0, False),
+    "baby": (("Leda", "Zephyr"), 1.34, False), "woman": (("Sulafat", "Callirrhoe"), 1.0, False), "man": (("Achird", "Iapetus"), 1.0, False), "grandma": (("Gacrux", "Vindemiatrix"), 0.97, False),
+    "horse": (("Orus", "Schedar"), 0.94, False), "sheep": (("Vindemiatrix", "Achernar"), 1.1, False), "mouse": (("Laomedeia", "Leda"), 1.36, False), "pig": (("Zubenelgenubi", "Umbriel"), 1.06, False),
+    "bird": (("Zephyr", "Laomedeia"), 1.3, False), "duck": (("Zubenelgenubi", "Sadachbia"), 1.2, False), "chicken": (("Pulcherrima", "Autonoe"), 1.18, False), "monster": (("Fenrir", "Algenib"), 0.92, False),
+    "teapot": (("Despina", "Erinome"), 1.1, False), "mug": (("Puck", "Umbriel"), 1.16, False), "lamp": (("Rasalgethi", "Iapetus"), 1.05, False), "box": (("Umbriel", "Achird"), 0.98, False),
 }
 TAGS = ("laugh", "sigh", "short pause", "long pause")          # what may stand inside a line, in Gemini's words
 PACKAGE = "supertonic==1.3.1"                                  # pins its model's version too

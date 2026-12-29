@@ -143,7 +143,7 @@ class MainWindow(QMainWindow):
     _cam_frame_sig  = pyqtSignal(bytes)      # live camera frame → HUD area
     _video_open_sig  = pyqtSignal(str, str, bool, str)  # video, title, muted, audio
     _image_open_sig  = pyqtSignal(str, str)   # still picture on the HUD: path, title
-    _web_open_sig    = pyqtSignal(str, str)   # live web page on the HUD: url, title
+    _drawing_sig     = pyqtSignal(object, str, str)   # plan sheets drawn line by line, the finished picture, its title
     _wake_btns_sig   = pyqtSignal()          # wake state resolved off-thread
     _video_close_sig = pyqtSignal()
     _video_mute_sig  = pyqtSignal(bool)
@@ -229,6 +229,7 @@ class MainWindow(QMainWindow):
         self.hud.show_caption = _saved.get_caption_enabled()
         self.hud.opened = self._opening_over
         self._side_core = SideCore(self.hud, central)
+        self.hud.covered = self._side_core.covered = self._whole_screen_open
         self._side_core.setCursor(Qt.CursorShape.PointingHandCursor)
         self._side_core.setToolTip("Ana ekrana dön")
         self._side_core.installEventFilter(self)
@@ -407,6 +408,7 @@ class MainWindow(QMainWindow):
 
         self._warm_wake_state()
         QTimer.singleShot(4000, self._refresh_shortcut_icon)
+        QTimer.singleShot(20_000, self._planned_code)
 
         self._log._ai_name_lc = self._assistant_name.lower()
 
@@ -475,7 +477,7 @@ class MainWindow(QMainWindow):
         self._wake_btns_sig.connect(self._refresh_wake_btns)
         self._video_open_sig.connect(self._on_video_open)
         self._image_open_sig.connect(self._on_image_open)
-        self._web_open_sig.connect(self._open_web)
+        self._drawing_sig.connect(self._draw_live)
         self._video_close_sig.connect(self._on_video_close)
         self._video_mute_sig.connect(self._on_video_mute)
         self._video_seek_sig.connect(self._on_video_seek)
@@ -514,26 +516,6 @@ class MainWindow(QMainWindow):
 
         if sys.platform != "win32":                            # on Windows it is heard in every program (main.py)
             QShortcut(QKeySequence("Ctrl+Shift+Space"), self).activated.connect(self._open_skydive)
-
-    def _open_web(self, url: str, title: str) -> None:
-        """A live site on the HUD (sites FRIDAY built). Back / stop closes it."""
-        from gui.web_panel import WebPanel
-
-        panel = getattr(self, "_web_panel", None)
-        if panel is None:
-            panel = self._web_panel = WebPanel(self._hud_cam_stack)
-            panel.back_requested.connect(self._close_web)
-            self._hud_cam_stack.addWidget(panel)
-        if getattr(self, "_video_on", False) or getattr(self, "_video_kind", ""):
-            self._on_video_close()
-        self._hud_cam_stack.setCurrentWidget(panel)
-        panel.show_url(url, title)
-
-    def _close_web(self) -> None:
-        panel = getattr(self, "_web_panel", None)
-        if panel is not None:
-            panel.clear()
-        self._hud_cam_stack.setCurrentWidget(self.hud)
 
     def _show_camera_frame(self, img_bytes: bytes):
         """Slot — display camera preview overlay (main thread)."""
@@ -593,7 +575,8 @@ class MainWindow(QMainWindow):
                 backend = cv2.CAP_DSHOW if _OS == "Windows" else cv2.CAP_ANY
             except AttributeError:
                 backend = 0
-            cap = cv2.VideoCapture(cam_idx, backend)
+            from actions.screen_processor import open_camera
+            cap = open_camera(cam_idx, backend)
             if not cap.isOpened():
                 cap = cv2.VideoCapture(0)
             if not cap.isOpened():
@@ -765,10 +748,10 @@ class MainWindow(QMainWindow):
         error = ""
         try:
             import cv2
-            from actions.screen_processor import _cv2_backend, _get_camera_index
+            from actions.screen_processor import open_camera
             from core.page_gesture import PageSwipe
 
-            camera = cv2.VideoCapture(_get_camera_index(), _cv2_backend())
+            camera = open_camera()
             if not camera.isOpened():
                 raise RuntimeError("camera unavailable")
             detector = PageSwipe()
@@ -879,6 +862,13 @@ class MainWindow(QMainWindow):
         if self._video_split:
             self._video_sound.play()
             self._video_sync.start()
+
+    def _draw_live(self, plans, picture: str, title: str) -> None:
+        from gui.live_plan import LivePlan
+        if getattr(self, "_live_plan", None) is None:
+            self._live_plan = LivePlan()
+        self._live_plan.on_done = lambda: self._on_image_open(picture, title) if picture else None
+        self._live_plan.play(plans)
 
     def _on_image_open(self, path: str, title: str) -> None:
         """Put a still picture where the avatar sits.
@@ -2979,6 +2969,10 @@ class MainWindow(QMainWindow):
         )
         self._reveal_below_hud(self._content_panel, 220)
 
+    def _whole_screen_open(self) -> bool:
+        """The debate room, Kod Ajanı or the YouTube studio lies over everything."""
+        return any((view := getattr(self, name, None)) is not None and view.isVisible() for name in ("_debate", "_code_chat", "_youtube"))
+
     def _fit_whole_screens(self):
         for name in ("_debate", "_code_chat", "_youtube"):
             view = getattr(self, name, None)
@@ -3115,8 +3109,17 @@ class MainWindow(QMainWindow):
                 _swallowed(_swallowed_exc)
             view.refresh_list()
         if isinstance(data, dict) and data.get("session"):
-            view.show_session(str(data["session"]))
+            view.show_session(str(data["session"]), str(data.get("page") or ""))
         view.entry.setFocus()
+
+    @staticmethod
+    def _planned_code() -> None:
+        """Coding work the owner has set to start at an hour (/schedule), also when the coding screen was never opened."""
+        try:
+            from code_chat import planned
+            planned.start()
+        except Exception as exc:                             # noqa: BLE001 - the window lives without it
+            _swallowed(exc)
 
     def _open_code_settings(self) -> None:
         self._code_chat_command("open", {})

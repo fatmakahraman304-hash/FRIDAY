@@ -203,6 +203,43 @@ def _levels(tmp):
     return True, f"bodrum, {b.lift()['stops']} duraklı asansör ve {b.void_area(1):.0f} m² galeri paftalarda, alanda ve IFC'de; çizili eve sonradan da eklendi"
 
 
+@trial("arch_campus")
+def _campus(tmp):
+    from core import arch_dxf3d, arch_exchange as ax, arch_site
+    from plugins import _arch_campus as campus, _arch_templates as ready, _blender_brain as brain
+    words = "3 bloklu site, 4 katlı 2+1 daireler"
+    p = campus.arrange(ready.fallback_plan(campus.one_of_them(words)), campus.wanted(words))
+    need(not [n for n in campus.problems(p) if "otopark yeri" not in n], f"site yerleşimi tutmuyor: {campus.problems(p)[:2]}")
+    four = brain.edit_plan(brain.edit_plan(p, "bir blok daha ekle"), "B blok 7 katlı olsun")
+    need([b["plan"]["floors"] for b in campus.placed(four)] == [4, 7, 4, 4], "blok ekleme ya da B bloğun katı yanlış")
+    need([d.title for d in arch_site.full_set(four, views=False)][:2] == ["VAZİYET PLANI", "SİTE TABLOSU"], "vaziyet planı ya da site tablosu çizilmedi")
+    need(ax.write_ifc(four, tmp / "s.ifc").read_text(encoding="utf-8").count("=IFCBUILDING(") == 4 and ax.verify(tmp / "s.ifc")[0], "Revit dosyasında 4 bina yok")
+    need(arch_dxf3d.write(four, tmp / "s.dxf").read_bytes().count(b"\n0\nINSERT\n") == 4, "AutoCAD 3B dosyasında 4 blok yok")
+    f = campus.figures(four)
+    return True, f"{f['blocks']} blok, {f['homes']} konut, {f['bays']} otopark: vaziyet planında, AutoCAD 3B'de ve Revit dosyasında"
+
+
+@trial("arch_perspective")
+def _perspective(tmp):
+    from core import arch_dxf3d, arch_perspective as ap, office_sheets as sheet
+    from plugins import _arch_templates as ready
+    p = ready.fallback_plan("bodrumlu iki katlı modern villa 4+1")
+    ds = ap.drawings(p, dots=700)
+    thin = [d.title for d in ds if sum(i[0] == "line" for i in d.items) < 40]
+    need(len(ds) >= 8 and not thin, f"boş perspektif: {thin}")
+    need(ap.from_words(p, "salonun iç perspektifi") == ["İÇ PERSPEKTİF SALON"], "salonun iç perspektifi anlaşılmadı")
+    dxf = sheet.write_dxf(sheet.sheets(p, ds), tmp / "p.dxf").read_bytes()
+    need(dxf.count(b"AcDbLine") > 1000 and b"ON_PERSPEKTIF" in arch_dxf3d.write(p, tmp / "m.dxf").read_bytes(), "perspektif çizgileri ya da AutoCAD görünüşleri yok")
+    from plugins import architect
+    with patch.object(architect, "ROOT", tmp / "M"), patch.object(architect, "_background", lambda _p, _t, work: work()):
+        architect.ROOT.mkdir()
+        folder = architect.ROOT / "villa"
+        architect.draw({**p, "views": False}, folder)
+        said = use("architect", {"action": "perspective", "request": "izometrik çiz", "project": "villa"}, Screen())
+        need("İZOMETRİK GÖRÜNÜŞ" in said and list(folder.glob("03_AutoCAD/*izometrik*.dxf")), f"izometrik istenince çizilmedi: {said[:150]}")
+    return True, f"{len(ds)} perspektif ve 3B görünüş çizildi; çizgileri AutoCAD dosyasında, görünüşleri 3B dosyada kayıtlı"
+
+
 @trial("arch_parts")
 def _parts(tmp):
     """One list of parts reaches the plan, the elevation, the section and the exchange files."""
@@ -548,7 +585,7 @@ def _holo_real_parts(tmp):
     client, asked = Mock(), []
     client.view_api.return_value = {"named_endpoints": {k: {"parameters": [{"parameter_name": n} for n in v]} for k, v in ends.items()}}
     client.predict.side_effect = lambda **_k: {"path": str(theirs)}
-    with patch.dict("sys.modules", {"gradio_client": Mock(handle_file=lambda p: p)}), patch.object(holo_model, "token", lambda: "hf_x"), patch.object(holo_model, "_client", lambda s, _t: asked.append(s) or client), \
+    with patch.dict("sys.modules", {"gradio_client": Mock(handle_file=lambda p: p)}), patch.object(holo_model, "token", lambda: "hf_x"), patch.object(holo_model, "ask_owner", lambda *_: (True, "x")), patch.object(holo_model, "_client", lambda s, _t: asked.append(s) or client), \
             patch.object(he, "folder", lambda: tmp), patch.object(holo_model, "tencent_allowed", lambda: False), patch("core.gemini.as_json", lambda *_a, **_k: {"parts": [{"n": 2, "name": "Mil"}]}):
         thing = he.find_parts(str(ours), "Pompa", log=lambda *_: None)
         doc, binary = holo_glb._chunks(Path(thing["file"]).read_bytes())
@@ -573,6 +610,91 @@ def _holo_real_parts(tmp):
     for mode in ("find_parts", "name_parts"):
         need("Not done yet" in use("holo_desk", {"mode": mode}, W()), f"{mode} bitmeden bitti dedi")
     return True, "iki gerçek parça bulundu, üçgenler korundu; ad rafta kaldı; süre dolunca açıkça söylendi"
+
+
+@trial("holo_engines", "sahte Hugging Face")
+def _holo_engines(tmp):
+    """The best free engine is asked first, the next one takes over, the same picture goes to another, and a surface is renewed."""
+    import io
+
+    from PIL import Image
+
+    from core import holo_engine as he, holo_engines as hs, holo_glb, holo_model as hm
+    made = holo_glb.write({"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+                           "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}], "bufferViews": [{"buffer": 0, "byteLength": 36}]}, bytearray(struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)), tmp / "uzak.glb")
+    ends = {"Upsampler/trellis-2": {"/image_to_glb": ["image", "seed", "resolution", "decimation_target", "texture_size"], "/texture_mesh": ["mesh_file", "image", "seed", "resolution", "texture_size"]},
+            "microsoft/TRELLIS.2": {"/preprocess_image": ["input"], "/generate_glb": ["image", "seed", "resolution", "decimation_target", "texture_size"]}}
+    asked, closed = [], set()
+
+    def client(space, _t):
+        if space in closed or space not in ends:
+            raise RuntimeError("PAUSED")
+        return Mock(view_api=lambda **_k: {"named_endpoints": {k: {"parameters": [{"parameter_name": n} for n in v]} for k, v in ends[space].items()}},
+                    predict=lambda api_name, **k: asked.append((space, api_name, k)) or {"path": str(made)})
+    photo, pic = tmp / "foto.png", io.BytesIO()
+    Image.new("RGB", (8, 8)).save(photo)
+    Image.new("RGB", (64, 48)).save(pic, "JPEG")
+    quiet = lambda *_: None
+    with patch.dict("sys.modules", {"gradio_client": Mock(handle_file=lambda p: p)}), patch.object(hm, "token", lambda: "hf_x"), patch.object(hm, "ask_owner", lambda *_: (True, "x")), patch.object(hm, "_client", client), patch.object(hm, "models_dir", lambda: tmp), \
+            patch.object(hm, "tencent_allowed", lambda: False), patch.object(hs, "_saved", lambda _n: ""), patch.object(he, "folder", lambda: tmp), patch("core.image_studio.make", lambda *_a, **_k: (photo, "")):
+        first = he.photos([photo], "Koltuk", quiet, quality="best")
+        need(asked[-1][0] == "Upsampler/trellis-2" and asked[-1][2]["resolution"] == "1536" and "TRELLIS.2" in first["credit"], "en iyi motor ya da istenen kalite kullanılmadı")
+        dressed = he.dress(first["file"], "Koltuk", "kırmızı deri", pic.getvalue(), first["key"], quiet)
+        need(asked[-1][1] == "/texture_mesh" and asked[-1][2]["mesh_file"] == first["file"] and "yüzeyini" in dressed["credit"], "yüzey yenilenmedi")
+        closed.add("Upsampler/trellis-2")
+        he.photos([photo], "Koltuk", quiet)
+        need(asked[-1][:2] == ("microsoft/TRELLIS.2", "/generate_glb"), "ilk motor kapanınca ikincisine geçilmedi")
+        try:
+            he.photos([photo], "Koltuk", quiet, engine="hunyuan")
+            need(False, "izin verilmeden Tencent'e gidildi")
+        except ValueError as exc:
+            need("Tencent" in str(exc), "neden kullanılamadığı söylenmedi")
+
+    class W(Screen):
+        def holo_desk_command(self, c):
+            return {"status": "started" if c["mode"] != "engines" else "done", "mode": c["mode"]}
+    need("Not changed yet" in use("holo_desk", {"mode": "dress", "query": "ceviz"}, W()) and use("holo_desk", {"mode": "again"}, W()).startswith("[started]") and "TRELLIS.2" in use("holo_desk", {"mode": "engines"}, W()), "sesli komutlar")
+    return True, "en iyi motor ilk soruldu, kapanınca sıradaki devraldı; yüzey yenilendi; izinsiz motora gidilmedi"
+
+
+@trial("holo_guide", "sahte model")
+def _holo_guide(tmp):
+    """How a thing is made: every stage has its steps, what a step uses is in the list, ticks stay; a part is opened and the whole comes back."""
+    from core import holo_engine as he, holo_guide as hg
+    box = lambda n: {"name": n, "shapes": [{"type": "box", "size": [1, 1, 1]}]}                 # noqa: E731
+    outline = {"result": "Dik duran raf.", "way": "Elle.", "materials": [{"name": "Çam tahta", "qty": "2 adet"}], "tools": [{"name": "Testere"}], "stages": [{"title": "Kesim", "parts": ["Raf"]}, {"title": "Montaj", "parts": ["Yan"]}]}
+
+    def model(what, **_k):
+        if "Plan how one person" in what:
+            return outline
+        if "Write ONLY stage" in what:
+            first = "“Kesim”" in what
+            return {"steps": [{"title": "Tahtayı kes" if first else "Vidala", "do": ["Yap."], "parts": ["Raf" if first else "yan", "Olmayan"], "uses": ["Çam tahta"] if first else ["Vida"]}], "materials": [] if first else [{"name": "Vida", "qty": "8 adet"}]}
+        return {"title": "x", "parts": [box("Kaplama"), box("Dolgu"), box("Kenar bandı")]} if "a part of" in what else {"title": "Raf", "parts": [box("Raf"), box("Yan"), box("Arka")]}
+    quiet = lambda *_: None                                                                                  # noqa: E731
+    with patch("core.gemini.as_json", model), patch.object(he, "folder", lambda: tmp):
+        thing = he.draw("raf", quiet)
+        guide = hg.keep(hg.write("Raf", ["Raf", "Yan", "Arka"], "testerem var", key=thing["ref"], log=quiet))
+        need([s["parts"] for s in hg.steps(guide)] == [["Raf"], ["Yan"]] and [m["name"] for m in guide["materials"]] == ["Çam tahta", "Vida"], "adım, parça ya da malzeme listesi tutmuyor")
+        hg.keep(hg.go(guide, 0, "done"))
+        need(hg.find(thing["ref"])["done"] == [1] and "Vidala" in hg.tell(hg.find(thing["ref"])), "nerede kalındığı saklanmadı")
+        need(hg.work(thing["ref"], "change", "ucuz olsun", log=quiet)["done"] == [1], "yeniden planlayınca biten iş unutuldu")
+        part = he.inside(thing["ref"], "Raf", "Yan", log=quiet)
+        need([p["name"] for p in part["plan"]["parts"]][0] == "Kaplama" and he.outside(part["of"])["ref"] == thing["ref"], "parçanın içi açılmadı ya da bütüne dönülmedi")
+        with patch("core.gemini.as_json", lambda *_a, **_k: {"refuse": "Bu bir silah."}):
+            try:
+                hg.write("x", [], log=quiet)
+                need(False, "reddedilen şey anlatıldı")
+            except PermissionError as exc:
+                need("silah" in str(exc), "ret nedeni söylenmedi")
+
+    class W(Screen):
+        def holo_desk_command(self, c):
+            return {"status": "done", "text": "Adım 2/2: Vidala.", "left": 1, "needs": ["Vida"], "tools": [], "path": "x.html"} if c["mode"] in ("step", "plan", "print") else {"status": "started"}
+    for mode, extra in (("howto", {}), ("replan", {"query": "ucuz"}), ("detail", {}), ("inside", {"part": "yan"}), ("outside", {})):
+        need(use("holo_desk", {"mode": mode, **extra}, W()).startswith("[started]"), f"{mode} bitmeden bitti dedi")
+    need("Vidala" in use("holo_desk", {"mode": "step", "to": "next"}, W()) and "Vida" in use("holo_desk", {"mode": "plan"}, W()) and "x.html" in use("holo_desk", {"mode": "print"}, W()), "sesli adımlar")
+    return True, "aşamalar, adımlar ve alışveriş listesi birbirini tuttu; biten iş saklandı; parçanın içi açıldı, bütüne dönüldü"
 
 
 @trial("holo_files", "sahte pencere")
@@ -651,8 +773,8 @@ def _holo_scan(tmp):
     body = struct.pack("<II", len(doc), 0x4E4F534A) + doc + struct.pack("<II", 44, 0x004E4942) + pts + tri
     made = tmp / "uzak.glb"
     made.write_bytes(b"glTF" + struct.pack("<II", 2, 12 + len(body)) + body)
-    with patch.object(hm, "token", lambda: "deneme"), patch.object(hm, "spaces", lambda: ["bozuk/a", "iyi/b"]), \
-            patch.object(hm, "_client", lambda s, _t: s), patch.object(hm, "models_dir", lambda: tmp), \
+    with patch.object(hm, "token", lambda: "deneme"), patch.object(hm, "ask_owner", lambda *_: (True, "deneme")), patch.object(hm, "spaces", lambda *_: ["bozuk/a", "iyi/b"]), \
+            patch.object(hm, "_client", lambda s, _t: Mock(view_api=lambda **_k: {})), patch.object(hm, "models_dir", lambda: tmp), \
             patch.object(hm, "_recipe", lambda s: (lambda *_a: None) if s == "bozuk/a" else (lambda *_a: str(made))):
         out = hm.generate(tmp / "foto.png", log=lambda *_: None)
     v, f = hm.load_glb(out)
@@ -740,6 +862,10 @@ def _debate(_tmp):
     room.pace = 0.0
     room.summarize()
     need(wait(lambda: any(ln["who"] == d.SUMMARY for ln in room.lines)), "özet çıkmadı")
+    room._left = ("", 0)
+    before = len(room.lines)
+    room.proceed(d.ULTRON)
+    need(wait(lambda: len(room.lines) > before) and room.lines[before]["who"] == d.ULTRON, "söz verilen konuşmadı")
     room.close()
     need(d.order("odayı kapatmak doğru mu")[0] == "" and d.order("tamam odayı kapat lütfen")[0] == "close" and d.for_friday("Friday, kim haklı?")
          and not d.for_friday("Friday odayı kapat"), "sözün kime söylendiğini anlamadı")
@@ -754,7 +880,7 @@ def _debate(_tmp):
 
 @trial("drawn_apart")
 def _drawn_apart(_tmp):
-    """The core and the room's light come from the drawing process, look like those drawn here, and it starts again when it ends."""
+    """The core comes from the drawing process, looks like the one drawn here, and the process starts again when it ends."""
     import math
 
     import numpy as np
@@ -762,7 +888,6 @@ def _drawn_apart(_tmp):
 
     from gui import drawn_apart, pulse
     from gui.reactor import ArcReactor
-    from gui.silk import Silk
     from PyQt6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
     need(app is not None, "pencere uygulaması yok")
@@ -791,21 +916,16 @@ def _drawn_apart(_tmp):
     core.born = 1.0
     there, here = light(picture(300, 300, core=core.said(), face=None)), light(core.picture(300))
     need(there.max() > 200 and abs(there - here).mean() < 6, f"çekirdek farklı çizildi: {abs(there - here).mean():.1f}")
-    silk = Silk()
-    for _ in range(30):
-        silk.step(.03, "ultron", "speaking", .5, 0, .6)
-    red = light(picture(640, 240, silk=silk.state()))
-    need(red[:, 400:, 2].sum() > 1.2 * red[:, 400:, 0].sum(), "ULTRON konuşurken ışık kırmızı değil")
     him.lives = max(him.lives, 1)
     first = him.proc
     first.kill()
-    picture(640, 240, silk=silk.state())
+    picture(300, 300, core=core.said(), face=None)
     need(him.proc is not first, "yardımcı süreç yeniden başlamadı")
     sheet.close()
     pulse.halts.append({"at": time.time(), "took": 2.0, "where": "deneme", "busy": []})
     need(pulse.worst()[0]["longest"] >= 2.0 and math.isfinite(sheet.cost), "takılma yazılmadı")
     pulse.halts.pop()
-    return True, "çekirdek ve oda ışığı ayrı süreçte çizildi, süreç kapanınca yeniden başladı"
+    return True, "çekirdek ayrı süreçte çizildi, süreç kapanınca yeniden başladı"
 
 
 @trial("debate_table", "sahte model ve arama")
@@ -899,9 +1019,9 @@ def _bl(_tmp):
         use("blender_studio", {"action": "undo"}, Screen())
         use("blender_studio", {"action": "redo"}, Screen())
         end = time.monotonic() + 3
-        while len(ops) < 2 and time.monotonic() < end:
+        while "redo" not in ops and time.monotonic() < end:
             time.sleep(0.02)
-    need(ops == ["undo", "redo"], f"geri al / yinele: {ops}")
+    need([op for op in ops if op in ("undo", "redo")] == ["undo", "redo"], f"geri al / yinele: {ops}")
     text = use("blender_studio", {"action": "lessons"}, Screen())
     need(text and "hata" not in text.lower()[:20], f"dersler okunamadı: {text[:100]}")
     from plugins import blender_studio as bs
@@ -933,17 +1053,13 @@ def _blender_files(tmp):
 
 @trial("arena_only", "Chrome bağlı değil")
 def _arena(_tmp):
-    """Without Arena a site is not quietly given to Gemini; it is when the owner chose that."""
-    from core import arena_web, web_studio as ws
-    from memory import config_manager as cm
+    """Without Arena the reason is told (Kod Ajanı then says it goes on by itself: trial code_arena)."""
+    from core import arena_web
     with patch.object(arena_web, "available", lambda: False), patch("core.chrome_bridge.ensure", lambda *_a: False), \
             patch("core.chrome_bridge.why_not", lambda: "Chrome kapalı"):
-        ready, why = ws._arena_ready()
+        ready, why = arena_web.ready()
     need(not ready and "Chrome kapalı" in why, f"Arena yokken hazır dedi: {why}")
-    need(ws._gemini_fallback_allowed() is False, "sormadan Gemini'ye geçiyor")
-    with patch.object(cm, "read_config", lambda *_a: {"web_studio_fallback": "gemini"}):
-        need(ws._gemini_fallback_allowed() is True, "kullanıcının seçimi dinlenmiyor")
-    return True, "Arena yokken nedenini söyledi; Gemini'ye yalnız kullanıcı seçince geçti"
+    return True, "Arena yokken nedenini söyledi"
 
 
 @trial("hands", "çizilmiş el")
@@ -1059,6 +1175,53 @@ def _youtube_voices(tmp):
     return True, "her karakter kendi sesi ve duygusuyla konuştu; günlük hak bitince film bilgisayar sesleriyle baştan seslendirildi"
 
 
+@trial("youtube_watch", "sahte kanal, model, ses ve video motoru")
+def _youtube_watch(tmp):
+    """An address becomes a transcript and a reading; the best Shorts become a way of working, five ideas and, when asked, a film of its own."""
+    import numpy as np
+    from core import video_studio as vs, youtube_channel as yc, youtube_film as yf, youtube_sound as snd, youtube_voices as yv, youtube_watch as yw
+    from core.trials.deep import _until
+    from plugins import youtube_studio as ys
+    scr, prompts, looked = Screen(), [], []
+
+    def see(vid, _prompt):
+        looked.append(vid)
+        return {"language": "Türkçe", "summary": "Bir ahtapot üç kalbini gösterir.", "transcript": [{"at": "0:01", "who": "Ahtapot", "text": "Benim üç kalbim var"}], "scenes": [{"at": "0:00", "to": "0:03", "seen": "Ahtapot yaklaşır"}],
+                "hook": "Soru ilk saniyede", "why": ["Merak"], "guide": "Open with the claim. OGREN-BUNU"}
+
+    def call(_method, path, **k):
+        if path == "search":
+            return {"items": [{"id": {"videoId": f"aaaaaaaaaa{i}"}} for i in range(5)]}
+        return {"items": [{"id": i, "snippet": {"title": f"Short {i}", "channelTitle": i, "publishedAt": "2026-12-01T00:00:00Z"}, "statistics": {"viewCount": "900000"}, "contentDetails": {"duration": "PT40S"}, "status": {"privacyStatus": "public"}} for i in k["params"]["id"].split(",")]}
+
+    def model(prompt):
+        prompts.append(prompt)
+        if prompt.startswith("Two YouTube"):
+            return {"tr": "hayvan bilgileri", "en": "animal facts"}
+        if prompt.startswith("Several of"):
+            return {"text": "Soruyla açılıyorlar.", "guide": "Ask first. OGREN-BUNU", "ideas": [{"topic": "Flamingo neden pembe", "format": "cocuk_bilgi", "why": "Merak"}, {"topic": "Bulut kaç fil", "format": "yok"}]}
+        got = _film_script(prompt)
+        return {**got, "title": "Pembe tüyler", "scenes": got["scenes"][:5] + [{"kind": "title", "title": "Son"}]} if got.get("scenes") else got
+
+    def render(_e, _s, _film, out, **_k):
+        out.write_bytes(b"x" * 4000)
+        return True, ""
+    over = lambda: _until(lambda: ys._job["state"] != "running", 60) and ys._job["state"] == "done"                   # noqa: E731
+    tone = (0.4 * np.sin(np.arange(24000 * 5) / 20)).astype(np.float32)
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yw, "shelf", lambda: tmp / "izlenen"), patch.object(yw, "_see", see), patch.object(yc, "_call", call), patch.object(yc, "connected", lambda: True), patch.object(yc, "channel_name", lambda: "Deneme"), \
+            patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(snd, "say_gemini", lambda *_a: tone), patch.object(yv, "local_ready", lambda: False), \
+            patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
+        need("bağlantısını ver" in use("youtube_studio", {"action": "watch", "url": "https://example.com/x"}, scr), "YouTube olmayan adresi kabul etti")
+        use("youtube_studio", {"action": "watch", "url": "https://youtube.com/shorts/bbbbbbbbbb1?x=1"}, scr)
+        need(over() and "üç kalbim" in yw.as_text(yw.kept("bbbbbbbbbb1")), f"video incelenmedi: {ys._job}")
+        use("youtube_studio", {"action": "learn", "topic": "hayvanlar", "kids": True}, scr)
+        need(over() and len(ys._book()["lesson"]["ideas"]) == 2 and len(looked) == 4, f"Shorts'lardan öğrenmedi: {ys._job}")
+        use("youtube_studio", {"action": "learn", "topic": "hayvanlar", "kids": True, "make": True}, scr)
+        need(over() and len(looked) == 4 and ys._book()["films"][-1]["format"] == "cocuk_bilgi" and ys._book()["films"][-1]["tall"], f"kendi seçtiği filmi yapmadı: {ys._job}")
+        need(any("OGREN-BUNU" in p and "FORMAT:" in p for p in prompts), "öğrendiği senaryoya geçmedi")
+    return True, "bağlantıdan transkript ve inceleme çıktı; en iyi Shorts'lar izlendi, fikirler bulundu, birini kendi seçip filmini yaptı; hiçbir şey yüklenmedi"
+
+
 @trial("youtube_channel", "sahte kanal")
 def _youtube_channel(tmp):
     """The channel side: asked before it uploads, once a day by itself, numbers, comments, privacy, sign-in and sign-out."""
@@ -1102,6 +1265,347 @@ def _youtube_channel(tmp):
         use("youtube_studio", {"action": "disconnect"}, scr)
         need("bağlı değil" in use("youtube_studio", {"action": "status"}, scr), "bağlantı kesilmedi")
     return True, "onayla yükledi, bağlantıyı söyledi; izlenme, yorum, cevap, görünürlük; günlük video kuruldu ve kapandı"
+
+
+def _channels_vault(names=("Deneme", "İkinci")):
+    """A settings store that holds these connected channels."""
+    from core import youtube_channel as yc
+    ids = ["UC" + c * 22 for c in "abcdef"]
+    rows = {i: {"refresh_token": "r" + i[-1], "channel": n, "channel_id": i, "uploads": "UU" + i[2:], "scopes": yc.EARNED} for i, n in zip(ids, names)}
+    return {"client_id": "1", "client_secret": "s", "channels": rows, **rows[ids[0]]}
+
+
+class _ChannelPage:
+    """YouTube's pages for a new channel as far as FRIDAY touches them: two accounts, a button, a form, the new channel."""
+
+    class Bits(list):
+        """What a locator found; the same word for all of it and for one of it."""
+
+        async def count(self):
+            return len(self)
+
+        async def all(self):
+            return [type(self)([x]) for x in self]
+
+        def nth(self, i):
+            return type(self)(self[i:i + 1])
+        first, last = property(lambda self: self.nth(0)), property(lambda self: type(self)(self[-1:]))
+
+        async def is_visible(self, **_k):
+            return True
+        is_enabled = is_editable = is_visible
+
+        async def is_checked(self):
+            return self[0].get("on", False)
+
+        async def check(self):
+            self[0]["on"] = True
+
+        async def fill(self, text):
+            self[0]["text"] = text
+
+        async def set_input_files(self, path):
+            self[0]["file"] = path
+
+        async def click(self):
+            self[0]["do"]()
+
+        def locator(self, _css):
+            return self
+
+        def get_by_role(self, role, name=None):
+            return self[0]["page"].get_by_role(role, name) if self else self
+
+    def __init__(self, new: str):
+        self.url, self.open, self.made, self.new = "", False, [], new
+        self.name, self.tag, self.pic, self.box = {}, {}, {}, {}
+
+    async def goto(self, url, **_k):
+        self.url = url
+
+    async def content(self):
+        return "UC" + "a" * 22
+
+    async def eval_on_selector_all(self, *_a):
+        return ["A@gmail.com", "b@gmail.com"]
+
+    async def evaluate(self, _js):
+        return ""
+
+    def _create(self):
+        self.made.append((self.name.get("text"), self.tag.get("text"), bool(self.pic.get("file")), self.box.get("on")))
+        self.url = f"https://www.youtube.com/channel/{self.new}"
+
+    def locator(self, css):
+        return self.Bits([{"do": lambda: None}] if "data-identifier" in css else [self.pic] if css == 'input[type="file"]' else [{"page": self}] if "dialog" in css and self.open else [])
+
+    def get_by_role(self, role, name=None):
+        rows = {"button": [("Kanal oluştur", self._create)] if self.open else [("Kanal oluşturun", lambda: setattr(self, "open", True))], "checkbox": [] if name else [("", None)] if self.open else []}.get(role, [])
+        return self.Bits([self.box if role == "checkbox" else {"do": do} for text, do in rows if name is None or name.search(text)])
+
+    def get_by_label(self, name):
+        return self.Bits([box for text, box in (("Ad", self.name), ("Kullanıcı adı", self.tag)) if self.open and name.search(text)][:1])
+
+    def get_by_text(self, _name):
+        return self.Bits([])
+
+
+@trial("youtube_new_channel", "sahte tasarımcı, video motoru ve YouTube sayfası")
+def _youtube_new_channel(tmp):
+    """'Yeni kanal aç': thought up, drawn, shown with the account, opened only after the yes; then the connected channel gets its look."""
+    from core import confirm, video_studio as vs, youtube_brand as yb, youtube_channel as yc, youtube_open as yo
+    from core.trials.deep import _until
+    from plugins import youtube_studio as ys
+    from PIL import Image
+    from core import youtube_film as yf
+    cfg, scr, asked, dressed = _channels_vault(("Deneme",)), Screen(), [], []
+    page, window = _ChannelPage("UC" + "n" * 22), yo.ChannelOpener()
+    window.use_page(page)
+
+    def model(prompt):
+        name = "Zaman Kapsülü" if "Deneme" in prompt else "Deneme"       # the first thought is a channel he has already
+        return {"name": name, "handle": "Zaman Kapsülü!", "slogan": "Geçmiş burada", "theme": "tarih", "format": "tarih", "about": "Tarih videoları.", "keywords": ["tarih"], "country": "tr"}
+
+    def render(_e, _s, _p, out, **_k):
+        out.write_bytes(b"x")
+        Image.new("RGB", (64, 36), "red").save(out.with_name("banner.png"))
+        return True, ""
+    over = lambda: _until(lambda: ys._job["state"] != "running")                                                      # noqa: E731
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch("memory.config_manager.get_plugin_config", lambda _n: dict(cfg)), patch("memory.config_manager.save_plugin_config", lambda _n, v: cfg.update(v)), \
+            patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "refresh_engine", lambda *_a: None), patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "node_exe", lambda: "node"), \
+            patch.object(vs, "render", render), patch.object(yf, "_ask", model), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yb, "_taken", lambda _n: False), patch.object(yo, "_one", window), patch.object(yo, "dress", lambda *_a, **_k: ["profil resmi"]), \
+            patch.object(yc, "branding", lambda: {"title": "Deneme", "handle": "@deneme", "channel": {}}), patch.object(yc, "films", lambda *_a: []), patch.object(yc, "dress", lambda **k: dressed.append(k) or ["hakkında", "banner"]), \
+            patch.object(confirm, "request", lambda *a, **_k: asked.append(a) or "SORULDU"):
+        use("youtube_studio", {"action": "new_channel", "topic": "tarih"}, scr)
+        need(_until(lambda: asked) and not page.made, "onay sorulmadan kanal açtı ya da hiç sormadı")
+        need("@gmail.com" in asked[0][2] and "Zaman Kapsülü" in asked[0][2], f"hesap ve ad gösterilmedi: {asked[0]}")
+        asked[0][3]()
+        need(_until(lambda: len(asked) > 1) and page.made == [("Zaman Kapsülü", "zamankapsulu", True, True)], f"kanal bir kez, adı ve resmiyle açılmadı: {page.made} {ys._job}")
+        need("bağlansın" in asked[1][1], "yeni kanal için izin istenmedi")
+        need(over(), "iş bitmedi")
+        use("youtube_studio", {"action": "brand", "topic": "tarih"}, scr)
+        need(_until(lambda: len(asked) > 2) and not dressed, "kanalın görünümünü sormadan değiştirdi")
+        asked[2][3]()
+        need(over() and dressed and dressed[0]["description"] == "Tarih videoları." and "banner" in ys._job["note"], f"görünüm uygulanmadı: {ys._job}")
+    return True, "kanalı tasarladı, hesabı ve adı gösterip sordu, onaydan sonra bir kez açtı, izin istedi; bağlı kanalın görünümünü de sorarak değiştirdi"
+
+
+@trial("youtube_manage", "sahte kanallar")
+def _youtube_manage(tmp):
+    """Several channels, every number, and the work on films that are already there."""
+    from PIL import Image
+    from core import confirm, youtube_channel as yc, youtube_film as yf, youtube_numbers as yn, youtube_watch as yw
+    from core.trials.deep import _until
+    from plugins import youtube_studio as ys
+    cfg, scr, asked, did = _channels_vault(), Screen(), [], []
+
+    def yes(_key, title, detail, run, **_k):
+        asked.append(f"{title}\n{detail}")
+        return run()
+    film = {"id": "V", "title": "İlk film", "description": "Eski", "tags": ["a"], "privacy": "public", "views": 40, "likes": 2, "comments": 1}
+
+    def model(prompt):
+        return {"title": "Yeni başlık", "description": "Yeni", "tags": ["b"]} if prompt.startswith("Rewrite") else {"text": "Boşluk burada."}
+
+    def call(_m, path, **_k):
+        return {"items": [{"id": {"channelId": "UCx"}}]} if path == "search" else {"items": [{"id": "UCx", "snippet": {"title": "Büyük Kanal"}, "statistics": {"subscriberCount": "5000", "viewCount": "90000", "videoCount": "30"}}]}
+    pic = tmp / "resim.png"
+    Image.new("RGB", (900, 900), "red").save(pic)
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch("memory.config_manager.get_plugin_config", lambda _n: dict(cfg)), patch("memory.config_manager.save_plugin_config", lambda _n, v: cfg.update(v)), \
+            patch.object(confirm, "request", yes), patch.object(yf, "_ask", model), patch.object(yc, "_call", call), patch.object(yc, "films", lambda *_a: [film]), \
+            patch.object(yn, "ask", lambda metrics, **k: [{"views": 40, "estimatedMinutesWatched": 600, "country": "TR"}] if k.get("by", "") in ("", "country") and metrics != yn.MONEY else []), \
+            patch.object(yc, "stats", lambda **_k: {"channel": yc.channel_name(), "subscribers": 12, "views": 400, "videos": []}), patch.object(yc, "goal", lambda *_a: {"subscribers": 1000, "hours": 4000, "shorts": 10_000_000, "watched": 1.0}), \
+            patch.object(yc, "edit", lambda v, **k: did.append(("edit", v)) or {"title": k["title"], "description": k["description"], "tags": k["tags"]}), patch.object(yc, "delete", lambda v: did.append(("delete", v)) or True), \
+            patch.object(yc, "playlists", lambda: []), patch.object(yc, "new_playlist", lambda t, *_a: did.append(("list", t)) or "PL"), patch.object(yc, "into_playlist", lambda *a: did.append(a)), patch.object(yc, "cover", lambda *a: did.append(("cover", a[0])) or ""), \
+            patch.object(yw, "best", lambda *_a, **_k: []):
+        need("İkinci" in use("youtube_studio", {"action": "channels"}, scr), "kanallar sayılmadı")
+        said = use("youtube_studio", {"action": "report", "period": 7}, scr)
+        need("12 abone" in said and "10 saat" in said and "Türkiye" in said, f"sayılar eksik: {said[:300]}")
+        need("40 izlenme" in use("youtube_studio", {"action": "report", "video": "ilk"}, scr), "tek videonun sayıları yok")
+        need("Yeni başlık" in use("youtube_studio", {"action": "edit", "video": "ilk"}, scr) and "Yeni başlık" in asked[-1], "metinler gösterilmeden ya da hiç değişmedi")
+        need("oluşturuldu" in use("youtube_studio", {"action": "playlist", "title": "Masallar", "video": "ilk"}, scr) and ("PL", "V") in did, "oynatma listesi kurulmadı")
+        use("youtube_studio", {"action": "cover", "video": "ilk", "file": str(pic)}, scr)
+        need(_until(lambda: ("cover", "V") in did), f"kapak konmadı: {ys._job}")
+        need("Büyük Kanal: 5.000 abone" in use("youtube_studio", {"action": "research", "topic": "tarih"}, scr), "alan araştırılmadı")
+        need("silindi" in use("youtube_studio", {"action": "delete", "video": "ilk"}, scr) and "Geri alınamaz" in asked[-1], "silmenin kalıcı olduğu söylenmedi")
+        need("İkinci" in use("youtube_studio", {"action": "use_channel", "channel": "ikinci"}, scr) and "İkinci" in use("youtube_studio", {"action": "report"}, scr), "öteki kanala geçmedi")
+    return True, "iki kanal, bütün sayılar, metin düzeltme, liste, kapak, araştırma, silme; değişiklikler sorularak"
+
+
+@trial("youtube_fields", "sahte araştırma, model, ses ve video motoru")
+def _youtube_fields(tmp):
+    """A film that states facts is looked up first; what was found goes into the script and the sources under the film."""
+    import numpy as np
+    from core import video_studio as vs, youtube_channel as yc, youtube_film as yf, youtube_sound as snd, youtube_voices as yv
+    from core.trials.deep import _until
+    from plugins import youtube_studio as ys
+    prompts, scr, found = [], Screen(), [None]
+
+    def model(prompt):
+        prompts.append(prompt)
+        return _film_script(prompt)
+
+    def render(_e, _s, _film, out, **_k):
+        out.write_bytes(b"x" * 4000)
+        return True, ""
+    over = lambda: _until(lambda: ys._job["state"] != "running", 60)                                                  # noqa: E731
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(yf, "research", lambda *_a, **_k: found[0]), patch.object(yc, "connected", lambda: False), \
+            patch.object(snd, "say_gemini", lambda *_a: (0.4 * np.sin(np.arange(24000 * 5) / 20)).astype(np.float32)), patch.object(yv, "local_ready", lambda: False), patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), \
+            patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
+        ask = {"action": "create", "topic": "kara delik", "format": "tarih", "kids": False, "drawn": False}
+        use("youtube_studio", ask, scr)
+        need(over() and "araştıramadım" in ys._job["note"] and not prompts, f"araştırmadan yazdı: {ys._job}")
+        found[0] = {"text": "BULUNAN-BILGI", "sources": ["https://example.org/kara-delik"]}
+        use("youtube_studio", ask, scr)
+        need(over() and ys._job["state"] == "done" and any("BULUNAN-BILGI" in p for p in prompts), f"bulduğu senaryoya geçmedi: {ys._job}")
+        need("https://example.org/kara-delik" in ys._book()["films"][-1]["description"], "kaynak açıklamaya yazılmadı")
+    return True, "araştıramayınca yazmadı; araştırınca bilgiyle yazdı ve kaynağı açıklamaya koydu"
+
+
+@trial("youtube_cut", "sahte dinleyici ve video motoru")
+def _youtube_cut(tmp):
+    """A long recording of the owner's becomes a Short, in his own picture and sound."""
+    from types import SimpleNamespace
+    from core import media, video_studio as vs, youtube_channel as yc, youtube_cut as cut, youtube_film as yf
+    from core.trials.deep import _until
+    from plugins import youtube_studio as ys
+    film, scr = tmp / "uzun.mp4", Screen()
+    film.write_bytes(b"x" * 100)
+    lines = [{"s": i * 5.0, "e": i * 5.0 + 4.5, "text": f"Cümle {i}."} for i in range(20)]
+
+    def render(_e, _s, _p, out, **_k):
+        out.write_bytes(b"x" * 4000)
+        return True, ""
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(media, "probe", lambda _p: SimpleNamespace(film=True, sound=True, seconds=100.0)), patch.object(media, "speech", lambda *_a: [(0.0, film)]), \
+            patch.object(media, "upright", lambda _a, out, *_t, **_k: out.write_bytes(b"x")), patch.object(media, "frame", lambda _a, out, *_t: out.write_bytes(b"x")), patch.object(cut, "_hear", lambda _f: {"lines": lines}), \
+            patch.object(yf, "_ask", lambda *_a, **_k: {"moments": [{"start": 10, "end": 40, "title": "En iyi an", "why": "Tek başına anlaşılıyor"}]}), patch.object(yc, "connected", lambda: False), patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), \
+            patch.object(vs, "refresh_engine", lambda *_a: None), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
+        (tmp / "motor").mkdir()
+        need("Hangi video" in use("youtube_studio", {"action": "clips"}, scr), "dosyasız başladı")
+        use("youtube_studio", {"action": "clips", "file": str(film), "kids": False}, scr)
+        need(_until(lambda: ys._job["state"] != "running") and ys._book()["films"] and ys._book()["films"][-1]["title"] == "En iyi an", f"Shorts çıkmadı: {ys._job}")
+        need(ys._book()["films"][-1]["tall"] and not ys._book()["films"][-1]["id"], "dik değil ya da sorulmadan yüklendi")
+    return True, "kayıt dinlendi, en iyi an tam cümlelerle kesildi, Kütüphane'ye girdi; hiçbir şey yüklenmedi"
+
+
+@trial("youtube_styles", "sahte araştırma, ressam, gören model, ses ve video motoru")
+def _youtube_styles(tmp):
+    """A painted film (one figure cut out, every scene painted, looked at and shown where the words are) and one on the world map."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    from core import image_studio, video_studio as vs, youtube_channel as yc, youtube_film as yf, youtube_paint as yp, youtube_sound as snd, youtube_voices as yv
+    from core.trials.deep import _until
+    from plugins import youtube_studio as ys
+    scr, films, painted = Screen(), [], []
+
+    def model(prompt):
+        if prompt.startswith("You check"):
+            return {"faults": []}
+        words = "Bunu daha önce hiç kimse size böyle açık açık anlatmamış olabilir".split()
+        line = lambda who, n, **k: {"who": who, "text": " ".join(words[n % 4:] + words[:n % 4]) + f" {n}", **k}       # noqa: E731
+        if "COUNTRIES AS ROUND FRIENDS" in prompt:
+            return {"title": "Ülkeler sofrada", "cast": [{"id": "tr", "iso": "TR", "kind": "ball"}, {"id": "kz", "iso": "KZ", "kind": "ball", "hat": "fur"}],
+                    "scenes": [{"kind": "map", "title": f"Soru {i}", "show": ["TR", "KZ"], "pins": [{"iso": "TR", "name": "Ankara", "lat": 39.93, "lon": 32.86}], "lines": [line("tr", 2 * i), line("kz", 2 * i + 1, own="Менде!")]} for i in range(6)]}
+        return {"title": "Otomat parayı nasıl anlar", "hero": "a man with an orange cap", "cast": [],
+                "scenes": [{"kind": "paint", "draw": f"an old red vending machine in a dark brick station at night, number {i}", "hero": {"pose": "talk", "x": 0.75}, "lines": [line("narrator", 2 * i), line("narrator", 2 * i + 1, look="slot")]} for i in range(6)]}
+
+    def paint(prompt, **_k):
+        painted.append(prompt)
+        out, sheet = tmp / f"boya{len(painted)}.png", "Character sheet" in prompt
+        im = Image.new("RGB", (900, 600), (0, 255, 0) if sheet else (80, 40, 20))
+        for i in range(6 if sheet else 0):
+            ImageDraw.Draw(im).ellipse((80 + i % 3 * 300, 40 + i // 3 * 300, 220 + i % 3 * 300, 260 + i // 3 * 300), fill=(200, 60, 160))
+        im.save(out)
+        return out, ""
+
+    def render(_e, _s, film, out, **_k):
+        films.append(film)
+        out.write_bytes(b"x" * 4000)
+        return True, ""
+    over = lambda: _until(lambda: ys._job["state"] != "running", 60) and ys._job["state"] == "done"                   # noqa: E731
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(yf, "research", lambda *_a, **_k: {"text": "bilgi", "sources": []}), patch.object(yc, "connected", lambda: False), \
+            patch.object(image_studio, "make", paint), patch.object(yp, "_see", lambda *_a: {"wrong": "", "places": [{"name": "slot", "box": [300, 600, 400, 700]}]}), patch.object(snd, "say_gemini", lambda *_a: (0.4 * np.sin(np.arange(24000 * 3) / 20)).astype(np.float32)), \
+            patch.object(yv, "local_ready", lambda: False), patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
+        use("youtube_studio", {"action": "create", "topic": "otomat sahte parayı nasıl anlar", "format": "çizgi adam", "kids": False, "shorts": True}, scr)
+        need(over() and films, f"boyama film yapılmadı: {ys._job}")
+        sc = films[0]["scenes"][0]
+        need(len(painted) == 7 and len(sc["hero"]["poses"]) == 6 and any(c["aside"] and c["zoom"] > 1.5 for c in sc["cuts"]), f"karakter, sahneler ya da kamera eksik: {len(painted)} {sc.get('cuts')}")
+        use("youtube_studio", {"action": "create", "topic": "ülkeler sofrada", "format": "ülkeler", "kids": False, "shorts": True}, scr)
+        need(over() and len(films) == 2, f"harita filmi yapılmadı: {ys._job}")
+        need(films[1]["world"]["paths"]["tr"] and (tmp / "motor" / "public" / "bayrak-kz.svg").is_file() and films[1]["scenes"][0]["pins"][0]["name"] == "Ankara", "harita, bayrak ya da şehir eksik")
+    return True, "boyama dünyada karakterli film ve harita üzerinde konuşan ülkeler yapıldı; kamera söylenen yere gitti; hiçbir şey yüklenmedi"
+
+
+@trial("youtube_race", "sahte kanallar")
+def _youtube_race(tmp):
+    """Two channels, two fields, one yes; the numbers say who is ahead, and the owner ends it."""
+    from core import confirm, youtube_channel as yc
+    from core.routines import desktop
+    from core.trials.assistant import _Host, _engine
+    from plugins import youtube_studio as ys
+    cfg, scr, asked, eng = _channels_vault(), Screen(), [], _engine(tmp, _Host())
+
+    def yes(_key, title, detail, run, **_k):
+        asked.append(f"{title}\n{detail}")
+        return run()
+
+    def stats(**_k):
+        good = yc.channel_name() == "İkinci"
+        return {"channel": yc.channel_name(), "subscribers": 50 if good else 3, "views": 0, "videos": [{"id": str(i), "title": f"Film {i}", "views": 900 if good else 40, "likes": 1, "comments": 0, "privacy": "public", "at": "2099-01-01"} for i in range(6)]}
+    on = lambda: [r["options"]["topic"] for r in eng.list() if r.get("builtin") == "youtube_daily" and r["enabled"]]  # noqa: E731
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch("memory.config_manager.get_plugin_config", lambda _n: dict(cfg)), patch("memory.config_manager.save_plugin_config", lambda _n, v: cfg.update(v)), \
+            patch.object(confirm, "request", yes), patch.object(desktop, "_engine", eng), patch.object(ys, "_engine_first", lambda *_a: ""), patch.object(yc, "stats", stats):
+        need("ne deneyelim" in use("youtube_studio", {"action": "race", "kids": False}, scr) and not asked, "konu sorulmadan başladı")
+        said = use("youtube_studio", {"action": "race", "lanes": "Deneme = ülkeler = ulkeler; İkinci = makineler = cizgi_sinema", "kids": False}, scr)
+        need("başladı" in said and sorted(on()) == ["makineler", "ülkeler"] and "sorulmadan" in asked[0], f"yarış kurulmadı: {said} {on()}")
+        need("İkinci' açık önde" in use("youtube_studio", {"action": "race"}, scr), "tutan kanal söylenmedi")
+        need("devam ediyoruz" in use("youtube_studio", {"action": "race_end", "channel": "ikinci"}, scr) and on() == ["makineler"], f"yarış bitmedi: {on()}")
+    return True, "iki kanala ayrı konu, tek onay, ayrı saatler; sayılar öndekini söyledi, öteki kanalın günlük videosu durdu"
+
+
+@trial("youtube_clipper", "sahte kampanya videosu, dinleyici, model, kanal ve video motoru")
+def _youtube_clipper(tmp):
+    """A clip channel set up with one yes; the day's clip is found, cut, sent as paid promotion; the next one is another moment."""
+    from types import SimpleNamespace
+    from PIL import Image
+    from core import confirm, media, video_studio as vs, youtube_channel as yc, youtube_clipper as cl, youtube_cut as cut, youtube_film as yf
+    from core.routines import desktop
+    from core.trials.assistant import _Host, _engine
+    from core.trials.deep import _until
+    from plugins import youtube_studio as ys
+    cfg, scr, asked, sent, eng, folder = _channels_vault(("Klipler",)), Screen(), [], [], _engine(tmp, _Host()), tmp / "kaynak"
+    folder.mkdir()
+    (folder / "bolum.mp4").write_bytes(b"x" * 100)
+    lines = [{"s": i * 5.0, "e": i * 5.0 + 4.5, "text": f"Line {i}."} for i in range(24)]
+
+    def model(prompt):
+        at = float(prompt.split("\n[", 1)[1].split("-")[0])
+        return {"moments": [{"start": at, "end": at + 24, "title": f"Moment {at:.0f}"}, {"start": at + 30, "end": at + 54, "title": f"Moment {at + 30:.0f}"}]}
+
+    def yes(_key, title, detail, run, **_k):
+        asked.append(f"{title}\n{detail}")
+        return run()
+
+    def render(_e, _s, _p, out, **_k):
+        out.write_bytes(b"x" * 4000)
+        return True, ""
+    over = lambda: _until(lambda: ys._job["state"] != "running", 60) and ys._job["state"] == "done"                   # noqa: E731
+    (tmp / "motor").mkdir()
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch("memory.config_manager.get_plugin_config", lambda _n: dict(cfg)), patch("memory.config_manager.save_plugin_config", lambda _n, v: cfg.update(v)), \
+            patch.object(confirm, "request", yes), patch.object(desktop, "_engine", eng), patch.object(yf, "_ask", model), patch.object(cl, "_see", lambda *_a: {"order": [2, 1], "side": {}}), patch.object(cut, "_hear", lambda _f: {"lines": lines}), \
+            patch.object(media, "probe", lambda _p: SimpleNamespace(film=True, sound=True, seconds=120.0)), patch.object(media, "speech", lambda *_a: [(0.0, folder / "bolum.mp4")]), patch.object(media, "upright", lambda _a, out, *_t, **_k: out.write_bytes(b"x")), \
+            patch.object(media, "frame", lambda _a, out, *_t: Image.new("RGB", (64, 36), "red").save(out)), patch.object(yc, "upload", lambda _v, **k: sent.append(k) or "V"), patch.object(yc, "cover", lambda *_a: None), patch.object(yc, "state", lambda _v: {"privacy": "public"}), \
+            patch.multiple(vs, engine_dir=lambda *_a: tmp / "motor", refresh_engine=lambda *_a: None, engine_ready=lambda *_a: True, node_exe=lambda: "node", browser=lambda: "", render=render):
+        need("İki yol var" in use("youtube_studio", {"action": "clip_channel", "topic": "MrBeast"}, scr) and not asked, "yol sorulmadan kurdu")
+        need("kuruldu" in use("youtube_studio", {"action": "clip_channel", "topic": "MrBeast", "mode": "kampanya", "folder": str(folder)}, scr) and "iznin olan" in asked[0], "klip kanalı kurulmadı")
+        ys.daily(eng.find_builtin("youtube_daily")["options"], scr)
+        need(over() and len(sent) == 1 and sent[0]["paid"] and "#mrbeastpartner" in sent[0]["description"], f"günün klibi gitmedi: {ys._job}")
+        first = ys._book()["films"][-1]["title"]
+        use("youtube_studio", {"action": "clip_next"}, scr)
+        need(over() and ys._book()["films"][-1]["title"] != first and len(sent) == 1, f"aynı anı yeniden kesti ya da sormadan yükledi: {ys._job}")
+        need("shorts/V" in use("youtube_studio", {"action": "clip_links"}, scr), "bağlantı verilmedi")
+        need("kapattım" in use("youtube_studio", {"action": "clip_off"}, scr), "günlük klip kapanmadı")
+    return True, "tek onayla kuruldu; günün klibi ücretli tanıtım olarak gitti, bağlantısı verildi; sıradaki klip başka bir andı ve yüklenmedi"
 
 
 @trial("youtube_kids", "sahte model, ses ve video motoru")

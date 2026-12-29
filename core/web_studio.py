@@ -1,25 +1,9 @@
-"""FRIDAY's web-design studio: a site designed, written, checked and served in the background.
+"""The sites and games FRIDAY made, and what is known about a good one.
 
-Free and without limits of its own: the design and the code come from the
-model FRIDAY already talks to (core.gemini, the user's chosen provider), the
-hero picture from FRIDAY's own image pipeline (Gemini web accounts → API →
-free painter), and the site is served from this computer. The user never sees
-a browser or an editor: the result opens on the HUD (player.show_web) and is
-changed by voice ("başlığı büyüt", "renkleri koyulaştır", "geri al").
-
-One job, start to finish (`build` / `revise`):
-  1. BRIEF    a short JSON design brief: name, sections, palette, fonts, tone.
-  2. HERO     optionally one picture for the top of the page.
-  3. CODE     one complete, self-contained index.html (inline CSS/JS).
-  4. CHECK    opened in a headless browser at desktop and phone width:
-              script errors, a horizontal scrollbar on the phone, missing
-              basics. Problems found go back to the model once to be fixed.
-  5. SERVE    127.0.0.1 only; every version is kept so "geri al" works.
-
-Sites live in ~/Documents/FRIDAY/Web Tasarımları/<name>/.
+They are made in Kod Ajanı (code_chat/arena.py: Arena, or Gemini when the user says so) and live in ~/Documents/FRIDAY/Web Tasarımları and
+Oyunlar. Here: where they are, a page asked of a model until it is whole, the checks before a site is published, and its package.
 """
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
 import functools
 import html.parser
@@ -115,8 +99,10 @@ def list_sites(root: Path | None = None, games: bool = False) -> list[Path]:
     r = root or (GAMES_ROOT if games else ROOT)
     if not r.is_dir():
         return []
-    return sorted((p for p in r.iterdir() if (p / "index.html").is_file()),
-                  key=lambda p: (p / "index.html").stat().st_mtime, reverse=True)
+    from code_chat import arena
+    made = [(p, arena.home(p) / "index.html") for p in r.iterdir() if p.is_dir()]
+    made = [(p, i if i.is_file() else p / arena.STATE) for p, i in made if i.is_file() or arena.designs(p)]
+    return [p for p, _i in sorted(made, key=lambda x: x[1].stat().st_mtime, reverse=True)]
 
 
 # ── the model's answer → a page ─────────────────────────────────────────────
@@ -177,55 +163,6 @@ def static_problems(page: str) -> list[str]:
     if re.search(r"lorem ipsum", page, re.I):
         out.append("lorem ipsum metni var")
     return out
-
-
-def browser_check(index: Path, shot: Path | None = None, timeout_s: float = 40) -> tuple[list[str], str]:
-    """(problems, note). Opens the page at desktop and phone width in a headless
-    browser. If no browser can run here the page is not judged by it (note says so)."""
-    try:
-        from playwright.sync_api import sync_playwright
-    except ImportError:
-        return [], "tarayıcı denetimi yapılamadı (playwright yok)"
-    problems: list[str] = []
-    try:
-        with sync_playwright() as pw:
-            try:
-                b = pw.chromium.launch()
-            except Exception:
-                try:
-                    b = pw.chromium.launch(channel="chrome")
-                except Exception as e:
-                    return [], f"tarayıcı denetimi yapılamadı ({str(e)[:80]})"
-            try:
-                for w, h, label in ((1280, 800, "masaüstü"), (390, 844, "telefon")):
-                    page = b.new_page(viewport={"width": w, "height": h})
-                    errs: list[str] = []
-                    page.on("pageerror", lambda e, errs=errs: errs.append(str(e)[:160]))
-                    page.on("console", lambda m, errs=errs: m.type == "error" and
-                            "fonts.g" not in (m.text or "") and errs.append(m.text[:160]))
-                    page.route(re.compile(r"^https?://(?!fonts\.(googleapis|gstatic)\.com)"),
-                               lambda route: route.abort())
-                    page.goto(index.as_uri(), wait_until="load", timeout=timeout_s * 1000)
-                    page.wait_for_timeout(600)
-                    for e in errs:
-                        if "net::ERR" not in e and "Failed to load resource" not in e:
-                            problems.append(f"{label}: JavaScript hatası: {e}")
-                    if w < 500:
-                        over = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
-                        if over > 4:
-                            problems.append(f"telefonda sayfa {int(over)} px yana taşıyor")
-                    else:
-                        empty = page.evaluate("(document.body.innerText || '').trim().length < 80")
-                        if empty:
-                            problems.append("sayfada neredeyse hiç yazı yok")
-                        if shot is not None:
-                            page.screenshot(path=str(shot), full_page=False)
-                    page.close()
-            finally:
-                b.close()
-    except Exception as e:
-        return [], f"tarayıcı denetimi yapılamadı ({str(e)[:80]})"
-    return problems, ""
 
 
 _JS_CANVAS = r"""
@@ -415,10 +352,10 @@ def site_files(d: Path) -> list[Path]:
                   and p.suffix not in (".tmp", ".zip"))
 
 
-def pack(d: Path) -> Path:
+def pack(d: Path, name: str = "") -> Path:
     """The site as one .zip to upload to a host; index.html stands at the top of it."""
     import zipfile
-    out = d.parent / f"{d.name}.zip"
+    out = (d.parent.parent if name and name != d.name else d.parent) / f"{name or d.name}.zip"
     part = out.with_suffix(".part")
     try:
         with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as z:
@@ -457,64 +394,10 @@ def url_for(d: Path, root: Path | None = None) -> str:
 
 
 # ── the job ─────────────────────────────────────────────────────────────────
-def _model_text(prompt, tier=None) -> str:
-    from core import gemini
-    return gemini.text(prompt, tier=tier or gemini.SMART, timeout_ms=MODEL_TIMEOUT_MS) or ""
-
-
 GEMINI_NOTE = ("\n\nAnswer right here in the chat with exactly ONE ```html code block holding the complete "
                "file. Do not open Canvas or any editor, do not split it into several files.")
-last_writer = {"who": ""}
-
-
-def _page_text(prompt, tier=None, say=lambda t: None) -> str:
-    """The page or game is written by Gemini in the owner's own Chrome when the
-    FRIDAY Köprüsü is connected (the strongest free model, their 7 accounts in
-    turn); otherwise, or if Gemini cannot, by FRIDAY's own model."""
-    try:
-        from core import gemini_web
-        reply = gemini_web.ask_code(prompt + GEMINI_NOTE, say=say)
-        if reply and extract_html(reply):
-            last_writer["who"] = "Gemini (senin Chrome'un)"
-            return reply
-    except Exception as e:
-        _swallowed(e)
-    last_writer["who"] = "FRIDAY'in modeli"
-    return _model_text(prompt, tier)
-
-
-def make_brief(request: str, ask=None, kind: str = "site") -> dict:
-    ask = ask or _model_text
-    from core import gemini
-    if kind == "game":
-        raw = ask(
-            "Write a JSON design brief for this browser game request. Keys: name (short title), "
-            "language (Turkish unless the request says otherwise), genre, goal, mechanics (list), controls, "
-            "difficulty_curve, palette (4-5 hex colours), art_style, sounds (list of effects), "
-            "screens (title/game/game over), notes. JSON only.\n\n"
-            f"REQUEST: {request}")
-        brief = gemini.parse_json(raw, default=None) if raw else None
-        if not isinstance(brief, dict):
-            brief = {"name": request[:40], "language": "Turkish"}
-        brief.update(request=request, kind="game")
-        return brief
-    raw = ask(
-        "Write a JSON design brief for this website request. Keys: name (short site/brand name), "
-        "language (the language of the copy; Turkish unless the request says otherwise), audience, "
-        "tone, palette (4-5 hex colours with roles), fonts (two Google Fonts: display, body), "
-        "sections (ordered list of {id, purpose, content}), hero_image (an English prompt for one "
-        "striking hero photo/illustration, or empty if none fits), notes. JSON only.\n\n"
-        f"REQUEST: {request}")
-    brief = gemini.parse_json(raw, default=None) if raw else None
-    if not isinstance(brief, dict):
-        brief = {"name": request[:40], "language": "Turkish", "sections": [], "hero_image": ""}
-    brief["request"] = request
-    return brief
-
-
-def write_page(brief: dict, *, hero: bool, ask=None, current: str = "", change: str = "",
+def write_page(brief: dict, *, hero: bool, ask, current: str = "", change: str = "",
                problems: list | None = None) -> str:
-    ask = ask or _page_text
     b = dict(brief)
     b["hero_image_file"] = "hero.png" if hero else ""
     rules = GAME_RULES if b.get("kind") == "game" else DESIGN_RULES
@@ -585,224 +468,3 @@ def complete_page(ask, prompt: str) -> str:
             return page[:j + len("</html>")].strip() + "\n"
     last_reply["why"] = "model sayfayı yarıda kesti ve tamamlayamadı"
     return ""
-
-
-def _hero(brief: dict, d: Path, say) -> bool:
-    prompt = str(brief.get("hero_image") or "").strip()
-    if not prompt:
-        return (d / "hero.png").is_file()
-    try:
-        from core import image_studio
-        path, info = image_studio.make(prompt + ". Wide 16:9 website hero image, no text.", aspect="16:9", say=say)
-        if path:
-            from PIL import Image
-            im = Image.open(path).convert("RGB")
-            im.thumbnail((1920, 1920))
-            im.save(d / "hero.png", "PNG")
-            return True
-        say(f"Kapak resmi yapılamadı, resimsiz devam ediyorum ({info[:80]}).")
-    except Exception as e:
-        _swallowed(e)
-    return False
-
-
-ARENA_SITE = ("Design and build a premium, distinctive, fully responsive website for this request. Real, "
-              "specific copy in the request's language (Turkish unless it says otherwise) — no lorem ipsum. "
-              "Strong typography, generous spacing, a defined palette, subtle motion, working navigation and "
-              "mobile menu.\n\nREQUEST: ")
-ARENA_GAME = ("Build a complete, polished, PLAYABLE browser game for this request: title screen, the game, "
-              "score / lives / levels, increasing difficulty, game over and restart, keyboard AND touch "
-              "controls, juicy feedback (particles, screen shake, sounds made in code). Original — no real "
-              "game's characters or names. Text in the request's language (Turkish unless it says "
-              "otherwise).\n\nREQUEST: ")
-
-
-def _redirect_page(url: str, name: str) -> str:
-    from html import escape
-    u = escape(url, quote=True)
-    return (f'<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>{escape(name)}</title>'
-            f'<meta http-equiv="refresh" content="0;url={u}"></head><body>'
-            f'<p><a href="{u}">{escape(name)} — Arena önizlemesi</a></p></body></html>\n')
-
-
-def _save_arena(d: Path, name: str, res: dict) -> None:
-    d.mkdir(parents=True, exist_ok=True)
-    (d / "arena.json").write_text(json.dumps({"name": name, "conversation": res.get("url", ""),
-                                              "previews": res.get("previews", {})},
-                                             ensure_ascii=False, indent=1), "utf-8")
-    save_version(d, _redirect_page(res["previews"].get("A") or next(iter(res["previews"].values())), name))
-
-
-def arena_info(d: Path) -> dict:
-    try:
-        return json.loads((Path(d) / "arena.json").read_text("utf-8"))
-    except (OSError, ValueError):
-        return {}
-
-
-def _arena_result(d: Path, name: str, res: dict) -> dict:
-    prev = res.get("previews", {})
-    url = prev.get("A") or next(iter(prev.values()))
-    other = " İkinci modelin tasarımı için 'diğer tasarımı göster' de." if len(prev) > 1 else ""
-    return {"ok": True, "dir": str(d), "url": url, "problems": [], "shot": "", "name": name,
-            "note": f"kodu yazan: Arena (iki model yan yana).{other}", "arena": True}
-
-
-def _gemini_fallback_allowed() -> bool:
-    """The owner wants sites from Arena. Gemini writes one only when they say so ("Gemini ile yap") or switch
-    the setting `web_studio_fallback` to "gemini"."""
-    try:
-        from memory.config_manager import read_config
-        return str(read_config().get("web_studio_fallback", "")).lower() == "gemini"
-    except Exception as e:
-        _swallowed(e)
-        return False
-
-
-def _arena_ready(stage=lambda t: None) -> tuple[bool, str]:
-    """Arena needs the FRIDAY Köprüsü in the owner's Chrome: when Chrome is closed it is opened (minimised) and
-    the extension waited for, instead of quietly handing the site to Gemini. (ready, why not)."""
-    from core import arena_web
-    if arena_web.available():
-        return True, ""
-    try:
-        from core import chrome_bridge
-        stage("Chrome köprüsü hazırlanıyor")
-        if chrome_bridge.ensure() and arena_web.available():
-            return True, ""
-        return False, chrome_bridge.why_not() or "Chrome köprüsü kullanılamıyor."
-    except Exception as e:
-        _swallowed(e)
-        return False, str(e)[:160]
-
-
-def build(request: str, *, root: Path | None = None, ask=None, images: bool = True,
-          check=None, say=lambda t: None, stage=lambda t: None, kind: str = "site",
-          arena: bool | None = None, engine: str = "") -> dict:
-    """Design a new site (kind="site") or game (kind="game").
-    Arena's Code mode builds it in the owner's Chrome (core/arena_web.py). If Arena cannot, the owner is told
-    why — Gemini / FRIDAY's model writes it only with engine="gemini" or the `web_studio_fallback` setting.
-    Returns {"ok", "dir", "url", "note", "problems"}; never raises."""
-    last_writer["who"] = ""
-    wants_gemini = str(engine or "").lower() == "gemini"
-    arena_why = ""
-    if arena is None:
-        arena = ask is None and check is None and not wants_gemini
-        if arena:
-            arena, arena_why = _arena_ready(stage)
-            if not arena and not _gemini_fallback_allowed():
-                return {"ok": False, "note": f"Arena'yı kullanamadım: {arena_why} Gemini'ye geçmedim; "
-                                             "istersen 'Gemini ile yap' de."}
-    if arena:
-        try:
-            from core import arena_web
-            game = kind == "game"
-            res = arena_web.build((ARENA_GAME if game else ARENA_SITE) + request, say=say, stage=stage)
-            if res.get("ok"):
-                name = request.strip()[:48] or ("oyun" if game else "site")
-                d = site_dir(name, root or (GAMES_ROOT if game else ROOT))
-                if (d / "index.html").exists():
-                    d = d.with_name(d.name + "-" + time.strftime("%H%M%S"))
-                (d / "brief.json").parent.mkdir(parents=True, exist_ok=True)
-                (d / "brief.json").write_text(json.dumps({"request": request, "kind": "game" if game else "site",
-                                                          "name": name}, ensure_ascii=False), "utf-8")
-                _save_arena(d, name, res)
-                return _arena_result(d, name, res)
-            if not _gemini_fallback_allowed():
-                return {"ok": False, "note": f"Arena yapamadı: {res.get('note', '')[:200]} Gemini'ye geçmedim; "
-                                             "istersen 'Gemini ile yap' de."}
-            say(f"Arena yapamadı ({res.get('note', '')[:120]}); ayarın gereği Gemini ile yapıyorum.")
-        except Exception as e:
-            _swallowed(e)
-            if not _gemini_fallback_allowed():
-                return {"ok": False, "note": f"Arena'da hata: {str(e)[:200]} Gemini'ye geçmedim."}
-    try:
-        game = kind == "game"
-        if game:
-            root = root or GAMES_ROOT
-            images = False                     # a game draws its own graphics
-        check = check or (game_check if game else browser_check)
-        stage("oyun tasarımı" if game else "tasarım planı")
-        brief = make_brief(request, ask, kind="game" if game else "site")
-        d = site_dir(brief.get("name") or request, root)
-        if (d / "index.html").exists():
-            d = d.with_name(d.name + "-" + time.strftime("%H%M%S"))
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "brief.json").write_text(json.dumps(brief, ensure_ascii=False, indent=1), "utf-8")
-        hero = False
-        if images:
-            stage("kapak resmi")
-            hero = _hero(brief, d, say)
-        stage("kod yazılıyor")
-        page = write_page(brief, hero=hero, ask=ask)
-        return _finish(d, brief, page, hero, ask, check, stage, root, change="")
-    except Exception as e:
-        return {"ok": False, "note": f"Web tasarımı yarıda kaldı: {e}"}
-
-
-def revise(d: Path, change: str, *, root: Path | None = None, ask=None, check=None,
-           stage=lambda t: None) -> dict:
-    last_writer["who"] = ""
-    info = arena_info(d)
-    if info.get("conversation") and ask is None and check is None:
-        from core import arena_web
-        ready, why = _arena_ready(stage)
-        if ready:
-            res = arena_web.build(change, conversation=info["conversation"], stage=stage)
-            if res.get("ok"):
-                _save_arena(Path(d), info.get("name") or Path(d).name, res)
-                return _arena_result(Path(d), info.get("name") or Path(d).name, res)
-            return {"ok": False, "note": "Arena'da değişiklik yapılamadı: " + res.get("note", "")}
-        if not _gemini_fallback_allowed():          # an Arena site is changed in Arena, not rewritten by Gemini
-            return {"ok": False, "note": f"Bu site Arena'da yapıldı ama Arena'yı şu an kullanamıyorum: {why}"}
-    try:
-        d = Path(d)
-        brief = json.loads((d / "brief.json").read_text("utf-8")) if (d / "brief.json").is_file() else {}
-        if brief.get("kind") == "game":
-            check = check or game_check
-            root = root or GAMES_ROOT
-        check = check or browser_check
-        current = (d / "index.html").read_text("utf-8")
-        hero = (d / "hero.png").is_file()
-        stage("değişiklik yapılıyor")
-        page = write_page(brief, hero=hero, ask=ask, current=current, change=change)
-        return _finish(d, brief, page, hero, ask, check, stage, root, change=change, current=current)
-    except Exception as e:
-        return {"ok": False, "note": f"Değişiklik yapılamadı: {e}"}
-
-
-def _finish(d, brief, page, hero, ask, check, stage, root, *, change: str, current: str = "") -> dict:
-    if not page:
-        why = last_reply.get("why") or "model bir HTML sayfası döndürmedi"
-        print(f"[Web Stüdyosu] sayfa yok: {why} | cevap: {last_reply.get('text', '')[:300]!r}")
-        return {"ok": False, "dir": str(d), "note": f"Sayfa çıkmadı: {why}. Biraz sonra tekrar deneyelim."}
-    stage("kontrol ediliyor")
-    problems = static_problems(page)
-    tmp = d / "_check.html"
-    tmp.write_text(page, "utf-8")
-    shot = d / "onizleme.png"
-    found, note = check(tmp, shot) if check else ([], "")
-    problems += found
-    if problems:
-        stage("hatalar düzeltiliyor")
-        fixed = write_page(brief, hero=hero, ask=ask, current=page, change=change or "fix the problems",
-                           problems=problems)
-        if fixed:
-            p2 = static_problems(fixed)
-            tmp.write_text(fixed, "utf-8")
-            f2, note = check(tmp, shot) if check else ([], "")
-            if len(p2 + f2) <= len(problems):
-                page, problems = fixed, p2 + f2
-    try:
-        tmp.unlink()
-    except OSError as e:
-        _swallowed(e)
-    save_version(d, page)
-    url = url_for(d, root)
-    left = ("; kalan küçük sorunlar: " + "; ".join(problems[:3])) if problems else ""
-    if last_writer.get("who"):
-        note = (note + f"; kodu yazan: {last_writer['who']}").strip("; ")
-    return {"ok": True, "dir": str(d), "url": url, "problems": problems,
-            "shot": str(shot) if shot.is_file() else "",
-            "name": brief.get("name") or d.name,
-            "note": (note + left).strip("; ")}

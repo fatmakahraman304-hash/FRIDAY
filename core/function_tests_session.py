@@ -294,35 +294,36 @@ def t_full_authority():
 
 # ── web / oyun stüdyosu ─────────────────────────────────────────────────────
 def t_site_preview():
-    """An existing site served by the local preview server (the HUD shows the same address)."""
+    """An existing site served by the local preview server."""
+    from code_chat import arena
     from core import web_studio
-    sites = web_studio.list_sites()
+    sites = [d for d in web_studio.list_sites() if (arena.home(d) / "index.html").is_file()]
     if not sites:
-        return _r(SKIP, "Henüz site yapılmadı; önizleme denenmedi", "FRIDAY'e 'bana bir web sitesi tasarla' de.")
+        return _r(SKIP, "Dosyaları bu bilgisayarda olan bir site yok; önizleme denenmedi", "FRIDAY'e 'bana bir web sitesi tasarla' de.")
     d = sites[0]
     try:
-        url = web_studio.url_for(d)
+        url = web_studio.url_for(arena.home(d))
         with urllib.request.urlopen(url, timeout=10) as r:
             body = r.read(200_000).decode("utf-8", "ignore")
     except Exception as exc:
         return _r(FAIL, f"'{d.name}' önizlemesi açılamadı: {str(exc)[:120]}")
     if "<" not in body:
         return _r(FAIL, f"'{d.name}' önizlemesi boş geldi")
-    info = web_studio.arena_info(d) or {}
-    who = f" (Arena: {info.get('model')})" if info.get("model") else ""
+    who = " (Arena)" if arena.designs(d) else ""
     return _r(OK, f"Site önizlemesi çalışıyor: '{d.name}'{who} yerel sunucudan açıldı ({len(body) // 1024 or 1} KB)")
 
 
 def t_game_play():
     """An existing game played headless for a few seconds: it draws, moves, takes keys, no errors."""
+    from code_chat import arena
     from core import web_studio
     games = web_studio.list_sites(games=True)
     if not games:
         return _r(SKIP, "Henüz oyun yapılmadı; oynatma denenmedi", "FRIDAY'e 'bana bir oyun yap' de.")
     d = games[0]
-    index = d / "index.html"
+    index = arena.home(d) / "index.html"
     if not index.exists():
-        return _r(SKIP, f"'{d.name}' oyununun sayfası yok")
+        return _r(SKIP, f"'{d.name}' oyununun dosyası bu bilgisayarda değil")
     problems, note = web_studio.game_check(index)
     if note and not problems:
         return _r(SKIP, f"'{d.name}': {note}")

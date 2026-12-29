@@ -100,7 +100,7 @@ class AutoCAD(unittest.TestCase):
         from plugins._arch_layout import area2
         parts = al.solids(copy.deepcopy(architect.SAMPLE))
         b = ad.Building(architect.SAMPLE)
-        walls = [d for k, layer, d in parts if k == "prism" and layer == "DUVAR"]
+        walls = [d for k, layer, d in parts if k == "prism" and layer in ("DUVAR", "IC_DUVAR")]
         wall_volume = sum(area2(poly) / 2 * h for poly, _z, h in walls)
         full = sum(w.length * w.t * b.wall_h for f in b.levels for w in f.walls)
         holes = sum(o.width * o.height * w.t for f in b.levels for w in f.walls for o in w.openings)

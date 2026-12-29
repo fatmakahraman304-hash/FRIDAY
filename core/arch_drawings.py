@@ -26,6 +26,7 @@ model show the same building. Pure Python: no Blender, no AutoCAD needed.
 """
 from __future__ import annotations
 
+import codecs
 import math
 import re
 from pathlib import Path
@@ -1056,19 +1057,18 @@ def layout(drawings, gap=6.0, per_row=4):
     return places
 
 
+def _by_number(err):
+    """A letter Windows Turkish has not, by its number, as AutoCAD writes it."""
+    units = err.object[err.start:err.end].encode("utf-16-be")
+    return "".join(f"\\U+{units[i]:02X}{units[i + 1]:02X}" for i in range(0, len(units), 2)), err.end
+
+
+codecs.register_error("friday_autocad", _by_number)
+
+
 def _ansi(body: str) -> bytes:
     """In the letters of Windows Turkish; what they do not have (→, ≤) by its number, as AutoCAD writes it, instead of a "?"."""
-    try:
-        return body.encode("cp1254")
-    except UnicodeEncodeError:
-        out = bytearray()
-        for c in body:
-            try:
-                out += c.encode("cp1254")
-            except UnicodeEncodeError:
-                units = c.encode("utf-16-be")
-                out += "".join(f"\\U+{units[i]:02X}{units[i + 1]:02X}" for i in range(0, len(units), 2)).encode("ascii")
-        return bytes(out)
+    return body.encode("cp1254", "friday_autocad")
 
 
 def write_dxf(drawings, path: Path) -> Path:
@@ -1178,24 +1178,8 @@ def model_faces(b: Building):
 
 
 def write_dxf_3d(plan: dict, path: Path) -> Path:
-    b = Building(plan)
-    body = _dxf_header() + _g(0, "SECTION") + _g(2, "ENTITIES")
-    from plugins import _arch_parts as extra
-    more = []
-    for p in extra.parts(b, outdoor=True):
-        layer = "CATI" if p.kind in ("solar", "baca", "isiklik", "sacak") else "BALKON"
-        for f in p.faces():                                        # a 3DFACE has four corners: longer outlines go as triangles
-            if len(f) <= 4:
-                more.append((f + f[-1:] if len(f) == 3 else f, layer))
-            else:
-                more += [([f[0], f[i], f[i + 1], f[i + 1]], layer) for i in range(1, len(f) - 1)]
-    for quad, layer in model_faces(b) + more:
-        body += _g(0, "3DFACE") + _g(8, layer)
-        for k, p in enumerate(quad):
-            body += _g(10 + k, p[0]) + _g(20 + k, p[1]) + _g(30 + k, p[2])
-    body += _g(0, "ENDSEC") + _g(0, "EOF")
-    Path(path).write_bytes(_ansi(body))
-    return Path(path)
+    from core import arch_dxf3d
+    return arch_dxf3d.write(plan, path)
 
 
 # ── PNG / PDF ────────────────────────────────────────────────────────────────

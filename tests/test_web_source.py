@@ -70,6 +70,18 @@ class PhoneSource(unittest.TestCase):
         for words in ("son mesajı oku", "araştır bunu", "arabayla kaç dakika", "aralık ayı"):
             self.assertEqual(self.js(steps=[["said", words], ["read"], ["judge", "phone_call", {}]])["steps"], ["ask"], words)
 
+    def test_everyday_wishes_are_not_questioned(self):
+        """29.12.2026: "bir şey istediğimde hep onay çıkıyor". After the laptop's first answer all of these were asked again."""
+        for words in ("müzik istiyorum", "sesi kıs", "biraz ses", "sesi yükselt", "sonraki şarkıya geç", "Spotify'dan bir şey koy", "film izlemek istiyorum", "Blender lazım",
+                      "ekranı kilitle", "dosyayı masaüstüne taşı", "ışıklar kapansın", "YouTube açılsın", "oraya tıkla", "bana bir site lazım", "oyuna başla"):
+            self.assertEqual(self.js(steps=[["said", words], ["read"], ["judge", "computer_command", {}]])["steps"], [""], words)
+        for words in ("şu haberi özetle", "bu sayfa ne diyor", "yarınki dersim ne", "günüm nasıl görünüyor"):
+            self.assertEqual(self.js(steps=[["said", words], ["read"], ["judge", "computer_command", {}]])["steps"], ["ask"], words)
+
+    def test_whose_words_the_computer_need_not_ask_about(self):
+        got = self.js(steps=[["own"], ["said", "Belgeler'deki eskiyi sil"], ["own"], ["answered"], ["own"], ["read"], ["own"], ["said", "laptopu kilitle"], ["own"], ["wait", 1801], ["own"]])["steps"]
+        self.assertEqual(got, [False, True, True, False, True, False])          # the laptop's own answer leaves the wish his; a page does not
+
     def test_what_the_same_sentence_asked_for_goes_through(self):
         got = self.js(steps=[
             ["said", "sayfayı oku, sonra laptopta Blender'ı aç"], ["read"], ["judge", "computer_command", {}], ["reset"],
@@ -83,7 +95,7 @@ class Wired(unittest.TestCase):
     def test_the_page_uses_it(self):
         app, smart = ((ROOT / "web" / n).read_text(encoding="utf-8") for n in ("app.js", "smart.js"))
         self.assertIn("result = await toolForBrain(fc.name, fc.args)", app)
-        self.assertEqual(app.count("Source.userSaid("), 3)                # spoken, typed, said for the user
+        self.assertEqual(app.count("Source.userSaid("), 4)                # spoken, typed, typed to the computer, said for the user
         self.assertEqual(smart.count("FridaySource.Source.outside("), 2)  # a page, a search
         phone = (ROOT / "web/android.js").read_text(encoding="utf-8")
         self.assertEqual(phone.count("theirs('"), 4)                      # notifications, a message, the screen, what the phone did

@@ -604,8 +604,9 @@ class DebateRoom:
         self._submit("say", text[:1500])
         return True
 
-    def proceed(self) -> None:
-        self._submit("round", "")
+    def proceed(self, who: str = "") -> None:
+        """They go on by themselves; `who` has the word first when one is named."""
+        self._submit("round", who)
 
     def summarize(self) -> None:
         self._submit("summary", "")
@@ -714,11 +715,11 @@ class DebateRoom:
         last = next((line["who"] for line in reversed(self.lines) if line["who"] in SPEAKERS), ULTRON)
         self._round(addressed(text) or other(last), self.turns, stop)
 
-    def _do_round(self, _arg, stop) -> None:
+    def _do_round(self, named, stop) -> None:
         if not self.lines and not self.topic:
             self.on_event("error", {"who": "", "text": "Önce bir konu ya da soru söyle."})
             return
-        who, left = self._left
+        who, left = (named, 0) if named else self._left
         last = next((line["who"] for line in reversed(self.lines) if line["who"] in SPEAKERS), ULTRON)
         self._round(who or other(last), left or self.turns, stop)
 

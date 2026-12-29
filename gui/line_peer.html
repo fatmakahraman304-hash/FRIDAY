@@ -1,0 +1,50 @@
+<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><title>FRIDAY hattı</title>
+<script>
+// This computer's end of the direct line to the phone (gui/line_page.py ↔ web/line.js): one encrypted WebRTC data channel.
+// Words are JSON; pictures and files are binary pieces whose first four bytes say which one they belong to.
+'use strict';
+let pc = null, ch = null, queue = [], waiting = false;
+const HIGH = 1 << 20;
+const say = o => console.log('LINE ' + JSON.stringify(o));
+function pump() {
+  if (!ch || ch.readyState !== 'open') { queue = []; return; }
+  while (queue.length && ch.bufferedAmount < HIGH) ch.send(queue.shift());
+  if (!queue.length && waiting) { waiting = false; say({ room: 1 }); }
+}
+function shut() { const old = pc; pc = ch = null; queue = []; waiting = false; if (old) try { old.close(); } catch {} }
+async function offer(id, sdp, ice) {
+  shut();
+  const mine = pc = new RTCPeerConnection({ iceServers: ice });
+  // 'disconnected' is often a bad second that passes by itself: only one that lasts is the end
+  mine.onconnectionstatechange = () => {
+    const now = mine.connectionState;
+    if (mine !== pc) return;
+    if (['failed', 'closed'].includes(now)) say({ state: now });
+    else if (now === 'disconnected') setTimeout(() => { if (mine === pc && mine.connectionState === 'disconnected') say({ state: now }); }, 5000);
+    else if (now === 'connected' && ch?.readyState === 'open') say({ state: 'open' });
+  };
+  mine.ondatachannel = e => {
+    ch = e.channel; ch.binaryType = 'arraybuffer'; ch.bufferedAmountLowThreshold = HIGH / 4;
+    ch.onbufferedamountlow = pump;
+    ch.onmessage = m => {
+      if (typeof m.data === 'string') { say({ heard: m.data }); return; }
+      const u = new Uint8Array(m.data); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+      say({ eye: btoa(s) });                                             // a picture from the phone's camera
+    };
+    ch.onclose = () => { if (mine === pc) say({ state: 'closed' }); };
+    const up = () => say({ state: 'open' });
+    if (ch.readyState === 'open') up(); else ch.onopen = up;
+  };
+  try {
+    await mine.setRemoteDescription({ type: 'offer', sdp });
+    await mine.setLocalDescription(await mine.createAnswer());
+    if (mine.iceGatheringState !== 'complete') await new Promise(done => { setTimeout(done, 3500); mine.addEventListener('icegatheringstatechange', () => { if (mine.iceGatheringState === 'complete') done(); }); });
+    say({ id, answer: mine.localDescription.sdp });
+  } catch (e) { say({ id, error: String(e.message || e) }); }
+}
+function words(text) { queue.push(text); pump(); }
+function bytes(b64, last) {
+  const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+  queue.push(u.buffer); if (last) waiting = true; pump();
+}
+</script>

@@ -249,12 +249,12 @@ def _coding(tmp):
     c = lambda n, **a: {"id": n, "name": n, "args": a}                                                       # noqa: E731
     brain, _left = _coder([("", [c("edit_file", path="alan.py", old="a + b", new="a * b")], None), ("", [c("run", command="python alan.py")], None), ("Çarpıyor.", [], None)])
     brain.name = "deneme"
-    scr = Screen()
-    with patch.object(engine, "data_dir", lambda: Path(tmp) / "kod"), patch.object(engine.Session, "_pool", lambda _s: [brain]), approve(), patch.object(Screen, "code_chat", lambda _s, *a: None, create=True):
+    scr, opened = Screen(), []
+    with patch.object(engine, "data_dir", lambda: Path(tmp) / "kod"), patch.object(engine.Session, "_pool", lambda _s: [brain]), approve(), patch.object(Screen, "code_chat", lambda _s, *a: opened.append(a), create=True):
         use("dev_agent", {"mode": "improve", "folder": str(proj), "description": "alanı çarparak hesapla"}, scr)
         need(_until(lambda: da.snapshot().get("finished")), "iş bitmedi")
         said = use("dev_agent", {"mode": "changes"}, scr)
-        need("alan.py: 1 satır eklendi, 1 satır çıktı" in said and "a * b" in str(scr.shown), f"değişeni anlatmadı: {said}")
+        need("alan.py: 1 satır eklendi, 1 satır çıktı" in said and opened[-1][1].get("page") == "changes", f"değişeni anlatmadı: {said}")
         said = use("dev_agent", {"mode": "undo"}, scr)
         need((proj / "alan.py").read_text(encoding="utf-8") == old and "Geri alındı: alan.py" in said, f"geri almadı: {said}")
         need("yok" in use("dev_agent", {"mode": "undo"}, scr), "ikinci kez geri aldım dedi")

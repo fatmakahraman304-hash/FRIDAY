@@ -1,6 +1,7 @@
 """Trials: every remaining action of the assistant, studio, coding and messaging tools (see every.py)."""
 from __future__ import annotations
 
+import json
 import re
 import threading
 import time
@@ -138,7 +139,7 @@ def _architect(tmp):
         return scr.shown[-1][1]
     with patch.object(ar, "ROOT", tmp / "Mimari"), patch.object(ar, "_open_file", lambda p: opened.append(p) or f"açılıyor: {p.name}"), \
             patch.object(ar, "open_in_autocad", lambda p: opened.append(p) or "AutoCAD'de açılıyor"), patch.object(ar, "to_dwg", lambda _p: None), \
-            patch.object(ar, "open_in", lambda app, _f: opened.append(app) or f"{app} açılıyor"), patch.object(ar, "build_in_blender", lambda p, _pl: built.append(p) or "villa.blend"), \
+            patch.object(ar, "open_in", lambda app, _f: opened.append(app) or f"{app} açılıyor"), patch.object(ar, "build_in_blender", lambda p, *_a: built.append(p) or "villa.blend"), \
             patch.object(ar, "latest_blender_plan", lambda: _plan()), patch.object(arch_env, "scan", lambda: {}), patch.object(arch_env, "report", lambda _s: "Blender var"), \
             patch("core.gemini.text", lambda *_a, **_k: "PLOT komutunu yaz"):
         use("architect", {"action": "sample"}, scr)
@@ -226,7 +227,7 @@ def _coding(tmp):
     from actions import dev_agent as da
     from plugins import github_develop as gd
     started = []
-    with patch.object(da, "_start", lambda folder, said, kind, *_a, **_k: started.append((kind, folder.name, said)) or "[STARTED]"), patch.object(da, "PROJECTS_DIR", tmp / "projeler"):
+    with patch.object(da, "start", lambda folder, said, kind, *_a, **_k: started.append((kind, folder.name, said)) or "[STARTED]"), patch.object(da, "PROJECTS_DIR", tmp / "projeler"):
         use("dev_agent", {"mode": "improve", "folder": str(tmp), "description": "test ekle"}, Screen())
         use("dev_agent", {"mode": "build", "description": "hesap makinesi"}, Screen())
         use("dev_agent", {"mode": "resume", "project_name": "hesap"}, Screen())
@@ -262,8 +263,8 @@ def _studio(tmp):
     site.mkdir(parents=True, exist_ok=True)
     (site / "index.html").write_text("<!doctype html><html><head><title>x</title></head><body>x</body></html>", encoding="utf-8")
     need("ikinci" in use("web_studio", {"action": "other", "site": "deneme2"}, scr), "olmayan ikinci tasarımı gösterdi")
-    with patch.object(ws, "arena_info", lambda _d: {"previews": {"A": "https://a.test", "B": "https://b.test"}}):
-        need("ikinci modelin" in use("web_studio", {"action": "other", "site": "deneme2"}, scr), "ikinci tasarım gösterilmedi")
+    (site / "arena.json").write_text(json.dumps({"previews": {"A": "https://a.test", "B": "https://b.test"}}), encoding="utf-8")
+    need("Kod Ajanı" in use("web_studio", {"action": "other", "site": "deneme2"}, w) and w.code_chat.called, "ikinci tasarım gösterilmedi")
     need("deneme2" in use("web_studio", {"action": "folder", "site": "deneme2"}, scr) and use("web_studio", {"action": "status"}, scr), "klasör ya da durum yok")
     items, sent, seen = [{"prompt": "taş ev", "url": "https://ornek.test/1.jpg", "from": "Telefon", "ts": "2026-12-20T10:00"}], [], []
     with patch.object(sync_hub, "gallery", lambda: items), patch.object(sync_hub, "send_to_device", lambda d, i: sent.append((d, i["url"])) or (True, "gönderdim")), \

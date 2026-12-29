@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-398 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+454 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -80,6 +80,16 @@
 - Skydive: cümle biterken cevabı hazırdır; susan modelin yanına ikincisi girer; boştayken küçülen panel ve ayar penceresi
 - Skydive: hızlı oyun oynar: model planı yazar, yerel refleks saniyede onlarca bakışla tuşa ve fareye basar; model izleyip planı düzeltir
 - Skydive: ekranda bir şey hareket ediyorsa modele tek kare yerine son iki saniyenin film karelerini verir
+- Skydive: iki karakterli platform oyunu (Ateş ve Su gibi): ikisini aynı anda kendi tuşlarıyla yürütür, zıplatır, birbirini bekletir; takılan adımı yeniden dener
+- Skydive: üç boyutlu tek kişilik oyunda görüşü hedefe çevirir ve ateş eder; görüş alanından çıkanı arar
+- Skydive: istediğin kadar tuşa aynı anda ya da sırayla basar
+- Skydive: her oyunda en iyi giden planı saklar, bir dahaki sefere onunla başlar
+- Skydive: mimari programları adıyla açar, kurulu değilse hemen söyler; AutoCAD türü programda komut satırıyla gözünün önünde çizer
+- Skydive: anlattığı cismin parçalarına ayrılmış resmini kartta özetin üstüne koyar; bulamazsa çizer ve çizim olduğunu yazar
+- Skydive: “şakacı ol” ve “ciddi ol” ile üslup değiştirir, istediğin emojiyi kullanır
+- Skydive: “satranç oyna” deyince bilgisayara karşı oyun açar ve kendisi oynar; hiçbir modele sormaz, kota harcamaz
+- Skydive: daha önce iyi giden oyunu modele sormadan yeniden oynar
+- Skydive: Gemini'nin kotası bitince bağlı öbür servislerle, kontrol listesine bakarak sürer
 - Skydive: “yaptığını geri al”: alan, kutu, liste, yazı ve çizim eski haline döner; geri alınamayanı söyler — `skydive/undo`
 - Skydive: şifre, kart numarası ve doğrulama kodu modele gitmez: listeden çıkar, görüntüde karartılır; kart numarasını yazmaz
 - Skydive: internet kesilince işi saklar, gelince sürdürür; kapanıp açılınca “devam et” ile sürer
@@ -243,6 +253,9 @@
 - Olmayan bir şeyi sözle tasarlama: tarif et, çizilsin; konuşa konuşa değiştir, geri al — `holo_desk/make, holo_desk/change, holo_desk/undo`
 - Elle ayar: sürgüyle boy, renk, malzeme, yer; resme bakıp çizme; beyaz maket ve ölçü çizgileri — `holo_desk/dims`
 - Tek parça modelin gerçek parçalarını yapay zekâyla bulma ve adlandırma; baştan parçalı üretme — `holo_desk/find_parts, holo_desk/name_parts`
+- Ücretsiz 3D motorları listesi: seçme, kalite, aynısını başka motorla deneme; yüzey yenileme; birkaç fotoğraftan model — `holo_desk/engines, holo_desk/again, holo_desk/dress`
+- Yol haritası: masadakinin nasıl yapılacağı; parçalar, malzeme ve alet listesi, adım adım yapılış, her adım modelin üstünde — `holo_desk/howto, holo_desk/replan, holo_desk/detail, holo_desk/step, holo_desk/plan, holo_desk/print`
+- Bir parçanın içini ayrı model olarak en küçük parçalarına kadar açma ve bütününe dönme — `holo_desk/inside, holo_desk/outside`
 - Masadakini dosya olarak kaydetme (GLB, 3D yazıcı için STL) ve Blender'a gönderme — `holo_desk/save`
 - Masadakini inceleme: parçala / birleştir, parça seç, kesit, ölç, röntgen, çalıştır — `holo_desk/explode, holo_desk/section, holo_desk/isolate, holo_desk/explain`
 - Kendi dosyan masada: GLB, OBJ, STL, FBX, Blender, DXF plan, resim — `holo_desk/file, holo_desk/blender`
@@ -268,18 +281,32 @@
 - Kendi resimlerinden video: yavaş kamera, yumuşak geçiş, başlık; yatay, dik ya da kare — `video_studio/slides`
 - YouTube stüdyosu: çizgi film, anlatım, liste, bilmece, belgesel; kendi senaryosu, sesi, müziği ve kapağıyla — `youtube_studio/create, youtube_studio/templates, youtube_studio/ideas`
 - YouTube ekranı: konuyu yaz, adımları izle, filmi seyret, değiştir, beğenirsen yükle; kütüphane, analiz, kurulum — `youtube_studio/open, youtube_studio/change, youtube_studio/analyze, youtube_studio/engine`
+- YouTube videosu analizi: bağlantıyı izler, transkriptini ve görüntülerini çıkarır, neden işe yaradığını anlatır — `youtube_studio/watch`
+- En çok izlenen Shorts'ları kendisi bulup izler, yapılış tarzını öğrenir, fikir getirir, isterse filmini de yapar — `youtube_studio/learn`
 - Videolarda bütün sesler: her karaktere kendi sesi ve duygusu, anlatıcıyı dinleyip seçme, bilgisayarda sınırsız konuşan sesler — `youtube_studio/voices, youtube_studio/voice, youtube_studio/local_voices`
 - Konuya özel el çizimi sahneler: çizer, bakar, düzeltir, kütüphanesine koyar — `youtube_studio/create`
 - Gerçek görüntülü video: ücretsiz stok ya da kendi klasörün; kendi metnini okuma; aynı konuda birkaç video — `youtube_studio/create`
 - Çocuk kanalı: aynı karakterli özgün dizi, oyunla öğrenme, bölüm bölüm uzun senaryo, yarım kalana devam — `youtube_studio/series, youtube_studio/resume`
 - YouTube kanalına yükleme, her gün kendiliğinden video — `youtube_studio/connect, youtube_studio/upload, youtube_studio/daily`
 - YouTube takibi: izlenme, abone, yorumlar, yoruma cevap — `youtube_studio/stats, youtube_studio/comments, youtube_studio/reply`
+- Yeni YouTube kanalı açma: konuyu ve adı bulur, profil resmi, banner ve hakkında yazısını hazırlar, tek onayla Google hesabında açar — `youtube_studio/new_channel, youtube_studio/brand`
+- YouTube'un bütün sayıları: abone, izlenme, süre, gelir, ülkeler, yaşlar, kaynaklar, aramalar, izleyicinin bıraktığı yer — `youtube_studio/report`
+- Birden çok YouTube kanalı: hepsi bağlı kalır, her birinin kendi günlük videosu olur — `youtube_studio/channels, youtube_studio/use_channel`
+- YouTube kanalını yönetme: başlık ve açıklama düzeltme, zamanlı yayın, oynatma listesi, yeni kapak, silme, alan araştırması — `youtube_studio/edit, youtube_studio/playlist, youtube_studio/cover, youtube_studio/delete, youtube_studio/research`
+- Her alanda YouTube videosu: haber, bilim, tarih, para, yemek, seyahat, spor, oyun, sağlık, tanıtım, podcast, uzun belgesel; önce webde araştırır — `youtube_studio/create`
+- Uzun videodan Shorts: kaydını dinler, en iyi anları seçer, altyazılı dik videolara böler — `youtube_studio/clips`
+- Boyama ve 3B tarzında YouTube videosu: çizgi adam boyama dünyada, kesitli çizgi, 3B bilim kesiti, oyuncak dünya, kâğıt kesme — `youtube_studio/create`
+- Ülkeler haritada konuşuyor: gerçek harita, bayraklı ülke topları, şehir iğneleri, kendi dillerinde cümleler, ülke karşılaştırması — `youtube_studio/create`
+- Kanal yarışı: her kanalda başka konu dener, hangisinin tuttuğunu sayılarla söyler, onunla devam eder — `youtube_studio/race, youtube_studio/race_end`
+- Klip kanalı: izinli uzun videoların en iyi anlarını her gün bulup Shorts yapar; kampanya ya da kendi yorumumuzla — `youtube_studio/clip_channel, youtube_studio/clip_next, youtube_studio/clip_links, youtube_studio/clip_off`
 - Video oynatıcı: oynat, duraklat, sar, sessiz — `video_player/pause, video_player/seek_to`
 - Videonun hızını değiştirme — `video_player/speed`
 
 ## T. Blender ile 3D
 - Yeni proje, düzenleme, betik, önizleme, render — `blender_studio/new, blender_studio/edit, blender_studio/render`
 - Gölge çalışması: istenen gün ve saatte, o şehrin güneşiyle, arsanın kuzeyine göre — `blender_studio/shadows`
+- Blender'da canlı kurulum: zemin, duvarlar, çatı, pencereler, eşyalar gözünün önünde sırayla gelir; değişiklikte yalnız değişen
+- Plan paftası gözünün önünde çizgi çizgi çizilir: akslar, duvarlar, kapılar, yazılar, ölçüler
 - Geri al / yinele, canlı Blender — `blender_studio/undo, blender_studio/redo`
 - Blender kılavuzunu öğrenme, öğrendiğini anlatma — `blender_studio/learn_all, blender_studio/lessons`
 - GLB dışa aktarma, animasyon — `blender_studio/glb, blender_studio/animation`
@@ -309,6 +336,12 @@
 - “Asansör ekle”, “bodrum kat ekle”, “galeri boşluğu ekle”: model beklemeden — `architect/edit`
 - Dolu tefriş: TV köşesi, 8 kişilik masa, sinema, spor, hobi, teknik oda, giyinme
 - “10 güneş paneli koy”, “pergolayı kaldır”, “çatıyı tek eğimli yap”: model beklemeden — `architect/edit`
+- Blok apartman ve site: birden çok blok, site içi yol, numaralı otopark, oyun alanı, vaziyet planı, site tablosu — `architect/design`
+- “Bir blok daha ekle”, “B blok 8 katlı olsun”, “bloklar arası 15 m”, “A bloğu sola kaydır”: model beklemeden — `architect/edit`
+- Perspektif çizimi: ön, arka, kuşbakışı, izometrik, mobilyalı 3B kat planı, kesit ve oda içi; AutoCAD'de düzenlenen çizgi — `architect/perspective`
+- AutoCAD 3B modeli: her malzeme kendi katmanında, aynı bloklar tek AutoCAD bloğu, kayıtlı perspektif görünüşler — `autocad_live/model3d, autocad_live/view3d`
+- Mobilya her 3B dosyada gerçek biçiminde; sandalye ve koltuk hep masaya, sehpaya bakar
+- Blender'da sonradan söylenen aynı projenin üstüne yapılır; elle değiştirdiğin durur
 - Aynı istek için tasarım seçenekleri, seçileni projeye çevirme — `architect/options, architect/pick`
 - 1/20 detaylar: sistem kesiti, merdiven, ıslak hacim açılımı — `architect/details`
 - A1 sunum paftası ve yaklaşık maliyet — `architect/board, architect/cost`
@@ -368,12 +401,27 @@
 - Kod Ajanı: penceresiz çalışma (python -m code_chat -p)
 - Kod Ajanı: PowerShell, CMD ve bash komutu, soru soran konsol programını deneme
 - Kod Ajanı: ekrana bakma, fare ve klavyeyle uygulama ve site deneme
+- Kod Ajanı: yazdığını bitti demeden kendisi dener, hatayı düzeltip yeniden dener
+- Kod Ajanı: sonucu gündelik Türkçeyle anlatır, denenmeyeni açıkça yazar
+- Kod Ajanı: belli saatlerde kendiliğinden başlayan kod işleri (/schedule)
+- Kod Ajanı: günün ücretsiz kod modellerini kendi bulma (OpenRouter, Mistral, NVIDIA, Gemini)
+- Kod Ajanı: başka bir klasörü okumaya açma (/add-dir), kendi kısayolların, yenilikler
+- Kod Ajanı: aynı işi birkaç modele yaptırıp en iyisini seçme (/race)
+- Kod Ajanı: projenin ayrı kopyasında çalışma (/worktree)
+- Kod Ajanı: yazılan dosyaya anında bakma ve projenin biçimlendiricisi
+- Kod Ajanı: koda yazılan AI! notlarını yapma (/watch)
+- Kod Ajanı: siteyi GitHub Pages'te yayınlama
+- Kod Ajanı: isteği açık yazma ve konuşarak yazdırma
 - Kod Ajanı: tasarım ve oyun kodu altında canlı; bir yeri göster ve söyle
 - Kod Ajanı onayı: komut, gönderme ve bağlantıdan önce sorar
 - GitHub: hazırla, geliştir, test, yayınla, birleştir — `github_develop/develop, github_develop/test, github_develop/merge`
 - Web sitesi / oyun tasarlama (Arena) — `web_studio/create, web_studio/edit`
 - Siteyi yayına hazırlama: kopuk bağlantı, eksik resim, unutulmuş örnek bilgi; yüklenecek paket — `web_studio/check, web_studio/pack`
 - Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince — `web_studio/create`
+- Kod Ajanı: Arena'nın iki tasarımı yan yana; kodu projeye iner, seçilen değiştirilir
+- Kod Ajanı: Git ekranı (dal, kaydet, getir, gönder)
+- Kod Ajanı: GitHub'dan eklenti kurma
+- Kod Ajanı: her işin sonunda gerçekten ne denendiği
 - Kod Ajanı: ayarlar (modeller, limitler, bağlam, izinler, hafıza, veri)
 - Kod Ajanı: GitHub hesabı, depo açma, gönderme
 
@@ -411,7 +459,8 @@
 
 ## AA. Medya ve eğlence
 - Tartışma odası (JARVIS + ULTRON) — `debate_room/open, debate_room/summary`
-- Akıcı ekran: çekirdek ve ışık ayrı süreçte çizilir, takılma olursa yeri yazılır
+- Tartışma odası üç sütun: JARVIS, sen, ULTRON; söz söylendikçe aydınlanır, birine söz verme, birini haklı bulma
+- Akıcı ekran: çekirdek ve yüz ayrı süreçte çizilir, sayfa açıkken durur, takılma olursa yeri yazılır
 - Tartışma masası: plan, resim, belge koyma; iddiayı kaynağıyla araştırma; eski tartışmaya dönme — `debate_room/show, debate_room/proof, debate_room/last`
 - Odak modu, gece vardiyası — `focus_mode/start, night_shift/schedule`
 - Haftanın odak süresi, işlere göre — `focus_mode/stats`
@@ -442,6 +491,13 @@
 ## AD. Telefon sayfası, pencereler ve ayarlar
 - Telefon sayfası: 40 aracın her biri, bilgisayara ve TV'ye giden komutlar
 - Telefonda da: saat saat hava, şantiye günleri, altın, kurun değişimi, yakındaki yerler, rampa
+- Telefonda söylediğin onay sorulmadan yapılır; laptopta da (para, şifre ve okunan yazının isteği dışında)
+- Laptopu telefondan kullanma: ekranı canlı görme, dokunma, sürükleme, yazma, tuşlar; doğrudan şifreli hatla, hat kurulamazsa yavaş yoldan
+- Kod Ajanı ve YouTube stüdyosu telefonda: istek yazma, tasarımı canlı deneme, videoyu izleyip yükleme
+- Telefon laptopun kamerası olur: canlı görüntü, tarama ve holo masa telefondan görür
+- Telefonla gösterilen odanın planı: fotoğraftan tahminle ya da köşeleri ölçerek; ofis standardında DXF, PDF, tefriş önerisi
+- Resim, site ve oyun telefondan istenir, laptopta arka planda yapılır, bitince telefonda öne gelir
+- Telefondan fotoğraf, PDF, ödev, DWG verme: FRIDAY okur ya da laptopa gönderir
 - Sayfa her cihazda: telefon, tablet, TV, projeksiyon, saat
 - İnternet yokken telefon sayfası
 - Çekim zayıfken telefon sayfası birkaç saniyede açılır; yeni sürüm ancak tamamı gelince gösterilir

@@ -15,7 +15,7 @@ from gui.theme import C
 
 HOLO_ROOT = Path(__file__).resolve().parent.parent / "web" / "holo"
 PAGE = frozenset(HOLO_ROOT / n for n in ("index.html", "holo.css", "three.bundle.js", "build.js", "holo.js"))
-EVENTS = frozenset({"ready", "broken", "added", "state", "ask", "file", "shelf", "own", "other", "note", "change", "undo", "adjust", "save", "packed", "find_parts", "name_parts", "thumb", "shot", "error"})
+EVENTS = frozenset({"ready", "broken", "added", "state", "ask", "file", "shelf", "own", "other", "note", "change", "undo", "adjust", "save", "packed", "find_parts", "name_parts", "again", "dress", "engines", "engine", "page", "guide", "inside", "outside", "thumb", "shot", "error"})
 
 
 def available() -> bool:
@@ -143,7 +143,8 @@ class HoloStage(QWidget):
 
     def put(self, thing: dict, done=None) -> None:
         self._token += 1
-        d = {k: v for k, v in thing.items() if k not in ("file", "others", "n", "look_again", "did", "name_parts")}
+        d = {k: v for k, v in thing.items() if k not in ("file", "others", "n", "look_again", "did", "name_parts", "src", "space", "show", "open")}
+        d["again"] = bool(thing.get("src"))
         if thing.get("file"):
             path = Path(thing["file"]).resolve()
             self._files.add(path)
@@ -194,6 +195,12 @@ class HoloStage(QWidget):
                 img = QUrl.fromLocalFile(str(path)).toString(QUrl.ComponentFormattingOption.FullyEncoded)
             rows.append({"key": r["key"], "title": r["title"], "img": img})
         self._js("shelf", {"ready": ready, "own": rows})
+
+    def engines(self, sheet: dict) -> None:
+        self._js("engines", sheet)
+
+    def guide(self, guide: dict | None, others: list[dict], show: bool = False) -> None:
+        self._js("guide", guide, others, show)
 
     def say(self, text: str) -> None:
         self._js("say", text)

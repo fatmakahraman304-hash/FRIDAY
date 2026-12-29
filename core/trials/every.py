@@ -248,15 +248,17 @@ def _documents(tmp):
         use("file_processor", {"file_path": str(csv), "action": "analyze"}, Screen())
         need(asked and "Mutfak" in asked[-1], "tablo modele gitmedi")
         need("2" in use("file_processor", {"file_path": str(csv), "action": "info"}, Screen()), "satır sayısı yanlış")
+        from actions import dev_agent as da
         for action in ("explain", "review", "fix", "optimize", "document", "test"):
-            asked.clear()
-            use("file_processor", {"file_path": str(py), "action": action}, Screen())
-            need(asked and "6*7" in asked[-1], f"kod {action}: dosya modele gitmedi")
+            begun = []
+            with patch.object(da, "PROJECTS_DIR", tmp / "projeler"), patch.object(da, "start", lambda d, wish, *_a: begun.append((d, wish)) or "[STARTED]"):       # noqa: B023 - called at once
+                use("file_processor", {"file_path": str(py), "action": action}, Screen())
+            need(begun and "@hesap.py" in begun[0][1] and "6*7" in (begun[0][0] / "hesap.py").read_text("utf-8"), f"kod {action}: dosya Kod Ajanı'na gitmedi")
         with approve() as q:
             ran = use("file_processor", {"file_path": str(py), "action": "run"}, Screen())
         need(q and "42" in ran, f"kod onayla çalışmadı: {ran[:120]}")
     need({p: p.read_bytes() for p in before} == before, "asıl dosya değişti")
-    return True, "14 işlem belgenin kendi metniyle yapıldı; bozuk JSON söylendi, kod ancak onayla çalıştı, asıllar değişmedi"
+    return True, "14 işlem belgenin kendi metniyle yapıldı; bozuk JSON söylendi, kod işi Kod Ajanı'na gitti ve ancak onayla çalıştı, asıllar değişmedi"
 
 
 @trial("archive_media")

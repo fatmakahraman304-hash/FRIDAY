@@ -95,9 +95,8 @@ class Files(unittest.TestCase):
         p = self.dir / "cephe.png"
         Image.effect_noise((200, 100), 80).convert("RGB").save(p)       # large enough that a JPEG of it is smaller
         (self.dir / "v.json").write_text("{}")
-        (self.dir / "k.py").write_text("x=1")
         for path, action, more in ((p, "resize", {"width": 20}), (p, "convert", {"format": "jpg"}), (p, "compress", {}),
-                                   (self.dir / "v.json", "format", {}), (self.dir / "k.py", "fix", {})):
+                                   (self.dir / "v.json", "format", {})):
             before = set(self.dir.iterdir())
             self.do(path, action, **more)
             made = (set(self.dir.iterdir()) - before).pop()

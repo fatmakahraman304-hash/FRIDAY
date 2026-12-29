@@ -29,9 +29,45 @@ adları ve ne işe yaradıkları yazılır; tanınmayan parça “Parça 7” ol
 “Parçalı bir masa lambası üret” dersen PartCrafter modeli baştan ayrı ve bütün parçalar halinde (2-16) üretir. Dokusu
 yoktur; malzemeyi FRIDAY parçayı tanıyınca seçer.
 
+**Anahtar:** huggingface.co/settings/tokens → Create new token → tür **Read**. FRIDAY kaydetmeden önce Hugging Face'e
+sorar: “Anahtar çalışıyor (hesap: …)” ya da neden çalışmadığını yazar. Üretim olmazsa da nedeni ayrı söylenir: anahtar
+mı, dolan günlük süre mi, kapalı Space mi.
+
 Üçü de ücretsiz Hugging Face anahtarı ister ve günlük ücretsiz ekran kartı süresini harcar; süre dolunca söylenir.
 Tencent'in **Hunyuan3D** motorları yalnız Anahtarlar menüsünden izin verirsen kullanılır: lisansı AB, Birleşik Krallık
 ve Güney Kore'de geçerli değildir. Kemikli (yürüyen, dans eden) karakterler bölünmez.
+
+## Yol haritası: bunu nasıl yaparım?
+
+Masada bir şey varken “bunu nasıl yaparız?” de ya da sağdaki **Bunu nasıl yaparım?** düğmesine bas. Masa boşken
+“masa lambası nasıl yapılır” da diyebilirsin; önce çizilir, sonra yol haritası çıkar. İndirilen modelin içi olmadığı için
+o da önce parça parça çizilir. Birkaç dakika sürer.
+
+- **Adımlar:** aşama aşama ne yapılacağı, ölçüsü, süresi, dikkat edilecek şey ve doğru olduğunun nasıl anlaşılacağı.
+  Masada biten parçalar gerçek, şu ankiler ışıklı, sonrakiler hayalet görünür. “Sonraki adım”, “bitti”, “5. adımı anlat”.
+- **Malzeme ve Alet:** eksiksiz alışveriş listesi. Elindekini işaretlersin, “Ara” o parçayı webde arar. Fiyat yazmaz.
+- **Daha ayrıntılı anlat:** adımı çok küçük hareketlere böler. **Videosunu ara** YouTube'da o işi arar.
+- **Yeniden planla:** “3D yazıcım yok, daha ucuz olsun” yaz ya da söyle. Biten işler işaretli kalır.
+- **Yazdırılacak sayfa yap:** hepsini tek sayfa olarak kaydeder. Kaldığın yer kapatınca da saklanır.
+
+Bir parçaya tıklayıp **İçini aç** dersen (ya da “klavyenin içini aç”) o parça tek başına, en küçük parçalarına kadar
+çizilir. Onun parçasını da açabilirsin; **Bütününe dön** geri getirir.
+
+Yol haritasını yapay zekâ yazar: kesmeden, bağlamadan ve satın almadan önce ölçü ve değerleri kontrol et. Gerçekte
+yapılamayan şeyi (uçan zırh gibi) “Genel” sayfasında açıkça söyler. Silah ve patlayıcı yapımını anlatmaz.
+
+## Motorlar
+
+Sol üstteki **Motorlar** düğmesi ücretsiz 3D araçlarını gösterir: ne işe yarar, lisansı ne, ne kadar süre harcar, şu an
+açık mı. “Önce bunu kullan” ile birini öne alabilir ya da sırayı FRIDAY'e bırakabilirsin; ilki kapalıysa sıradaki dener.
+
+- **Kalite:** Hızlı, Normal, En iyi. En iyi daha ince ayrıntı verir ama günlük süreyi çabuk bitirir. Ücretsiz Hugging
+  Face hesabında günde 5 dakika ekran kartı süresi vardır; süre ilk kullanımdan 24 saat sonra yenilenir.
+- **Başka motorla dene:** aynı resmi başka bir motora verir. Eski model masada kalır, ikisini karşılaştırırsın.
+- **Yüzeyini yenile:** üstteki alana “ceviz ağacı” yaz, düğmeye bas ya da “bunu ceviz ağacı yap” de. Şekil değişmez;
+  model tek parça olur, bölünmemiş ve eski hali rafta durur.
+- **Birkaç fotoğraftan:** “Fotoğraftan 3D”de aynı nesnenin 2-6 fotoğrafını seç. Arka yüz tahmin edilmez. Bu motorun
+  sonucu **ticari işte kullanılamaz**; kaynağında yazar.
 
 ## Olmayanı sözle tasarla
 

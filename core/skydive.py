@@ -25,9 +25,14 @@ Built on core/screen_agent.py (eyes, hands, risk rules, recipes). What is differ
               the first letters stand there while the model still writes. "Ekrana Merhaba yaz", "balonları sarı yap", drawings over any
               program, comments while he plays or watches ("ben oynarken yorum yap"), captions of what he says, translated if he likes.
   SEES FILM   when something moves, every question carries the last two seconds as pictures one after another, not one still.
-  PLAYS       what is too fast to ask about is played by reflexes (core/reflex.py): the model writes which things matter and what is to
+  PLAYS       two figures at once, a way through a platform level, the view of a 3D game; the best plan of each game is kept (core/skydive_play.py):
+              what is too fast to ask about is played by reflexes (core/reflex.py): the model writes which things matter and what is to
               be done about them, FRIDAY does it with some dozens of looks a second; meanwhile the model watches and corrects the plan.
+  DRAWS PLANS AutoCAD and the like are drawn in by their command line, the others by their keys (core/skydive_programs.py).
+  JOKES       "şakacı ol", "ciddi ol": how she writes on the screen, kept.
   THINKS AHEAD the model is asked in the pause before a sentence counts as over; when no word follows, its answer is already there.
+  BY ITSELF   chess (core/chess_play.py) and a game that went well before are played without asking a model at all; when Gemini's quota is
+              gone the user's other services and the model on this computer go on by the list of controls.
   TAKES BACK  "yaptığını geri al": fields, boxes, lists, writing and drawing as they were before the job (core/skydive_undo.py).
 
 WHAT CANNOT BE TAKEN BACK IS ASKED ONCE, on the panel: paying, deleting, sending, installing and removing, system settings. Ordinary work
@@ -49,7 +54,7 @@ import time
 from collections import deque
 from urllib.parse import quote
 
-from core import screen_agent as sa, screen_watch, skydive_card as cards, skydive_meter as meters, skydive_text as texts, skydive_undo
+from core import chess_play as chess, screen_agent as sa, screen_watch, skydive_card as cards, skydive_meter as meters, skydive_play as play, skydive_programs as programs, skydive_text as texts, skydive_undo
 from core.library import fold
 from core.screen_secrets import hide
 from core.swallowed import note as _swallowed
@@ -64,8 +69,10 @@ SENTENCE_S = 0.9              # no new word for this long: the sentence is over
 AHEAD_S = 0.35                # in a pause this long the model is asked already...
 READY_S = 0.6                 # ...and once it has begun to answer, a pause this long is enough
 HEDGE_S = 1.6                 # a model silent for this long gets another one beside it
-COACH_S = 7.0                 # while reflexes play, the model looks at the game this often
-RECENT_S = 1.8                # so much film goes with a question about something that moves
+COACH_S = 7.0                 # while reflexes play and something goes wrong, the model looks at the game this often
+COACH_WELL_S = 45.0           # ...and more and more seldom, down to this, while all goes well: a question costs quota
+RECENT_S = 1.8                # so much film goes with a question about something that moves, at least
+RECENT_MOST_S = 6.0           # ...and all that happened since the last question, up to this
 FOLLOW_S = 5.0                # between two comments on what he does, at least
 FOLLOW_MOST_S = 1200.0
 MOUSE_REST_S = 1.2            # the user's hand has left the mouse
@@ -209,7 +216,7 @@ def _app(said: str) -> str:
     for end in ("", " ni", " nu", " yi", " yu", " i", " u", "ni", "nu", "yi", "yu", "i", "u"):
         if said.endswith(end) and said[:len(said) - len(end)] in _APPS:
             return _APPS[said[:len(said) - len(end)]]
-    return ""
+    return programs.named(said)
 
 
 _SCROLL = re.compile(r"(?:(sayfayi|biraz|cok|iyice|daha|biraz daha) )*(asagi|yukari) (?:kaydir|in|cik)(?: (?:biraz|daha))*")
@@ -386,6 +393,8 @@ SYSTEM = (
     "pikseli. Şekiller: {{\"kind\":\"curve|line|polygon\",\"points\":[[x,y],...]}}, {{\"kind\":\"circle\",\"x\",\"y\",\"r\"}}, ellipse (rx, ry), arc (from, to derece), "
     "rect (x, y, w, h), dot. İçi boyalı istenirse \"fill\":true ve \"gap\" (fırça kalınlığı); geniş kapalı alanı boya kovasıyla da doldurabilirsin. Tuvalin ortasını iyi kullan, "
     "resmi tanınacak kadar ayrıntılı yap (bir ev: gövde, çatı, kapı, pencereler), her renk için ayrı draw.\n"
+    "- AYNI ANDA ÇOK TUŞ: {{\"action\":\"keys_together\",\"keys\":[\"w\",\"d\",\"space\"],\"seconds\":0.8}} hepsini birlikte basılı tutar; sıra için \"steps\":[{{\"keys\":[..],\"seconds\":0.3}},...] "
+    "(ritim, piyano, dövüş oyunu). Harf, rakam, ok, boşluk, shift; bütün harfler ve rakamlar birden için \"keys\":[\"all\"].\n"
     "- Gerçekçi ya da ayrıntılı bir resim istenirse {{\"action\":\"picture\",\"text\":\"ayrıntılı tarif\"}}: resmi yapıp öndeki programa yapıştırırım. Ekrandaki resmi boyamak, "
     "renklendirmek, değiştirmek için aynı hamleye \"element\" (ya da x,y,w,h) ve \"from_screen\":true ekle.\n"
     "- ARAÇ: ekranı gerektirmeyen bilgi ve işler için {{\"action\":\"tool\",\"tool\":\"ad\",\"args\":{{...}}}}; sonucu bir sonraki bakışta YAPILAN HAMLELER'de görürsün.{tools}\n"
@@ -402,17 +411,11 @@ SYSTEM = (
     "ask_user yalnız ne istediği gerçekten anlaşılmıyorsa ya da şifre gerekiyorsa; olmuyorsa fail (ikisinde de text).\n"
     "Sadece JSON: {{\"say\":\"\",\"thought\":\"\",\"actions\":[{{\"action\":\"click\",\"element\":12}}]}}"
 )
-_MOVES = tuple(a for a in sa.ACTIONS if a != "hotkey") + ("select", "check", "uncheck", "point", "await_user", "draw", "picture", "tool", "card", "wait_until", "watch", "play", "bubble", "look", "sketch")
+_MOVES = tuple(a for a in sa.ACTIONS if a != "hotkey") + ("select", "check", "uncheck", "point", "await_user", "draw", "picture", "tool", "card", "wait_until", "watch", "play", "keys_together", "commands", "bubble", "look", "sketch")
 _ONTO = ("bubble", "look", "sketch")                       # drawn over the screen: no program is touched, no move is counted
 _GAME = re.compile(r"\b(?:oyna|oyun|rekor|skor|refleks|zipla)\w*")
-PLAY_HOW = (
-    "HIZLI OYUN: sıra tabanlı oyunda (satranç, 2048, bulmaca) olağan hamlelerle oyna. Gerçek zamanlı oyunda sana sorarak yetişilmez; bir kez plan yaz, saniyede onlarca bakışla ben oynarım:\n"
-    '{"action":"play","region":[x,y,w,h],"seconds":60,"objects":[{"name":"top","x":..,"y":..}],"rules":[...]}. Ölçüler bu görüntünün pikseli; region yalnız oyunun alanı (skor ve düğmeler dışarıda). '
-    "Nesneyi x,y ile tam üstünden göster, rengini ve boyunu oradan öğrenirim. Aynından çoksa \"many\":true; iki aynı renkli şeyi ayırmak için \"in\":[x,y,w,h]; rengi belirsiz ama hareketliyse \"moving\":true.\n"
-    'Kurallar: {"do":"mouse","object","axis":"x|y|both","meet":çizgi} fare onu izler (meet: topun varacağı çizgi, raketin y\'si); {"do":"steer","player","object","axis":"x|y","keys":["left","right"],"meet"} '
-    'oyuncuyu tuşla ona götürür, "away":true kaçırır; {"do":"click","object"} çıkana tıklar; {"do":"press|hold","keys":"space","when":...}. when: {"object","player","within":0.2} (çarpmaya bu kadar saniye kala; ekranın gecikmesini hesaba katma, o eklenir), '
-    '{"object","in":[x,y,w,h]} (o alana girince), {"changed":[x,y,w,h]} (orası görünüş değiştirince). Oyun başlamadıysa önce başlat; play\'i oyun ekranını görünce ver. Tur bitince sonucu görürsün: '
-    "kaybedildiyse planı düzelt, yeniden başlat; istenen yapıldıysa done.")
+_MOVING = re.compile(_GAME.pattern + r"|\b(?:video|film|izle|hareket|animasyon|takip|sahne|mac|dizi|yaris)\w*")
+PLAY_HOW = play.HOW
 _HARMLESS = (*_ONTO, "point", "await_user", "wait", "wait_until", "watch", "done", "ask_user", "fail")
 
 
@@ -432,13 +435,22 @@ def think(words: str, view, jpeg: bytes, mapping: dict, history: list, extra: st
 
     from core import gemini
     parts = [question(words, view, mapping, history, extra, tools), types.Part.from_bytes(data=jpeg, mime_type="image/jpeg")]
-    if film:
+    if len(film) == 1:                                    # many moments in one picture
+        parts += [film[0][0], types.Part.from_bytes(data=film[0][1], mime_type="image/jpeg")]
+    elif film:
         parts.append("HAREKET, art arda kareler (saniye): " + ", ".join(f"{at:.1f}" for at, _j in film))
         parts += [types.Part.from_bytes(data=j, mime_type="image/jpeg") for _at, j in film]
     return pieces(parts, gemini.SMART if heavy else gemini.FAST, MODEL_MS)
 
 
 BRAINS = ("auto", "local")
+HUMOUR = {
+    "funny": ("ŞAKACI KİP: kullanıcı seni esprili istiyor. Laf attığında, sohbet ettiğinde, bir iş bitince 'say'e kısa, zekice, duruma özel bir şaka yaz; 'şaka yap' derse ekranda gördüğünle ilgili olsun. Emoji serbest ve bol: "
+              "her türlüsü, duruma uyanı, tekrar etmeden. Şaka işi geciktirmez (önce hamleler, 'say' en çok bir cümle) ve üzgün, kızgın ya da ciddi bir konuda yapılmaz."),
+    "serious": "CİDDİ KİP: şaka ve emoji kullanma; 'say' kısa ve düz olsun.",
+}
+_HUMOUR = {"sakaci ol": "funny", "komik ol": "funny", "esprili ol": "funny", "daha komik ol": "funny", "sakalar yap": "funny", "sakaci mod": "funny", "ciddi ol": "serious", "saka yapma": "serious", "espri yapma": "serious",
+           "daha ciddi ol": "serious", "ciddi mod": "serious"}
 
 
 def pieces(parts: list, tier: str, timeout_ms: int):
@@ -446,8 +458,22 @@ def pieces(parts: list, tier: str, timeout_ms: int):
     if _config().get("brain") == "local":
         from core import brains
         return brains.stream_here(parts, timeout=max(120.0, timeout_ms / 1000))
+    return _with_words(parts, tier, timeout_ms)
+
+
+def _with_words(parts: list, tier: str, timeout_ms: int):
+    """Gemini with its eyes; when it is silent or its quota is gone, whoever is connected goes on without the picture: the list of controls
+    says enough for most work."""
     from core import gemini
-    return gemini.stream(parts, tier=tier, timeout_ms=timeout_ms, hedge_s=HEDGE_S)
+    said = False
+    for piece in gemini.stream(parts, tier=tier, timeout_ms=timeout_ms, hedge_s=HEDGE_S):
+        said = True
+        yield piece
+    words = [p for p in parts if isinstance(p, str)]
+    if said or len(words) == len(parts) or not words:
+        return
+    note = "NOT: şu an görüntüyü göremiyorsun; yalnız aşağıdaki kontrol listesine ve metne dayan. Listede olmayan bir yere x,y verme; görmeden yapılamayacak işte fail yaz."
+    yield from gemini.stream([note, *words], tier=tier, timeout_ms=timeout_ms)
 
 
 class _Turn(Exception):
@@ -778,6 +804,14 @@ class Pilot(sa.ScreenAgent):
             return self._watch(n, d, view, thought)
         if action == "play":
             return self._play(n, d, view, mapping, thought)
+        if action == "keys_together":
+            return self._keys_together(n, d, view, thought)
+        if action == "commands":
+            return self._commands(n, d, view, thought)
+        if action == "open_app":
+            gone = self.session.missing(str(d.get("text") or ""))
+            if gone:
+                raise sa.Stopped(gone)
         self.view_title, self._app = str(getattr(view, "title", "") or ""), getattr(view, "app", "") or self._app
         el, _label = self._target(view, d, mapping)
         found = skydive_undo.before(action, el, view)
@@ -845,6 +879,68 @@ class Pilot(sa.ScreenAgent):
             self.film.append((time.monotonic() - began, self.session.picture()))
         return sa.Step(n, "watch", thought, note=f"{FILM} kare çekildi")
 
+    def _keys_together(self, n, d, view, thought):
+        """Several keys down in the same moment, one group after another."""
+        from core import reflex
+        s = self.session
+
+        def no(why):
+            return sa.Step(n, "keys_together", thought, ok=False, note=why[:160])
+        if s.in_a_terminal():
+            return no("önde komut penceresi var; orada yapmam")
+        if any(e.focused and e.protected for e in getattr(view, "elements", ())):
+            raise sa.Stopped("Burası şifre alanı; onu sen yaz.")
+        if reflex.GUARDED.match(str(getattr(view, "app", "") or "")):
+            raise sa.Stopped("Bu oyunda hile koruması var; tuşlara ben basarsam hesabın kapanabilir.")
+        try:
+            steps = [(reflex.keys_of(t.get("keys")), max(0.02, min(10.0, float(t.get("seconds") or 0.3)))) for t in (d.get("steps") or [d])[:200]]
+        except (ValueError, TypeError, AttributeError) as exc:
+            return no(str(exc))
+        hands = s.game_hands() if s.game_hands else reflex.Hands()
+        self.before_act()
+
+        def wait(seconds):
+            end = time.monotonic() + seconds
+            while (left := end - time.monotonic()) > 0:
+                self._check()
+                time.sleep(min(0.02, left))
+        for keys, seconds in steps:
+            hands.together(keys, seconds, wait)
+        self._remember_mouse()
+        self._view_cache, self._acted_at = None, time.monotonic()
+        most = max(len(k) for k, _s in steps)
+        return sa.Step(n, "keys_together", thought, f"{most} tuş aynı anda", note=f"{len(steps)} adım")
+
+    def _commands(self, n, d, view, thought):
+        """Lines typed into the command line of a drawing program, each with Enter; the drawing grows while he looks on."""
+        s, app = self.session, str(getattr(view, "app", "") or "")
+
+        def no(why):
+            return sa.Step(n, "commands", thought, ok=False, note=why[:200])
+        if not programs.takes_commands(app):
+            return no("öndeki program komut satırıyla çizilen bir program değil (AutoCAD, Rhino, LibreCAD); önce onu öne getir")
+        try:
+            lines = programs.script(d.get("lines"))
+        except ValueError as exc:
+            return no(str(exc))
+        if app.lower().startswith("acad") and not s.cad_ready:
+            lines, s.cad_ready = ["DYNMODE", "0", *lines], True      # else the second point would be taken from the first
+        self.before_act()
+        self._act(self.hands.press, "esc")
+        for i, line in enumerate(lines):
+            self._check()
+            if self.session.front_title() != getattr(view, "title", "") and not programs.takes_commands(s.front()):
+                return no(f"öne başka bir pencere geldi; {i}. satırda durdum")
+            if i == 0 and len(line) > 1:                  # the first letter calls the command line; the others would be there before it
+                self._act(self.hands.type_text, line[0])
+                time.sleep(0.25)
+                line = line[1:]
+            ok = not line or self._act(self.hands.type_text, line)
+            if not ok or not self._act(self.hands.press, "enter"):
+                return no(f"{i + 1}. satır yazılamadı: {line[:40]}")
+        self._view_cache, self._acted_at = None, time.monotonic()
+        return sa.Step(n, "commands", thought, f"{len(lines)} satır", note="yazıldı; çizimi gözle kontrol et")
+
     def _play(self, n, d, view, mapping, thought):
         """A fast game by reflexes. Ends when the round is over, the time is up, he takes the mouse, or something new is said."""
         import io
@@ -866,11 +962,13 @@ class Pilot(sa.ScreenAgent):
             plan = reflex.Plan.from_model(d, picture, mapping)
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             return no(f"plan anlaşılmadı: {exc}")
+        if any(r["do"] == "aim" for r in plan.rules) and play.AGAINST_PEOPLE.search(str(getattr(view, "title", "") or "")):
+            raise sa.Stopped("Bu oyunda gerçek insanlara karşı oynanıyor; onların yerine nişan almam. Tek kişilik bir oyunda ya da nişan alıştırmasında oynarım.")
         l, t, w, h = plan.region
         frame = getattr(view, "window_rect", None)
         if frame and frame[2] > 50 and (l < frame[0] - 12 or t < frame[1] - 12 or l + w > frame[0] + frame[2] + 12 or t + h > frame[1] + frame[3] + 12):
             return no("region öndeki pencerenin dışına taşıyor; yalnız oyunun alanını ver")
-        if any(r["do"] == "click" for r in plan.rules):     # clicks fall anywhere in there: nothing that sends, buys or deletes may lie in it
+        if any(r["do"] in ("click", "aim") for r in plan.rules):     # clicks fall anywhere in there: nothing that sends, buys or deletes may lie in it
             for e in getattr(view, "elements", ()):
                 x, y = e.center
                 if l <= x < l + w and t <= y < t + h and e.interactable and e.name and self._risk({"action": "click", "_role": e.role}, e.label):
@@ -890,6 +988,11 @@ class Pilot(sa.ScreenAgent):
             self._view_cache = None
         s.log(f"SYS: 🪂 Skydive — {player.report}")
         s.played = player.report
+        if s.recipes:
+            try:
+                play.keep(str(getattr(view, "title", "") or ""), play.with_colours(d, plan, mapping, picture), mapping, float((re.match(r"\d+", player.report) or ["0"])[0]), why == "yol bitti")
+            except Exception as exc:                      # noqa: BLE001 - the game was played all the same
+                _swallowed(exc)
         if "kullanıcı" in why:
             self.history.append(sa.Step(n, "play", thought, "oyun", note=player.report))
             raise _Turn("fare")
@@ -992,7 +1095,7 @@ class Session:
     def __init__(self, *, show=None, say=None, log=None, open_app=None, brain=None, look=None, hands=None, mouse=None,
                  settle=None, stream=None, on_close=None, speed: str | None = None, rules: list | None = None,
                  recipes=sa.RECIPES, front=None, open_page=None, covered=None, clock=time.monotonic, run_tool=None, tools=None,
-                 read_text=None, writer=None, make_picture=None, front_title=None, asks: bool | None = None, online=None, watch=None, keep: bool | None = None, game_eyes=None, game_hands=None):
+                 read_text=None, writer=None, make_picture=None, front_title=None, asks: bool | None = None, online=None, watch=None, keep: bool | None = None, game_eyes=None, game_hands=None, missing=None, find_picture=None, plays_alone: bool = False):
         conf = _config()
         self._show, self._say, self.log = show or (lambda *_a, **_k: None), say or (lambda _t: None), log or (lambda _t: None)
         self.speed = speed if speed in SPEEDS else conf.get("speed") if conf.get("speed") in SPEEDS else "balanced"
@@ -1014,6 +1117,7 @@ class Session:
         self.read_text, self.writer = read_text or cards.read, writer or cards.write
         self.make_picture, self.front_title = make_picture or _make_picture, front_title or _front_title
         self.cards_past: list = []                       # the cards before it, newest last
+        self.card_no = 0
         self.card: dict | None = None                    # the open card: {"ask", "text"}
         self.results: list[str] = []                     # what the tools of this job gave
         self.on_close = on_close or (lambda: None)
@@ -1041,6 +1145,10 @@ class Session:
         self._bubble_no = 0
         self.following = False
         self.game_eyes, self.game_hands, self.played = game_eyes, game_hands, ""
+        self.missing = missing or (programs.missing if open_app is None or look is None else lambda _name: "")
+        self.cad_ready, self._filmed = False, -99.0
+        self.humour = conf.get("humour") if conf.get("humour") in HUMOUR else "funny"
+        self.find_picture, self.plays_alone = find_picture, plays_alone
         self.comments: list[str] = []
         self.captions: dict | None = None
         self._thread: threading.Thread | None = None
@@ -1194,6 +1302,10 @@ class Session:
     def _written(self, text: str) -> bool:
         """What is about her words on the screen and needs no model: their look, words to stand there, captions."""
         said = plain(text)
+        if said in _HUMOUR:
+            self.set_humour(_HUMOUR[said])
+            self.write("Ciddi moddayım. Buyur." if self.humour == "serious" else "Şakacı mod açık. Ciddiyetimi masaüstüne bıraktım, geri dönüşüm kutusunun yanında 😎")
+            return True
         look = texts.look_order(said, self.look)
         if look:
             self.set_look(look)
@@ -1214,6 +1326,11 @@ class Session:
             self._status("listening", "Ekrana yazdım")
             return True
         return False
+
+    def set_humour(self, name: str) -> None:
+        self.humour = name if name in HUMOUR else self.humour
+        _save(humour=self.humour)
+        self._status("listening", "Şakacıyım" if self.humour == "funny" else "Ciddiyim")
 
     def set_look(self, look: dict) -> None:
         self.look = texts.style(self.look, **look)
@@ -1276,7 +1393,8 @@ class Session:
         return {"at": (min(max(at[0], 0.005), 0.97), min(max(at[1], 0.005), 0.95)), "need": need, "monitor": (m["left"], m["top"])}
 
     def _coach(self, player, view, over: threading.Event) -> None:
-        """The model watches the game that the reflexes play, and gives a better plan when there is one. It never holds the game up."""
+        """The model watches the game that the reflexes play, and gives a better plan when there is one. It never holds the game up, and while all
+        goes well it is hardly asked."""
         import copy
         import io
 
@@ -1285,11 +1403,16 @@ class Session:
 
         from core import reflex
         p = self.pilot
+        asked, rest = time.monotonic(), self.coach_s
         while not over.wait(self.coach_s):
             try:
+                trouble = player.troubled()
+                if not trouble and time.monotonic() - asked < rest:
+                    continue
+                asked, rest = time.monotonic(), min(COACH_WELL_S, rest * 2)
                 view, jpeg, mapping = sa.default_look(view=copy.copy(view)) if p.look == p._fluid_look else p.look()
                 rules = json.dumps([{k: v for k, v in r.items() if v} for r in player.plan.rules], ensure_ascii=False, default=str)[:700]
-                extra = (f"{PLAY_HOW}\n\nOYUN ŞU AN SÜRÜYOR, reflekslerim oynuyor: {player.acts} hamle, {player.looks} bakış. Ölçüleri oyun alanına göre olan kurallarım: {rules}\n"
+                extra = (f"{PLAY_HOW}\n\nOYUN ŞU AN SÜRÜYOR, reflekslerim oynuyor: {player.acts} hamle, {player.looks} bakış. Ölçüleri oyun alanına göre olan kurallarım: {rules}\n{'SORUN: ' + trouble + chr(10) if trouble else ''}"
                          "Kareler son saniyelerdir. İyi gidiyorsa actions boş olsun. Bir şey gözden kaçıyorsa ya da yanlışsa yalnız düzeltilmiş tek bir play yaz; başka hamle yazma.")
                 film = self._recent(view)
                 raw = ""
@@ -1301,6 +1424,7 @@ class Session:
                 better = next((d for d in map(tidy, moves_in(raw)[0]) if d and d.get("action") == "play"), None)
                 if better is not None and not over.is_set():
                     player.swap(reflex.Plan.from_model(better, np.asarray(Image.open(io.BytesIO(jpeg)).convert("RGB")), mapping))
+                    rest = self.coach_s
                     self.log("SYS: 🪂 Skydive — oyun planı düzeltildi")
             except Exception as exc:                      # noqa: BLE001 - the plan that plays goes on
                 _swallowed(exc)
@@ -1308,19 +1432,18 @@ class Session:
     coach_s = COACH_S
 
     def _recent(self, view) -> list[tuple[float, bytes]]:
-        """The last moments as small pictures; nothing when something secret stands on the screen."""
-        import io
-
-        from PIL import Image
+        """What happened since the last question, as one picture of many moments; nothing when something secret stands on the screen."""
         p = self.pilot
         if not p._stream_ok() or not hasattr(p.stream, "recent") or getattr(view, "secret_rects", None):
             return []
-        out = []
-        for ago, picture in p.stream.recent(FILM, RECENT_S):
-            buf = io.BytesIO()
-            Image.fromarray(picture[:, :, ::-1]).save(buf, "JPEG", quality=60)
-            out.append((-ago, buf.getvalue()))
-        return out if len(out) > 1 else []
+        now = time.monotonic()
+        over, self._filmed = max(RECENT_S, min(RECENT_MOST_S, now - self._filmed)), now       # nothing between two questions is missed
+        rows = p.stream.recent(9 if over < 3 else 16, over)
+        if len(rows) < 2:
+            return []
+        picture, cols = play.sheet([r[1] for r in rows])
+        return [(f"FİLM: ikinci resimde son {rows[0][0]:.1f} saniyenin {len(rows)} karesi, numara sırasıyla (soldan sağa, {cols} sütun, yukarıdan aşağı); kareler arası "
+                 f"{(rows[0][0] - rows[-1][0]) / (len(rows) - 1):.2f} sn. Hamle ölçüleri için yalnız birinci resme bak.", picture)]
 
     def _moves_much(self) -> bool:
         p = self.pilot
@@ -1385,7 +1508,7 @@ class Session:
             self._status("listening", "Kart daha yazılıyor; bitince söyle")
             return
         try:
-            path = cards.save(card["ask"], card["text"])
+            path = cards.save(card["ask"], card["text"], picture=card.get("picture", ""), under=card.get("under", ""))
         except Exception as exc:                          # noqa: BLE001 - a full disk must not end the session
             _swallowed(exc)
             self._status("listening", "Kaydedemedim")
@@ -1400,6 +1523,9 @@ class Session:
             return
         self.card = self.cards_past.pop()
         self.show("card", {"title": cards.title(plain(self.card["ask"])), "text": self.card["text"], "busy": False})
+        self.card_no += 1
+        if self.card.get("picture"):
+            self.show("card_picture", {"path": self.card["picture"], "under": self.card.get("under", ""), "busy": False})
         self._status("listening", "Önceki kart")
 
     def card_gone(self) -> None:
@@ -1626,7 +1752,7 @@ class Session:
         try:
             while not end:
                 try:
-                    end = self._do_plain(moves) if moves is not None else self._write_card(self.words[-1]) if self._for_card() else self._work()
+                    end = self._do_plain(moves) if moves is not None else self._write_card(self.words[-1]) if self._for_card() else self._by_itself() or self._work()
                 except _Turn as turn:
                     release = getattr(p.hands, "release_all", None)
                     if callable(release):
@@ -1659,6 +1785,150 @@ class Session:
                 except Exception as exc:
                     _swallowed(exc)
         return end
+
+    # ── games that need no model ──
+    def _by_itself(self) -> str:
+        """'done' or 'failed' when the job could be done without asking anybody, '' when it needs thinking."""
+        p, said = self.pilot, plain(self.words[-1] if self.words else "")
+        if p.showing or p.history or self.brain is not think and self.game_eyes is None and not self.plays_alone:
+            return ""
+        if chess.wanted(said):
+            return self._chess(said)
+        if _GAME.search(said) and self.recipes:
+            return self._known_game()
+        return ""
+
+    def _known_game(self) -> str:
+        """A game whose plan went well before, on a screen that looks the same: played at once."""
+        import io
+
+        import numpy as np
+        from PIL import Image
+        p = self.pilot
+        view, jpeg, mapping = p.look()
+        picture = np.asarray(Image.open(io.BytesIO(jpeg)).convert("RGB"))
+        d = play.again(str(getattr(view, "title", "") or ""), picture, mapping)
+        if d is None:
+            return ""
+        self._first_move()
+        self.log("SYS: 🪂 Skydive — bu oyunu biliyorum; modele sormadan oynuyorum")
+        p._last_jpeg = jpeg
+        step = p._play(1, d, view, mapping, "")
+        p.history.append(step)
+        return self._finish("done", step.note) if step.ok else ""
+
+    def _chess(self, said: str) -> str:
+        from core import reflex, screenview
+        p = self.pilot
+        self._first_move()
+        rect = screenview.monitor_rect()
+        region = (rect["left"], rect["top"], rect["width"], rect["height"])
+        eyes = self.game_eyes(region) if self.game_eyes else reflex.Eyes(region)
+        hands = self.game_hands() if self.game_hands else reflex.Hands()
+        astray = [0]
+
+        def check():
+            p._check()
+            if hands.put is not None:
+                x, y = hands.where()
+                astray[0] = astray[0] + 1 if abs(x - hands.put[0]) + abs(y - hands.put[1]) > sa.USER_MOVE_PX else 0
+                if astray[0] >= 3:
+                    raise _Turn("fare")
+
+        def click(x, y):
+            hands.click(region[0] + x, region[1] + y)
+
+        def position(match):
+            return self._which_piece(match)
+        p.reading = True                                  # the pointer is moved here; his hand is noticed by check()
+        self.show("aside", {"look": True}, wait=0.3)
+        try:
+            seen, late = chess.find(eyes()), time.monotonic() + 6.0
+            while seen is None and time.monotonic() < late and re.search(r"\b(?:satranc|chess|lichess)", plain(self.front_title())):      # its page is in front and still opening
+                check()
+                time.sleep(0.4)
+                seen = chess.find(eyes())
+            self.show("back", {})
+            if seen is None:
+                self._status("working", "Satranç açıyorum")
+                if not self._chess_page(eyes, click, check):
+                    return self._finish("fail", "Satranç tahtasını açamadım. Bilgisayara karşı bir oyun açarsan oradan oynarım.")
+                seen = chess.find(eyes())
+            view = self.read()
+            words = " ".join(str(e.name) for e in getattr(view, "elements", ()))
+            if chess.against_people(str(getattr(view, "title", "") or ""), words):
+                return self._finish("fail", "Karşında gerçek bir insan var gibi görünüyor. Orada senin yerine oynamam hile sayılır ve hesabın kapanır; bilgisayara karşı bir oyunda istediğin kadar oynarım.")
+            if seen is not None:
+                self.show("clear_area", {"rect": (region[0] + seen.left, region[1] + seen.top, region[0] + seen.left + 8 * seen.cell, region[1] + seen.top + 8 * seen.cell)}, wait=0.25)
+            self._status("working", "Satranç oynuyorum")
+            match = chess.Match(eyes, click, check=check, tell=lambda t: self._status("working", f"Satranç oynuyorum: {t.lower()}"), position=position, one=bool(chess._MOVE.search(said)))
+            why = match.play()
+        finally:
+            p.reading = False
+            p._remember_mouse()
+            p._view_cache = None
+            if hasattr(eyes, "close"):
+                eyes.close()
+        self.played = f"{why}; {match.moves} hamle"
+        self.put_right = match.put_right
+        if "almadı" in why or "değişti" in why:
+            self.log("SYS: 🪂 Skydive — satranç, bildiğim: " + "/".join("".join(match.board.at)[y * 8:y * 8 + 8] for y in range(8)))
+        self.log(f"SYS: 🪂 Skydive — satranç: {self.played}")
+        p.history.append(sa.Step(1, "play", "", "satranç", note=self.played))
+        good = match.moves > 0
+        return self._finish("done" if good else "fail", f"Satranç: {self.played}" + (" 🏆" if "mat ettim" in why else "") if good else f"Satranç oynayamadım: {why}.")
+
+    def _chess_page(self, eyes, click, check) -> bool:
+        """A game against the site's own computer. The buttons are known by their names, so nobody has to be asked."""
+        if not self.open_page(chess.HOME):
+            return False
+        end, pressed = time.monotonic() + 60, {}
+        while time.monotonic() < end:
+            check()
+            time.sleep(0.4)
+            if chess.find(eyes()) is not None and chess.beginning(chess.squares(eyes(), chess.find(eyes()))):
+                return True
+            view = self.read()
+            el = chess.next_button(getattr(view, "elements", ()), pressed)
+            if el is not None:
+                over = self.covered(el, view)
+                self.log(f"SYS: 🪂 Skydive — satranç: “{' '.join(re.findall(r'[^\W_]+', el.name))}” düğmesi" + (f" ({over} altında, kaydırıyorum)" if over else ""))
+                if over or self.pilot._out_of_sight(el, view):      # low window, high dialog: it is brought into view first
+                    el, _view = self.pilot.bring(el, view)
+                    if el is None or self.covered(el, _view):
+                        self.pilot._act(self.pilot.hands.press, "f11")      # the whole screen has room for it
+                        time.sleep(1.2)
+                        continue
+                pressed[chess._spot(el)] = time.monotonic()
+                self.pilot._act(self.pilot.hands.click, el)
+        return False
+
+    def _which_piece(self, match):
+        """In the middle of a game somebody has to look which piece is which: one question, then no more."""
+        if self.brain is not think:
+            return None
+        import io
+
+        from google.genai import types
+        from PIL import Image
+        from core import gemini
+        s = match.seen
+        picture = match.look()[int(s.top):int(s.top + 8 * s.cell), int(s.left):int(s.left + 8 * s.cell), ::-1]
+        buf = io.BytesIO()
+        Image.fromarray(picture).save(buf, "JPEG", quality=88)
+        raw = "".join(self._stream(lambda: pieces(["Bu satranç tahtasını oku. Yalnız JSON: {\"fen\":\"tam FEN; sıra kimdeyse w ya da b\",\"bottom\":\"white|black\"} (bottom: altta oynayan taraf).",
+                                                    types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg")], gemini.SMART, MODEL_MS)))
+        try:
+            got = json.loads(re.search(r"\{.*\}", raw, re.S)[0])
+            from core import chess_brain
+            board, turned = chess_brain.Board.fen(got["fen"]), got.get("bottom") == "black"
+        except (ValueError, KeyError, TypeError, IndexError) as exc:
+            _swallowed(exc)
+            return None
+        rows = chess.squares(match.look(), s)
+        there = "".join("x" if r[0] >= chess.COVERED else "." for r in rows)
+        want = "".join("." if c == "." else "x" for c in board.at)
+        return (board, turned) if there == (want[::-1] if turned else want) else None       # a square read wrongly would lose the game
 
     def _take_back(self) -> None:
         """The last job, from its last move to its first."""
@@ -1716,6 +1986,8 @@ class Session:
         said = plain(ask)
         before = self.card
         self.card = {"ask": ask, "text": ""}
+        self.card_no += 1
+        want, about = cards.pictures(said) != "no" and _config().get("brain") != "local", ""
         self._first_move()
         self.show("card", {"title": cards.title(said), "text": "", "busy": True})
         p.reading, out, shown = True, "", 0.0
@@ -1728,28 +2000,55 @@ class Session:
             self._status("working", "Karta yazıyorum")
             for piece in self._stream(lambda: self.writer(ask, view, jpeg, got, before, "\n".join(self.results))):
                 out += piece
-                if time.monotonic() - shown > 0.08:
+                name, apart, text = cards.picture_of(out)
+                if name and want and not about:           # the picture is looked for while the words are still coming
+                    about = name
+                    threading.Thread(target=self._card_picture, args=(self.card_no, name, apart), name="skydive-picture", daemon=True).start()
+                if text and time.monotonic() - shown > 0.08:
                     shown = time.monotonic()
-                    self.show("card", {"text": out, "busy": True})
+                    self.show("card", {"text": text, "busy": True})
         except BaseException:
-            self.card = {"ask": ask, "text": out} if out else before
+            out = cards.picture_of(out)[2]
+            self.card = {**(self.card or {}), "ask": ask, "text": out} if out else before
             self.show("card", {"text": out or (before or {}).get("text", ""), "busy": False})
             raise
         finally:
             p.reading = False
             p._remember_mouse()
         out = re.sub(r"(?is)<think(?:ing)?>.*?</think(?:ing)?>", "", out).strip()
+        out = cards._MARK.sub("", out).strip()
         if not out:
+            self.card_no += 1                             # a picture that comes now belongs to nothing
             self.card = before
             self.show("card", {"text": "Şu an yazamadım; model cevap vermedi. Birazdan yeniden söyle.", "busy": False})
             return self._finish("fail", "Şu an yazamadım; model cevap vermedi.")
         if before and before.get("text"):
             self.cards_past = (self.cards_past + [before])[-10:]
-        self.card = {"ask": ask, "text": out}
+        self.card = {**(self.card or {}), "ask": ask, "text": out}
         self.show("card", {"text": out, "busy": False})
         self._status("listening", "Karta yazdım")
         self.log("SYS: 🪂 Skydive — karta yazıldı")
         return "done"
+
+    def _card_picture(self, no: int, name: str, apart: bool) -> None:
+        """The picture beside the words; a better one takes the place of the first. Nothing waits for it."""
+        from core import skydive_picture
+
+        def gone() -> bool:
+            return self.closed.is_set() or no != self.card_no or self.card is None
+        found = False
+        try:
+            self.show("card_picture", {"path": "", "under": "Resmini arıyorum", "busy": True})
+            for got in (self.find_picture or skydive_picture.pictures)(name, apart, stop=gone):
+                if gone():
+                    return
+                found, more = True, apart and not got["drawn"]
+                self.card.update(picture=got["path"], under=got["under"])
+                self.show("card_picture", {"path": got["path"], "under": got["under"], "busy": False, "more": more})
+        except Exception as exc:                          # noqa: BLE001 - the words stand without it
+            _swallowed(exc)
+        if not found and not gone():
+            self.show("card_picture", {"path": "", "under": "Uygun bir resim bulamadım", "busy": False})
 
     def _leave(self, what: str, kind: str = "") -> str:
         """What he did not speak of is not done, and not asked about either: it is said, and "evet" is enough to have it."""
@@ -1846,8 +2145,16 @@ class Session:
                          "belli bir yer içinse bubble kullan; yoksa 'say' boş, actions yalnız done. Tıklama ve yazma kapalı." + (" Şunları söyledin, tekrarlama: " + " | ".join(self.comments) if self.comments else ""))
         elif p.showing:
             parts.append("BU İSTEK GÖSTERME: yalnız point, await_user, done ya da fail kullan; tıklama ve yazma kapalı.")
-        if not p.showing and _GAME.search(plain(" ".join(self.words))):
+        said = plain(" ".join(self.words))
+        parts.append(HUMOUR[self.humour])
+        if not p.showing and _GAME.search(said):
             parts.append(PLAY_HOW)
+            best = play.kept(str(getattr(self._seen, "title", "") or "")) if self.recipes else ""
+            if best:
+                parts.append(best)
+        drawing = programs.how(getattr(self._seen, "app", "") or "", said)
+        if drawing:
+            parts.append(drawing)
         if p.history and not p.showing:
             parts.append("KONTROL ET: istenenlerin hepsi yapıldıysa yalnız done yaz. Söylenmeyen düğmeye (Kaydet dahil) basma, yapılmış hamleyi tekrarlama; eksik kalan varsa yalnız onu yap.")
         if self.card and self.card["text"]:
@@ -1957,7 +2264,8 @@ class Session:
         if p.film:
             more["film"], p.film = p.film, []
         elif self.brain is think or self.films:             # what moves is seen moving
-            film = self._recent(view) if self._moves_much() else []
+            seeing = self.following or _MOVING.search(plain(" ".join(self.words)))      # a page that moves by itself is no reason to send ten pictures
+            film = self._recent(view) if seeing and self._moves_much() else []
             if film:
                 more["film"] = film
         words, extra, done = self._words_block(), self._extra(), list(p.history)
@@ -2121,7 +2429,7 @@ class Session:
                     p.history.append(step)
                     did.append(step)
                     p._remember_mouse()
-                    broken = not step.ok or action in ("wait_until", "watch", "play")      # what was planned behind it was planned for another screen
+                    broken = not step.ok or action in ("wait_until", "watch", "play", "commands", "keys_together")      # what was planned behind it was planned for another screen
             if self.following and (taken or raw) and not (last is not None and last["action"] in ("ask_user", "fail")):
                 silent = 0
                 self._next_scene()
@@ -2150,7 +2458,7 @@ class Session:
                 changed = not (after is not None and before and getattr(after, "digest", None) == before) or self._looks_different(jpeg, after)
                 if not changed:
                     for s in did:
-                        if s.action not in ("wait", "wait_until", "watch", "play", "hover", "scroll", "tool"):
+                        if s.action not in ("wait", "wait_until", "watch", "play", "keys_together", "commands", "hover", "scroll", "tool"):
                             s.changed = False
             if last is None and not changed and did and all(s.action == "wait" for s in did):
                 idle += 1
@@ -2467,7 +2775,7 @@ def _what(d: dict, view) -> str:
     el = next((e.label for e in getattr(view, "elements", []) if e.eid == d.get("element")), "")
     word = {"click": "Tıklıyorum", "type": "Yazıyorum", "clear_and_type": "Yazıyorum", "press": "Tuş", "scroll": "Kaydırıyorum", "open_app": "Açıyorum",
             "go_url": "Gidiyorum", "drag": "Sürüklüyorum", "switch_window": "Geçiyorum", "select": "Seçiyorum", "check": "İşaretliyorum", "uncheck": "İşaretini kaldırıyorum",
-            "wait_until": "Bekliyorum", "watch": "İzliyorum", "play": "Oynuyorum", "draw": "Çiziyorum", "picture": "Resim yapıyorum", "tool": "Bakıyorum"}.get(d.get("action"), "Çalışıyorum")
+            "wait_until": "Bekliyorum", "watch": "İzliyorum", "play": "Oynuyorum", "draw": "Çiziyorum", "picture": "Resim yapıyorum", "tool": "Bakıyorum", "keys_together": "Tuşlara basıyorum", "commands": "Çiziyorum"}.get(d.get("action"), "Çalışıyorum")
     return f"{word}: {el or d.get('text') or d.get('keys')}"[:90] if el or d.get("text") or d.get("keys") else word
 
 
@@ -2501,7 +2809,7 @@ def settings() -> dict:
     c = _config()
     return {"speed": c.get("speed") if c.get("speed") in SPEEDS else "balanced", "asks": bool(c.get("asks", True)), "brain": c.get("brain") if c.get("brain") in BRAINS else "auto",
             "fps": _fps(c.get("fps")), "look": texts.style(c.get("look")), "rules": [str(r) for r in c.get("rules") or []],
-            "shortcut": c.get("shortcut") if c.get("shortcut") in KEYS else KEYS[0]}
+            "humour": c.get("humour") if c.get("humour") in HUMOUR else "funny", "shortcut": c.get("shortcut") if c.get("shortcut") in KEYS else KEYS[0]}
 
 
 def apply(new: dict) -> None:
@@ -2520,6 +2828,8 @@ def apply(new: dict) -> None:
         keep["look"] = texts.style(None, **new["look"])
     if isinstance(new.get("rules"), list):
         keep["rules"] = [" ".join(str(r).split())[:200] for r in new["rules"] if str(r).strip()][:MAX_RULES]
+    if new.get("humour") in HUMOUR:
+        keep["humour"] = new["humour"]
     if new.get("shortcut") in KEYS:
         keep["shortcut"] = new["shortcut"]
     moved = "shortcut" in keep and keep["shortcut"] != shortcut()
@@ -2530,6 +2840,7 @@ def apply(new: dict) -> None:
         return
     if keep.get("speed", s.speed) != s.speed:
         s.set_speed(keep["speed"])
+    s.humour = keep.get("humour", s.humour)
     s.asks, s.rules = keep.get("asks", s.asks), keep.get("rules", s.rules)
     if keep.get("fps", s.fps) != s.fps:
         s.set_fps(keep["fps"])

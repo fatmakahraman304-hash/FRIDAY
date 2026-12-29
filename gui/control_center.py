@@ -21,7 +21,7 @@ import time
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (QBrush, QFont, QLinearGradient, QPainter, QPen,
-                         QRadialGradient)
+                         QPixmap, QRadialGradient)
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from core import activity
@@ -29,7 +29,8 @@ from gui.style import at_least, btn_css, chamfer, px_font, with_alpha
 from gui.theme import C, qcol
 from gui.widgets import paint_icon
 
-from gui.reactor import ArcReactor
+from gui.drawn_apart import Sheet
+from gui.reactor import FRAME, ArcReactor
 
 _ICON_OF = {k: icon for k, _l, icon, _r in activity.NODES}
 _STATUS_COL = {"fail": "RED", "warn": "ACC", "ok": "TEXT", "info": "TEXT"}
@@ -134,6 +135,9 @@ class NetworkCanvas(QWidget):
         self._caption = ""
         self._t = 0.0
         self._outcomes = {}
+        self._sheet = Sheet(self)                # the core is drawn beside FRIDAY, like the one in the middle of her screen
+        self._sheet.arrived.connect(self._core_came)
+        self._ground: tuple = (None, None)       # what does not move, as one picture, and what it was painted from
 
     # ── data ──────────────────────────────────────────────────────────────────
     def set_data(self, counts, hits, caption: str, connected=None, outcomes=None) -> None:
@@ -142,6 +146,7 @@ class NetworkCanvas(QWidget):
             self._connected = set(connected)
         if outcomes is not None:
             self._outcomes = dict(outcomes)
+        self.update()
 
     def _is_app_off(self, key: str) -> bool:
         """An app reached through Composio whose account is not connected."""
@@ -160,7 +165,22 @@ class NetworkCanvas(QWidget):
         self._reactor_state = (state, speaking, thinking, muted)
         if self._reactor is not None:
             self._reactor.step(dt, speaking, thinking, muted, state=state)
-        self.update()
+        if self._pulses(time.time()):
+            self.update()
+        if self._reactor is None or min(self.width(), self.height()) < 40:
+            return
+        side = 2 * self._core_r * FRAME * self.devicePixelRatioF()
+        if self._reactor.grown() <= .01 or not self._sheet.ask(side, side, core=self._reactor.said(), face=None):
+            self._core_came()
+
+    def _core_came(self) -> None:
+        half = self._core_r * FRAME + 2
+        self.update(QRectF(self._core.x() - half, self._core.y() - half, 2 * half, 2 * half).toAlignedRect())
+
+    def _pulses(self, now: float) -> list:
+        """The nodes something went through in the last three seconds."""
+        return [k for k, *_r in self.nodes if self._counts.get(k) and not (self._filter and self._filter != k)
+                and 0 <= now - self._hits.get(k, 0) < 3.0]
 
     # ── geometry ──────────────────────────────────────────────────────────────
     def _layout(self) -> None:
@@ -204,6 +224,7 @@ class NetworkCanvas(QWidget):
         k = self._node_at(e.position())
         if k != self._hover:
             self._hover = k
+            self.update()
             self.setCursor(Qt.CursorShape.PointingHandCursor if k else Qt.CursorShape.ArrowCursor)
             if k:
                 n = self._counts.get(k, 0)
@@ -235,16 +256,67 @@ class NetworkCanvas(QWidget):
         self._layout()
 
     # ── paint ─────────────────────────────────────────────────────────────────
+    def _painted_from(self) -> tuple:
+        """All that the ground depends on."""
+        return (self.width(), self.height(), self.devicePixelRatioF(), self._hover, self._filter, self._caption, self.heading, self.footer,
+                tuple(sorted(self._counts.items())), tuple(sorted(self._connected)), tuple(sorted(self._pending)),
+                tuple(sorted(self._outcomes.items())), C.PRI, C.ACC, C.DARK, C.TEXT, C.PANEL2)
+
     def paintEvent(self, _):
+        if not self._pos:
+            self._layout()
+        now, seen = time.time(), self._painted_from()
+        if self._ground[1] != seen:
+            dpr = self.devicePixelRatioF()
+            sheet = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
+            sheet.setDevicePixelRatio(dpr)
+            sheet.fill(Qt.GlobalColor.transparent)
+            self._paint_ground(sheet)
+            self._ground = (sheet, seen)
         p = QPainter(self)
         if not p.isActive():
             return
+        p.drawPixmap(0, 0, self._ground[0])
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        core = self._core
+        p.setPen(Qt.PenStyle.NoPen)
+        for k in self._pulses(now):              # recent recorded activity, not ongoing execution
+            c = self._pos[k]
+            colour, far = getattr(C, _STATUS_COL.get(self._outcomes.get(k), "TEXT")), math.hypot(c.x() - core.x(), c.y() - core.y())
+            for j in range(3):
+                u = (self._t * 0.9 + j / 3.0 + hash(k) % 97 / 97) % 1.0
+                if u * far > far - 30:           # it has reached the node's circle
+                    continue
+                x, y = core.x() + (c.x() - core.x()) * u, core.y() + (c.y() - core.y()) * u
+                glow = QRadialGradient(x, y, 6.0)
+                glow.setColorAt(0.0, with_alpha(colour, 0.95))
+                glow.setColorAt(1.0, with_alpha(C.PRI, 0.0))
+                p.setBrush(QBrush(glow))
+                p.drawEllipse(QPointF(x, y), 6.0, 6.0)
+        # the core
+        if self._reactor is not None:
+            state, speaking, thinking, muted = getattr(self, "_reactor_state", ("", False, False, False))
+            main = qcol(C.MUTED_C if muted else C.PRI)
+            acc = qcol(C.MUTED_C if muted else C.ACC if speaking else C.ACC2 if thinking
+                       else C.GREEN if state == "LISTENING" else C.PRI_DIM)
+            self._reactor.paint(p, core.x(), core.y(), self._core_r, main, acc,
+                                qcol(C.WHITE), 0.0, speaking and not muted, self.core_label, muted=muted, ready=self._sheet.image())
+        else:
+            cg = QRadialGradient(core, self._core_r)
+            cg.setColorAt(0.0, qcol(C.WHITE))
+            cg.setColorAt(0.3, qcol(C.ACC))
+            cg.setColorAt(1.0, with_alpha(C.PRI, 0.0))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(cg))
+            p.drawEllipse(core, self._core_r, self._core_r)
+
+        p.end()
+
+    def _paint_ground(self, on: QPixmap) -> None:
+        """Everything but the core and the pulses. Its two thousand dots were painted anew thirty times a second."""
+        p = QPainter(on)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         W, H = self.width(), self.height()
-        if not self._pos:
-            self._layout()
-        now = time.time()
-
         # panel ground with a dot grid
         rect = QRectF(0.5, 0.5, W - 1, H - 1)
         p.setPen(QPen(with_alpha(C.PRI, 0.18), 1))
@@ -294,38 +366,6 @@ class NetworkCanvas(QWidget):
             else:
                 p.setPen(QPen(with_alpha(C.TEXT_DIM, 0.12), 1, Qt.PenStyle.DashLine))
             p.drawLine(core, c)
-            if n and not dim and 0 <= now - self._hits.get(k, 0) < 3.0:
-                # Pulses represent recent recorded activity, not ongoing execution.
-                p.setPen(Qt.PenStyle.NoPen)
-                recent = True
-                pulse_color = getattr(C, _STATUS_COL.get(self._outcomes.get(k), "TEXT"))
-                for j in range(3):
-                    u = ((self._t * (0.9 if recent else 0.25)) + j / 3.0 + hash(k) % 97 / 97) % 1.0
-                    x = core.x() + (c.x() - core.x()) * u
-                    yy = core.y() + (c.y() - core.y()) * u
-                    rr = 6.0 if recent else 3.5
-                    pg = QRadialGradient(x, yy, rr)
-                    pg.setColorAt(0.0, with_alpha(pulse_color, 0.95))
-                    pg.setColorAt(1.0, with_alpha(C.PRI, 0.0))
-                    p.setBrush(QBrush(pg))
-                    p.drawEllipse(QPointF(x, yy), rr, rr)
-
-        # the core
-        if self._reactor is not None:
-            state, speaking, thinking, muted = getattr(self, "_reactor_state", ("", False, False, False))
-            main = qcol(C.MUTED_C if muted else C.PRI)
-            acc = qcol(C.MUTED_C if muted else C.ACC if speaking else C.ACC2 if thinking
-                       else C.GREEN if state == "LISTENING" else C.PRI_DIM)
-            self._reactor.paint(p, core.x(), core.y(), self._core_r, main, acc,
-                                qcol(C.WHITE), 0.0, speaking and not muted, self.core_label, muted=muted)
-        else:
-            cg = QRadialGradient(core, self._core_r)
-            cg.setColorAt(0.0, qcol(C.WHITE))
-            cg.setColorAt(0.3, qcol(C.ACC))
-            cg.setColorAt(1.0, with_alpha(C.PRI, 0.0))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QBrush(cg))
-            p.drawEllipse(core, self._core_r, self._core_r)
 
         # nodes
         for k, label, icon, ring in self.nodes:
@@ -566,6 +606,7 @@ class ControlCenter(QWidget):
         self._check_finished.connect(self._on_check_finished)
 
         self._seq = -1
+        self._looked_at = 0.0
         self._next_age_refresh = 0.0
         self._last = time.monotonic()
         self._state = ("", False, False)
@@ -749,5 +790,7 @@ class ControlCenter(QWidget):
         now = time.monotonic()
         dt, self._last = min(0.1, now - self._last), now
         state, speaking, muted = self._state
-        self._refresh()
+        if now - self._looked_at > .25:          # what happened is asked for four times a second, the core moves thirty times
+            self._looked_at = now
+            self._refresh()
         self.network.advance(dt, speaking, state in ("THINKING", "PROCESSING"), muted, state=state)

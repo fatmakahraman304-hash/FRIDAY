@@ -47,7 +47,8 @@ class BlenderWorkflow(unittest.TestCase):
                         return real_popen(args, **kwargs)
                     return Mock()
 
-                with patch.object(studio, "ensure_live"), patch.object(studio.subprocess, "Popen", side_effect=spawn) as popen:
+                with patch.object(studio, "ensure_live"), patch.object(studio, "_watch", return_value=False), \
+                        patch.object(studio.subprocess, "Popen", side_effect=spawn) as popen:      # no open window that listens: the file is opened
                     studio.process("new", "Kırmızı bir küpü döndür", None, result="both", player=player)
                     gui = [c.args[0] for c in popen.call_args_list if "--background" not in c.args[0]]
                     self.assertEqual(gui, [[studio.executable(), "--disable-autoexec",
@@ -64,8 +65,8 @@ class BlenderWorkflow(unittest.TestCase):
             fixed = {"steps": [{"op": "duplicate", "name": "Kopya", "source": "Gövde"}]}
             with patch.object(gemini, "as_json", side_effect=[invalid, fixed]):
                 studio.process("edit", "Bir kopya ekle", str(original))
-            self.assertNotEqual(original, studio.project_path(None))
-            self.assertEqual(original.read_bytes(), original_bytes)
+            self.assertEqual(original, studio.project_path(None))                                 # the change is in the same project …
+            self.assertIn(original_bytes, [p.read_bytes() for p in original.parent.glob("onceki/*/scene.blend")])     # … and how it was is kept
             self.assertIn("5 nesne", studio.process("inspect", "", None))
             studio.process("glb", "", None)
             self.assertEqual(next(Path(tmp).rglob("*.glb")).read_bytes()[:4], b"glTF")

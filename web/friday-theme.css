@@ -280,6 +280,7 @@ html body .brand b::before{content:none}
 .fr-look button[aria-checked=true] i{opacity:1;width:24px;height:24px}
 .fr-look button:hover{color:var(--hot)}
 .stark-reticle .fr-look{right:-32px}
+body.k-phone .stark-reticle .fr-look{right:max(-32px,calc((100% - 100vw)/2 + 26px))}      /* a wide phone cut the colours in half */
 
 /* FRIDAY açılıyor */
 .fr-opening .stark-caption>*,.fr-opening .top,.fr-opening .bottom,.fr-opening .stark-read,.fr-opening .fr-look,.fr-opening .reply,.fr-opening #wave,.fr-opening .left,.fr-opening .side{opacity:0!important}

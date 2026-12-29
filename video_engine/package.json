@@ -5,6 +5,8 @@
   "description": "FRIDAY Video Stüdyosu: Remotion ile MP4 animasyon",
   "type": "module",
   "dependencies": {
+    "@anime-studio/core": "0.8.3",
+    "@anime-studio/kit": "0.8.3",
     "@remotion/bundler": "4.0.550",
     "@remotion/renderer": "4.0.550",
     "react": "19.2.0",

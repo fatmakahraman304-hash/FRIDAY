@@ -123,6 +123,18 @@ def clone(name: str, home: Path) -> Path:
     return folder
 
 
+def checks(folder: Path) -> str:
+    """How the checks of this branch's pull request stand: "green", "red", "running" or "none"."""
+    try:
+        rows = json.loads(_gh("pr", "checks", "--json", "bucket", cwd=folder))
+    except GitHubError as exc:
+        if re.search(r"no checks|no pull requests", str(exc), re.I):
+            return "none"
+        raise
+    kinds = {r.get("bucket") for r in rows}
+    return "none" if not kinds else "red" if kinds & {"fail", "cancel"} else "running" if "pending" in kinds else "green"
+
+
 def identity() -> tuple[str, str]:
     """The name and e-mail git writes into a commit."""
     out = []

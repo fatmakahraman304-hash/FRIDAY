@@ -9,8 +9,8 @@ from urllib.request import urlopen
 import numpy as np
 
 # what is asked of the 3D table itself (gui/holo_stage.py, web/holo/holo.js); the rest of the modes are the window's
-STAGE = ("explode", "assemble", "part", "isolate", "pull", "hide", "show_all", "section", "look", "dims", "run", "rotate", "turn", "scale", "size", "choose", "remove", "clear", "photo", "state")
-BRINGS = ("show", "make", "change", "undo", "next", "file", "blender", "save", "find_parts", "name_parts")            # these take their time and tell the result when it stands on the table
+STAGE = ("explode", "assemble", "part", "isolate", "pull", "hide", "show_all", "section", "look", "dims", "run", "rotate", "turn", "scale", "size", "choose", "remove", "clear", "photo", "state", "engines", "plan", "step", "print")
+BRINGS = ("show", "make", "change", "undo", "next", "file", "blender", "save", "find_parts", "name_parts", "photos", "again", "dress", "inside", "outside", "howto", "replan", "detail")            # these take their time and tell the result when it stands on the table
 SHAPES = {"Küp": {"type": "box", "size": [1, 1, 1], "round": .02}, "Küre": {"type": "sphere", "r": .6}, "Piramit": {"type": "cone", "r": .8, "h": 1.1, "sides": 4}}
 
 MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"

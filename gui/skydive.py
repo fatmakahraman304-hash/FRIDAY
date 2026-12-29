@@ -577,7 +577,7 @@ class SkyPanel(QWidget):
 class SkyCard(QWidget):
     """An empty HUD card that fills with the answer. on_put() and on_shut() are set by the window."""
 
-    WIDTH, HEIGHT = 480, 560
+    WIDTH, HEIGHT, PICTURE = 480, 560, 300
 
     def __init__(self):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool
@@ -604,6 +604,16 @@ class SkyCard(QWidget):
         self.page.setFont(px_font(15))
         self.page.setStyleSheet(f"QTextBrowser {{ background: transparent; color: {C.TEXT}; selection-background-color: {C.PRI_GHO}; }}" + scroll_css())
         self.page.viewport().setAutoFillBackground(False)
+        self.picture = QLabel()
+        self.picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.picture.setStyleSheet("background: transparent;")
+        self.under = QLabel("")
+        self.under.setWordWrap(True)
+        self.under.setFont(px_font(12))
+        self.under.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
+        for w in (self.picture, self.under):
+            w.hide()
+            whole.addWidget(w)
         whole.addWidget(self.page, 1)
         row = QHBoxLayout()
         row.setSpacing(8)
@@ -617,9 +627,29 @@ class SkyCard(QWidget):
         self._timer.setInterval(40)
         self._timer.timeout.connect(self.update)
 
+    def show_picture(self, d: dict) -> None:
+        """{"path", "under", "busy"}: what is looked for, then the picture above the words. The card grows for it where the screen has room."""
+        path = str(d.get("path") or "")
+        if path:
+            from PyQt6.QtGui import QPixmap
+            pic, dpr = QPixmap(path), self.devicePixelRatioF()
+            if not pic.isNull():
+                pic = pic.scaled(int((self.WIDTH - 44) * dpr), int(self.PICTURE * dpr), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                pic.setDevicePixelRatio(dpr)
+                self.picture.setPixmap(pic)
+                self.picture.show()
+        self.under.setText(str(d.get("under") or "") + ("  Parçalarına ayrılmış hâlini çiziyorum" if d.get("more") else ""))
+        self.under.setVisible(bool(self.under.text()))
+        if self.isVisible():
+            self.place()
+
     def fill(self, d: dict) -> None:
         if "title" in d:
             self.title.setText(d["title"])
+            self.picture.clear()
+            self.under.clear()
+            self.picture.hide()
+            self.under.hide()
         self.words, self.busy = str(d.get("text") or ""), bool(d.get("busy"))
         bar = self.page.verticalScrollBar()
         at, follow = bar.value(), bar.value() >= bar.maximum() - 4
@@ -652,7 +682,7 @@ class SkyCard(QWidget):
         if screen is None:
             return
         g = screen.availableGeometry()
-        self.setFixedSize(min(self.WIDTH, g.width() - 40), min(self.HEIGHT, g.height() - 140))
+        self.setFixedSize(min(self.WIDTH, g.width() - 40), min(self.HEIGHT + (self.PICTURE - 20 if not self.picture.isHidden() else 0), g.height() - 100))
         self.move(g.x() + 20 if self.left else g.right() - self.width() - 20, g.y() + (g.height() - self.height()) // 2)
 
     def make_way(self, at: QRectF) -> None:
@@ -707,9 +737,9 @@ class SkySettings(QDialog):
     window and must return at once."""
 
     CHOICES = {"speed": (("careful", "Dikkatli"), ("balanced", "Dengeli"), ("fast", "Hızlı")), "asks": ((True, "Bir kez sor"), (False, "Yalnız ödemede sor")),
-               "brain": (("auto", "En hızlısı"), ("local", "Bu bilgisayardaki")), "fps": ((10, "10"), (20, "20"), (30, "30")),
+               "brain": (("auto", "En hızlısı"), ("local", "Bu bilgisayardaki")), "fps": ((10, "10"), (20, "20"), (30, "30")), "humour": (("funny", "Şakacı"), ("serious", "Ciddi")),
                "shortcut": (("ctrl+shift+space", "Ctrl+Shift+Boşluk"), ("ctrl+alt+space", "Ctrl+Alt+Boşluk"), ("ctrl+shift+f9", "Ctrl+Shift+F9"))}
-    NAMES = {"speed": "Fare ve klavye hızı", "asks": "Geri dönüşü olmayan işte", "brain": "Model", "fps": "Ekranı izleme (saniyede kare)", "shortcut": "Aç ve kapat"}
+    NAMES = {"speed": "Fare ve klavye hızı", "asks": "Geri dönüşü olmayan işte", "brain": "Model", "fps": "Ekranı izleme (saniyede kare)", "shortcut": "Aç ve kapat", "humour": "Üslup"}
 
     def __init__(self, now: dict, parent=None):
         super().__init__(parent)
@@ -718,7 +748,7 @@ class SkySettings(QDialog):
         self.setMinimumWidth(660)
         self.setStyleSheet(f"QDialog {{ background: {C.BG}; }} QLabel {{ color: {C.TEXT}; background: transparent; }}")
         self.on_apply = lambda _values: None
-        self.values = {"shortcut": "ctrl+shift+space", **now, "look": dict(now["look"])}
+        self.values = {"shortcut": "ctrl+shift+space", "humour": "funny", **now, "look": dict(now["look"])}
         self.picks: dict = {}
         whole = QVBoxLayout(self)
         whole.setContentsMargins(26, 22, 26, 20)
@@ -801,7 +831,7 @@ class SkySettings(QDialog):
 
 class SkyDesk:
     """The windows as one thing. command(): open | state | heard | answer | mark | bubble | bubble_gone | look | sketch | clear | aside | back | ring | typing | speed | make_way | clear_area |
-    card | card_close | card_copy | clipboard_picture | close."""
+    card | card_picture | card_close | card_copy | clipboard_picture | close."""
 
     def __init__(self):
         self.panel, self.layer, self.card = SkyPanel(), SkyLayer(), SkyCard()
@@ -867,6 +897,8 @@ class SkyDesk:
             self.card.make_way(self._here(x0, y0, x1, y1))
         elif name == "card":
             self.card.fill(d)
+        elif name == "card_picture":
+            self.card.show_picture(d)
         elif name == "card_close":
             self.card.close_card()
         elif name == "card_copy":

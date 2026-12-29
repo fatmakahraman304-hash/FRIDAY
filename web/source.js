@@ -12,12 +12,15 @@
   // ── whose idea ──
   const END = '(?:y?[aeiu]?r|s[ae]n[ae]|y?[iu]n|y?[iu]p|y?[ae]bilir\\w*|y?[iu]ver\\w*|m[ae]ni\\w*|[iu]?ns[iu]n|t|m[ae]m (?:lazim|gerek\\w*)|m[ae]k (?:ist\\w*|lazim|gerek\\w*)|m[ae]n (?:lazim|gerek\\w*))?(?![\\w])';
   const ORDER = new RegExp('(?:^|\\W)(?:at|yolla|gonder|ilet|haber ver|teslim et|cevapla|yanitla|yaz|yukle|sil|temizle|bosalt|kaldir|kur|indir|guncelle|ac|' +
+    'kis|artir|arttir|yukselt|azalt|sustur|gec|atla|koy|izle|izlet|dinle|dinlet|cek|birak|tasi|kopyala|kilitle|sec|tikla|basla|kaydir|yenile|dondur|ara|' +
     'kapat|baslat|calistir|degistir|ayarla|yap|duzelt|gelistir|ekle|bagla|olustur|devam et|goster|bul|bak|hazirla|ciz|tasarla|arastir|paylas|yayinla|postala|soyle|sor|bildir|iptal et|cikar|cikart|kurtul|durdur|oynat|cal|oku|yazdir|cevir|kaydet|siparis ver|siparis et|ayirt|al)' + END +
+    // what people say instead of an order: "müzik istiyorum", "bana bir site lazım", "ışıklar kapansın", "biraz ses"
+    '|\\b(?:istiyorum|isterim|lazim|lutfen|hadi|haydi)(?!\\w)|\\w(?:l|n)s[iu]n(?!\\w)|(?:^|\\W)biraz (?:daha )?(?:ses|parlak)\\w*' +
     '|bilgisayar|laptop|(?:^|\\W)(?:send|delete|install|open|close|run|start|change|set|fix|build|make|show|find)(?!\\w)');
   const REMEMBER = /(?:^|\W)(?:hatirla|kaydet|not al|not et|aklinda|unutma|ezberle|bundan sonra|artik|her zaman|remember|save|from now on)/;
   const CALL = new RegExp('(?:^|\\W)(?:ara|cagir|telefon et|telefon ac|cevir)' + END + '|(?:^|\\W)(?:call|dial|ring|phone)(?!\\w)');
   const ACK = /^(?:evet|tamam|olur|peki|tabii?|aynen|tesekkur\w*|sagol|hmm?|ok|okay|yes|sure|thanks?)(?: (?:evet|tamam|olur|patron|friday|ederim|lutfen|you))*$/;
-  let said = '', saidAt = 0, readAt = 0;
+  let said = '', saidAt = 0, readAt = 0, pageAt = 0;
   const KEEP = 30 * 60000;
 
   const Source = {
@@ -26,7 +29,10 @@
       if (!w || w[0] === '[' || ACK.test(wordsOf(w).join(' '))) return;     // "evet" is no new wish
       said = w; saidAt = now;
     },
-    read(now = Date.now()) { readAt = now; },                              // a page, a search answer, a picture's writing
+    read(now = Date.now()) { readAt = pageAt = now; },                     // a page, a search answer, a picture's writing
+    answered(now = Date.now()) { readAt = now; },                          // the computer's answer; what the computer read, it knows itself (core/provenance.py)
+    /* Do the user's own words stand behind what is sent now? Then the computer does it without asking (core/full_authority.py). */
+    own(now = Date.now()) { return saidAt > 0 && now - saidAt < KEEP && !(pageAt > 0 && now - pageAt < KEEP && pageAt >= saidAt); },
     /* What somebody else wrote, on its way to the brain: counted as read, and marked as core/outcome.py marks it on the
      * computer, so that the marker cannot be closed from inside. */
     outside(from, text, now = Date.now()) {
@@ -44,7 +50,7 @@
       if (name === 'phone_call') return CALL.test(w) ? '' : 'ask';
       return '';
     },
-    reset() { said = ''; saidAt = readAt = 0; },
+    reset() { said = ''; saidAt = readAt = pageAt = 0; },
   };
 
   // ── Turkish questions, English notes (rows: memory/recall_words.py) ──

@@ -317,6 +317,7 @@ def _autocad(_tmp):
         two = use("autocad_live", {"action": "plan2d"}, Screen())
         n2 = len(did)
         three = use("autocad_live", {"action": "model3d"}, Screen())
+        need("görünüşü" in use("autocad_live", {"action": "view3d", "request": "kuşbakışı perspektif göster"}, Screen()) and any(c.startswith("_PERSPECTIVE") for c in sent), "AutoCAD'de perspektif açılmadı")
         use("autocad_live", {"action": "undo"}, Screen())
         doc.SaveAs = saved.append
         use("autocad_live", {"action": "save", "path": "C:/yeni.dwg"}, Screen())

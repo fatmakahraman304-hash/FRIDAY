@@ -1,4 +1,4 @@
-"""The drawing process: FRIDAY's core, her face and the debate room's sheet of light, drawn beside her and not inside her.
+"""The drawing process: FRIDAY's core and her face, drawn beside her and not inside her.
 
     python -m gui.draw_page          one JSON object a line on stdin, one on stdout for each; the pictures go through shared memory
 
@@ -31,7 +31,6 @@ def main() -> int:
     from PyQt6.QtGui import QGuiApplication, QImage, QPainter
 
     from gui.reactor import ArcReactor
-    from gui.silk import Silk
     app = QGuiApplication(["friday-draw"])
     try:                                                                    # the voice and the window come first
         import psutil
@@ -40,7 +39,6 @@ def main() -> int:
         print(f"[Çizim] öncelik düşürülemedi: {exc}", file=sys.stderr)
     memories: dict = {}
     cores: dict = {}
-    silks: dict = {}
     outs: dict = {}
     face = None
 
@@ -68,7 +66,6 @@ def main() -> int:
         sheet, w, h = ask["sheet"], ask["w"], ask["h"]
         if "gone" in ask:
             cores.pop(sheet, None)
-            silks.pop(sheet, None)
             outs.pop(sheet, None)
             old = memories.pop(sheet, None)
             if old is not None:
@@ -79,22 +76,17 @@ def main() -> int:
             if shared is not None:
                 shared.close()
             shared = memories[sheet] = _memory(ask["memory"])
-        form = QImage.Format.Format_RGB32 if "silk" in ask else QImage.Format.Format_ARGB32_Premultiplied
+        form = QImage.Format.Format_ARGB32_Premultiplied
         out = outs.get(sheet)
         if out is None or (out.width(), out.height(), out.format()) != (w, h, form):
             out = outs[sheet] = QImage(w, h, form)
-        if "silk" in ask:
-            silk = silks.setdefault(sheet, Silk())
-            silk.take(ask["silk"])
-            silk.onto(out)
-        else:
-            picture = core(sheet, w, ask["core"], ask.get("face"))
-            p = QPainter(out)
-            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
-            p.fillRect(out.rect(), Qt.GlobalColor.transparent)
-            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            p.drawImage(QRectF(out.rect()), picture)
-            p.end()
+        picture = core(sheet, w, ask["core"], ask.get("face"))
+        p = QPainter(out)
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+        p.fillRect(out.rect(), Qt.GlobalColor.transparent)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.drawImage(QRectF(out.rect()), picture)
+        p.end()
         # Qt would paint into a copy of memory that is not its own, and never say so: the picture is carried over
         bits = out.constBits()
         bits.setsize(w * h * 4)

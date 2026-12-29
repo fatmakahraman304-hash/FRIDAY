@@ -51,6 +51,10 @@ PLUGIN = {
         "sürüm olarak kaydedilir; versions sürümler; final son sürümü 08_Final'e kopyalar. "
         "L, U, avlulu, konsollu ev; garaj, pergola, baca, güneş paneli, ışıklık, bahçe duvarı, cam korkuluk; modern, minimal, japandi, Akdeniz, "
         "brütalist, İskandinav, endüstriyel, dağ evi üslupları; bodrum kat (ışıklıklı), asansör, salon üstü galeri boşluğu / asma kat design/edit ile çizilir ve her paftada, her 3B modelde aynıdır. "
+        "BLOK APARTMAN / SİTE: '3 bloklu site', 'A B C blok 6 katlı apartman', '80x120 arsaya 4 blok', '6 villalık site' design ile kurulur (bloklar, site içi yol, otopark, oyun alanı, vaziyet planı, site tablosu); "
+        "edit ile 'bir blok daha ekle', 'B blok 8 katlı olsun', 'C bloğunu kaldır', 'A bloğu 5 m sağa kaydır', 'bloklar arası 15 m olsun'. "
+        "perspective 3B çizimler: ön/arka/kuşbakışı perspektif, izometrik, mobilyalı 3B kat planı, kesit perspektifi, oda iç perspektifi ('perspektif çiz', '3D görünümünü çiz', "
+        "'arka soldan kuşbakışı', 'salonun iç perspektifi'; request'e sözünü yaz) — PNG, PDF ve AutoCAD'de düzenlenen çizgi DXF. "
         "options aynı istek için birbirinden farklı 3 tasarım seçeneği ('bana birkaç alternatif sun', 'seçenek göster'), pick seçileni projeye çevirir ('ikinciyi seç'); "
         "details 1/20 detaylar: sistem kesiti, merdiven, asansör kuyusu, ıslak hacim açılımları ('detayları çiz', 'banyo detayı'); board A1 sunum paftası ('sunum paftası hazırla', 'jüri paftası'); "
         "renders Blender'da render seti: ön, bahçe, kuş bakışı, akşam, salon, mutfak, bodrum ('renderları al', 'iç mekân renderı'); cost yaklaşık maliyet, "
@@ -58,14 +62,14 @@ PLUGIN = {
     "parameters": {"type": "OBJECT", "properties": {
         "action": {"type": "STRING", "description": "design | edit | show | blender | from_blender | autocad | check | "
                                                     "accept | areas | teach | rules | acad | list | sample | status | env | "
-                                                    "open | versions | final | sketch | brief | schedule | options | pick | details | board | renders | cost"},
+                                                    "open | versions | final | sketch | brief | schedule | options | pick | details | board | renders | cost | perspective"},
         "app": {"type": "STRING", "description": "open: revit | archicad | sketchup | lumion | d5 | autocad | photoshop"},
         "path": {"type": "STRING", "description": "sketch/brief: the file (photo, scan, PDF, DXF of the parcel or a plan, KML / GeoJSON from TKGM, Word, Excel, text); empty = the "
                                                   "file dropped on FRIDAY's panel"},
         "source": {"type": "STRING", "description": "sketch/brief: camera to read a paper held up to the camera"},
         "request": {"type": "STRING", "description": "design/edit: the user's brief or change, complete, in their words; "
                                                      "teach: the rule; acad: the AutoCAD question"},
-        "which": {"type": "STRING", "description": "show: plan | mobilya | tavan | elektrik | kesit | gorunus | cati | alan | hepsi "
+        "which": {"type": "STRING", "description": "show: plan | mobilya | tavan | elektrik | kesit | gorunus | cati | alan | vaziyet | perspektif | 3b plan | izometrik | hepsi "
                                                    "(default plan)"},
         "project": {"type": "STRING", "description": "Optional project folder name (default: the last one)"},
     }, "required": ["action"]},
@@ -109,7 +113,8 @@ SAMPLE = {
 }
 
 # What a sheet is about, by the beginnings of the words said; the first row that fits wins ("elektrik planı" is no floor plan).
-WHICH = ((("mobilya", "yerlesim", "tefris"), "MOBİLYA"), (("elektrik", "aydinlatma", "priz", "armatur", "linye"), "ELEKTRİK"), (("tavan",), "TAVAN"), (("kesit",), "KESİT"),
+WHICH = ((("3b", "3d"), "3B PLANI"), (("perspektif",), "PERSPEKTİF"), (("kusbakis",), "KUŞBAKIŞI"), (("izometri", "aksonometri"), "İZOMETR"), (("tablo",), "TABLOSU"),
+         (("mobilya", "yerlesim", "tefris"), "MOBİLYA"), (("elektrik", "aydinlatma", "priz", "armatur", "linye"), "ELEKTRİK"), (("tavan",), "TAVAN"), (("kesit",), "KESİT"),
          (("gorunus", "gorunum", "cephe"), "GÖRÜNÜŞ"), (("cati",), "ÇATI PLANI"), (("alan", "metraj", "metrekare"), "ALAN"), (("vaziyet", "arsa", "yerleske"), "VAZİYET"), (("plan", "kat"), "KAT PLANI"))
 SIDES = {"on": "ÖN", "arka": "ARKA", "sol": "SOL", "sag": "SAĞ"}
 FLOORS = {"zemin": "ZEMİN", "giris": "ZEMİN", "bodrum": "BODRUM", "birinci": "1. KAT", "ikinci": "2. KAT", "ucuncu": "3. KAT", "dorduncu": "4. KAT", "besinci": "5. KAT", "normal": "NORMAL"}
@@ -125,7 +130,19 @@ def sheets_for(which: str, titles: list[str]) -> list[str]:
     kind = next((title for stems, title in WHICH if any(w.startswith(stems) for w in words)), "")
     if m := re.search(r"\b([ab])\s*-?\s*\1?\b(?=.*kesit)", said):
         return [t for t in titles if t.startswith(f"{m[1].upper()}-{m[1].upper()}")]
+    if m := re.search(r"\b([a-z])\s*blo[kg]", said):                       # "B blok kesitleri": that block's own sheets
+        own = [t for t in titles if " · " in t and m[1].upper() in re.split(r"[ ,]+", t.split(" · ")[0].replace("BLOK", ""))]
+        if own:
+            short = {t.split(" · ", 1)[1]: t for t in own}
+            return [short[t] for t in sheets_for(re.sub(r"\b[a-z]\s*blo\w*", "", said).strip(), list(short))]
+    if "vaziyet" in words and "site" in words:
+        return [t for t in titles if t in ("VAZİYET PLANI", "SİTE KUŞBAKIŞI", "SİTE TABLOSU")]
     hits = [t for t in titles if kind and kind in t]
+    if kind in ("KESİT", "GÖRÜNÜŞ") and "PERSPEKTİF" not in kind:
+        hits = [t for t in hits if "PERSPEKTİF" not in t and "İZOMETR" not in t]
+    if kind == "PERSPEKTİF" and any(w.startswith(("kesit", "ic", "on", "arka", "site", "giris")) for w in words):
+        from core.turkish import fold as low
+        hits = [t for t in hits if any(low(t).startswith(w[:4]) or w[:5] in low(t) for w in words if w.startswith(("kesit", "ic", "on", "arka", "site", "giris")))] or hits
     if kind == "GÖRÜNÜŞ":
         side = next((title for w, title in SIDES.items() if w in words), "")
         hits = [t for t in hits if t.startswith(side)]
@@ -195,6 +212,10 @@ CORRIDOR = re.compile(r"koridor|hol|antre|giriş|corridor", re.I)
 def check(plan: dict) -> list[str]:
     """Common technical checks an architect runs on a sketch. General good practice — not a legal ruling."""
     from core import arch_drawings as ad
+    from plugins import _arch_campus as campus
+    if campus.is_campus(plan):
+        rows = campus.kinds(plan)
+        return [f"Site: {n}." for n in campus.problems(plan)] + [(f"{', '.join(b['name'] for b in g)} · " if len(rows) > 1 else "") + n for own, g in rows for n in check(own)]
     b = ad.Building(plan)
     out = []
     whole = b
@@ -335,13 +356,25 @@ def versions(folder: Path) -> list[int]:
     return sorted(found)
 
 
+def areas_text(plan: dict) -> str:
+    """The areas of the building; on a site of the whole, then of each kind of block."""
+    from core import arch_drawings as ad
+    from plugins import _arch_campus as campus
+    if not campus.is_campus(plan):
+        return ad.area_text(ad.Building(plan))
+    f = campus.figures(plan)
+    return "\n".join([campus.said(plan), f"Taban {f['foot']:.2f} m², yeşil alan {f['green']:.2f} m²."] +
+                     [f"— {', '.join(b['name'] for b in group)} —\n" + ad.area_text(ad.Building(own)) for own, group in campus.kinds(plan)])
+
+
 def draw(plan: dict, folder: Path, architect: str = "") -> dict:
     """Every drawing and model of the plan as a NEW version in the project's folders; earlier versions stay.
     01_Referanslar · 02_Konsept (plan, alanlar, kontroller) · 03_AutoCAD (DXF/DWG) · 04_Revit (IFC) ·
     05_SketchUp (Ruby → SKP) · 06_Render (OBJ+MTL) · 07_Sunum (PNG, PDF) · 08_Final (on 'final')."""
     from core import arch_drawings as ad
     from core import arch_exchange as ax
-    from core import arch_office as ao, office_sheets as sheet
+    from core import arch_office as ao, arch_site, office_sheets as sheet
+    from plugins import _arch_campus as campus
     folder.mkdir(parents=True, exist_ok=True)
     for name in FOLDERS:
         (folder / name).mkdir(exist_ok=True)
@@ -362,9 +395,9 @@ def draw(plan: dict, folder: Path, architect: str = "") -> dict:
         raise OSError(f"proje kaydedilemedi (disk dolu olabilir): {folder}")
     fresh(sub["02_Konsept"] / f"{base}_plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1),
                                                              encoding="utf-8")
-    ds = ao.drawing_set(plan)                                              # the user's own office standard, on every project
+    ds = arch_site.full_set(plan)                                          # the user's own office standard, on every project
     pages = sheet.sheets(plan, ds, {"architect": architect})
-    files = {"pngs": [], "version": version, "base": base}
+    files = {"pngs": [], "version": version, "base": base, "drawings": ds}
     for k, d in enumerate(ds, 1):
         png = sheet.write_png(d, fresh(sub["07_Sunum"] / f"{base}_{k:02d}-{_file_slug(d.title)}.png"))
         files["pngs"].append((d.title, png))
@@ -372,14 +405,14 @@ def draw(plan: dict, folder: Path, architect: str = "") -> dict:
     files["dxf3d"] = ad.write_dxf_3d(plan, fresh(sub["03_AutoCAD"] / f"{base}_model-3b.dxf"))
     files["pdf"] = sheet.write_pdf(pages, fresh(sub["07_Sunum"] / f"{base}_pafta-seti.pdf"))
     files["sheets"] = [f"{p.number} {p.name}" for p in pages]
-    files["standard"] = ao.problems(plan, ds)
+    files["standard"] = arch_site.problems(plan, ds)
     files["assumptions"] = ao.assumptions(plan)
     files["ifc"] = ax.write_ifc(plan, fresh(sub["04_Revit"] / f"{base}_model.ifc"), architect)
     files["obj"] = ax.write_obj(plan, fresh(sub["06_Render"] / f"{base}_model.obj"))
     files["rb"] = ax.write_sketchup_rb(plan, fresh(sub["05_SketchUp"] / f"{base}_kur.rb"),
                                        skp_out=sub["05_SketchUp"] / f"{base}.skp")
     b = ad.Building(plan)
-    files["areas"] = ad.area_text(b)
+    files["areas"] = areas_text(plan)
     fresh(sub["02_Konsept"] / f"{base}_alan-tablosu.txt").write_text(files["areas"], encoding="utf-8")
     notes = check(plan)
     files["check"] = notes
@@ -407,6 +440,10 @@ def quality(plan: dict, files: dict) -> list[tuple[bool, str]]:
     out.append((not bad_png, f"{len(files['pngs'])} çizim görüntüsü" + (f" — açılmayan: {', '.join(bad_png)}" if bad_png else "")))
     wrong = files.get("standard") or []
     out.append((not wrong, "Ofis standardı: ölçü zincirleri, merdiven ve alanlar tutuyor" if not wrong else "; ".join(wrong[:4])))
+    from plugins import _arch_campus as campus
+    if campus.is_campus(plan):
+        bad = [n for n in campus.problems(plan) if "otopark yeri" not in n]
+        out.append((not bad, "Bloklar arsanın içinde, birbirine ve yola binmiyor" if not bad else "; ".join(bad[:4])))
     b = Building(plan)
     for note in b.notes:
         out.append(("taşıyor" not in note, note))
@@ -455,7 +492,7 @@ def _own_plan(request: str, why: Exception) -> dict:
     from plugins import _arch_templates as ready
     from plugins import _arch_modern as modern
     w = modern.wishes(request)
-    if not (ready.size_in(request) or ready.beds_in(request) or w["form"] or w["garage"] or w["style"]):
+    if not (ready.size_in(request) or ready.beds_in(request) or re.search(r"apartman", request, re.I) or w["form"] or w["garage"] or w["style"]):
         raise why
     plan = office_defaults(ready.fallback_plan(request), request)
     plan.setdefault("notes", []).append("Şu an hiçbir model plan veremedi; ölçü, kat ve oda sayısını sözünden alıp planı kendim kurdum: "
@@ -485,25 +522,35 @@ def _own_from_words(text: str, why: Exception) -> dict:
     return plan
 
 
+def _one_plan(request: str) -> dict:
+    """The plan of one building from the words: the model's, measured against them; FRIDAY's own when no model answers."""
+    from core import verify
+    from plugins import _blender_brain as brain
+    try:
+        plan = brain.make_plan(brief_with_rules(request))
+    except Exception as exc:
+        plan = _own_plan(request, exc)
+    wrong = verify.request_problems(request, plan) if not plan.get("fallback") else []      # floors, roof, rooms against the words
+    if wrong:
+        better = brain.make_plan(brief_with_rules(request), previous=plan, problems=wrong)
+        if len(verify.request_problems(request, better)) < len(wrong):
+            plan = better
+    if request:
+        plan.setdefault("brief", request)
+    if plan.get("door_rule") == 2:
+        plan.setdefault("window_rule", 2)
+        plan.setdefault("furnish", 2)
+    plan.setdefault("module", 0.05)                                     # windows on whole 5 cm steps, in the drawings and in 3D
+    return plan
+
+
 def new_project(request: str, plan: dict | None = None) -> tuple[Path, dict, dict]:
-    if plan is None:
-        from core import verify
-        from plugins import _blender_brain as brain
-        try:
-            plan = brain.make_plan(brief_with_rules(request))
-        except Exception as exc:
-            plan = _own_plan(request, exc)
-        wrong = verify.request_problems(request, plan) if not plan.get("fallback") else []      # floors, roof, rooms against the words
-        if wrong:
-            better = brain.make_plan(brief_with_rules(request), previous=plan, problems=wrong)
-            if len(verify.request_problems(request, better)) < len(wrong):
-                plan = better
-        if request:
-            plan.setdefault("brief", request)
-        if plan.get("door_rule") == 2:
-            plan.setdefault("window_rule", 2)
-            plan.setdefault("furnish", 2)
-        plan.setdefault("module", 0.05)                                     # windows on whole 5 cm steps, in the drawings and in 3D
+    from plugins import _arch_campus as campus
+    if plan is None and (want := campus.wanted(request)):           # a site: the building it repeats is designed like any other, then the blocks are set out
+        plan = campus.arrange(_one_plan(campus.one_of_them(request)), want)
+        plan["brief"] = request
+    elif plan is None:
+        plan = _one_plan(request)
     folder = ROOT / f"{time.strftime('%Y%m%d-%H%M')}-{_slug(plan.get('name') or request)}"
     n = 2
     while folder.exists():
@@ -562,10 +609,12 @@ def edit_project(folder: Path, instruction: str) -> tuple[Path, dict, dict]:
 
 def _summary(folder: Path, plan: dict, files: dict) -> str:
     from core import arch_drawings as ad
+    from plugins import _arch_campus as campus
     b = ad.Building(plan)
     lines = [f"{plan.get('name', 'Proje')} — sürüm {files.get('version', 1)}: {b.floors} kat, {b.W:g} × {b.D:g} m, "
              f"kat yüksekliği {b.fh:g} m, "
              f"{'kırma' if b.roof_type == 'hip' else 'beşik' if b.roof_type == 'gable' else 'tek eğimli' if b.roof_type == 'shed' else 'teras'} çatı.",
+             *([campus.said(plan)] if campus.is_campus(plan) else []),
              *([n for n in plan.get("notes") or [] if str(n).startswith("Şu an hiçbir model")][:1] if plan.get("fallback") and files.get("version", 1) == 1 else []),
              *(files.get("new_notes") or []),
              *(line for line in (files.get("self_check"), critic_line(critique(plan, folder))) if line),
@@ -589,12 +638,29 @@ def _summary(folder: Path, plan: dict, files: dict) -> str:
     return "\n".join(lines)
 
 
+def _draw_live(player, drawings, picture: str, title: str) -> bool:
+    """The new sheets are drawn line by line while the user looks on; the finished picture follows. Not in the system audit."""
+    from core import audit_mode, live_plan
+    if not drawings or not hasattr(player, "show_drawing") or audit_mode.active():
+        return False
+    try:
+        player.show_drawing([live_plan.steps(d) for d in drawings[:3]], picture, title)
+        return True
+    except Exception as exc:                              # the sheets themselves are finished: they are shown as a picture
+        print(f"[Mimari] Canlı çizim gösterilemedi: {type(exc).__name__}: {exc}")
+        return False
+
+
 def _show(player, files, which="plan") -> list[str]:
     """Puts the sheets on the screen and gives their titles; a project's first plan when what was said fits none of them."""
+    if str(which or "plan") == "plan" and any(t == "VAZİYET PLANI" for t, _p in files["pngs"]) and any(t.startswith("SİTE") for t, _p in files["pngs"]):
+        which = "vaziyet site"                                               # a site is seen whole first
     want = sheets_for(str(which or "plan"), [t for t, _p in files["pngs"]]) or [files["pngs"][0][0]]
     chosen = [(t, p) for t, p in files["pngs"] if t in want][:4]
     if player is not None and hasattr(player, "show_image"):
-        player.show_image(str(chosen[0][1] if len(chosen) == 1 else _together([p for _t, p in chosen])), " · ".join(t for t, _p in chosen))
+        picture, head = str(chosen[0][1] if len(chosen) == 1 else _together([p for _t, p in chosen])), " · ".join(t for t, _p in chosen)
+        if not _draw_live(player, [d for d in files.get("drawings") or () if d.title in {t for t, _p in chosen}], picture, head):
+            player.show_image(picture, head)
     return [t for t, _p in chosen]
 
 
@@ -937,24 +1003,80 @@ ACAD_EXPERT = (
 
 
 # ── Blender ─────────────────────────────────────────────────────────────────
-def build_in_blender(plan: dict, player=None) -> str:
-    from plugins import blender_studio as bs
+def blender_scene(project: Path | None) -> Path | None:
+    """The Blender scene this project already has."""
+    try:
+        path = Path(json.loads((project / "blender.json").read_text(encoding="utf-8"))["scene"])
+        return path if path.is_file() and (path.parent / "plan.json").is_file() else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def take_plan(folder: Path, plan: dict, words: str) -> dict:
+    """The plan as it was changed in Blender, drawn as the project's next version."""
+    from core import undo
+    snap = undo.Snapshot([folder / f for f in STATE_FILES])
+    try:
+        old = json.loads((folder / "plan.json").read_text(encoding="utf-8"))
+        plan = {**plan, **{k: old[k] for k in ("module", "window_rule", "furnish", "axes", "columns", "permit") if k in old}, "history": (list(old.get("history") or []) + [words])[-30:]}
+        files = draw(plan, folder, _architect_name())
+    except Exception:
+        snap.restore()
+        raise
+    snap.commit(f"mimari değişiklik: {words}")
+    return files
+
+
+def build_in_blender(plan: dict, player=None, project: Path | None = None, words: str = "") -> str:
+    """The project in 3D: once as a new scene, afterwards always as a change to that same scene."""
+    from plugins import _blender_same as same, blender_studio as bs
     import tempfile
     binary = bs.executable()
     bs.ROOT.mkdir(parents=True, exist_ok=True)
+    standing = blender_scene(project)
+    if standing is not None:
+        work = Path(tempfile.mkdtemp(prefix="yeni-", dir=bs.ROOT))
+        try:
+            bs.building_project(binary, work, str(plan.get("brief") or plan.get("name") or "bina"), plan=plan, player=player)
+            said = same.put(binary, standing, work, words or "mimari projedeki son hali")
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        _show_3d(binary, standing, plan, player)
+        return f"{standing}. {said}"
     folder = Path(tempfile.mkdtemp(prefix="proje-", dir=bs.ROOT))
     bs.building_project(binary, folder, str(plan.get("brief") or plan.get("name") or "bina"), plan=plan, player=player)
     pointer = folder / "latest.tmp"
     pointer.write_text(folder.name, encoding="utf8")
     pointer.replace(bs.ROOT / "latest.txt")
-    if player is not None and hasattr(player, "show_image"):
-        try:
-            png, _ = bs.views_sheet(binary, folder / "scene.blend", folder)
-            if png:
-                player.show_image(str(folder / "views.png"), f"3B: {plan.get('name', 'Bina')}")
-        except Exception as exc:
-            print(f"[Mimari] 3B önizleme alınamadı: {exc}")
+    if project is not None:
+        put_text(project / "blender.json", json.dumps({"scene": str(folder / "scene.blend")}, ensure_ascii=False))
+        put_text(folder / "mimari.json", json.dumps({"project": str(project)}, ensure_ascii=False))
+    if not bs._watch(binary, folder / "scene.blend", player):              # built before their eyes; without an open window, as a picture
+        _show_3d(binary, folder / "scene.blend", plan, player)
     return str(folder / "scene.blend")
+
+
+def _show_3d(binary, scene: Path, plan, player):
+    from plugins import blender_studio as bs
+    if player is None or not hasattr(player, "show_image"):
+        return
+    try:
+        png, _ = bs.views_sheet(binary, scene, scene.parent)
+        if png:
+            player.show_image(str(scene.parent / "views.png"), f"3B: {plan.get('name', 'Bina')}")
+    except Exception as exc:
+        print(f"[Mimari] 3B önizleme alınamadı: {exc}")
+
+
+def _same_in_blender(folder: Path, plan: dict, words: str, player=None) -> str:
+    """The change just drawn, put into the project's Blender scene too; "" when it has none."""
+    if blender_scene(folder) is None:
+        return ""
+    try:
+        build_in_blender(plan, player, folder, words)
+        return "\nBlender'daki modelin de aynı sahnede güncellendi."
+    except Exception as exc:
+        return f"\nBlender'daki model güncellenemedi: {_short_error(exc)}"
 
 
 def latest_blender_plan() -> dict | None:
@@ -1072,6 +1194,28 @@ VIEWS = (("on", "Ön cephe", {"view": "eye", "yaw": -30, "time": "day"}, r"\bon\
          ("bodrum", "Bodrum", {"view": "interior", "room": "", "time": "day", "interior_lights": True}, r"bodrum"))
 
 
+def draw_views(plan: dict, folder: Path, words: str = "", player=None) -> str:
+    """The perspectives asked for (every one when none is named), drawn anew at a larger size: PNG, PDF and a DXF of their lines."""
+    from core import arch_perspective as ap, office_sheets as sheet
+    want = ap.from_words(plan, words)
+    if not want:
+        return f"Bu projede öyle bir 3B görünüş yok. Çizebildiklerim: {', '.join(ap.views(plan))}."
+    (folder / "07_Sunum").mkdir(exist_ok=True)
+    (folder / "03_AutoCAD").mkdir(exist_ok=True)
+    base = _base(folder, plan)
+    ds = ap.drawings(plan, want, 2600)
+    pngs = [(d.title, sheet.write_png(d, _fresh(folder / "07_Sunum" / f"{base}_{_file_slug(d.title)}.png"), 150)) for d in ds]
+    pages = sheet.sheets(plan, ds, {"architect": _architect_name()})
+    name = _file_slug(want[0]) if len(want) == 1 else "perspektifler"
+    pdf = sheet.write_pdf(pages, _fresh(folder / "07_Sunum" / f"{base}_{name}.pdf"))
+    dxf = sheet.write_dxf(pages, _fresh(folder / "03_AutoCAD" / f"{base}_{name}.dxf"))
+    if player is not None and hasattr(player, "show_image"):
+        first = pngs[:4]
+        player.show_image(str(first[0][1] if len(first) == 1 else _together([p for _t, p in first])), " · ".join(t for t, _p in first))
+    return (f"{len(ds)} 3B çizim hazır: {', '.join(t for t, _p in pngs)}. Çizgileri AutoCAD'de düzenlenebilir: {dxf.name}; pafta: {pdf.name}. Aynı bakışlar 3B DXF'te kayıtlı görünüş, "
+            f"SketchUp dosyasında sahne olarak da var.\nKlasör: {folder / '07_Sunum'}")
+
+
 def views_for(plan: dict, words: str = "") -> list:
     """[(file name, title, render settings)]: the pictures asked for by name, else the whole set."""
     from core.turkish import fold
@@ -1153,7 +1297,8 @@ def draw_board(plan: dict, folder: Path, player=None) -> str:
 def cost(plan: dict, words: str = "") -> str:
     """Area × the unit price the user says. No price is ever supplied from memory: they change every year."""
     from core import arch_present
-    q = arch_present.figures(plan)
+    from plugins import _arch_campus as campus
+    q = campus.figures(plan) if campus.is_campus(plan) else arch_present.figures(plan)
     t = words.lower().replace("\u0307", "")
     m = re.search(r"(\d{1,3}(?:[.\s]\d{3})+|\d+(?:,\d+)?)\s*(bin|milyon)?", re.sub(r"\d+\s*(?:m2|m²|metrekare)\b", " ", t))
     if not m:
@@ -1318,7 +1463,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             def work():
                 out, new, files = edit_project(folder, request)
                 _show(player, files, which)
-                return f"Değişiklik: {request}\n" + _summary(out, new, files)
+                return f"Değişiklik: {request}\n" + _summary(out, new, files) + _same_in_blender(out, new, request, player)
             return _background(player, "Proje değişikliği", work)
         if action == "show":
             files = _files_of(folder)
@@ -1333,14 +1478,18 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 return f"Bu projede '{which}' paftası yok. Olanlar: {', '.join(titles)}."
             shown, meant = _show(player, files, which), sheets_for(which, titles)
             return f"Ekranda: {', '.join(shown)}." + (f" Öbürleri: {', '.join(t for t in meant if t not in shown)}." if len(meant) > len(shown) else "") + f" Klasör: {folder}"
+        if action in ("perspective", "perspektif", "3d", "3b"):
+            return _background(player, "Perspektif çizimi", lambda: draw_views(plan, folder, f"{which if which != 'plan' else ''} {request}", player))
         if action == "areas":
-            from core import arch_drawings as ad
-            return ad.area_text(ad.Building(plan))
+            return areas_text(plan)
         if action == "schedule":
             from core import arch_schedule as sc
             counted = sc.read(plan)
             path = sc.write_xlsx(counted, folder, int(plan.get("version") or 1))
             text = sc.told(counted)
+            from plugins import _arch_campus as campus
+            if campus.is_campus(plan):
+                text += f"\nBu sayılar tek blok içindir; sitede {len(campus.placed(plan))} blok var" + (" ve bir kısmının planı ayrı." if plan["campus"].get("types") else ", toplam için çarp.")
             if player is not None and callable(getattr(player, "show_content", None)):
                 player.show_content("ÇİZELGELER", text)
             return text + f"\nExcel: {path}"
@@ -1386,7 +1535,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             dwg = to_dwg(target)
             return open_in_autocad(dwg or target) + (f" (DWG: {dwg.name})" if dwg else "")
         if action == "blender":
-            return _background(player, "Blender'da 3B bina", lambda: f"Bina Blender'da 3B kuruldu: {build_in_blender(plan, player)}")
+            return _background(player, "Blender'da 3B bina", lambda: f"Bina Blender'da 3B kuruldu: {build_in_blender(plan, player, folder)}")
         return f"Bilinmeyen işlem: {action}"
     except Exception as exc:                                   # a plugin never raises
         return f"Mimari stüdyo hata verdi: {type(exc).__name__}: {exc}"

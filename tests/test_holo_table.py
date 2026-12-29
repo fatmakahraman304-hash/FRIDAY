@@ -209,7 +209,7 @@ class RealParts(unittest.TestCase):
                 raise RuntimeError("You have exceeded your GPU quota")
             return self.space(path or self.answer(), asked)
         fake = type("gradio_client", (), {"handle_file": staticmethod(lambda p: p)})
-        with patch.dict("sys.modules", {"gradio_client": fake}), patch.object(holo_model, "token", lambda: "hf_x"), patch.object(holo_model, "_client", client), patch.object(holo_model, "tencent_allowed", lambda: allowed):
+        with patch.dict("sys.modules", {"gradio_client": fake}), patch.object(holo_model, "token", lambda: "hf_x"), patch.object(holo_model, "ask_owner", lambda *_: (True, "x")), patch.object(holo_model, "_client", client), patch.object(holo_model, "tencent_allowed", lambda: allowed):
             try:
                 return holo_parts.find(self.model, self.tmp / "out.glb", lambda *_: None), spaces, asked
             except RuntimeError as exc:
@@ -251,7 +251,7 @@ class RealParts(unittest.TestCase):
         from core import holo_model, holo_parts
         asked, answer = [], self.answer()
         fake = type("gradio_client", (), {"handle_file": staticmethod(lambda p: p)})
-        with patch.dict("sys.modules", {"gradio_client": fake}), patch.object(holo_model, "token", lambda: "hf_x"), patch.object(holo_model, "_client", lambda *_: self.space(answer, asked)):
+        with patch.dict("sys.modules", {"gradio_client": fake}), patch.object(holo_model, "token", lambda: "hf_x"), patch.object(holo_model, "ask_owner", lambda *_: (True, "x")), patch.object(holo_model, "_client", lambda *_: self.space(answer, asked)):
             out, count, _who = holo_parts.craft("a.png", self.tmp / "p.glb", 99, lambda *_: None)
         self.assertEqual((count, asked[0][1]["num_parts"]), (3, 16))
         doc, _b = holo_glb._chunks(out.read_bytes())
@@ -274,6 +274,185 @@ class RealParts(unittest.TestCase):
             self.assertEqual(holo_parts.names("Araba", None, 3, True)[0]["mat"], "steel")
         with patch("core.gemini.as_json", return_value=None):
             self.assertEqual(holo_parts.names("Araba", None, 3), [])
+
+
+class Engines(unittest.TestCase):
+    def client(self, ends, asked, answer):
+        return Mock(view_api=lambda **_k: {"named_endpoints": {k: {"parameters": [{"parameter_name": n} for n in v]} for k, v in ends.items()}}, predict=lambda api_name, **k: asked.append((api_name, k)) or answer.get(api_name))
+
+    def test_a_space_is_asked_by_the_steps_it_has(self):
+        from core import holo_engines as hs
+        cases = (({"/image_to_glb": ["image", "resolution"]}, ["/image_to_glb"]),
+                 ({"/start_session": [], "/preprocess_image": ["input"], "/generate_glb": ["image", "seed", "resolution"]}, ["/start_session", "/preprocess_image", "/generate_glb"]),
+                 ({"/preprocess": ["image"], "/generate_3d": ["image", "seed", "resolution"], "/extract_glb_api": ["state_path", "decimation_target", "texture_size"]}, ["/preprocess", "/generate_3d", "/extract_glb_api"]),
+                 ({"/image_to_3d": ["multiimages", "seed", "resolution"], "/extract_glb": ["decimation_target", "texture_size"]}, ["/image_to_3d", "/extract_glb"]))
+        with patch.dict("sys.modules", {"gradio_client": Mock(handle_file=lambda p: p)}):
+            for ends, steps in cases:
+                asked = []
+                hs.recipe(self.client(ends, asked, {"/generate_3d": {"state_path": "/tmp/x"}}))(["a.png", "b.png"], lambda *_: None, "normal")
+                self.assertEqual([a for a, _k in asked], steps)
+            self.assertEqual(len(asked[0][1]["multiimages"]), 2)
+            for ends in ({"/image_to_3d": ["image", "multiimages"], "/extract_glb": []}, {"/generate": ["image"]}, {}):      # the first TRELLIS, TripoSR, nothing known
+                self.assertIsNone(hs.recipe(self.client(ends, [], {})))
+
+    def test_order_choice_and_permission(self):
+        from core import holo_engines as hs, holo_model as hm
+        for allowed, liked, first in ((False, "", "Upsampler/trellis-2"), (False, "triposr", "stabilityai/TripoSR"), (False, "hunyuan", "Upsampler/trellis-2"), (True, "hunyuan", "tencent/Hunyuan3D-2")):
+            with patch.object(hs, "_saved", lambda n, v=liked: v if n == "engine" else ""), patch.object(hm, "tencent_allowed", lambda v=allowed: v):
+                got = hm.spaces()
+                self.assertEqual((got[0], len(got)), (first, len(set(got))))
+                self.assertNotIn("TencentARC/Pixal3D", got)
+                self.assertEqual(hm.spaces("pixal3d"), ["TencentARC/Pixal3D"])
+        self.assertTrue(all(hs.page(e["id"]).startswith("https://") for g in hs.sheet()["groups"] for e in g["list"]))
+        self.assertEqual(hs.page("https://kotu.example"), "")
+
+    def test_no_time_is_wasted_when_the_day_is_used_up(self):
+        from core import holo_model as hm
+        asked = []
+
+        def client(space, _t):
+            asked.append(space)
+            raise RuntimeError("You have exceeded your GPU quota (45s requested vs. 40s left)")
+        with patch.object(hm, "_key", lambda: "hf_x"), patch.object(hm, "_client", client), patch.object(hm, "tencent_allowed", lambda: False), patch("core.holo_engines._saved", lambda _n: ""):
+            with self.assertRaisesRegex(RuntimeError, "yarın"):
+                hm.build(["a.png"], lambda *_: None)
+        self.assertEqual(asked, ["Upsampler/trellis-2", "trellis-community/TRELLIS", "JeffreyXiang/TRELLIS", "stabilityai/TripoSR"])
+
+    def test_the_same_picture_goes_to_an_engine_that_has_not_seen_it(self):
+        from core import holo_engine as he, holo_engines as hs, holo_model as hm
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp, used = Path(tmp), []
+            (tmp / "x.png").write_bytes(b"p")
+
+            def build(images, _log, engine="", _q=""):
+                used.append(engine or "trellis2")
+                out = tmp / f"uzak{len(used)}.obj"
+                out.write_text("v 0 0 0", encoding="utf-8")
+                return out, hs.known(used[-1])["space"]
+            with patch.object(he, "folder", lambda: tmp), patch.object(hm, "build", build), patch.object(hm, "tencent_allowed", lambda: False):
+                key = he.photos([tmp / "x.png"], "Sandalye")["key"]
+                for _ in range(3):
+                    key = he.again(key)["key"]
+                self.assertEqual(used, ["trellis2", "trellis", "triposr", "pixal3d"])
+                with self.assertRaises(he.Nothing):
+                    he.again(key)
+                self.assertTrue(he.from_shelf(key)["src"])
+                with self.assertRaises(he.Nothing):
+                    he.again("yok")
+
+
+class Guide(unittest.TestCase):
+    OUT = {"result": "R", "way": "W", "materials": [{"name": "Vida M3", "qty": "8"}, {"name": "vida m3"}, "x"], "tools": [{"name": "Tornavida"}], "stages": [{"title": "Bir", "parts": ["gövde", "Yok"]}, {"title": "İki"}, {"goal": "adsız"}]}
+
+    def ask(self, answers, *a, **k):
+        from core import holo_guide as hg
+        with patch("core.gemini.as_json", answers):
+            return hg.write(*a, log=lambda *_: None, **k)
+
+    def answers(self, bad=()):
+        def model(what, **_k):
+            if "Write ONLY stage" not in what:
+                return self.OUT
+            n = 1 if "stage 1," in what else 2
+            return None if n in bad else {"steps": [{"title": f"Adım {n}{x}", "do": ["<b>Yap</b>"], "parts": ["Gövde"], "uses": ["vida m3", "Uydurma"], "tools": ["tornavida"]} for x in "ab"] + [{"title": "boş"}]}
+        return model
+
+    def test_only_what_is_there_is_named(self):
+        g = self.ask(self.answers(), "Kutu", ["Gövde", "Kapak"], key="k")
+        self.assertEqual([m["name"] for m in g["materials"]], ["Vida M3"])
+        self.assertEqual([s["parts"] for s in g["stages"]], [["Gövde"], []])
+        from core import holo_guide as hg
+        self.assertEqual(len(hg.steps(g)), 4)
+        self.assertEqual((hg.steps(g)[0]["uses"], hg.steps(g)[0]["tools"]), (["Vida M3"], ["Tornavida"]))
+        self.assertNotIn("<b>", hg.page(g).split("<h2>1.")[1].split("</ol>")[0])
+
+    def test_a_lost_stage_is_said_and_filled_and_ticks_go_with_their_step(self):
+        from core import holo_guide as hg
+        g = self.ask(self.answers(bad=(1,)), "Kutu", ["Gövde"], key="k")
+        self.assertIn("gelmedi", hg.short(g))
+        hg.go(g, 1, "done")
+        self.assertEqual((g["done"], g["now"]), ([1], 2))
+        with patch("core.gemini.as_json", self.answers()):
+            hg.fill(g, lambda *_: None)
+        self.assertEqual([hg.steps(g)[n - 1]["title"] for n in g["done"]], ["Adım 2a"])
+        with self.assertRaisesRegex(ValueError, "yeniden dene"):
+            self.ask(self.answers(bad=(1, 2)), "Kutu", [], key="k")
+
+    def test_refused_and_broken(self):
+        with self.assertRaisesRegex(PermissionError, "olmaz"):
+            self.ask(lambda *_a, **_k: {"refuse": "Bu olmaz."}, "x", [])
+        with self.assertRaisesRegex(ValueError, "yeniden dene"):
+            self.ask(lambda *_a, **_k: None, "x", [])
+
+    def test_steps_are_walked_within_their_number(self):
+        from core import holo_guide as hg
+        g = self.ask(self.answers(), "Kutu", ["Gövde"], key="k")
+        self.assertEqual([hg.go(g, *a)["now"] for a in ((0, "back"), (0, "next"), (99, ""), (0, "next"), (2, ""), (0, "done"))], [1, 2, 4, 4, 2, 1])
+        with self.assertRaises(ValueError):
+            hg.mark(g, 9)
+        with self.assertRaises(ValueError):
+            hg.mark(g, item="Uydurma")
+
+    def test_kept_only_under_a_plain_name_and_followed(self):
+        from core import holo_engine as he, holo_guide as hg
+        with tempfile.TemporaryDirectory() as tmp, patch.object(he, "folder", lambda: Path(tmp)):
+            g = hg.keep(self.ask(self.answers(), "Kutu", ["Gövde"], key="hazir-1"))
+            hg.follow("hazir-1", "cizim-2")
+            self.assertEqual({r["key"] for r in hg.all_()}, {"hazir-1", "cizim-2"})
+            for bad in ("", "../x", "a/b"):
+                self.assertIsNone(hg.find(bad))
+                with self.assertRaises(ValueError):
+                    hg.keep({**g, "key": bad})
+
+    def test_an_opened_part_is_not_brought_for_a_wish(self):
+        from core import holo_engine as he, holo_ready
+        box = {"name": "A", "shapes": [{"type": "box", "size": [1, 1, 1]}]}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(he, "folder", lambda: Path(tmp)), patch("core.gemini.as_json", lambda *_a, **_k: {"title": "x", "parts": [box, {**box, "name": "B"}, {**box, "name": "C"}]}) as _m:
+            whole = he.ready("saat")
+            part = he.inside(whole["ref"], whole["title"], "Zemberek", log=lambda *_: None)
+            self.assertEqual((part["title"], part["open"]), ("Zemberek", True))
+            self.assertEqual(he.inside(whole["ref"], whole["title"], "Zemberek", log=lambda *_: None)["key"], part["key"])
+            self.assertEqual(he.outside(part["of"])["title"], holo_ready.READY["saat"][0])
+            with patch.object(he, "_from_library", lambda *_a: {"title": "başka"}):
+                self.assertEqual(he.bring("zemberek", "mainspring")["title"], "başka")
+            with self.assertRaises(he.Nothing):
+                he.inside(whole["ref"], "x", "Parça 3")
+
+
+class Key(unittest.TestCase):
+    KEY = "hf_" + "a1B2" * 8
+
+    def test_whatever_was_pasted_around_it(self):
+        from core import holo_model
+        for text in (self.KEY, f"  {self.KEY}\n", f'"{self.KEY}"', f"Bearer {self.KEY}", self.KEY[:12] + "\n" + self.KEY[12:]):
+            self.assertEqual(holo_model.clean(text), self.KEY)
+        for text in ("", "hf_", "hf_kisa", "sk-" + "a" * 40):
+            self.assertEqual(holo_model.clean(text), "")
+
+    def test_the_owner_is_asked(self):
+        import requests
+
+        from core import holo_model
+        for code, body, good in ((200, {"name": "murat"}, True), (401, {}, False), (503, {}, None)):
+            with patch("requests.get", return_value=Mock(status_code=code, json=lambda b=body: b)):
+                self.assertEqual(holo_model.ask_owner(self.KEY)[0], good)
+        with patch("requests.get", side_effect=requests.ConnectionError("x")):
+            self.assertIsNone(holo_model.ask_owner(self.KEY)[0])
+
+    def test_a_refused_key_starts_nothing_and_is_not_called_working(self):
+        from core import holo_model
+        with patch.object(holo_model, "token", lambda: self.KEY), patch.object(holo_model, "ask_owner", lambda *_: (False, "kabul etmiyor")), patch.object(holo_model, "_client") as client:
+            with self.assertRaisesRegex(RuntimeError, "kabul etmiyor"):
+                holo_model.generate("a.png", log=lambda *_: None)
+            with patch.dict("sys.modules", {"gradio_client": Mock()}):
+                self.assertEqual(holo_model.check()[0], "fail")
+            client.assert_not_called()
+
+    def test_the_reason_says_whose_fault_it_is(self):
+        from core import holo_model
+        for text, word in (("You have exceeded your ZeroGPU quota (120s requested vs. 40s left)", "yarın"), ("401 Client Error: Unauthorized", "yenisini ekle"), ("has not enabled verbose error reporting. show_error=True", "anahtarınla ilgisi yok"),
+                           ("The current space is in the invalid state: PAUSED", "kapalı"), ("başka", "başka")):
+            self.assertIn(word, holo_model.why(RuntimeError(text)))
 
 
 class Files(unittest.TestCase):

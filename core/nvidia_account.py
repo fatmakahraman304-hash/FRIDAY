@@ -24,21 +24,28 @@ BASE_URL = "https://integrate.api.nvidia.com/v1"
 # çağrısı için uygun modeller. Gerçekte kullanılabilir modeller API'den
 # ayrıca kontrol edilir; bir hesapta bulunmayan model zorlanmaz.
 PREFERRED_MODELS = (
-    # Önce NVIDIA Build'in ücretsiz uç noktalarındaki EN GÜÇLÜ ajan modelleri:
+    # Kimi K3.1 Pro: ücretsiz uç noktalar arasında ajanla kodlamada en iyi ölçülen (Aralık 2026); resim de görür.
+    "moonshotai/kimi-k3.1-pro",
+    # Sonra NVIDIA Build'in ücretsiz uç noktalarındaki EN GÜÇLÜ ajan modelleri:
     # GLM-5.3 uzun soluklu kodlama ve araç çağrısı için önerilen varsayılan,
     # Kimi K2.6 üretim düzeyi kodlama, Nemotron 3 Ultra NVIDIA'nın en büyük açık
     # modeli. Yalnızca hesabın canlı /v1/models listesinde olanlar denenir, yoksa
     # sessizce atlanır. DeepSeek kullanıcının isteğiyle kullanılmaz.
     "z-ai/glm-5.3",
+    "stepfun-ai/step-5-preview",
+    "minimaxai/minimax-m3.1-flash",
     "moonshotai/kimi-k2.6",
     "nvidia/nemotron-3-ultra-550b-a55b",
     "nvidia/nemotron-3-super-120b-a12b",
     # Daha küçük ve hızlı yedekler. GLM-5.3-Flash geçici 504 yaşayabildiği için en son.
     "nvidia/nemotron-3.5-lightning-30b-a3b",
     "nvidia/nemotron-3.5-super-vl-120b-a12b",
-    "stepfun-ai/step-5-preview",
     "z-ai/glm-5.3-flash",
 )
+# Ücretsiz uç noktası çalıştığı hâlde /v1/models listesinde görünmediği bildirilen model. Hesapta gerçekten yoksa 404 verir ve
+# Kod Ajanı onu bir hafta sıranın sonuna alır.
+UNLISTED = {"moonshotai/kimi-k3.1-pro"}
+MOST = 5
 _CACHE_TTL = 30 * 60
 _LOCK = threading.Lock()
 _CACHE: dict = {"key": None, "at": 0., "models": None, "reason": None}
@@ -110,7 +117,8 @@ def available_models(key: str | None = None, *, refresh: bool = False, verified_
     listing, reason = _get_models(key, refresh=refresh)
     if listing is not None:
         allowed = set(listing)
-        preferred = [model for model in preferred if model in allowed]
+        found = [model for model in preferred if model in allowed]
+        preferred = [model for model in preferred if model in allowed or model in UNLISTED] if found else []
         # Yeni/yeniden adlandırılan kodlama modellerini katalogda bul.
         if not preferred and listing:
             coding_hints = ("coder", "glm", "nemotron", "kimi", "step", "mistral")
@@ -118,12 +126,12 @@ def available_models(key: str | None = None, *, refresh: bool = False, verified_
                           if any(hint in x.casefold() for hint in coding_hints)
                           and re.fullmatch(r"[A-Za-z0-9_.:/+-]{3,120}", x)]
             preferred = discovered[:3]
-        return preferred[:3]
+        return preferred[:MOST]
     # 401/403/402/429: başarılı olamayacak isteği üretme. Ağ geçici olarak
     # kapalıysa daha önce doğrulanmış katalogdaki modeller denenebilir.
     if verified_only or reason in ("unauthorized", "quota", "limit"):
         return []
-    return preferred[:3]
+    return preferred[:MOST]
 
 
 def status_text() -> str:

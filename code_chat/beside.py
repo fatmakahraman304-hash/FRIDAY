@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from PyQt6.QtCore import QTimer, pyqtSignal
+from PyQt6.QtCore import QEventLoop, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 from code_chat import studio, workbench
@@ -94,8 +94,18 @@ class CodeSide(QWidget):
                 self.page.run("ide.refresh", rel, text)
 
     def leave(self) -> None:
-        if self.dirty:
+        if self.dirty and self.desk is not None:             # the last letters are written into their own folder before another one is opened
             self.page.run("ide.saveAll")
+            wait, end = QEventLoop(), QTimer()
+            end.setSingleShot(True)
+            end.timeout.connect(wait.quit)
+            look = QTimer()
+            look.timeout.connect(lambda: self.dirty or wait.quit())
+            end.start(1500)
+            look.start(20)
+            wait.exec()
+            if self.dirty:
+                self.told.emit("Şunlar kaydedilemedi: " + ", ".join(sorted(self.dirty)))
         self.desk, self.open, self.dirty = None, [], set()
         self.page.run("ide.reset")
 
@@ -110,6 +120,7 @@ class CodeSide(QWidget):
             why = self.desk.write(d["path"], d["text"], d.get("force", False))
             self.page.run("ide.saved", d["path"], why)
             if not why:
+                self.dirty.discard(d["path"])
                 self.saved.emit()
             elif why != "stale":
                 self.told.emit(f"{d['path']} kaydedilemedi: {why}")

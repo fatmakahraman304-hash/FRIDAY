@@ -114,7 +114,7 @@ class HoloModel(unittest.TestCase):
         calls = []
         def boom(space, tok):
             calls.append(space); raise RuntimeError("kuyruk dolu")
-        with mock.patch.object(holo_model, "token", return_value="hf_x"), \
+        with mock.patch.object(holo_model, "token", return_value="hf_x"), mock.patch.object(holo_model, "ask_owner", return_value=(True, "x")), \
              mock.patch.object(holo_model, "spaces", return_value=["a/one", "b/two"]), \
              mock.patch.object(holo_model, "_client", side_effect=boom):
             with self.assertRaisesRegex(RuntimeError, "a/one: kuyruk dolu.*b/two: kuyruk dolu"):

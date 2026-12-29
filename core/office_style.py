@@ -34,6 +34,7 @@ CHAIN_GAP, INNER_GAP = 0.35, 0.25                    # outer chains 35 cm apart,
 DIMS = {                                            # name: letters, mark size, extension past the line, extension offset, the mark
     "ICOLCU": (0.125, 0.05, 0.08, 0.03, "dot"),
     "DIS ÖLCU": (0.14, 0.05, 0.10, 0.10, "tick"),
+    "VAZIYET ÖLCU": (0.42, 0.14, 0.30, 0.25, "tick"),        # the site plan is 1/200: letters that are read on paper
 }
 FIRST_CHAIN = 1.05
 COLUMN = (0.25, 0.50)

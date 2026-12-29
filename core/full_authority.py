@@ -17,7 +17,7 @@ What it never covers, and why
         click in the window that lists the changes);
       * an act that seems to come from something FRIDAY read rather than from the
         owner's own words (core/provenance.py): it is asked, with the reason;
-      * switching Tam Yetki on — only the switch does that, never a tool, a
+      * switching Tam Yetki on for good — only the switch does that, never a tool, a
         voice command or a page. Switching it OFF is allowed from anywhere.
     Deleting goes to the Recycle Bin, never past it (the agent turns
     shift+delete into delete), so a deletion can still be undone.
@@ -95,6 +95,29 @@ def money(text: str) -> bool:
     return action_risk.money_text(text)
 
 
+
+# ── what is said on the phone ──
+# The owner is away from this window, so a question here waits for nobody: "ne dersem yapsın" (29.12.2026). His words, sent by his phone as his
+# own (web/app.js ownWish: not when a page was read there after he spoke), are the yes for what they lead to — under the same limits as
+# Tam Yetki. It ends when he speaks at this computer again, or by itself. The phone's switch is ⚙ › "Onay sormadan yap".
+PHONE_S = 30 * 60.0
+_phone = [float("-inf")]
+
+
+def phone_said() -> None:
+    _phone[0] = time.monotonic()
+
+
+def by_phone() -> bool:
+    from core import provenance
+    return time.monotonic() - _phone[0] < PHONE_S and provenance._heard[0] <= _phone[0]
+
+
+def standing() -> bool:
+    """Is there a yes in advance: the switch, or the owner's words from his phone?"""
+    return enabled() or by_phone()
+
+
 _suspended = [0]
 
 
@@ -119,7 +142,7 @@ def allows(key: str, *texts: str, risk=None) -> bool:
     `risk` (core.action_risk.Risk) is the structural answer the asking agent worked out from the move
     itself; when given it decides, so an explanatory sentence ("this input could pay …") neither
     blocks a harmless step nor lets a payment through. Without it the words decide."""
-    if _suspended[0] > 0 or not enabled():
+    if _suspended[0] > 0 or not standing():
         return False
     if str(key) in ("release-approval", "full-authority") or str(key).startswith("boundary:leak:"):
         return False

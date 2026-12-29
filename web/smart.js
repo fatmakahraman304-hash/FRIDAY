@@ -95,6 +95,7 @@
     err.quota = quota;
     throw err;
   }
+  F.gemini = gemini;                       // web/attach.js reads files with it
   const short = (t, n = 700) => (t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + '…' : t);
   const web = u => /^https?:\/\//i.test(String(u || '')) ? esc(u) : '#';      // never javascript: or data: behind a link
   const mdLite = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#{1,4}\s*(.+)$/gm, '<b>$1</b>');

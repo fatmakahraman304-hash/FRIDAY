@@ -1240,6 +1240,8 @@ def _presence_seen(msg: dict) -> None:
     me = device_id()
     if msg["id"] == me:
         return
+    if msg.get("poke") == me:                         # "there is something in your box": seconds instead of the next round
+        _state["poke"] = True
     _state.setdefault("presence", {})[str(msg["id"])] = {
         "id": str(msg["id"]), "name": str(msg.get("name") or "")[:60], "kind": str(msg.get("kind") or ""),
         "seen": str(msg.get("seen") or _now()), "active": bool(msg.get("active")) and not msg.get("bye"),
@@ -1341,7 +1343,7 @@ CAP_NAMES = {
     "holo": "Holo Masa", "apps": "150+ uygulama (Composio)", "sync": "ortak hafıza",
     "tasks": "arka plan görevleri", "screen_share": "ekranını gösterme",
     "keys": "kumanda tuşları", "touch_agent": "kendi başına kullanma (dokunma/kaydırma)",
-    "relay": "telefondan anlık komut", "home": "FRIDAY ana ekranı", "store": "Play Store'dan kurma",
+    "relay": "telefondan anlık komut", "panel": "telefondan ekranla kullanma", "studio": "telefondan resim, site, oyun ve oda planı işleri", "home": "FRIDAY ana ekranı", "store": "Play Store'dan kurma",
 }
 KIND_NAMES = {"phone": "telefon", "tablet": "tablet", "tv": "televizyon", "projector": "projeksiyon",
               "watch": "akıllı saat", "pc": "bilgisayar", "receiver": "projeksiyon alıcısı"}
@@ -1358,7 +1360,7 @@ def capabilities() -> list[str]:
     if time.time() - _caps_cache["at"] < 600 and _caps_cache["caps"]:
         return list(_caps_cache["caps"])
     from importlib.util import find_spec
-    caps = ["screen", "computer", "files", "code", "tasks", "sync", "holo", "screen_share"]
+    caps = ["screen", "computer", "files", "code", "tasks", "sync", "holo", "screen_share", "panel", "studio"]
     try:
         import sounddevice as sd
         devs = sd.query_devices()
@@ -1720,6 +1722,11 @@ def _poll_delay() -> float:
     return POLL_SECONDS if time.time() - float(_state.get("busy_at") or 0) < BUSY_WINDOW else IDLE_POLL_SECONDS
 
 
+def _limited() -> bool:
+    status = str(_state.get("status") or "").lower()
+    return float(_state.get("rate_reset") or 0) > time.time() or "rate limit" in status or "403" in status or "429" in status
+
+
 def _loop() -> None:
     _state["status"] = "bağlanıyor"
     _state["busy_at"] = time.time()
@@ -1736,7 +1743,11 @@ def _loop() -> None:
                 _state["status"] = f"hata: {exc}"[:120]
                 _log(f"[Sync] {exc}")
             next_cycle = time.time() + _poll_delay()
-        _state["stop"].wait(max(0.5, min(next_cycle - time.time(), HEARTBEAT_EVERY / 2)))
+        until = time.time() + max(0.5, min(next_cycle - time.time(), HEARTBEAT_EVERY / 2))
+        while time.time() < until and not _state["stop"].wait(min(0.4, max(0.05, until - time.time()))):
+            if _state.pop("poke", None) and not _limited():
+                next_cycle, _state["busy_at"] = 0.0, time.time()
+                break
 
 
 def _cycle() -> None:
@@ -1870,10 +1881,12 @@ def _cycle_locked() -> None:
         if cmd.get('kind') == 'workspace':                 # from a device still on the old web app
             _reply(cid, json.dumps({'ok': False, 'error': 'workspace_removed',
                                     'message': 'FRIDAY çalışma alanı kaldırıldı.'}, ensure_ascii=False))
+        elif cmd.get("kind") in ("line", "panel"):         # the phone's own screens (core/phone_line.py, core/phone_panel.py)
+            threading.Thread(target=_phone_asks, args=(cid, cmd), daemon=True, name="sync-phone").start()
         elif cmd.get("kind") in _ITEM_KINDS:
             _receive_item(cid, cmd, str(cmd.get("from") or "cihaz"))
         else:
-            _run_command(cid, str(cmd.get("text") or ""), str(cmd.get("from") or "cihaz"))
+            _run_command(cid, str(cmd.get("text") or ""), str(cmd.get("from") or "cihaz"), **({"own": True} if cmd.get("own") is True else {}))
     # The old inbox file is never rewritten: another device may have added a command to it since it was read.
     # Its entries are not run twice (the device journal and `done` know every id). Only the cmd- files this
     # computer claimed are deleted — each by name, so nothing else in the gist is touched.
@@ -2188,6 +2201,27 @@ def call_when_done(title: str, text: str = "") -> str:
     return msg.split(" çalacak")[0] if ok else ""
 
 
+def _phone_asks(cid: str, cmd: dict) -> None:
+    """An offer for the direct line, or — where that cannot be had — one question of the phone's own screens. The answer is JSON."""
+    try:
+        if cmd["kind"] == "line":
+            from core import phone_line
+            try:
+                said = {"ok": True, "answer": phone_line.accept(cid, cmd.get("offer"))}
+            except phone_line.LineError as exc:
+                said = {"ok": False, "why": str(exc)}
+        else:
+            from core import phone_panel
+            args = cmd.get("args") if isinstance(cmd.get("args"), dict) else {}
+            said, picture = phone_panel.by_mail(str(cmd.get("op") or ""), args, cmd.get("own") is True)
+            if picture and cmd.get("reply_to"):
+                _queue_to(str(cmd["reply_to"]), {"kind": "panel", "of": cid, **picture})
+        _reply(cid, json.dumps(said, ensure_ascii=False))
+    except Exception as exc:                         # noqa: BLE001 - without an answer the phone waits for nothing
+        _reply(cid, json.dumps({"ok": False, "why": f"Bilgisayarda olmadı: {exc}"[:300]}, ensure_ascii=False))
+    _state["poke"] = True                            # out with it now
+
+
 def _send_screenshot(cid: str, cmd: dict) -> None:
     """The phone asked to see this computer's screen: a picture of it goes
     back to that device, which shows it and lets its brain look at it."""
@@ -2236,7 +2270,7 @@ def _receive_image(cid: str, cmd: dict, sender: str) -> None:
         _reply(cid, f"Resim bilgisayara kaydedilemedi: {exc}")
 
 
-def _run_command(cid: str, text: str, sender: str) -> None:
+def _run_command(cid: str, text: str, sender: str, own: bool = False) -> None:
     text = text.strip()
     if not text:
         return
@@ -2284,6 +2318,9 @@ def _run_command(cid: str, text: str, sender: str) -> None:
     try:
         from core import provenance
         provenance.user_said(text)              # said on the phone is said by the owner (the phone asks when a page wanted it)
+        if own:
+            from core import full_authority
+            full_authority.phone_said()         # his words are the yes: nobody sits here to press one
         inject(f"[{sender} cihazından komut] {text}")
     except Exception as exc:
         with _state["lock"]:

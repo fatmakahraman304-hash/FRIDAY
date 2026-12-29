@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import struct
 import sys
 import time
@@ -495,7 +496,7 @@ def _code_engine(tmp):
     s.done.append(ended.append)
     s.send("alanı değiştir, dene, belgele")
     need(_until(lambda: ended, 120), "iş bitmedi")
-    said = [h["result"] for h in seen[-1] if h["role"] == "tool"]
+    said = [h["result"] for h in next(h for h in reversed(seen) if len(h) > 1) if h["role"] == "tool"]      # the very last one only rewrites the ending
     need("Testler: KALDI" in said[5] and "tests/test_hesap.py:9" in said[5], f"bozuk test bulunmadı: {said[5][:200]}")
     need("Testler: geçti" in said[7], f"düzelince geçmedi: {said[7][:200]}")
     need((proj / "README.md").is_file() and "Açık bulunmadı." in said[8], "uzman ajanların işi birleşmedi")
@@ -608,6 +609,181 @@ def _code_laptop(tmp):
         control.stop_jobs()
         s.delete()
     return True, "kabukta çalıştırdı, soru soran programa cevap yazdı, izin alıp ekrana baktı ve fareyi kullandı; silme sorulmadan yapılmadı, gizli dosya açılmadı"
+
+
+@trial("code_proof", "sahte kodlama modeli")
+def _code_proof(tmp):
+    """Kod Ajanı is not done until it has tried its work: a page is really opened and pressed, a fault found there goes back, the repair is tried again; a stranger's project is asked about; a planned work begins by itself."""
+    from code_chat import engine, hub, planned, proof
+    from core import free_models
+    proj = tmp / "sayac"
+    proj.mkdir()
+    page = "<!doctype html><html lang='tr'><head><meta charset='utf-8'><title>Sayaç</title></head><body><button onclick='arti()'>Artır</button><p id='n'>0</p><script>let n=0;function arti(){%s;document.getElementById('n').textContent='Sayı '+n}</script></body></html>"
+    c = lambda n, **a: {"id": f"{n}{len(str(a))}", "name": n, "args": a}                                     # noqa: E731
+    press = c("try_page", path="index.html", steps=[{"do": "click", "on": "Artır"}, {"do": "see", "value": "Sayı 1"}])
+    end = ("Sayaç hazır. Artır düğmesine her basışta sayı bir artıyor. Kendim açıp bastım ve sayının bir olduğunu gördüm. Eksik bir şey kalmadı, senden bir şey gerekmiyor.", [], None)
+    turns = [("", [c("write_file", path="index.html", content=page % "yok()")], None), end, ("", [press], None), end, ("", [c("edit_file", path="index.html", old="yok()", new="n+=1")], None), end, ("", [press], None), end]
+    seen, asked, ended = [], [], []
+    brain = Mock(turn=lambda h: (seen.append(json.dumps(h, ensure_ascii=False, default=str)), turns.pop(0) if turns else end)[1])
+    brain.name = "deneme"
+    store = tmp / "kod" / "sohbetler"
+    s = engine.Session(proj, None, store, lambda: [brain])
+    s.on_event = lambda kind, data: asked.append(data["ask"]) if kind == "item" and data.get("status") == "ask" else None
+    s.done.append(ended.append)
+    s.send("sayaç sayfası yap")
+    need(_until(lambda: ended, 120), "iş bitmedi")
+    last = next(i for i in reversed(s.items) if i["kind"] == "end")
+    need("try_page ile" in seen[2], "denemeden bitti dedi")
+    need(not asked, f"kendi projesinde sordu: {asked}")
+    blind = bool(s._why_not)
+    if blind:
+        need("Gerçek denemesi yapılmadı" in last["untried"], "denenemeyen iş söylenmedi")
+    else:
+        need("Son deneme hata verdi" in " ".join(seen[4:6]) or "hâlâ düzelmiş görünmüyor" in " ".join(seen), "bulunan hata geri gitmedi")
+        need(last["untried"] == "" and "n+=1" in (proj / "index.html").read_text(encoding="utf-8"), f"düzeltip yeniden denemedi: {last['untried']}")
+    s.delete()
+    ws = engine._workspace(engine.load_agent(), proj)
+    need(not proof.own_program(ws, "npm install") and not proof.own_program(ws, "python -m pip install x"), "kurma komutu sorulmadan geçerdi")
+    row = planned.add("00:00 testleri çalıştır", proj, store)
+    planned.change(row["id"], store, made=0.0)
+    ids = planned.round_(store, lambda: [brain])
+    need(len(ids) == 1 and not planned.round_(store, lambda: [brain]), "zamanlanmış iş bir kez başlamadı")
+    twin = hub.get(ids[0])
+    need(_until(lambda: not twin.busy, 60), "zamanlanmış iş bitmedi")
+    hub.forget(twin.id)
+    twin.delete()
+    free = free_models.openrouter([{"id": "z-ai/glm-5.3:free", "context_length": 1000000, "pricing": {"prompt": "0"}, "supported_parameters": ["tools"]}, {"id": "a/kimi-k4", "context_length": 1000000, "pricing": {"prompt": "1"}, "supported_parameters": ["tools"]}])
+    need(free == ("z-ai/glm-5.3:free", "openrouter/free"), f"ücretli model listeye girdi: {free}")
+    return True, ("bu bilgisayarda tarayıcı açılamadı, bunu sonuçta açıkça yazdı" if blind else "sayfayı kendiliğinden gerçek tarayıcıda açıp düğmeye bastı, çıkan hatayı düzeltip yeniden denedi") + "; zamanlanmış iş bir kez başladı, ücretli model listeye girmedi"
+
+
+@trial("code_beyond", "sahte kodlama modelleri, GitHub ve ses")
+def _code_beyond(tmp):
+    """The same page by two models in copies of their own, one taken and taken back; a copy of the project and its way home; a fault told as it is written; a note in the code; what a page takes to the internet; a wish made clear, a voice written down."""
+    from types import SimpleNamespace
+
+    from code_chat import dictation, engine, github, marks, publish, tidy
+    proj, store = tmp / "kafe", tmp / "kod" / "sohbetler"
+    proj.mkdir()
+    (proj / "not.txt").write_text("eski", encoding="utf-8")
+    (proj / ".env").write_text("K=gizli", encoding="utf-8")
+    page = "<!doctype html><html lang='tr'><head><meta charset='utf-8'><title>Kafe</title></head><body><h1>%s</h1><script>%s</script></body></html>"
+    end = ("Sayfa hazır; kafenin adı üstte büyük yazıyor ve altında kısa bir tanıtımı var. Açıp baktım.", [], None)
+
+    def maker(name, text, script):
+        turns = [("", [{"id": "w1", "name": "write_file", "args": {"path": "index.html", "content": page % (text, script)}}], None), end]
+        b = Mock(turn=lambda _h: turns.pop(0) if turns else end)
+        b.name = name
+        return b
+    ended = []
+    s = engine.Session(proj, None, store, lambda: [maker_a, maker_b])
+    maker_a, maker_b = maker("bir", "Liman", "let a = ;"), maker("iki", "Sabah", "let a = 1;")
+
+    def go(words):
+        ended.clear()
+        s.done.append(ended.append)
+        s.send(words, typed=True)
+        need(_until(lambda: ended, 120), f"bitmedi: {words[:20]}")
+    go("/race kafe sayfası")
+    race = next(i for i in s.items if i["kind"] == "race")
+    need(len(race["rows"]) == 2 and not any(r["failed"] for r in race["rows"]), "iki model de yapamadı")
+    need(not (proj / "index.html").exists(), "seçilmeden projeye yazıldı")
+    good = next(n for n, r in enumerate(race["rows"]) if r["brain"] == "iki")
+    seen = any(r["shot"] for r in race["rows"])
+    need(race["best"] == good or not seen and not tidy.shutil.which("node"), f"hatalı sayfa öne geçti: {[r['faults'] for r in race['rows']]}")
+    go(f"/race-al {race['id']}:{good}")
+    need("Sabah" in (proj / "index.html").read_text(encoding="utf-8"), "seçilen çözüm alınmadı")
+    s.undo(next(i for i in s.items if i["kind"] == "end" and i["files"])["id"])
+    need(not (proj / "index.html").exists(), "alınan çözüm geri alınmadı")
+    twin = s.copy_off()
+    need(not (twin.folder / ".env").exists(), "gizli dosya kopyalandı")
+    (twin.folder / "not.txt").write_text("yeni", encoding="utf-8")
+    go(f"/kopyadan-al {twin.folder}")
+    need((proj / "not.txt").read_text(encoding="utf-8") == "yeni", "kopyadaki iş alınmadı")
+    twin.delete()
+    (proj / "a.py").write_text("def f(:\n", encoding="utf-8")
+    need(tidy.problems(proj, "a.py"), "bozuk dosya anında görülmedi")
+    watch = marks.Watch(proj)
+    (proj / "b.py").write_text("# AI! topla\n", encoding="utf-8")
+    need([r["text"] for r in watch.fresh()] == ["topla"] and not watch.fresh(), "koddaki not görülmedi")
+    (proj / "index.html").write_text("<h1>x</h1>", encoding="utf-8")
+    need([rel for _f, rel in publish.gathered(proj, "")] == ["index.html"], "yayına fazladan dosya girdi")
+    with patch.object(github, "state", lambda: {"user": "deniz"}), patch.object(github, "_gh", lambda *_a, **_k: json.dumps({"description": "başka iş", "isPrivate": False})):
+        try:
+            publish.publish(publish.gathered(proj, ""), "kafe")
+            stopped = False
+        except github.GitHubError as exc:
+            stopped = "dokunulmaz" in str(exc) or "git kurulu değil" in str(exc)
+    need(stopped, "başka bir depoya yazacaktı")
+    from core import gemini
+    with patch.object(gemini, "call", lambda *_a, **_k: SimpleNamespace(text="merhaba")):
+        need(dictation.written(dictation.wav(b"\0\0")) == "merhaba", "ses yazıya dökülmedi")
+    s.delete()
+    return True, "iki model aynı sayfayı ayrı yaptı, temiz olan öne çıktı, seçilen alındı ve geri alındı; kopyadaki iş geldi, gizli dosya gitmedi; hata anında görüldü, koddaki not okundu, başka depoya dokunulmadı"
+
+
+@trial("code_arena", "sahte Arena, GitHub ve model")
+def _code_arena(tmp):
+    """A site asked for in Kod Ajanı: Arena makes two, both open there, the code comes down where it can; a change goes to the same talk but not over work
+    done here; a turn says what was tried from its steps; git keeps the work; a skill comes in from a repository without running anything."""
+    from PIL import Image
+
+    from code_chat import arena, engine, extras, git_side, studio
+    from core import arena_web
+    proj, asked = tmp / "kafe", []
+    proj.mkdir()
+
+    def build(prompt, conversation="", **_k):
+        asked.append((prompt, conversation))
+        return {"ok": True, "url": "https://arena.ai/c/9", "previews": {"A": "https://a.test/", "B": "https://b.test/"}, "note": ""}
+
+    def bring(url):
+        if "b.test" in url:
+            raise arena.NotWhole("sunucusuz çalışmıyor")
+        return {"index.html": b"<html><body>Kafe</body></html>"}
+
+    def look(_url, room, *_a):
+        room.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (320, 200), (90, 60, 30)).save(room / "m.png")
+        return [("masaüstü", room / "m.png")], []
+    c = lambda **a: ("", [{"id": f"a{len(str(a))}", "name": "arena_design", "args": a}], None)                 # noqa: E731
+    turns = [c(request="kafe sitesi"), c(request="başlık büyük", change=True), c(request="renk", change=True), ("Kendim yaptım.", [], None)]
+    brain = Mock(turn=lambda _h: turns.pop(0) if turns else ("Bitti.", [], None))
+    brain.name = "deneme"
+    ended = []
+    s = engine.Session(proj, None, tmp / "kod" / "sohbetler", lambda: [brain])
+    s.mode = engine.FULL
+    s.settings.set(second_look=False)
+    try:
+        with patch.object(arena_web, "ready", lambda *_a: (True, "")), patch.object(arena_web, "build", build), patch.object(arena, "bring", bring), patch.object(studio, "look", look):
+            for n, words in enumerate(("kafe sitesi yap", "başlığı büyüt", "rengi değiştir"), 1):
+                if n == 3:
+                    (proj / "tasarim-a/index.html").write_text("elle", encoding="utf-8")
+                s.done.append(ended.append)
+                s.send(words)
+                need(_until(lambda n=n: len(ended) == n, 60), "iş bitmedi")
+        shown = next(i for i in s.items if i["kind"] == "design")
+        need([v["path"] for v in shown["variants"]] == ["tasarim-a/index.html", ""] and "alınamadı" in shown["note"], "iki tasarım doğru gösterilmedi")
+        need([a[1] for a in asked] == ["", "https://arena.ai/c/9"], f"değişiklik aynı sohbete gitmedi ya da elle yapılanın üstüne yazıldı: {asked}")
+        need((proj / "tasarim-a/index.html").read_text(encoding="utf-8") == "elle", "elle yapılan değişiklik silindi")
+        if shutil.which("git"):
+            r = git_side.Repo(proj)
+            r.git("init", "-b", "main")
+            r.git("config", "user.name", "deneme")
+            r.git("config", "user.email", "deneme@ornek.test")
+            (proj / ".env").write_text("K=gizli", encoding="utf-8")
+            r.put([f["path"] for f in r.state()["files"] if not f["secret"]], True)
+            r.commit("ilk")
+            need([f["path"] for f in r.state()["files"]] == [".env"], "gizli dosya kaydedildi ya da iş kaydedilmedi")
+        kit = tmp / "depo" / "ciz"
+        kit.mkdir(parents=True)
+        (kit / "SKILL.md").write_text("---\nname: ciz\ndescription: Çizer\n---\nÇiz.", encoding="utf-8")
+        with patch.dict(extras._brought, {"ben/depo": kit.parent}):
+            got = extras.offered("ben/depo")
+        need(s.skills.add(got[0]["path"], "https://github.com/ben/depo") == "ciz" and s.skills.body("ciz"), "eklenti gelmedi")
+    finally:
+        s.delete()
+    return True, "iki tasarım Kod Ajanı'nda açıldı, kodu alınan projeye kondu; değişiklik aynı Arena sohbetine gitti, elle yapılanın üstüne yazılmadı; git kaydı gizli dosyasız, eklenti geldi"
 
 
 # ── account, devices, updates ────────────────────────────────────────────────
@@ -1865,19 +2041,12 @@ def _video_tool(tmp):
 
 @trial("site_engine", "sahte tasarım sitesi")
 def _site_engine(_tmp):
-    from core import web_studio as ws
-    from plugins import web_studio as pw
+    from actions import dev_agent
     got = []
-
-    def build(prompt, **k):
-        got.append((prompt, k["engine"], k["kind"]))
-        return {"ok": True, "url": "https://yerel.test", "name": "Büro", "dir": ""}
-    with patch.object(ws, "build", build):
+    with patch.object(dev_agent, "start", lambda _d, wish, *_a: got.append(wish) or "[STARTED]"):
         for p in ({"prompt": "büro sitesi"}, {"prompt": "büro sitesi", "engine": "gemini"}, {"prompt": "yılan", "kind": "game"}):
-            n = len(got)
             use("web_studio", {"action": "create", **p}, Screen())
-            need(_until(lambda n=n: len(got) == n + 1 and pw._job["state"] != "running"), f"iş başlamadı: {p}")
-    need(got == [("büro sitesi", "", "site"), ("büro sitesi", "gemini", "site"), ("yılan", "", "game")], f"motor seçimi karıştı: {got}")
+    need("Arena" in got[0] and "sitesi" in got[0] and "Gemini ile yap" in got[1] and "Arena" in got[2] and "oyunu" in got[2], f"motor seçimi karıştı: {got}")
     return True, "söylenmeyince Arena, 'Gemini ile yap' denince Gemini; oyun oyun olarak gitti"
 
 

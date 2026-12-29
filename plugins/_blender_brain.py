@@ -261,6 +261,9 @@ MANY_WORDS = re.compile(r"\b(binalar|evler|apartmanlar|mahalle|şehir|kent|sokak
 def is_building(request: str) -> bool:
     """One building (a house, an apartment block …) — not a street or a district of them."""
     text = request or ""
+    from plugins import _arch_campus
+    if _arch_campus.wanted(text):                            # several blocks on a parcel are one project, built exactly like one house
+        return True
     if not BUILDING_WORDS.search(text):
         return False
     for m in MANY_WORDS.finditer(text):
@@ -592,7 +595,19 @@ def edit_plan(plan: dict, instruction: str) -> dict:
     """Apply the user's instruction to the building — exactly that, nothing else. Turning, mirroring and facing
     are arithmetic (_arch_transform); a model is asked only for what is left of the instruction."""
     from core import gemini
+    from plugins import _arch_campus as campus
     from plugins import _arch_transform as tr
+    said = campus.change(plan, instruction)                  # another block, a block moved, the distance between them: arithmetic
+    if said and said[0] == "site":
+        return said[1]
+    if campus.is_campus(plan):
+        site = plan["campus"]
+        if said:                                             # inside one block only: from now on it is a kind of its own
+            own = edit_plan(campus.type_of(plan, said[1]), said[2] or instruction)
+            return campus.arrange({**plan, "campus": {**site, "types": {**site.get("types", {}), said[1]: own}}}, {})
+        new = edit_plan(campus.base(plan), instruction)
+        types = {k: edit_plan(v, instruction) for k, v in site.get("types", {}).items()}
+        return campus.arrange({**new, "campus": {**site, "types": types}}, {})
     move, rest = tr.parse(instruction, plan)
     if move is not None:
         before = set(check_plan(plan))

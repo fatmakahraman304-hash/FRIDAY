@@ -1,6 +1,7 @@
 // The places a scene can happen in, drawn as SVG for any frame size, in four lights (day, sunset, night, dawn).
 import React from 'react';
 import {random} from 'remotion';
+import {Far, Near} from './Life.jsx';
 
 const SKY = {
   day: ['#6cc5f5', '#d9f3ff'], sunset: ['#5b4b9b', '#ffb07a'], night: ['#0d1238', '#39407f'], dawn: ['#8fa6e8', '#ffe0cf'],
@@ -11,9 +12,9 @@ const range = (n) => [...Array(n).keys()];
 
 const Cloud = ({x, y, s, o = 0.92}) => <g transform={`translate(${x},${y}) scale(${s})`} fill="#fff" opacity={o}>
   <ellipse rx={90} ry={34} /><circle cx={-34} cy={-22} r={36} /><circle cx={22} cy={-30} r={46} /></g>;
-const Tree = ({x, y, s, a = '#3f9a5c', b = '#2f7d4a'}) => <g transform={`translate(${x},${y}) scale(${s})`}>
+const Tree = ({x, y, s, t = 0, a = '#3f9a5c', b = '#2f7d4a'}) => <g transform={`translate(${x},${y}) scale(${s}) skewX(${t ? Math.sin(t * 1.3 + x) * 2.2 + Math.sin(t * 3.1 + x) * 0.6 : 0})`}>
   <rect x={-13} y={-92} width={26} height={96} rx={8} fill="#7b5236" /><circle cy={-152} r={76} fill={b} /><circle cx={-34} cy={-126} r={50} fill={a} /><circle cx={28} cy={-172} r={52} fill={a} /></g>;
-const Pine = ({x, y, s, snow}) => <g transform={`translate(${x},${y}) scale(${s})`}><rect x={-10} y={-34} width={20} height={36} fill="#6d4a33" />
+const Pine = ({x, y, s, snow, t = 0}) => <g transform={`translate(${x},${y}) scale(${s}) skewX(${Math.sin(t * 1.1 + s * 9) * 1.8})`}><rect x={-10} y={-34} width={20} height={36} fill="#6d4a33" />
   {[0, 1, 2].map((i) => <path key={i} d={`M${-76 + i * 16},${-30 - i * 56} L0,${-134 - i * 52} L${76 - i * 16},${-30 - i * 56} Z`} fill={snow ? ['#cfe3ee', '#e2f0f7', '#f7fcff'][i] : ['#2c6e55', '#34805f', '#3f9470'][i]} />)}</g>;
 
 export const Place = ({name = 'forest', light = 'day', w, h, ground, t = 0, seed = 'a', pan = 0}) => {
@@ -45,6 +46,7 @@ export const Place = ({name = 'forest', light = 'day', w, h, ground, t = 0, seed
     <ellipse cx={w * 0.8} cy={h * 0.22} rx={196} ry={34} fill="none" stroke="#ffe0b0" strokeWidth={15} opacity={0.85} transform={`rotate(-16 ${w * 0.8} ${h * 0.22})`} />
     <circle cx={w * 0.17} cy={h * 0.32} r={54} fill="#6fa7e8" /><circle cx={w * 0.17 - 14} cy={h * 0.32 - 10} r={17} fill="#8fc7a0" />
     {hills(g + 14, 12, '#8d87ad', 0, 'm')}{range(8).map((i) => <ellipse key={i} cx={rnd(`${seed}k${i}`, 0, w)} cy={rnd(`${seed}ky${i}`, g + 50, h - 20)} rx={rnd(`${seed}kr${i}`, 30, 84)} ry={15} fill="#77709a" />)}
+    <Near name="space" light={light} w={w} h={h} ground={g} t={t} seed={seed} />
   </g>;
 
   if (name === 'sea') return <g>
@@ -57,6 +59,7 @@ export const Place = ({name = 'forest', light = 'day', w, h, ground, t = 0, seed
     {range(5).map((i) => {const x = (rnd(`${seed}f${i}`, 0, w) + t * (46 + i * 14)) % (w + 220) - 110, y = rnd(`${seed}fy${i}`, h * 0.1, g * 0.68) + Math.sin(t * 2 + i) * 9;
       return <g key={i} transform={`translate(${x},${y})`} fill={['#ffb545', '#ff7d7d', '#ffe66d'][i % 3]}><ellipse rx={34} ry={21} /><path d="M-28,0 l-28,-20 l0,40 Z" /><circle cx={16} cy={-5} r={5} fill="#23233a" /></g>;})}
     {range(22).map((i) => <circle key={i} cx={rnd(`${seed}b${i}`, 0, w) + Math.sin(t * 2 + i) * 10} cy={h - ((rnd(`${seed}by${i}`, 0, h) + t * (50 + i * 3)) % h)} r={rnd(`${seed}br${i}`, 4, 14)} fill="none" stroke="#fff" strokeWidth={3} opacity={0.5} />)}
+    <Near name="sea" light={light} w={w} h={h} ground={g} t={t} seed={seed} />
   </g>;
 
   if (name === 'room' || name === 'school') {
@@ -72,12 +75,12 @@ export const Place = ({name = 'forest', light = 'day', w, h, ground, t = 0, seed
         : <g><rect x={w * 0.2} y={g * 0.16} width={w * 0.6} height={g * 0.48} rx={14} fill="#8a5a3c" /><rect x={w * 0.2 + 16} y={g * 0.16 + 16} width={w * 0.6 - 32} height={g * 0.48 - 32} fill="#2e6b52" />
           {range(3).map((i) => <path key={i} d={`M${w * 0.26},${g * (0.28 + i * 0.1)} h${w * (0.2 + 0.08 * (i % 2))}`} stroke="#fff" strokeWidth={6} opacity={0.45} strokeLinecap="round" />)}
           <circle cx={w * 0.66} cy={g * 0.38} r={g * 0.09} fill="none" stroke="#fff" strokeWidth={6} opacity={0.5} /></g>}
-      {dim}</g>;
+      <Near name={name} light={light} w={w} h={h} ground={g} t={t} seed={seed} />{dim}</g>;
   }
 
   const front = {
-    forest: <g>{hills(g - 150, 60, '#8ecbb0', slow, 'a')}{range(7).map((i) => <Pine key={i} x={i * (w / 6) - slow} y={g - 60} s={rnd(`${seed}p${i}`, 1, 1.7)} />)}{hills(g - 26, 18, '#6bbf6a', mid, 'b')}
-      {range(5).map((i) => <Tree key={i} x={rnd(`${seed}t${i}`, i * w / 5, (i + 1) * w / 5) - mid} y={g - 6} s={rnd(`${seed}ts${i}`, 1.1, 1.9)} />)}{hills(g, 9, '#56ad58', near, 'c')}
+    forest: <g>{hills(g - 150, 60, '#8ecbb0', slow, 'a')}{range(7).map((i) => <Pine key={i} t={t} x={i * (w / 6) - slow} y={g - 60} s={rnd(`${seed}p${i}`, 1, 1.7)} />)}{hills(g - 26, 18, '#6bbf6a', mid, 'b')}
+      {range(5).map((i) => <Tree key={i} t={t} x={rnd(`${seed}t${i}`, i * w / 5, (i + 1) * w / 5) - mid} y={g - 6} s={rnd(`${seed}ts${i}`, 1.1, 1.9)} />)}{hills(g, 9, '#56ad58', near, 'c')}
       {range(18).map((i) => <circle key={i} cx={rnd(`${seed}fl${i}`, 0, w)} cy={rnd(`${seed}fy${i}`, g + 40, h - 10)} r={9} fill={['#fff', '#ffd44f', '#ff9fb8'][i % 3]} />)}</g>,
     city: <g>{range(12).map((i) => <rect key={i} x={i * (w / 11) - 40 - slow} y={g - rnd(`${seed}h${i}`, 260, 560)} width={w / 11 - 6} height={600} fill="#a9b7dc" />)}
       {range(8).map((i) => {const x = i * (w / 7) - 50 - mid, n = rnd(`${seed}n${i}`, 190, 430), bw = w / 7 - 20;
@@ -87,14 +90,15 @@ export const Place = ({name = 'forest', light = 'day', w, h, ground, t = 0, seed
     beach: <g><rect y={g - 150} width={w} height={170} fill="#2fa9d6" />{range(4).map((i) => <path key={i} d={`M0,${g - 120 + i * 34} ${wide.map((j) => `q57,${-13 * Math.sin(t * 2 + i + j)} 115,0 t115,0`).join(' ')}`} stroke="#fff" strokeWidth={6} fill="none" opacity={0.5} />)}{hills(g - 8, 8, '#f6dca0', near, 'b')}
       <g transform={`translate(${w * 0.1},${g + 10})`}><path d="M0,0 Q30,-170 90,-300" stroke="#a8764a" strokeWidth={28} fill="none" />{[-70, -30, 10, 50, 100, 150].map((r) => <path key={r} transform={`translate(90,-300) rotate(${r + Math.sin(t + r) * 3})`} d="M0,0 Q70,-46 150,10 Q70,-8 0,0 Z" fill="#46a15c" />)}</g></g>,
     snow: <g><path d={`M-50,${g} L${w * 0.2},${g - 440} L${w * 0.44},${g} Z`} fill="#9db6d6" /><path d={`M${w * 0.3},${g} L${w * 0.62},${g - 520} L${w * 1.02},${g} Z`} fill="#8aa5c9" /><path d={`M${w * 0.54},${g - 390} L${w * 0.62},${g - 520} L${w * 0.72},${g - 390} l-40,-24 l-34,34 l-36,-34 Z`} fill="#fff" />
-      {range(7).map((i) => <Pine key={i} snow x={i * (w / 6) - mid} y={g - 6} s={rnd(`${seed}p${i}`, 1, 1.7)} />)}{hills(g - 8, 12, '#f4faff', near, 'c')}
+      {range(7).map((i) => <Pine key={i} snow t={t} x={i * (w / 6) - mid} y={g - 6} s={rnd(`${seed}p${i}`, 1, 1.7)} />)}{hills(g - 8, 12, '#f4faff', near, 'c')}
       {range(80).map((i) => <circle key={i} cx={(rnd(`${seed}q${i}`, 0, w) + Math.sin(t + i) * 26)} cy={(rnd(`${seed}qy${i}`, 0, h) + t * (60 + (i % 5) * 22)) % h} r={rnd(`${seed}qr${i}`, 3, 8)} fill="#fff" opacity={0.9} />)}</g>,
     desert: <g>{hills(g - 110, 60, '#eeb673', slow, 'a')}{hills(g - 40, 26, '#e5a35d', mid, 'b')}{range(4).map((i) => <g key={i} transform={`translate(${rnd(`${seed}c${i}`, 0, w)},${g + 4}) scale(${rnd(`${seed}cs${i}`, 0.8, 1.4)})`} stroke="#4d9a5d" strokeWidth={34} strokeLinecap="round" fill="none"><path d="M0,0 V-170" /><path d="M0,-70 h-50 v-50" /><path d="M0,-100 h46 v-44" /></g>)}{hills(g, 9, '#f0bf7d', near, 'c')}</g>,
     castle: <g>{hills(g - 90, 44, '#8ecbb0', slow, 'a')}<g transform={`translate(${w * 0.5 - mid},${g})`}>{[[-250, 300], [160, 300], [-70, 420]].map(([x, n], i) => <g key={i}><rect x={x} y={-n} width={i === 2 ? 150 : 95} height={n} fill="#c9c4dd" /><path d={`M${x - 16},${-n} h${i === 2 ? 182 : 127} l${i === 2 ? -91 : -63},${-120} Z`} fill="#e8607c" /><rect x={x + (i === 2 ? 60 : 34)} y={-n + 50} width={28} height={54} rx={14} fill="#4d4870" /></g>)}<rect x={-160} y={-190} width={330} height={190} fill="#dad5ea" /><path d="M-42,0 v-86 a42,42 0 0 1 84,0 v86 Z" fill="#7b5236" /></g>{hills(g - 8, 12, '#63b765', near, 'c')}</g>,
     farm: <g>{hills(g - 110, 42, '#a8d88c', slow, 'a')}<g transform={`translate(${w * 0.76 - mid},${g})`}><rect x={-130} y={-190} width={260} height={194} fill="#d9574f" /><path d="M-152,-184 L0,-310 L152,-184 Z" fill="#8c3a3a" /><path d="M-52,2 v-112 h104 v112 Z" fill="#fff" /><path d="M-44,2 L44,-104 M44,2 L-44,-104" stroke="#d9574f" strokeWidth={10} /></g>{hills(g - 14, 14, '#82c65f', near, 'b')}
       {wide.map((i) => <g key={i} fill="#fff"><rect x={i * 230 - 60 - near} y={g - 70} width={20} height={90} rx={6} /><rect x={i * 230 - 60 - near} y={g - 52} width={232} height={13} /><rect x={i * 230 - 60 - near} y={g - 22} width={232} height={13} /></g>)}</g>,
   }[name] || null;
-  return <g>{sky}{front || hills(g, 10, '#56ad58', near, 'c')}{dim}</g>;
+  const life = {name, light, w, h, ground: g, t, seed, pan};
+  return <g>{sky}<Far {...life} />{front || hills(g, 10, '#56ad58', near, 'c')}<Near {...life} />{dim}</g>;
 };
 
 export const PLACES = ['forest', 'city', 'space', 'sea', 'room', 'school', 'beach', 'snow', 'desert', 'castle', 'farm'];

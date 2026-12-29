@@ -5,7 +5,8 @@ user has connected (Ayarlar → Zekâ → Beyinler), first to last, then Gemini'
 saved and it is not switched off; there is nothing else to choose. All of them speak OpenAI's /chat/completions, so one small
 client serves them all.
 
-Only the fixed addresses and models below are ever used. Keys stay in memory/config_manager (encrypted); no prompt and no key is
+Only the fixed addresses below are ever used. The models are the ones below too, but for code OpenRouter's and Mistral's free ones are read from
+their own lists (core/free_models.py) and NVIDIA's from the account (core/nvidia_account.py). Keys stay in memory/config_manager (encrypted); no prompt and no key is
 written to a log or to the usage numbers.
 """
 from __future__ import annotations
@@ -41,7 +42,7 @@ SERVICES = (
     Service("freellmapi", "FreeLLMAPI", "Bu bilgisayarda çalışan program: birçok ücretsiz servisi tek adreste toplar, kotası olanı kendi seçer.",
             "", "https://github.com/tashfeenahmed/freellmapi", "freellmapi-",
             {"fast": ("auto",), "smart": ("auto",), "coding": ("auto",)}),
-    Service("nvidia", "NVIDIA Build", "Kod yazmada en güçlü ücretsiz modeller (GLM, Kimi, Nemotron).",
+    Service("nvidia", "NVIDIA Build", "Kod yazmada en güçlü ücretsiz modeller (Kimi K3.1 Pro, GLM, MiniMax, Step).",
             "https://integrate.api.nvidia.com/v1", "https://build.nvidia.com/settings/api-keys", "nvapi-",
             {"fast": ("nvidia/nemotron-3.5-lightning-30b-a3b",), "smart": ("nvidia/nemotron-3-super-120b-a12b",)}),
     Service("groq", "Groq", "En hızlı yanıt veren; kısa işler için.",
@@ -52,15 +53,21 @@ SERVICES = (
     Service("cloudflare", "Cloudflare", "Her gün yenilenen ücretsiz hak. Anahtarın yanında hesap kimliği de ister.",
             "", "https://dash.cloudflare.com/profile/api-tokens", "",
             {"fast": ("@cf/openai/gpt-oss-20b",), "smart": ("@cf/openai/gpt-oss-120b",), "coding": ("@cf/openai/gpt-oss-120b",)}),
-    Service("openrouter", "OpenRouter", "Tek anahtarla birçok ücretsiz model; boşta olanı seçer.",
+    Service("openrouter", "OpenRouter", "Tek anahtarla birçok ücretsiz model (GLM, Particle, Intellect). Günde 50 istek; bazı modeller yazdıklarını eğitimde kullanır.",
             "https://openrouter.ai/api/v1", "https://openrouter.ai/keys", "sk-or-",
             {"fast": ("openrouter/free",), "smart": ("openrouter/free",), "coding": ("openrouter/free",)}),
+    Service("mistral", "Mistral", "Kart istemeyen ücretsiz kip. Yazdıkların eğitimde kullanılabilir; Mistral'in Privacy sayfasından kapatılır.",
+            "https://api.mistral.ai/v1", "https://console.mistral.ai/api-keys", "",
+            {"fast": ("mistral-small-latest",), "smart": ("mistral-small-latest",), "coding": ("mistral-small-latest",)}),
+    Service("zai", "Z.ai", "GLM'in kendi sitesi; Flash modeli ücretsiz. Bir anda tek istek alır, yedek olarak iyidir.",
+            "https://api.z.ai/api/paas/v4", "https://z.ai/manage-apikey/apikey-list", "",
+            {"fast": ("glm-4.7-flash",), "smart": ("glm-4.7-flash",), "coding": ("glm-4.7-flash",)}),
     Service("ollama", "Ollama", "Bilgisayarında, internetsiz. Yazdıkların dışarı çıkmaz; hızı bilgisayarına bağlıdır.",
             "http://127.0.0.1:11434/v1", "https://ollama.com/download", local=True),
 )
 BY_ID = {s.id: s for s in SERVICES}
 # For code the strongest come first; Groq's free tokens a minute are over after two or three steps of it.
-_CODING_ORDER = ("nvidia", "freellmapi", "cloudflare", "groq", "openrouter", "ollama")
+_CODING_ORDER = ("nvidia", "openrouter", "freellmapi", "mistral", "cloudflare", "groq", "zai", "ollama")
 
 
 # ── what is connected ────────────────────────────────────────────────────────
@@ -155,6 +162,9 @@ def models(service: str, job: str) -> tuple[str, ...]:
     if service == "nvidia" and job == "coding":
         from core import nvidia_account
         return tuple(nvidia_account.available_models(key(service)))
+    if service in ("openrouter", "mistral") and job == "coding":
+        from core import free_models
+        return free_models.coding(service, key(service))
     return BY_ID[service].models.get(job, ())
 
 

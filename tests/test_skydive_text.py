@@ -131,7 +131,7 @@ class OnTheScreen(Case):
         store = {}
         with mock.patch.object(sky, "_save", store.update), mock.patch.object(sky, "_config", lambda: store):
             sky.apply({"speed": "fast", "asks": False, "brain": "local", "fps": 99, "look": {"color": "#ff0000", "background": "#ffffff", "size": 24}, "rules": ["  hep   D'ye kaydet ", ""], "x": 1})
-            self.assertEqual(sky.settings(), {"speed": "fast", "asks": False, "brain": "local", "fps": 30, "look": {"color": "#ff0000", "background": "#ffffff", "size": 24}, "rules": ["hep D'ye kaydet"], "shortcut": "ctrl+shift+space"})
+            self.assertEqual(sky.settings(), {"speed": "fast", "asks": False, "brain": "local", "fps": 30, "look": {"color": "#ff0000", "background": "#ffffff", "size": 24}, "rules": ["hep D'ye kaydet"], "humour": "funny", "shortcut": "ctrl+shift+space"})
             self.assertNotIn("x", store)
 
 
