@@ -30,7 +30,7 @@ class Fixes(unittest.TestCase):
         class C:
             def __init__(self, space, tok):
                 raise RuntimeError("The current space is in the invalid state: RUNTIME_ERROR.")
-        with mock.patch.object(holo_model, "token", return_value="hf_x"), \
+        with mock.patch.object(holo_model, "token", return_value="hf_x"), mock.patch.object(holo_model, "ask_owner", return_value=(True, "x")), \
              mock.patch.object(holo_model, "_client", side_effect=lambda s, t: C(s, t)):
             try:
                 import gradio_client  # noqa: F401

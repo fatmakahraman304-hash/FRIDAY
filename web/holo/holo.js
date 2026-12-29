@@ -120,7 +120,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
   // ── something on the table ────────────────────────────────────────────────
   class Item {
     constructor(meta, model, clips) {
-      Object.assign(this, { id: ++seq, title: meta.title || 'Model', info: meta.info || '', credit: meta.credit || '', key: meta.key || '', ref: meta.ref || '', undo: !!meta.undo, picture: meta.picture || '', known: meta.names || null, bare: !!meta.bare, apart: 0, apartTo: 0, scale: 1, shrink: 1, born: performance.now(), running: false, look: null, spot: new T.Vector3(), solid: !!meta.solid });
+      Object.assign(this, { id: ++seq, title: meta.title || 'Model', info: meta.info || '', credit: meta.credit || '', key: meta.key || '', ref: meta.ref || '', undo: !!meta.undo, again: !!meta.again, picture: meta.picture || '', known: meta.names || null, bare: !!meta.bare, of: meta.of || null, lit: null, apart: 0, apartTo: 0, scale: 1, shrink: 1, born: performance.now(), running: false, look: null, spot: new T.Vector3(), solid: !!meta.solid });
       this.root = new T.Group(); this.spin = new T.Group(); this.fit = new T.Group(); this.root.add(this.spin); this.spin.add(this.fit);
       this.reveal = new T.Plane(new T.Vector3(0, -1, 0), 0); this.clips = [this.reveal];
       this.parts = []; this.live = null; this.names = false;
@@ -231,7 +231,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     dress() {                                                                 // puts the chosen look, the cut and the selection on every mesh
       const L = this.look || look;
       this.mats ||= {}; for (const m of Object.values(this.mats)) { m.dispose(); const i = ghosts.indexOf(m); if (i >= 0) ghosts.splice(i, 1); }
-      this.mats = { holo: ghost(col.pri, .55, .1, 1), xray: ghost('#bfe3ff', .32, .05, 0), faint: ghost(col.pri, .1, .02, 0), pick: Object.assign(ghost(col.ok, .7, .2, 0, true), { depthTest: false }), wire: new T.MeshBasicMaterial({ color: col.pri, wireframe: true, transparent: true, opacity: .32, toneMapped: false }), clay: new T.MeshStandardMaterial({ color: '#dcd8d1', roughness: .92, side: T.DoubleSide }) };
+      this.mats = { holo: ghost(col.pri, .55, .1, 1), xray: ghost('#bfe3ff', .32, .05, 0), faint: ghost(col.pri, .1, .02, 0), pick: Object.assign(ghost(col.ok, .7, .2, 0, true), { depthTest: false }), lit: ghost(col.ok, .75, .05, 0, true), wire: new T.MeshBasicMaterial({ color: col.pri, wireframe: true, transparent: true, opacity: .32, toneMapped: false }), clay: new T.MeshStandardMaterial({ color: '#dcd8d1', roughness: .92, side: T.DoubleSide }) };
       this.clips = cut.on && this === cur ? [this.reveal, cutPlane] : [this.reveal];
       for (const m of Object.values(this.mats)) m.clippingPlanes = this.clips;
       this.meshes((m, p) => {
@@ -240,7 +240,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
         const want = p?.faint ? 'faint' : L; m.material = want === 'real' ? m.userData.real : this.mats[want];
         m.castShadow = want === 'clay' || want === 'real' && !(m.material.transparent && m.material.opacity < .6);
         for (const x of [m.userData.real].flat()) { x.clippingPlanes = this.clips; x.clipShadows = true; if (cut.on && this === cur) x.side = T.DoubleSide; }
-        if (p && p === this.pick && m.visible) { const o = new T.Mesh(m.geometry, this.mats.pick); o.raycast = () => { }; o.renderOrder = 4; m.add(o); m.userData.over = o; }
+        if (p && (p === this.pick || this.lit?.has(p)) && m.visible) { const o = new T.Mesh(m.geometry, p === this.pick ? this.mats.pick : this.mats.lit); o.raycast = () => { }; o.renderOrder = 4; m.add(o); m.userData.over = o; }
       });
       for (const p of this.parts) p.holder.visible = !p.hidden;
       this.caps();
@@ -375,6 +375,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     if (was) { if (front || !cur) { cur = null; choose(it); if (sliced) setCut(true, sliced.axis, sliced.at); } it.pick = it.parts.find(p => (d.changed || []).includes(p.name)) || null; it.dress(); arrange(); dirtyList = true; const lit = it.pick; if (lit && !d.keep) setTimeout(() => { if (items.includes(it) && it.pick === lit) { it.pick = null; it.dress(); dirtyList = true; state(); } }, 2200); }     // shown for a moment, then its own colour is seen
     else { it.root.position.set(0, .4, 0); choose(it); arrange(); home(); }
     let tris = 0; it.meshes(m => { const g = m.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3; });
+    if (mine()) build(false);
     if (d.thumb) setTimeout(() => shoot(it, d.key), 1900);
     return { title: it.title, parts: it.parts.length, triangles: Math.round(tris), moves: !!it.moves, removed: gone };
   }
@@ -405,7 +406,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
   function pick(p) { if (!cur) return; cur.pick = p; cur.dress(); dirtyList = true; state(); }
   function apart(t) { if (!cur) return ''; let how = ''; if (t > 0) how = cur.pieces(); const was = cur.apartTo; cur.apartTo = clamp(t, 0, 1); if ((was > .3) !== (t > .3)) rise(t > .3); if (t === 0) cur.parts.forEach(p => tween(p.pull)); $('explode').value = t * 100; state(); if (how === 'cut') say('Bu model tek parça; yerine göre 12 bölüme ayırdım, bunlar gerçek parçaları değil.'); else if (how === 'one') say('Bu model tek parça, ayrılacak yeri yok. Kesit ile içine bakabilirsin.'); return how; }
   const tweens = new Set(); function tween(v) { if (v.lengthSq() > 0) tweens.add(v); }
-  function only(p) { if (!cur) return; const keep = p ? like(p) : []; cur.parts.forEach(x => { x.faint = !!p && !keep.includes(x); if (!p) x.hidden = false; else if (keep.includes(x)) x.hidden = false; }); cur.pick = p || null; cur.dress(); dirtyList = true; state(); }
+  function only(p) { if (!cur) return; cur.lit = null; const keep = p ? like(p) : []; cur.parts.forEach(x => { x.faint = !!p && !keep.includes(x); if (!p) x.hidden = false; else if (keep.includes(x)) x.hidden = false; }); cur.pick = p || null; cur.dress(); dirtyList = true; state(); }
   function setCut(on, axis, at) { if (!cur) return; if (on !== undefined) cut.on = on; if (axis) cut.axis = axis; if (at !== undefined) cut.at = clamp(at, 0, 1); cur.dress(); cutUI(); state(); }
   function cutUI() { $('cutbox').hidden = !cut.on; $('cutb').setAttribute('aria-pressed', cut.on); $('cut').value = cut.at * 100; document.querySelectorAll('[data-axis]').forEach(b => b.setAttribute('aria-pressed', b.dataset.axis === cut.axis)); }
   function placeCut() {
@@ -494,9 +495,9 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     const flat = v => { v.project(cam); return v.z > 1 ? null : [(v.x + 1) / 2 * w, (1 - v.y) / 2 * h]; };
     if (cur && !cur.live) {
       const mid = p => { v1.copy(p.mid); return flat(p.holder.localToWorld(v1)); };
-      let show = cur.names && cur.apart > .55 ? cur.parts.filter(p => !p.hidden && !p.faint && !/^Parça \d+$/.test(p.name)).sort((a, b) => b.vol - a.vol).slice(0, 14) : []; if (cur.pick && !cur.pick.hidden && !show.includes(cur.pick)) show = [...show, cur.pick];
+      let show = cur.names && cur.apart > .55 ? cur.parts.filter(p => !p.hidden && !p.faint && !/^Parça \d+$/.test(p.name)).sort((a, b) => b.vol - a.vol).slice(0, 14) : cur.lit ? [...cur.lit].slice(0, 9) : []; if (cur.pick && !cur.pick.hidden && !show.includes(cur.pick)) show = [...show, cur.pick];
       const c = flat(cur.root.getWorldPosition(v2)) || [w / 2, h / 2], L = [], Rr = []; for (const p of show) { const a = mid(p); if (a && a[0] > 0 && a[0] < w && a[1] > 0 && a[1] < h) (a[0] < c[0] ? L : Rr).push({ p, a }); }
-      const wide = $('parts').hidden ? 20 : $('parts').offsetWidth + 34, left = w > 1100 ? 60 : 0;
+      const wide = $('parts').hidden ? 20 : $('parts').offsetWidth + 34, left = w > 1100 ? ($('guide').hidden ? 60 : $('guide').offsetWidth + 30) : 0;
       const lay = (list, right) => { list.sort((a, b) => a.a[1] - b.a[1]); const gap = 30, y0 = 110, y1 = h - 120; let y = y0; list.forEach((o, i) => { o.y = Math.max(y, Math.min(o.a[1], y1 - (list.length - 1 - i) * gap)); y = o.y + (o.p === cur.pick && o.p.info ? 62 : gap); }); const edge = right ? w - wide - 195 : left + 195;
         for (const o of list) { const e = label(n++), on = o.p === cur.pick; e.className = 'lab' + (right ? '' : ' r') + (on ? ' on' : ''); e.style.left = edge + 'px'; e.style.top = o.y - 12 + 'px'; const t = o.p.name + (on ? '|' + o.p.info : ''); if (e.dataset.t !== t) { e.dataset.t = t; e.textContent = o.p.name; if (on && o.p.info) e.appendChild(Object.assign(document.createElement('small'), { textContent: o.p.info })); } const k = right ? -5 : 5; svg.push(`<path d="M${o.a[0].toFixed(1)} ${o.a[1].toFixed(1)}L${(edge + k * 5).toFixed(1)} ${o.y.toFixed(1)}H${(edge + k * .2).toFixed(1)}"/><circle cx="${o.a[0].toFixed(1)}" cy="${o.a[1].toFixed(1)}" r="2.6"/>`); } };
       lay(L, false); lay(Rr, true);
@@ -530,12 +531,12 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     $('tcol').addEventListener('change', () => send({ color: $('tcol').value })); $('tmat').addEventListener('change', () => $('tmat').value && send({ mat: $('tmat').value }));
   }
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-  function aside() { const w = innerWidth, off = cur && w > 900 ? $('parts').offsetWidth / 2 : 0; if (off) cam.setViewOffset(w, innerHeight, off * .8, 0, w, innerHeight); else cam.clearViewOffset(); }     // the model stands in the middle of the free part of the screen
+  function aside() { const w = innerWidth, off = cur && w > 900 ? ($('parts').offsetWidth - ($('guide').hidden ? 0 : $('guide').offsetWidth)) / 2 : 0; if (off) cam.setViewOffset(w, innerHeight, off * .8, 0, w, innerHeight); else cam.clearViewOffset(); }     // the model stands in the middle of the free part of the screen
   function lists() {
     dirtyList = false; const ul = $('items'); ul.textContent = ''; if (items.length > 1) for (const it of items) { const li = el('li', it === cur ? 'on' : ''), b = el('button', 'n', it.title), x = el('button', 'x', '×'); b.onclick = () => choose(it); x.onclick = () => remove(it); x.setAttribute('aria-label', it.title + ' kalksın'); li.append(b, x); ul.append(li); }
     const box = $('parts'); box.hidden = !cur; aside(); if (!cur) { $('chg').hidden = $('undob').hidden = true; return; } $('ptitle').textContent = cur.title; $('pinfo').textContent = [cur.info, cur.parts.length > 1 ? cur.parts.length + ' parça' : ''].filter(Boolean).join(' · '); $('credit').textContent = cur.credit;
     const ol = $('plist'), top = ol.scrollTop; ol.textContent = ''; if (cur.parts.length > 1) for (const p of cur.parts) { const li = el('li', (p === cur.pick ? 'on ' : '') + (p.hidden ? 'off' : '')), b = el('button', 'n', p.name), e = el('button', 'e', p.hidden ? 'Göster' : 'Gizle'); b.onclick = () => pick(cur.pick === p ? null : p); b.ondblclick = () => only(p); e.onclick = () => { p.hidden = !p.hidden; cur.dress(); dirtyList = true; state(); }; li.append(b, e); ol.append(li); if (p === cur.pick) requestAnimationFrame(() => li.scrollIntoView({ block: 'nearest' })); } ol.scrollTop = top;
-    tuneUI(); $('wise').hidden = !!cur.ref || !!cur.flat || !!cur.picture; $('findb').hidden = !!cur.wise || cur.parts.length > 12 && !cur.split; $('nameb').hidden = cur.parts.length < 2; $('chg').hidden = !cur.ref; $('undob').hidden = !(cur.ref && cur.undo); $('q').placeholder = cur.ref ? 'Ne getireyim ya da neyi değiştireyim?' : 'Masaya ne getireyim?'; $('runb').hidden = !cur.moves; $('runb').textContent = cur.running ? 'Durdur' : 'Çalıştır'; $('runb').setAttribute('aria-pressed', cur.running);
+    tuneUI(); $('wise').hidden = !!cur.ref || !!cur.flat || !!cur.picture; $('findb').hidden = !!cur.wise || cur.parts.length > 12 && !cur.split; $('nameb').hidden = cur.parts.length < 2; $('againb').hidden = !cur.again; $('chg').hidden = !cur.ref; $('howb').hidden = !!cur.flat; $('outb').hidden = !cur.of; if (cur.of) $('outb').textContent = '‹ Bütününe dön: ' + cur.of.title; $('inb').hidden = !(cur.pick && (cur.ref || cur.key)) || !!cur.picture; if (cur.pick) $('inb').textContent = 'İçini aç: ' + cur.pick.name; $('undob').hidden = !(cur.ref && cur.undo); $('q').placeholder = cur.ref ? 'Ne getireyim ya da neyi değiştireyim?' : 'Masaya ne getireyim?'; $('runb').hidden = !cur.moves; $('runb').textContent = cur.running ? 'Durdur' : 'Çalıştır'; $('runb').setAttribute('aria-pressed', cur.running);
     const L = cur.look || look; document.querySelectorAll('[data-look]').forEach(b => b.setAttribute('aria-pressed', b.dataset.look === L));
   }
   function setTool(t) { tool = t; document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t)); if (t !== 'olc') mark = []; else say('Ölçmek için modelin üstünde iki noktaya tıkla.'); if (t === 'parca') say('Bir parçayı tut ve çek. İki elinle çekersen model açılır.'); }
@@ -543,21 +544,81 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
   let sayT; function say(t) { $('say').textContent = t; $('say').style.opacity = 1; clearTimeout(sayT); sayT = setTimeout(() => $('say').style.opacity = 0, 2200 + t.length * 65); }
   function work(t) { $('work').hidden = !t; $('work').querySelector('span').textContent = t || ''; }
   function cards(id, list, act) { const b = $(id); b.textContent = ''; for (const d of list) { const x = el('button'); if (d.img) { const i = el('img'); i.src = d.img; i.alt = ''; x.append(i); } x.append(el('span', '', d.title)); x.title = d.title; if (d.on) x.setAttribute('aria-pressed', 'true'); x.onclick = () => act(d); b.append(x); } if (!list.length && id === 'own') b.append(el('p', 'empty', 'Henüz bir şey yok. Yukarıya ne istediğini yaz ya da FRIDAY’e söyle.')); }
+  const OPEN = { on: 'Açık', sleep: 'Uyuyor, istekle uyanır', off: 'Şu an kapalı' };
+  function engines(d) {                                                       // the free makers: what each is good at, and which one the user wants first
+    const q = $('quality'), box = $('makers'), top = $('engines').scrollTop, press = (b, on) => b.setAttribute('aria-pressed', on); q.textContent = box.textContent = '';
+    q.append(el('span', 'hint', 'Kalite')); for (const k of d.qualities) { const b = el('button', '', k.title); press(b, k.id === d.quality); b.onclick = () => { d.quality = k.id; tell('engine', { quality: k.id }); engines(d); }; q.append(b); }
+    const use = id => { d.chosen = id; tell('engine', { id }); engines(d); };
+    d.groups.forEach((g, i) => {
+      box.append(el('h3', '', g.title)); if (!i) { const b = el('button', '', 'Sırayı FRIDAY seçsin'); press(b, !d.chosen); b.onclick = () => use(''); box.append(b); }
+      for (const e of g.list) {
+        const m = el('div', 'maker'), row = el('div'); if (OPEN[e.state]) m.append(el('span', 'st ' + e.state, OPEN[e.state])); m.append(el('b', '', e.title), el('p', '', e.good)); if (e.small) m.append(el('small', '', e.small));
+        if (e.pick) { const b = el('button', '', d.chosen === e.id ? 'Önce bu' : 'Önce bunu kullan'); press(b, d.chosen === e.id); b.onclick = () => use(e.id); row.append(b); } if (e.page) { const b = el('button', '', 'Sayfasını aç'); b.onclick = () => tell('page', { id: e.id }); row.append(b); }
+        m.append(row); box.append(m);
+      }
+    }); $('engines').scrollTop = top;
+  }
+
+  // ── how it is made ────────────────────────────────────────────────────────
+  let G = null, saved = [], gtab = 'steps', gshown = null; const gsteps = () => G ? G.stages.flatMap(s => s.steps) : [], mine = () => G && cur && (cur.ref === G.key || cur.key === G.key);
+  function build(fresh) {                                                     // the model as far as it is built at this step: what comes now is lit and moves into place, what comes later is a ghost
+    if (!cur) return; const on = mine() && !$('guide').hidden && gtab === 'steps' && !cur.live, all = gsteps();
+    if (!on) { for (const it of items) if (it.lit) { it.lit = null; it.parts.forEach(p => p.faint = false); it.dress(); dirtyList = true; } return; }
+    const first = new Map(); all.forEach((s, i) => s.parts.forEach(n => first.has(n) || first.set(n, i + 1))); const now = new Set(all[G.now - 1]?.parts || []);
+    cur.lit = new Set(); cur.pick = null;
+    for (const p of cur.parts) { const at = first.get(p.name) || all.length, here = now.has(p.name); p.hidden = false; p.faint = !here && at > G.now; if (here) { cur.lit.add(p); if (fresh && at === G.now) { p.pull.copy(p.out).multiplyScalar(.9); tween(p.pull); } } }
+    if (cur.apartTo) apart(0); cur.dress(); dirtyList = true;
+  }
+  function guide(d, others, show) {
+    G = d; saved = others || []; if (show) { document.querySelectorAll('.sheet').forEach(x => x.hidden = x.id !== 'guide'); gtab = 'steps'; }
+    const id = d ? d.key + '/' + d.now : ''; const fresh = id !== gshown; gshown = id; if ($('guide').hidden) return; drawGuide(fresh); build(fresh); aside();
+  }
+  function drawGuide(fresh) {
+    const box = $('gbody'), top = box.scrollTop, all = gsteps(), send = (o, d) => tell('guide', { do: o, ...d }), button = (t, f, c) => { const b = el('button', c || '', t); b.onclick = f; return b; }; box.textContent = '';
+    $('gtitle').textContent = G ? G.title + ' nasıl yapılır' : 'Yol haritası'; $('gq').placeholder = G ? '3D yazıcım yok, daha ucuz olsun…' : 'Neyi yapmak istiyorsun? Örnek: masa lambası'; $('ggo').textContent = G ? 'Yeniden planla' : 'Çıkar';
+    if (!G) {
+      box.append(el('p', 'hint', cur ? `Masada “${cur.title}” var. Parçalarını, malzemelerini ve adım adım yapılışını çıkarabilirim.` : 'Yapmak istediğin şeyi yaz. Önce masaya çizilir, sonra malzemeleri ve adımları çıkar.')); if (cur && !cur.flat) box.append(button('Bunu nasıl yaparım?', () => send('howto'), 'go'));
+      if (saved.length) box.append(el('h3', '', 'Daha önce çıkarılanlar')); for (const g of saved) { const b = button('', () => send('open', { key: g.key }), 'gs'), t = el('span', '', g.title + ' '); t.append(el('small', '', `${g.done}/${g.steps} adım bitti`)); b.append(t); box.append(b); } return;
+    }
+    const bar = el('div'); bar.id = 'gbar'; bar.append(el('i')); bar.firstChild.style.width = 100 * G.done.length / (all.length || 1) + '%'; box.append(bar, el('p', 'hint', `${all.length} adımdan ${G.done.length} tanesi bitti` + (G.time ? ` · toplam süre: ${G.time}` : '')));
+    const tabs = el('div'), miss = l => l.filter(x => !G.have.includes(x.name)).length; tabs.id = 'gtabs'; for (const [k, t] of [['steps', 'Adımlar'], ['stuff', `Malzeme (${miss(G.materials)})`], ['tools', `Alet (${miss(G.tools)})`], ['about', 'Genel']]) { const b = button(t, () => { gtab = k; drawGuide(); $('gbody').scrollTop = 0; build(false); }); b.setAttribute('aria-pressed', k === gtab); tabs.append(b); } box.append(tabs);
+    if (gtab === 'stuff' || gtab === 'tools') {
+      box.append(el('p', 'hint', gtab === 'stuff' ? 'Elinde olanı işaretle. Fiyat yazmaz, çünkü doğrulanmış değildir.' : 'Elinde olanı işaretle.'));
+      for (const m of gtab === 'stuff' ? G.materials : G.tools) { const have = G.have.includes(m.name), r = el('label', 'gi' + (have ? ' have' : '')), c = el('input'); c.type = 'checkbox'; c.checked = have; c.onchange = () => send('have', { item: m.name, on: c.checked }); r.append(c, el('b', '', m.name + (m.qty ? ' · ' + m.qty : '')), m.search ? button('Ara', e => { e.preventDefault(); send('search', { item: m.name }); }) : el('span')); const t = [m.spec, m.for, m.instead ? 'Yoksa: ' + m.instead : ''].filter(Boolean).join(' · '); if (t) r.append(el('p', '', t)); box.append(r); }
+    } else if (gtab === 'about') {
+      for (const [t, v] of [['Sonunda ne olacak', G.result], ['Gerçekçi olalım', G.truth], ['Yapım yolu', G.way], ['Düzey', G.skill]]) if (v) box.append(el('h3', '', t), el('p', '', v)); if (G.care.length) { box.append(el('h3', '', 'Dikkat')); for (const c of G.care) box.append(el('p', '', c)); }
+      box.append(button('Yazdırılacak sayfa yap', () => send('print'))); box.append(el('p', 'hint', 'Bu yol haritasını yapay zekâ yazdı. Kesmeden, bağlamadan ve satın almadan önce ölçü ve değerleri kontrol et.'));
+    } else {
+      const n = G.now, s = all[n - 1], card = el('div'); card.id = 'gnow'; let i = 0;
+      if (s) {
+        const st = G.stages.find(x => x.steps.includes(s)); card.append(el('small', '', `${st.title} · adım ${n}/${all.length}` + (s.time ? ' · ' + s.time : '')), el('h3', '', s.title)); const ol = el('ol'); for (const t of s.more.length ? s.more : s.do) ol.append(el('li', '', t)); card.append(ol);
+        const dl = el('dl'); for (const [t, v, c] of [['Malzeme', s.uses.join(', ')], ['Alet', s.tools.join(', ')], ['Dikkat', s.care, 'w'], ['Kontrol', s.check]]) if (v) dl.append(el('dt', c || '', t), el('dd', c || '', v)); card.append(dl);
+        const row = el('div'); row.append(G.done.includes(n) ? button('Bitmedi olarak işaretle', () => send('undo', { n })) : button('Bitti, sonraki', () => send('done', { n }), 'go')); if (n > 1) row.append(button('Önceki', () => send('go', { n: n - 1 }))); if (n < all.length) row.append(button('Atla', () => send('go', { n: n + 1 }))); if (!s.more.length) row.append(button('Daha ayrıntılı anlat', () => send('detail', { n }))); if (s.watch) row.append(button('Videosunu ara', () => send('watch', { n }))); card.append(row); box.append(card);
+      }
+      for (const st of G.stages) {
+        box.append(el('h3', '', st.title + (st.time ? ' · ' + st.time : ''))); if (!st.steps.length) { box.append(el('p', 'hint', 'Bu aşamanın adımları gelmedi.'), button('Yeniden yaz', () => send('fill'))); }
+        for (const x of st.steps) { const k = ++i, done = G.done.includes(k), b = button('', () => { send('go', { n: k }); $('gbody').scrollTop = 0; }, 'gs' + (done ? ' done' : '') + (k === n ? ' on' : '')); b.append(el('i', '', done ? '✓' : k), el('span', '', x.title)); if (k === n) b.setAttribute('aria-current', 'step'); box.append(b); }
+      }
+    }
+    box.scrollTop = fresh ? 0 : top;
+  }
   let st = 0; function state() { clearTimeout(st); st = setTimeout(() => tell('state', { state: report() }), 60); }
-  function report() { return { ref: cur?.ref || '', key: cur?.key || '', drawn: !!cur?.ref, picture: cur?.picture || '', items: items.map(i => i.title), current: cur?.title || '', info: cur?.info || '', parts: cur ? cur.parts.slice(0, MOST_PARTS * 2).map(p => p.name) : [], hidden: cur ? cur.parts.filter(p => p.hidden).map(p => p.name) : [], picked: cur?.pick?.name || '', picked_info: cur?.pick?.info || '', apart: cur ? Math.round(cur.apartTo * 100) : 0, look: cur?.look || look, cut: cut.on ? cut.axis : '', running: !!cur?.running, moves: !!cur?.moves, measured: distance()?.text || '', size: cur && cur.meters ? ['x', 'y', 'z'].map(a => long(cur.size[a] * cur.meters)).join(' × ') : '' }; }
+  function report() { return { ref: cur?.ref || '', key: cur?.key || '', drawn: !!cur?.ref, picture: cur?.picture || '', items: items.map(i => i.title), current: cur?.title || '', info: cur?.info || '', parts: cur ? cur.parts.slice(0, MOST_PARTS * 2).map(p => p.name) : [], hidden: cur ? cur.parts.filter(p => p.hidden).map(p => p.name) : [], picked: cur?.pick?.name || '', picked_info: cur?.pick?.info || '', of: cur?.of || null, size_m: cur?.meters ? cur.meters * Math.max(cur.size.x, cur.size.y, cur.size.z) : 0, apart: cur ? Math.round(cur.apartTo * 100) : 0, look: cur?.look || look, cut: cut.on ? cut.axis : '', running: !!cur?.running, moves: !!cur?.moves, measured: distance()?.text || '', size: cur && cur.meters ? ['x', 'y', 'z'].map(a => long(cur.size[a] * cur.meters)).join(' × ') : '' }; }
   let dims = false; function setDims(on) { dims = on; $('dimb').setAttribute('aria-pressed', on); if (on && cur && !cur.meters) say('Gerçek ölçüsü bilinmiyor. “Bu 4,5 metre” dersen metre olarak yazarım.'); }
   function buttons() {
     tuneOn();
     document.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
       if (d.tool) setTool(d.tool); else if (d.look) setLook(d.look); else if (d.axis) setCut(true, d.axis);
-      else if (d.open) { const s = $(d.open), was = s.hidden; document.querySelectorAll('.sheet').forEach(x => x.hidden = true); s.hidden = !was; if (d.open === 'shelf' && was) tell('shelf', {}); } else if (d.close) $(d.close).hidden = true;
+      else if (d.open) { const s = $(d.open), was = s.hidden; document.querySelectorAll('.sheet').forEach(x => x.hidden = true); s.hidden = !was; if (d.open === 'guide' && was) drawGuide(); build(false); aside(); if ((d.open === 'shelf' || d.open === 'engines') && was) tell(d.open, {}); } else if (d.close) { $(d.close).hidden = true; build(false); aside(); }
+      else if (d.act === 'howto') { tell('guide', { do: 'howto' }); } else if (d.act === 'inside') { if (cur?.pick) tell('inside', { part: cur.pick.name }); } else if (d.act === 'outside') tell('outside', {});
       else if (d.act === 'apart') apart(1); else if (d.act === 'together') apart(0); else if (d.act === 'cut') setCut(!cut.on); else if (d.act === 'run') { cur?.run(!cur.running); dirtyList = true; state(); }
-      else if (d.act === 'turn') { turning = !turning; b.setAttribute('aria-pressed', turning); } else if (d.act === 'reset') run({ do: 'reset' }); else if (d.act === 'shot') tell('shot', { data: photo() }); else if (d.act === 'file') tell('file', {}); else if (d.act === 'save') tell('save', {}); else if (d.act === 'find') tell('find_parts', {}); else if (d.act === 'nameb') tell('name_parts', {}); else if (d.act === 'dims') setDims(!dims); else if (d.act === 'pin') { const p = cur?.pick; if (p) tell('adjust', { ref: cur.ref, part: p.name, shift: p.pull.toArray() }); } else if (d.act === 'undo') tell('undo', {}); else if (d.act === 'change') { const t = $('q').value.trim(); if (t) { tell('change', { q: t }); $('q').value = ''; } else { $('q').focus(); say('Neyi değiştireceğimi yaz: “kanatları daha büyük olsun” gibi.'); } }
+      else if (d.act === 'turn') { turning = !turning; b.setAttribute('aria-pressed', turning); } else if (d.act === 'reset') run({ do: 'reset' }); else if (d.act === 'shot') tell('shot', { data: photo() }); else if (d.act === 'file') tell('file', {}); else if (d.act === 'save') tell('save', {}); else if (d.act === 'find') tell('find_parts', {}); else if (d.act === 'nameb') tell('name_parts', {}); else if (d.act === 'again') tell('again', {}); else if (d.act === 'dress') { tell('dress', { q: $('q').value.trim() }); if ($('q').value.trim()) $('q').value = ''; else $('q').focus(); } else if (d.act === 'dims') setDims(!dims); else if (d.act === 'pin') { const p = cur?.pick; if (p) tell('adjust', { ref: cur.ref, part: p.name, shift: p.pull.toArray() }); } else if (d.act === 'undo') tell('undo', {}); else if (d.act === 'change') { const t = $('q').value.trim(); if (t) { tell('change', { q: t }); $('q').value = ''; } else { $('q').focus(); say('Neyi değiştireceğimi yaz: “kanatları daha büyük olsun” gibi.'); } }
     });
     $('explode').addEventListener('input', e => { if (!cur) return; const t = e.target.value / 100; if (t > 0) cur.pieces(); cur.apart = cur.apartTo = t; if (!t) cur.parts.forEach(p => tween(p.pull)); });
     $('explode').addEventListener('change', state); $('cut').addEventListener('input', e => { cut.at = e.target.value / 100; });
     $('ask').addEventListener('submit', e => { e.preventDefault(); const t = $('q').value.trim(); if (t) { tell('ask', { q: t }); $('q').value = ''; $('q').blur(); } });
+    $('gask').addEventListener('submit', e => { e.preventDefault(); const t = $('gq').value.trim(); if (!t) { $('gq').focus(); return; } tell('guide', { do: G ? 'change' : 'make', q: t }); $('gq').value = ''; $('gq').blur(); });
     let nt; $('note').addEventListener('input', () => { clearTimeout(nt); nt = setTimeout(() => tell('note', { text: $('note').value }), 500); });
   }
   /* The same thing from four sides in one picture, and the parts that touch nothing: what FRIDAY checks its own drawing by. */
@@ -631,6 +692,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
       case 'views': need(); return yes({ data: views(), loose: cur.parts.length > 1 ? loners() : [] });
       case 'numbers': need(); cur.pieces(); if (cur.parts.length < 2) return no('Bu model tek parça; önce gerçek parçalarını bulmak gerekir.'); return yes({ data: numbers(), count: cur.parts.length, bare: cur.bare });
       case 'names': { const it = items.find(i => i.key === c.key) || cur; if (!it) return no(EMPTY); it.known = { count: c.count, list: c.list }; it.call(); it.dress(); dirtyList = true; state(); return yes({ parts: it.parts.map(p => p.name) }); }
+      case 'engines': document.querySelectorAll('.sheet').forEach(x => x.hidden = x.id !== 'engines'); return yes();
       case 'dims': need(); setDims(c.on !== false); return yes({ size: report().size });
     }
     return no('Bilinmeyen masa işlemi.');
@@ -639,7 +701,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
   window.holo = {
     cmd(c) { try { return run(c); } catch (e) { return no(MSG(e)); } },
     add(d, token) { work('Masaya konuyor…'); add(d).then(r => { work(''); tell('added', { token, ...r, state: report() }); if (r.removed) say(`Yer açmak için “${r.removed}” kaldırıldı.`); }).catch(e => { work(''); tell('added', { token, error: MSG(e) }); }); },
-    hands: setHands, frame, paint, say, work, tool: setTool,
+    hands: setHands, frame, paint, engines, guide, say, work, tool: setTool,
     shelf(d) { cards('ready', d.ready || [], x => tell('ready', { key: x.key })); cards('own', d.own || [], x => tell('own', { key: x.key })); },
     others(list) { $('others').hidden = !list?.length; $('others').textContent = ''; (list || []).forEach((d, i) => { const b = el('button'); if (d.img) { const m = el('img'); m.src = d.img; m.alt = ''; b.append(m); } else b.append(el('span', '', d.title)); b.title = d.title + (d.by ? ' · ' + d.by : ''); b.setAttribute('aria-label', d.title); b.setAttribute('aria-pressed', !!d.on); b.onclick = () => tell('other', { n: i }); $('others').append(b); }); },
     pack(kind, token) { work('Dosya hazırlanıyor…'); pack(kind).then(n => { work(''); tell('packed', { token, n }); }).catch(e => { work(''); tell('packed', { token, error: MSG(e) }); }); },

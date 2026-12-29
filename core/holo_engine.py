@@ -111,10 +111,12 @@ def _keep(thing: dict, path: Path, asked: str = "") -> dict:
     with _lock:
         rows = [r for r in _rows() if r["file"] != path.name]
         rows.insert(0, {"key": key, "file": path.name, "title": thing["title"], "credit": thing.get("credit", ""), "info": thing.get("info", ""), "size_m": thing.get("size_m", 0), "asked": asked[:120], "at": int(time.time()),
-                        **{k: thing[k] for k in ("bare", "names") if thing.get(k)}})
+                        **{k: thing[k] for k in ("bare", "names", "src", "space", "of") if thing.get(k)}})
         for r in rows[KEEP:]:
             for old in (folder() / r["file"], folder() / f"{r['key']}.thumb.jpg"):
                 old.unlink(missing_ok=True)
+            if r.get("src") and not any(k.get("src") == r["src"] for k in rows[:KEEP]):
+                (folder() / r["src"]).unlink(missing_ok=True)
         _write(rows[:KEEP])
     return {**thing, "key": key, "thumb": True}
 
@@ -130,11 +132,15 @@ def shelf() -> list[dict]:
 def from_shelf(key: str) -> dict:
     row = next((r for r in _rows() if r["key"] == key), None)
     if row is None:
+        from core import holo_ready                         # one of FRIDAY's own drawings is known by its name
+        own = next((k for k in holo_ready.READY if _own_ref(holo_ready.plan(k)["title"]) == key), None)
+        if own:
+            return ready(own)
         raise Nothing("Bu model artık rafta değil.")
     path = folder() / row["file"]
-    more = {"key": key, "credit": row.get("credit", ""), "info": row.get("info", ""), "size_m": row.get("size_m", 0), **{k: row[k] for k in ("bare", "names") if row.get(k)}, "thumb": not (folder() / f"{key}.thumb.jpg").is_file()}
+    more = {"key": key, "credit": row.get("credit", ""), "info": row.get("info", ""), "size_m": row.get("size_m", 0), **{k: row[k] for k in ("bare", "names", "src", "of") if row.get(k)}, "thumb": not (folder() / f"{key}.thumb.jpg").is_file()}
     if path.suffix == ".json":
-        return _drawn(json.loads(path.read_text(encoding="utf-8")), **{k: v for k, v in more.items() if k in ("key", "credit", "thumb")})
+        return _drawn(json.loads(path.read_text(encoding="utf-8")), **{k: v for k, v in more.items() if k in ("key", "credit", "thumb", "of")})
     return _thing(path, row["title"], **more)
 
 
@@ -143,10 +149,14 @@ def save_thumb(key: str, jpeg: bytes) -> None:
         (folder() / f"{key}.thumb.jpg").write_bytes(jpeg)
 
 
+def _own_ref(title: str) -> str:
+    return "hazir-" + hashlib.sha256(title.encode()).hexdigest()[:10]
+
+
 def _drawn(plan: dict, **more) -> dict:
     from core.holo_blueprint import check
     plan = check(plan)
-    ref = more.get("key") or "hazir-" + hashlib.sha256(plan["title"].encode()).hexdigest()[:10]
+    ref = more.get("key") or _own_ref(plan["title"])
     if _drawings.get(ref, {}).get("plan") != plan:
         _drawings[ref] = {"plan": plan, "past": [], "last": ""}
     return {"kind": "plan", "plan": plan, "title": plan["title"], "info": plan["info"], "size_m": plan["size_m"], "turn": plan["turn"], "ref": ref, "undo": bool(_drawings[ref]["past"]), **more}
@@ -396,23 +406,89 @@ def _poly_file(slug: str, tmp: Path) -> Path:
 
 
 # ── made on the spot ─────────────────────────────────────────────────────────
-def generate(said: str, wish: str, log=print) -> dict:
-    """Words → a clean studio picture → a textured 3D model of it."""
-    from core import holo_glb, holo_model, image_studio
-    if not holo_model.token():
-        raise Nothing("Sıfırdan gerçekçi model üretmek için ücretsiz Hugging Face anahtarı gerekli; masanın üstündeki Anahtarlar menüsünden ekleyebilirsin.")
-    log("Önce resmini hazırlıyorum…")
-    picture, why = image_studio.make(f"A single {wish}, the whole object in view, centred, three-quarter view from slightly above, plain white background, soft even studio light, no shadow, no text, photorealistic, highly detailed", aspect="1:1", say=log)
-    if picture is None:
-        raise RuntimeError(f"Resmi hazırlayamadım: {why}")
-    made = holo_model.generate(picture, log=log)
+def _made(images, title: str, asked: str, log, engine: str = "", quality: str = "", src: str = "") -> dict:
+    """Pictures → a model on the shelf. Its picture stays beside it, so that another engine can be tried with the same one."""
+    import shutil
+
+    from core import holo_engines, holo_glb, holo_model
+    made, space = holo_model.build(images, log, engine, quality)
     out = folder() / f"yapay-{time.strftime('%Y%m%d-%H%M%S')}.glb"
     if made.suffix.lower() == ".glb":
         holo_glb.settle(made, out)
         made.unlink(missing_ok=True)
     else:
         out = made
-    return _keep(_thing(out, said, credit="Yapay zekâ üretti; ölçüleri ve içi gerçek değildir"), out, said)
+    if not src and len(images) == 1:
+        src = f"{out.stem}.kaynak{Path(images[0]).suffix.lower() or '.png'}"
+        shutil.copyfile(images[0], folder() / src)
+    credit = f"{holo_engines.named(space)} üretti; ölçüleri ve içi gerçek değildir"
+    if space == holo_engines.MANY["space"]:
+        credit += ". Bu motorun modeli ticari işte kullanılamaz"
+    return _keep(_thing(out, title, credit=credit, src=src, space=space), out, asked)
+
+
+def generate(said: str, wish: str, log=print, engine: str = "", quality: str = "") -> dict:
+    """Words → a clean studio picture → a textured 3D model of it."""
+    from core import holo_model, image_studio
+    if not holo_model.token():
+        raise Nothing("Sıfırdan gerçekçi model üretmek için ücretsiz Hugging Face anahtarı gerekli; masanın üstündeki Anahtarlar menüsünden ekleyebilirsin.")
+    holo_model.spaces(engine)                               # an engine that may not be used is said before a picture is made
+    log("Önce resmini hazırlıyorum…")
+    picture, why = image_studio.make(f"A single {wish}, the whole object in view, centred, three-quarter view from slightly above, plain white background, soft even studio light, no shadow, no text, photorealistic, highly detailed", aspect="1:1", say=log)
+    if picture is None:
+        raise RuntimeError(f"Resmi hazırlayamadım: {why}")
+    return _made([picture], said, said, log, engine, quality)
+
+
+def photos(paths, title: str = "", log=print, engine: str = "", quality: str = "") -> dict:
+    """The user's own photo, or two to six photos of the same thing from different sides."""
+    paths = [Path(p) for p in list(paths)[:6]]
+    if not paths or not all(p.is_file() for p in paths):
+        raise ValueError("Fotoğrafı bulamadım.")
+    return _made(paths, title or "Fotoğraftan model", "", log, engine, quality)
+
+
+def again(key: str, engine: str = "", quality: str = "", log=print) -> dict:
+    """The same picture given to another engine; the earlier model stays, so that the two can be compared."""
+    from core import holo_engines, holo_model
+    row = next((r for r in _rows() if r["key"] == key), {})
+    picture = folder() / row.get("src", "") if row.get("src") else None
+    if picture is None or not picture.is_file():
+        raise Nothing("Bu model bir resimden üretilmedi; başka motorla denenemez.")
+    if not engine and not quality:
+        spaces = {r.get("space") for r in _rows() if r.get("src") == row["src"]}
+        tried = {e["id"].split("_")[0] for e in holo_engines.MAKERS if e["space"] in spaces}                  # trellis2 and trellis2_ms are the same engine
+        engine = next((e["id"] for e in holo_engines.MAKERS if e["id"].split("_")[0] not in tried and (not e["space"].startswith("tencent/") or holo_model.tencent_allowed())), "")
+        if not engine:
+            raise Nothing("Bütün motorları denedik. Motorlar listesinden birini seçip yeniden deneyebilirsin.")
+    return _made([picture], row["title"], "", log, engine, quality, row["src"])
+
+
+def dress(path: str, title: str, said: str, photo: bytes, key: str = "", log=print, quality: str = "") -> dict:
+    """The model on the table with another surface: its photo is repainted as the user said, and the model is dressed after it."""
+    import io
+
+    from PIL import Image
+
+    from core import holo_glb, holo_model, image_studio
+    if not said.strip():
+        raise ValueError("Nasıl görünsün? Örneğin: ceviz ağacı, kırmızı deri, paslı demir.")
+    if not holo_model.token():
+        raise Nothing("Yüzeyi yenilemek için ücretsiz Hugging Face anahtarı gerekli; masanın üstündeki Anahtarlar menüsünden ekleyebilirsin.")
+    row = next((r for r in _rows() if r["key"] == key), {})
+    seen = Image.open(io.BytesIO(photo)).convert("RGB")
+    before = folder() / "giydirilecek.png"
+    seen.crop((0, 0, seen.width // 2, seen.height // 2)).save(before)            # the first of the four sides
+    log("Önce resminde deniyorum…")
+    picture, why = image_studio.make(f"This is a photo of a 3D model: {title}. Repaint its surface as follows: {said.strip()[:400]}. Keep exactly the same object, shape, proportions, view and size in the frame. Plain white background, soft even light, no text, photorealistic materials.", edit_from=before, say=log)
+    if picture is None:
+        raise RuntimeError(f"Yeni görünüşün resmini hazırlayamadım: {why}")
+    made = holo_model.dress(path, picture, log, quality)
+    out = folder() / f"yuzey-{time.strftime('%Y%m%d-%H%M%S')}.glb"
+    holo_glb.settle(made, out)
+    made.unlink(missing_ok=True)
+    credit = " · ".join(x for x in (row.get("credit"), "yüzeyini TRELLIS.2 yeniledi") if x)
+    return {**_keep(_thing(out, title, credit=credit, size_m=row.get("size_m", 0)), out, f"{title} {said}"), "show": "real", "did": "Yüzeyi yenilendi; şekli aynı. Eski hali rafta duruyor."}
 
 
 def craft(said: str, wish: str, log=print, picture: str = "", n: int = 8) -> dict:
@@ -458,8 +534,8 @@ def name_parts(key: str, title: str, picture: bytes, count: int, bare: bool = Fa
     return found
 
 
-def draw(said: str, log=print, picture: str = "") -> dict:
-    """A drawing from words, or from a picture and words."""
+def draw(said: str, log=print, picture: str = "", of: dict | None = None) -> dict:
+    """A drawing from words, or from a picture and words. of: the bigger thing this is a part of."""
     from core import holo_blueprint
     from core import statefile
     seen = None
@@ -472,25 +548,52 @@ def draw(said: str, log=print, picture: str = "") -> dict:
             raise ValueError("Bakacağım resmi açamadım.") from None
         said = said or "Resimdeki nesne"
     plan = holo_blueprint.compose(said, log, seen)
+    if of:
+        plan["title"] = of["part"]
     out = folder() / f"cizim-{time.strftime('%Y%m%d-%H%M%S')}.json"
     statefile.write(out, plan)
-    return {**_keep(_drawn(plan, key=out.stem, credit=DRAWN), out, said), "look_again": said}
+    return {**_keep(_drawn(plan, key=out.stem, credit=DRAWN, **({"of": of} if of else {})), out, "" if of else said), "look_again": said}
+
+
+def inside(key: str, title: str, part: str, info: str = "", log=print) -> dict:
+    """A part of the thing on the table, alone and opened to its smallest pieces; it can be opened further in the same way."""
+    if not key:
+        raise Nothing("Bu model rafta durmuyor; önce parça parça çizdir, sonra parçaların içini açarım.")
+    if not part.strip():
+        raise ValueError("Hangi parçanın içini açayım? Üstüne tıkla ya da adını söyle.")
+    if re.fullmatch(r"(Parça|Bölüm) \d+", part.strip()):
+        raise Nothing("Bu parçanın ne olduğu belli değil. Önce ‘parçaların adını bul’ de.")
+    old = next((r for r in _rows() if (r.get("of") or {}).get("key") == key and r["of"].get("part") == part), None)
+    if old:
+        return {**from_shelf(old["key"]), "replace": True, "open": True}
+    log(f"{part} en küçük parçalarına kadar açılıyor…")
+    said = (f"{part}: a part of “{title}”. {info} Show ONLY this part, alone and enlarged, opened down to its smallest real pieces, as a repair technician lays them out: every layer, housing, screw, spring, contact, seal, wire, chip, bearing and connector that is really in it. "
+            "15 to 40 pieces, each with its own name, what it does and what it is made of.")
+    return {**draw(said, log, of={"key": key, "title": title, "part": part}), "replace": True, "open": True}
+
+
+def outside(of: dict) -> dict:
+    """Back to the thing this part belongs to."""
+    if not of.get("key"):
+        raise Nothing("Masadaki zaten bütün hali.")
+    return {**from_shelf(str(of["key"])), "replace": True}
 
 
 DRAWN = "FRIDAY parça parça çizdi; ölçüler yaklaşıktır"
-STANDS = ("Masadaki hazır bir model; şekli sözle değişmez. Parçalarını gizleyebilir, çıkarabilir, kesebilirim. İstersen aynısını parça parça çizerim, onu dilediğin gibi değiştirirsin.")
+STANDS = ("Masadaki hazır bir model; şekli sözle değişmez. Parçalarını gizleyebilir, çıkarabilir, kesebilirim. Yüzeyini yenileyebilirim (‘bunu ceviz ağacı yap’). İstersen aynısını parça parça çizerim, onu dilediğin gibi değiştirirsin.")
 
 
 def _redrawn(ref: str, plan: dict, past: list[dict], last: str) -> dict:
     """The changed drawing takes the place of the old one; one of FRIDAY's own ready models is left as it was and a copy is changed."""
-    from core import statefile
+    from core import holo_guide, statefile
     key = ref if any(r["key"] == ref for r in _rows()) else f"cizim-{time.strftime('%Y%m%d-%H%M%S')}"
     out = folder() / f"{key}.json"
     if not statefile.write(out, plan):
         raise OSError("Değişiklik kaydedilemedi; masadaki eski hali duruyor.")
     _drawings[key] = {"plan": plan, "past": past[-30:], "last": last}
-    asked = next((r.get("asked", "") for r in _rows() if r["key"] == key), "")
-    return {**_keep(_drawn(plan, key=key, credit=DRAWN), out, asked), "replaces": ref}
+    row = next((r for r in _rows() if r["key"] == key), {})
+    holo_guide.follow(ref, key)
+    return {**_keep(_drawn(plan, key=key, credit=DRAWN, **({"of": row["of"]} if row.get("of") else {})), out, row.get("asked", "")), "replaces": ref}
 
 
 def change(ref: str, said: str, picked: str = "", log=print) -> dict:
@@ -564,20 +667,20 @@ def look_again(ref: str, said: str, png: bytes, loose=()) -> dict | None:
 _INSIDE = re.compile(r"\b(parcalar\w*|parca parca|ic yapi\w*|icini|ici|icindeki\w*|mekanizma\w*|kesiti|anatomi\w*|nasil calis\w*|patlatilmis|exploded|inside|cutaway|anatomy|mechanism|internal\w*)\b")
 
 
-def bring(said: str, wish: str = "", how: str = "auto", log=print) -> dict:
+def bring(said: str, wish: str = "", how: str = "auto", log=print, engine: str = "", quality: str = "") -> dict:
     """The thing on the table, by the first way that works. The reasons of the others are told when none does."""
     from core import holo_ready
     from core.turkish import fold
     said = re.sub(r"\s+", " ", said).strip()[:300]
     if not said:
         raise ValueError("Ne getireyim? Bir ad söyle.")
-    how = how if how in WAYS else "auto"
+    how = "generate" if engine or quality else how if how in WAYS else "auto"    # an engine is only named for a new model
     _found.clear()
     if how == "auto":
         key = holo_ready.match(said) or wish and holo_ready.match(wish)
         if key:
             return ready(key)
-        old = next((r for r in _rows() if fold(said) in (fold(r.get("asked", "")), fold(r["title"]))), None)
+        old = next((r for r in _rows() if not r.get("of") and fold(said) in (fold(r.get("asked", "")), fold(r["title"]))), None)
         if old:
             return from_shelf(old["key"])
     want = "library generate parts".split() if how == "auto" else [how]
@@ -591,7 +694,7 @@ def bring(said: str, wish: str = "", how: str = "auto", log=print) -> dict:
             if way == "pieces":
                 return craft(said, wish, log)
             if way == "generate":
-                return generate(said, wish, log)
+                return generate(said, wish, log, engine, quality)
             return draw(f"{said} ({wish})" if wish and wish != said else said, log)
         except Exception as exc:
             _swallowed(exc)

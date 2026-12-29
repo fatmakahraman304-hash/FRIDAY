@@ -307,15 +307,13 @@ def _hunyuan(client, path: Path, log):
     return _model_file(_call(client, "/segment", mesh_path=handle_file(str(path))))
 
 
-def _why(exc: Exception) -> str:
-    text = str(exc).strip().splitlines()[0][:160] if str(exc).strip() else type(exc).__name__
-    return "bugünkü ücretsiz ekran kartı süren dolmuş, yarın yenilenir" if "quota" in text.lower() else text
-
-
 def _token() -> str:
     from core import holo_model
     if not holo_model.token():
         raise ValueError("Parçaları bulmak için ücretsiz Hugging Face anahtarı gerekli; masanın üstündeki Anahtarlar menüsünden ekleyebilirsin.")
+    good, said = holo_model.ask_owner(holo_model.token())
+    if good is False:
+        raise ValueError(f"{said}. Anahtarlar menüsünden yenisini ekle.")
     return holo_model.token()
 
 
@@ -341,7 +339,7 @@ def find(path, out, log=print) -> tuple[Path, int, str]:
             return out, divide(doc, binary, pieces, mine, out), space.split("/")[1]
         except Exception as exc:                          # this Space is away or found nothing: the next one
             _swallowed(exc)
-            reasons.append(f"{space.split('/')[1]}: {_why(exc)}")
+            reasons.append(f"{space.split('/')[1]}: {holo_model.why(exc)}")
             log(reasons[-1])
     raise RuntimeError("Parçalarını bulamadım. " + " · ".join(reasons))
 
@@ -356,7 +354,7 @@ def craft(picture, out, n: int = 8, log=print) -> tuple[Path, int, str]:
         made = _model_file(_call(client, "/run_partcrafter", image_path=handle_file(str(picture)), num_parts=max(2, min(16, int(n)))))
         doc, binary = holo_glb._chunks(holo_glb.settle(made, out.with_name(out.stem + "-ham.glb")).read_bytes())
     except Exception as exc:
-        raise RuntimeError(f"PartCrafter yapamadı: {_why(exc)}") from exc
+        raise RuntimeError(f"PartCrafter yapamadı: {holo_model.why(exc)}") from exc
     finally:
         out.with_name(out.stem + "-ham.glb").unlink(missing_ok=True)
     pieces = _pieces(doc, binary)

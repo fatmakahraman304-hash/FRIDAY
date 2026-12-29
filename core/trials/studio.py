@@ -548,7 +548,7 @@ def _holo_real_parts(tmp):
     client, asked = Mock(), []
     client.view_api.return_value = {"named_endpoints": {k: {"parameters": [{"parameter_name": n} for n in v]} for k, v in ends.items()}}
     client.predict.side_effect = lambda **_k: {"path": str(theirs)}
-    with patch.dict("sys.modules", {"gradio_client": Mock(handle_file=lambda p: p)}), patch.object(holo_model, "token", lambda: "hf_x"), patch.object(holo_model, "_client", lambda s, _t: asked.append(s) or client), \
+    with patch.dict("sys.modules", {"gradio_client": Mock(handle_file=lambda p: p)}), patch.object(holo_model, "token", lambda: "hf_x"), patch.object(holo_model, "ask_owner", lambda *_: (True, "x")), patch.object(holo_model, "_client", lambda s, _t: asked.append(s) or client), \
             patch.object(he, "folder", lambda: tmp), patch.object(holo_model, "tencent_allowed", lambda: False), patch("core.gemini.as_json", lambda *_a, **_k: {"parts": [{"n": 2, "name": "Mil"}]}):
         thing = he.find_parts(str(ours), "Pompa", log=lambda *_: None)
         doc, binary = holo_glb._chunks(Path(thing["file"]).read_bytes())
@@ -573,6 +573,91 @@ def _holo_real_parts(tmp):
     for mode in ("find_parts", "name_parts"):
         need("Not done yet" in use("holo_desk", {"mode": mode}, W()), f"{mode} bitmeden bitti dedi")
     return True, "iki gerçek parça bulundu, üçgenler korundu; ad rafta kaldı; süre dolunca açıkça söylendi"
+
+
+@trial("holo_engines", "sahte Hugging Face")
+def _holo_engines(tmp):
+    """The best free engine is asked first, the next one takes over, the same picture goes to another, and a surface is renewed."""
+    import io
+
+    from PIL import Image
+
+    from core import holo_engine as he, holo_engines as hs, holo_glb, holo_model as hm
+    made = holo_glb.write({"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+                           "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}], "bufferViews": [{"buffer": 0, "byteLength": 36}]}, bytearray(struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)), tmp / "uzak.glb")
+    ends = {"Upsampler/trellis-2": {"/image_to_glb": ["image", "seed", "resolution", "decimation_target", "texture_size"], "/texture_mesh": ["mesh_file", "image", "seed", "resolution", "texture_size"]},
+            "microsoft/TRELLIS.2": {"/preprocess_image": ["input"], "/generate_glb": ["image", "seed", "resolution", "decimation_target", "texture_size"]}}
+    asked, closed = [], set()
+
+    def client(space, _t):
+        if space in closed or space not in ends:
+            raise RuntimeError("PAUSED")
+        return Mock(view_api=lambda **_k: {"named_endpoints": {k: {"parameters": [{"parameter_name": n} for n in v]} for k, v in ends[space].items()}},
+                    predict=lambda api_name, **k: asked.append((space, api_name, k)) or {"path": str(made)})
+    photo, pic = tmp / "foto.png", io.BytesIO()
+    Image.new("RGB", (8, 8)).save(photo)
+    Image.new("RGB", (64, 48)).save(pic, "JPEG")
+    quiet = lambda *_: None
+    with patch.dict("sys.modules", {"gradio_client": Mock(handle_file=lambda p: p)}), patch.object(hm, "token", lambda: "hf_x"), patch.object(hm, "ask_owner", lambda *_: (True, "x")), patch.object(hm, "_client", client), patch.object(hm, "models_dir", lambda: tmp), \
+            patch.object(hm, "tencent_allowed", lambda: False), patch.object(hs, "_saved", lambda _n: ""), patch.object(he, "folder", lambda: tmp), patch("core.image_studio.make", lambda *_a, **_k: (photo, "")):
+        first = he.photos([photo], "Koltuk", quiet, quality="best")
+        need(asked[-1][0] == "Upsampler/trellis-2" and asked[-1][2]["resolution"] == "1536" and "TRELLIS.2" in first["credit"], "en iyi motor ya da istenen kalite kullanılmadı")
+        dressed = he.dress(first["file"], "Koltuk", "kırmızı deri", pic.getvalue(), first["key"], quiet)
+        need(asked[-1][1] == "/texture_mesh" and asked[-1][2]["mesh_file"] == first["file"] and "yüzeyini" in dressed["credit"], "yüzey yenilenmedi")
+        closed.add("Upsampler/trellis-2")
+        he.photos([photo], "Koltuk", quiet)
+        need(asked[-1][:2] == ("microsoft/TRELLIS.2", "/generate_glb"), "ilk motor kapanınca ikincisine geçilmedi")
+        try:
+            he.photos([photo], "Koltuk", quiet, engine="hunyuan")
+            need(False, "izin verilmeden Tencent'e gidildi")
+        except ValueError as exc:
+            need("Tencent" in str(exc), "neden kullanılamadığı söylenmedi")
+
+    class W(Screen):
+        def holo_desk_command(self, c):
+            return {"status": "started" if c["mode"] != "engines" else "done", "mode": c["mode"]}
+    need("Not changed yet" in use("holo_desk", {"mode": "dress", "query": "ceviz"}, W()) and use("holo_desk", {"mode": "again"}, W()).startswith("[started]") and "TRELLIS.2" in use("holo_desk", {"mode": "engines"}, W()), "sesli komutlar")
+    return True, "en iyi motor ilk soruldu, kapanınca sıradaki devraldı; yüzey yenilendi; izinsiz motora gidilmedi"
+
+
+@trial("holo_guide", "sahte model")
+def _holo_guide(tmp):
+    """How a thing is made: every stage has its steps, what a step uses is in the list, ticks stay; a part is opened and the whole comes back."""
+    from core import holo_engine as he, holo_guide as hg
+    box = lambda n: {"name": n, "shapes": [{"type": "box", "size": [1, 1, 1]}]}                 # noqa: E731
+    outline = {"result": "Dik duran raf.", "way": "Elle.", "materials": [{"name": "Çam tahta", "qty": "2 adet"}], "tools": [{"name": "Testere"}], "stages": [{"title": "Kesim", "parts": ["Raf"]}, {"title": "Montaj", "parts": ["Yan"]}]}
+
+    def model(what, **_k):
+        if "Plan how one person" in what:
+            return outline
+        if "Write ONLY stage" in what:
+            first = "“Kesim”" in what
+            return {"steps": [{"title": "Tahtayı kes" if first else "Vidala", "do": ["Yap."], "parts": ["Raf" if first else "yan", "Olmayan"], "uses": ["Çam tahta"] if first else ["Vida"]}], "materials": [] if first else [{"name": "Vida", "qty": "8 adet"}]}
+        return {"title": "x", "parts": [box("Kaplama"), box("Dolgu"), box("Kenar bandı")]} if "a part of" in what else {"title": "Raf", "parts": [box("Raf"), box("Yan"), box("Arka")]}
+    quiet = lambda *_: None                                                                                  # noqa: E731
+    with patch("core.gemini.as_json", model), patch.object(he, "folder", lambda: tmp):
+        thing = he.draw("raf", quiet)
+        guide = hg.keep(hg.write("Raf", ["Raf", "Yan", "Arka"], "testerem var", key=thing["ref"], log=quiet))
+        need([s["parts"] for s in hg.steps(guide)] == [["Raf"], ["Yan"]] and [m["name"] for m in guide["materials"]] == ["Çam tahta", "Vida"], "adım, parça ya da malzeme listesi tutmuyor")
+        hg.keep(hg.go(guide, 0, "done"))
+        need(hg.find(thing["ref"])["done"] == [1] and "Vidala" in hg.tell(hg.find(thing["ref"])), "nerede kalındığı saklanmadı")
+        need(hg.work(thing["ref"], "change", "ucuz olsun", log=quiet)["done"] == [1], "yeniden planlayınca biten iş unutuldu")
+        part = he.inside(thing["ref"], "Raf", "Yan", log=quiet)
+        need([p["name"] for p in part["plan"]["parts"]][0] == "Kaplama" and he.outside(part["of"])["ref"] == thing["ref"], "parçanın içi açılmadı ya da bütüne dönülmedi")
+        with patch("core.gemini.as_json", lambda *_a, **_k: {"refuse": "Bu bir silah."}):
+            try:
+                hg.write("x", [], log=quiet)
+                need(False, "reddedilen şey anlatıldı")
+            except PermissionError as exc:
+                need("silah" in str(exc), "ret nedeni söylenmedi")
+
+    class W(Screen):
+        def holo_desk_command(self, c):
+            return {"status": "done", "text": "Adım 2/2: Vidala.", "left": 1, "needs": ["Vida"], "tools": [], "path": "x.html"} if c["mode"] in ("step", "plan", "print") else {"status": "started"}
+    for mode, extra in (("howto", {}), ("replan", {"query": "ucuz"}), ("detail", {}), ("inside", {"part": "yan"}), ("outside", {})):
+        need(use("holo_desk", {"mode": mode, **extra}, W()).startswith("[started]"), f"{mode} bitmeden bitti dedi")
+    need("Vidala" in use("holo_desk", {"mode": "step", "to": "next"}, W()) and "Vida" in use("holo_desk", {"mode": "plan"}, W()) and "x.html" in use("holo_desk", {"mode": "print"}, W()), "sesli adımlar")
+    return True, "aşamalar, adımlar ve alışveriş listesi birbirini tuttu; biten iş saklandı; parçanın içi açıldı, bütüne dönüldü"
 
 
 @trial("holo_files", "sahte pencere")
@@ -651,8 +736,8 @@ def _holo_scan(tmp):
     body = struct.pack("<II", len(doc), 0x4E4F534A) + doc + struct.pack("<II", 44, 0x004E4942) + pts + tri
     made = tmp / "uzak.glb"
     made.write_bytes(b"glTF" + struct.pack("<II", 2, 12 + len(body)) + body)
-    with patch.object(hm, "token", lambda: "deneme"), patch.object(hm, "spaces", lambda: ["bozuk/a", "iyi/b"]), \
-            patch.object(hm, "_client", lambda s, _t: s), patch.object(hm, "models_dir", lambda: tmp), \
+    with patch.object(hm, "token", lambda: "deneme"), patch.object(hm, "ask_owner", lambda *_: (True, "deneme")), patch.object(hm, "spaces", lambda *_: ["bozuk/a", "iyi/b"]), \
+            patch.object(hm, "_client", lambda s, _t: Mock(view_api=lambda **_k: {})), patch.object(hm, "models_dir", lambda: tmp), \
             patch.object(hm, "_recipe", lambda s: (lambda *_a: None) if s == "bozuk/a" else (lambda *_a: str(made))):
         out = hm.generate(tmp / "foto.png", log=lambda *_: None)
     v, f = hm.load_glb(out)
