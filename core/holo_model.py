@@ -23,10 +23,10 @@ from pathlib import Path
 
 import numpy as np
 
-# Tried in order. TRELLIS gives the most detailed, textured result; TripoSR is
-# fast and usually free of queue time. A user can put their own Space first
-# with save_settings(space="owner/name").
-SPACES = ("trellis-community/TRELLIS", "JeffreyXiang/TRELLIS", "stabilityai/TripoSR", "tencent/Hunyuan3D-2")
+from core import holo_engines
+
+# Tried in order: core/holo_engines.py says why. A user can put their own Space first with save_settings(space="owner/name").
+SPACES = tuple(e["space"] for e in holo_engines.MAKERS if e["auto"])
 # a Space's own trouble (paused, broken build, waking up) — not the owner's key or setup
 SPACE_DOWN = ("invalid state", "runtime_error", "config_error", "build_error", "timed out", "timeout",
               "sleeping", "paused", "503", "502", "queue is full")
@@ -104,7 +104,7 @@ def why(exc: Exception) -> str:
     text = str(exc).strip().splitlines()[0][:160] if str(exc).strip() else type(exc).__name__
     low = text.lower()
     if "quota" in low:
-        return "bugünkü ücretsiz ekran kartı süren dolmuş, yarın yenilenir (anahtarın çalışıyor)"
+        return "bugünkü ücretsiz ekran kartı süren dolmuş ya da bu iş için yetmiyor, yarın yenilenir (anahtarın çalışıyor)"
     if "401" in low or "invalid user token" in low or "invalid username or password" in low or "unauthorized" in low:
         return "Hugging Face anahtarını kabul etmedi; Anahtarlar menüsünden yenisini ekle"
     if "show_error" in low or "verbose error" in low:
@@ -125,14 +125,24 @@ def save_settings(hf_token: str | None = None, space: str | None = None) -> None
         save_plugin_config(NAMESPACE, values)
 
 
-def spaces() -> list[str]:
+def spaces(engine: str = "") -> list[str]:
+    """The Spaces to ask, best first. An engine named for this one model is asked alone: the user wants to see that one."""
+    if engine:
+        one = holo_engines.known(engine)
+        if one is None or not one.get("space"):
+            raise ValueError("Böyle bir motor yok; Motorlar listesinden seç.")
+        if one["space"].startswith("tencent/") and not tencent_allowed():
+            raise ValueError(f"{one['title']} için önce Anahtarlar menüsünden Tencent koşullarını kabul etmen gerekir.")
+        return [one["space"]]
     try:
         from memory.config_manager import get_plugin_setting
         own = str(get_plugin_setting(NAMESPACE, "space", "") or "").strip()
     except Exception:
         own = ""
+    liked = (holo_engines.known(holo_engines.chosen()) or {}).get("space", "")
     # Tencent's licence does not hold everywhere: its Space is asked only when the user said so (or put it first)
-    return ([own] if own else []) + [s for s in SPACES if s != own and (not s.startswith("tencent/") or tencent_allowed())]
+    first = [s for s in dict.fromkeys((own, liked)) if s and (s == own or not s.startswith("tencent/") or tencent_allowed())]
+    return first + [s for s in SPACES if s not in first and (not s.startswith("tencent/") or tencent_allowed())]
 
 
 def tencent_allowed() -> bool:
@@ -240,33 +250,65 @@ def _recipe(space: str):
     return _generic
 
 
-def generate(image_path: str | Path, log=print) -> Path:
-    """Image → textured GLB in FRIDAY's data folder. Raises with every Space's reason."""
+def _key() -> str:
     tok = token()
     if not tok:
         raise RuntimeError("Hugging Face anahtarı kayıtlı değil. Holo Masa'da 'Hugging Face anahtarı' düğmesiyle ekle.")
     good, said = ask_owner(tok)
     if good is False:
         raise RuntimeError(f"{said}. huggingface.co/settings/tokens adresinden yeni bir anahtar al (türü: Read) ve yeniden ekle.")
-    image = str(image_path)
-    reasons = []
-    for space in spaces():
+    return tok
+
+
+def _taken(result) -> Path:
+    """What a Space gave, in FRIDAY's own folder."""
+    found = _file(result)
+    if not found or not Path(found).is_file():
+        raise RuntimeError("model dosyası dönmedi")
+    out = models_dir() / f"model-{time.strftime('%Y%m%d-%H%M%S')}{Path(found).suffix.lower() or '.glb'}"
+    shutil.copyfile(found, out)
+    return out
+
+
+def build(images, log=print, engine: str = "", quality: str = "") -> tuple[Path, str]:
+    """One picture (or several of the same thing) → (textured model, the Space that made it). Raises with every Space's reason."""
+    tok, images = _key(), [str(i) for i in images]
+    quality = quality if quality in holo_engines.QUALITY else holo_engines.quality()
+    reasons, dry = [], None
+    for space in [holo_engines.MANY["space"]] if len(images) > 1 else spaces(engine):
+        need = holo_engines.seconds(space)
+        if dry is not None and need >= dry:                 # the free time was too short for less than this already
+            continue
         started = time.monotonic()
         try:
-            log(f"{space} bağlanıyor…")
+            log(f"{holo_engines.named(space)} bağlanıyor…")
             client = _client(space, tok)
-            result = _recipe(space)(client, image, log)
-            if not result or not Path(result).is_file():
-                raise RuntimeError("model dosyası dönmedi")
-            out = models_dir() / f"model-{time.strftime('%Y%m%d-%H%M%S')}{Path(result).suffix.lower() or '.glb'}"
-            shutil.copyfile(result, out)
-            log(f"Model hazır ({space}, {time.monotonic() - started:.0f} sn): {out.name}")
-            return out
+            ask = holo_engines.recipe(client)
+            out = _taken(ask(images, log, quality) if ask else _recipe(space)(client, images[0], log))
+            log(f"Model hazır ({holo_engines.named(space)}, {time.monotonic() - started:.0f} sn)")
+            return out, space
         except Exception as exc:
+            if need and "quota" in str(exc).lower():
+                dry = need
             text = why(exc)
             reasons.append(f"{space}: {text}")
-            log(f"{space} olmadı: {text}")
+            log(f"{holo_engines.named(space)} olmadı: {text}")
     raise RuntimeError("Hiçbir 3D motoru model üretemedi — " + " | ".join(reasons))
+
+
+def generate(image_path: str | Path, log=print) -> Path:
+    """Image → textured GLB in FRIDAY's data folder. Raises with every Space's reason."""
+    return build([image_path], log)[0]
+
+
+def dress(model: str | Path, picture: str | Path, log=print, quality: str = "") -> Path:
+    """The same shape with a new surface, as the picture shows it."""
+    space = holo_engines.DRESSER["space"]
+    tok = _key()
+    try:
+        return _taken(holo_engines.dress(_client(space, tok), str(model), str(picture), log, quality if quality in holo_engines.QUALITY else holo_engines.quality()))
+    except Exception as exc:
+        raise RuntimeError(f"Yüzeyi yenileyemedim: {why(exc)}") from exc
 
 
 def check(timeout: float = 15.0) -> tuple[str, str]:

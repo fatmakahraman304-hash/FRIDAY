@@ -134,6 +134,34 @@ def main() -> int:
         assert not told[0].get("error") and told[0]["parts"] == 2 and told[0]["named"] == 1, told
         assert ask(do="state")["state"]["parts"] == ["Tabla", "Parça 2"], desk.stage.state
         shot("8-gercek-parcalar", 4)
+        # the list of free engines, another engine beside the first, and a new surface (Hugging Face is played here)
+        from core import holo_engines, holo_model
+        from PIL import Image
+        photo = Path(tmp) / "foto.png"
+        Image.new("RGB", (64, 64), "white").save(photo)
+        dressed = []
+
+        def build(images, log, engine="", quality=""):
+            copy = Path(tmp) / f"uzak-{time.monotonic_ns()}.glb"
+            copy.write_bytes((Path(tmp) / "ev.glb").read_bytes())
+            return copy, holo_engines.known(engine or "trellis2")["space"]
+
+        def dress(path, picture, log, quality=""):
+            dressed.append(path)
+            return build([], log)[0]
+        with patch.object(holo_engines, "states", lambda: {"Upsampler/trellis-2": "on", "stabilityai/TripoSR": "off"}), patch.object(holo_model, "build", build), patch.object(holo_model, "dress", dress), patch.object(holo_model, "token", lambda: "hf_x"), \
+                patch("core.image_studio.make", lambda *_a, **_k: (photo, "")):
+            ask(do="clear")
+            for order in ({"mode": "photos", "paths": [str(photo)], "query": "Koltuk"}, {"mode": "again"}, {"mode": "dress", "query": "ceviz"}):
+                told.clear()
+                time.sleep(1.1)                                     # the files are named by the second
+                assert not desk.bring(order, told.append), order
+                until(lambda: told, str(order))
+                assert not told[0].get("error"), told
+            state = ask(do="state")["state"]
+            assert state["items"] == ["Koltuk", "Koltuk"] and len(dressed) == 1, state
+            assert ask(do="engines")["ok"]
+            shot("9-motorlar")
         bad = Path(tmp) / "bozuk.stl"
         bad.write_bytes(b"solid nothing")
         told.clear()

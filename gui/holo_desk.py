@@ -352,17 +352,19 @@ class HoloDesk(QWidget):
         if self.stage is None:return "Bunun için PyQt6-WebEngine gerekiyor (pip install PyQt6-WebEngine)."
         if params.get("mode")=="save":return self._save(params,report)
         if params.get("mode")=="name_parts":return self._name_now(report)
-        if params.get("mode")=="find_parts" and not params.get("path"):return self._find_parts(params,report)
+        if params.get("mode") in ("find_parts","dress") and not params.get("path"):return self._with_file(params,report)
+        if params.get("mode")=="again" and not params.get("key"):params={**params,"key":str(self.stage.state.get("key") or "")}
         if self._bringing and params.get("mode") in ("change","undo","adjust"):      # said one after another: done one after another
             if len(self._line)>=12:return "Sırada çok değişiklik var; bunlar bitince yenisini söyle."
             self._line.append((dict(params),report));return ""
         if self._bringing:return f"Şu an “{self._bringing}” hazırlanıyor; bitince yenisini getiririm."
         mode=params.get("mode","show");said=str(params.get("query") or "").strip();now=self._other
-        self._bringing=said or {"next":"başka model","blender":"Blender projesi","undo":"önceki hali","adjust":"ayar","make":"resimdeki nesne","find_parts":"gerçek parçaları"}.get(mode,"dosya")
+        self._bringing=said or {"next":"başka model","blender":"Blender projesi","undo":"önceki hali","adjust":"ayar","make":"resimdeki nesne","find_parts":"gerçek parçaları","photos":"fotoğraftaki nesne","again":"başka motorla aynısı"}.get(mode,"dosya")
         self._report=report;self.stage.work(f"{self._bringing} hazırlanıyor…")
         size=params.get("size_m") or 0
         ref,picked=str(self.stage.state.get("ref") or ""),str(params.get("part") or self.stage.state.get("picked") or "")
         seen=str(params.get("path") or (self.stage.state.get("picture") if not said or params.get("picture") else "") or "")
+        made={"engine":str(params.get("engine") or ""),"quality":str(params.get("quality") or "")}
         def work():
             from core import holo_engine as engine
             try:
@@ -375,12 +377,15 @@ class HoloDesk(QWidget):
                 elif mode=="adjust":thing=engine.adjust(ref,picked,**{k:params[k] for k in ("scale","shift","mat","color") if params.get(k)})
                 elif mode=="find_parts":thing=engine.find_parts(params["path"],params["title"],params.get("key",""),self._status.emit)
                 elif mode=="show" and params.get("how")=="pieces" and seen:thing=engine.craft(said,"",self._status.emit,seen,params.get("count") or 8)
+                elif mode=="photos":thing=engine.photos(params["paths"],said,self._status.emit,**made)
+                elif mode=="again":thing=engine.again(params["key"],log=self._status.emit,**made)
+                elif mode=="dress":thing=engine.dress(params["path"],params["title"],said,params["photo"],params.get("key",""),self._status.emit,made["quality"])
                 elif mode=="ready":thing=engine.ready(said)
                 elif mode=="own":thing=engine.from_shelf(said)
-                else:thing=engine.bring(said,str(params.get("english") or ""),params.get("how") or "auto",self._status.emit)
+                else:thing=engine.bring(said,str(params.get("english") or ""),params.get("how") or "auto",self._status.emit,**made)
                 if size and not thing.get("size_m"):thing["size_m"]=float(size)
                 if params.get("replaces"):thing["replaces"]=params["replaces"]
-                elif mode=="find_parts":thing["replace"]=True
+                elif mode in ("find_parts","dress"):thing["replace"]=True
                 if mode=="next":thing["replace"]=True
                 error=""
             except Exception as exc:
@@ -409,6 +414,7 @@ class HoloDesk(QWidget):
         def stands(said):
             result={"credit":thing.get("credit",""),"did":thing.get("did",""),"drawn":thing["kind"]=="plan",**said}
             if thing.get("did") and not said.get("error"):self.stage.say(thing["did"])
+            if thing.get("show") and not said.get("error"):self.order({"do":"look","look":thing["show"]},lambda _r:None)
             if thing.get("look_again") and not said.get("error"):
                 self._first=(thing,lambda:finish(result),1);self.stage.work("Çizdiğime bir de kendim bakıyorum…")
                 QTimer.singleShot(2300,self._look_again)
@@ -418,19 +424,33 @@ class HoloDesk(QWidget):
             else:finish(result)
         self.stage.put(thing,stands)
 
-    def _find_parts(self,params,report):
-        """The model on the table goes to a parts finder: its own file, or a GLB of it when it came as another kind."""
-        if self._bringing:return f"Şu an “{self._bringing}” hazırlanıyor; bitince parçalarını bulurum."
+    def _with_file(self,params,report):
+        """The model on the table goes to a parts finder or gets a new surface: its own file, or a GLB of it when it came as another kind."""
+        dress=params["mode"]=="dress"
+        if self._bringing:return f"Şu an “{self._bringing}” hazırlanıyor; bitince yenisini söyle."
         state=dict(self.stage.state)
         if not state.get("items"):return "Masada bir şey yok; önce ne getireceğimi söyle."
+        if dress and state.get("ref"):return self.bring({"mode":"change","query":params.get("query","")},report)      # a drawing is repainted part by part, at once and without the internet
+        if dress and not str(params.get("query") or "").strip():return "Yukarıya nasıl görünmesini istediğini yaz (örneğin: ceviz ağacı), sonra bu düğmeye bas."
         if state.get("ref"):return "Bu zaten parça parça çizilmiş; ‘parçala’ demen yeter."
         if state.get("picture"):return "Bu bir resim. İstersen resimdekini parçalı 3D model olarak üretirim."
         from core import holo_engine as engine
         key=str(state.get("key") or "")
-        go={"mode":"find_parts","title":state["current"],"key":key,"replaces":key}
+        go={**params,"title":state["current"],"key":key,"replaces":key}
+        if dress and not params.get("photo"):
+            self._bringing="yeni yüzey"
+            def seen(got):
+                import base64
+                self._bringing=None
+                body=str(got.get("data","")).partition(",")[2]
+                error=self._with_file({**params,"photo":base64.b64decode(body)},report) if body else got.get("error") or "Modelin resmini çekemedim."
+                if error:
+                    self._tell(error)
+                    if report:report({"asked":state["current"],"error":error})
+            self.stage.command({"do":"views"},seen);return ""
         row=next((r for r in engine._rows() if r["key"]==key and r["file"].endswith(".glb")),None)
         if row:return self.bring({**go,"path":str(engine.folder()/row["file"])},report)
-        self._bringing="gerçek parçaları"
+        self._bringing="yeni yüzey" if dress else "gerçek parçaları"
         def packed(data,error):
             self._bringing=None
             if data is not None:
@@ -543,7 +563,29 @@ class HoloDesk(QWidget):
         """A command for what stands on the table; done(result) comes with the page's own answer."""
         if self.stage is None:
             done({"ok":False,"error":"Bunun için PyQt6-WebEngine gerekiyor (pip install PyQt6-WebEngine)."});return
+        if params.get("do")=="engines":self._engines()
         self.stage.command(params,done)
+
+    def _engines(self):
+        """The list of makers on the page: at once from here, and once more when Hugging Face has said which are open."""
+        from core import holo_engines
+        self.stage.engines(holo_engines.sheet())
+        def ask():
+            from core.swallowed import note
+            now=holo_engines.states()
+            try:self._named.emit(lambda:self.stage.engines(holo_engines.sheet(now)) if self.stage is not None else None)
+            except RuntimeError as exc:note(exc)
+        threading.Thread(target=ask,daemon=True,name="friday-holo-motor").start()
+
+    def _engine_said(self,name,said):
+        from core import holo_engines
+        if name=="page":
+            from PyQt6.QtCore import QUrl
+            from PyQt6.QtGui import QDesktopServices
+            where=holo_engines.page(str(said.get("id","")))
+            if where:QDesktopServices.openUrl(QUrl(where))
+            return
+        holo_engines.choose(engine=str(said["id"]) if "id" in said else None,quality=str(said["quality"]) if "quality" in said else None)
 
     def _stage_said(self,name,said):
         from core import holo_engine as engine
@@ -551,7 +593,10 @@ class HoloDesk(QWidget):
         elif name=="change":self._start({"mode":"change","query":str(said.get("q",""))[:600]})
         elif name=="undo":self._start({"mode":"undo"})
         elif name=="save":self._ask_save()
-        elif name in ("find_parts","name_parts"):self._start({"mode":name})
+        elif name in ("find_parts","name_parts","again"):self._start({"mode":name})
+        elif name=="dress":self._start({"mode":"dress","query":str(said.get("q",""))[:400]})
+        elif name=="engines":self._engines()
+        elif name in ("engine","page"):self._engine_said(name,said)
         elif name=="adjust" and said.get("ref")==self.stage.state.get("ref"):self._start({"mode":"adjust","part":str(said.get("part","")),**{k:said[k] for k in ("scale","shift","mat","color") if k in said}})
         elif name in ("ready","own") and "key" in said:self._start({"mode":name,"query":str(said["key"])})
         elif name=="other":self._start({"mode":"next","n":int(said.get("n",0))})
@@ -879,11 +924,23 @@ class HoloDesk(QWidget):
         self._start_model(path)
 
     def model_from_photo(self):
+        if self.stage is not None:
+            paths,_=QFileDialog.getOpenFileNames(self,"Fotoğraf seç (aynı nesnenin 2-6 fotoğrafı da olur)","","Görüntü (*.png *.jpg *.jpeg *.webp)")
+            if paths:self._photos(paths)
+            return
         path,_=QFileDialog.getOpenFileName(self,"Fotoğraf seç","","Görüntü (*.png *.jpg *.jpeg *.webp)")
         if path:self._start_model(Path(path))
 
+    def _photos(self,paths,title=""):
+        from core import holo_model
+        if not holo_model.token():
+            self.ask_hf_token()
+            if not holo_model.token():return
+        self._start({"mode":"photos","paths":[str(p) for p in paths],"query":title})
+
     def _start_model(self,image):
         from core import holo_model
+        if self.stage is not None:self._photos([image],"Kameradan model");return
         if self._model_thread and self._model_thread.is_alive():
             self._tell("Bir model zaten üretiliyor; bitince yenisini başlat.");return
         if not holo_model.token():
@@ -904,15 +961,6 @@ class HoloDesk(QWidget):
         self.scan3d.setEnabled(True);self.photo3d.setEnabled(True)
         if error:
             self._tell(f"3D model üretilemedi: {error}");return
-        if self.stage is not None:
-            from core import holo_engine,holo_glb
-            made=Path(path)
-            try:
-                out=holo_glb.settle(made,made.with_name(f"kamera-{made.stem}.glb")) if made.suffix.lower()==".glb" else made
-                thing=holo_engine._keep(holo_engine._thing(out,"Kameradan model",credit="Fotoğraftan yapay zekâ üretti"),out)
-            except (OSError,ValueError) as exc:
-                self._tell(f"Model kaydedildi ({path}) ama masaya konamadı: {exc}");return
-            self.last_model=made;self.stage.put(thing);self._tell("Gerçekçi model hazır. Ellerinle ya da fareyle döndür, büyüt.");return
         try:
             v,f=holo_model.simplify(*holo_model.load_any(path))
             self.canvas.vertices,self.canvas.faces=v,f;self.canvas.reset_view()

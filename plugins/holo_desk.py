@@ -4,6 +4,7 @@ from __future__ import annotations
 import threading
 
 from core.holo_desk import BRINGS, STAGE
+from core.holo_engines import IDS, MAKERS, QUALITY
 
 SHAPES = ("Çekirdek", "Küp", "Küre", "Piramit")
 LOOKS = {"real": "gerçek", "holo": "hologram", "clay": "beyaz maket", "xray": "röntgen", "wire": "tel kafes"}
@@ -19,6 +20,8 @@ PLUGIN = {
         "change query='kanatlarını iki kat büyüt' — anything they want different on the drawing that stands there: size, colour, material, place, adding or removing parts ('şunu kırmızı yap', 'arkasına motor ekle', 'pencereleri kaldır'); pass their words as they are, one call for each wish. "
         "Use change, not make or show, while they go on about the thing on the table. undo — 'geri al', 'eski haline getir' for the last change. "
         "find_parts ('gerçek parçalarına ayır', 'parçalarını bul': AI finds the real parts of a model that is one skin; takes minutes), name_parts ('parçaların adını bul': writes on every part what it is). "
+        "dress query='ceviz ağacı' — a new surface on a downloaded or AI-made model, shape unchanged ('bunu paslı demir yap'); on a drawing use change. again — the same picture made once more by another engine, to compare ('başka motorla dene'); engine=… names one. "
+        "engines — shows the list of free 3D engines ('hangi motorlar var'). quality=fast|normal|best and engine=… also go with show how=generate ('en iyi kalitede üret'). "
         "next — 'başka modeli', 'öbürünü getir'. file path='…' — their own GLB, OBJ, STL, FBX, BLEND, DXF plan or picture on the table. blender — the building made last in Blender. "
         "On the table: explode ('parçala', 'parçalarına ayır'; amount 0-1), assemble ('birleştir', 'topla'), part part='piston' (points at a part and tells what it does), isolate part=… ('yalnız onu göster'), pull part=… ('şunu çıkar'), hide part=…, show_all, "
         "section axis=x|y|z at=0-1 ('kesit al', 'ortadan kes'; on=false closes it), look look=real|clay|holo|xray|wire (clay: 'beyaz maket gibi'), dims ('ölçülerini göster'; on=false hides), run ('çalıştır'; on=false stops), turn (turns by itself), rotate degrees axis, scale factor (2 = twice as big, .5 = half), size meters=4.5 ('bu 4,5 metre'), "
@@ -26,7 +29,7 @@ PLUGIN = {
         "open, close, reset, status (what is on the table and its parts), object shape=… (cube, sphere, pyramid, core), scan3d (what the user shows the open camera becomes a 3D model: 'kameradakini 3D model yap'). "
         "The camera is opened only by the user's own button on the screen, never by this tool. It is not a 3D printer and does not move the mouse."),
     "parameters": {"type": "OBJECT", "properties": {
-        "mode": {"type": "STRING", "enum": [*WINDOW, *BRINGS, *(m for m in STAGE if m not in ("photo", "state")), "explain"]},
+        "mode": {"type": "STRING", "enum": [*WINDOW, *(m for m in BRINGS if m != "photos"), *(m for m in STAGE if m not in ("photo", "state")), "explain"]},
         "query": {"type": "STRING", "description": "show/make: what to bring or draw; change: what must be different — in the user's own words, complete"},
         "english": {"type": "STRING", "description": "show: its short English name"},
         "how": {"type": "STRING", "enum": ["auto", "library", "generate", "parts", "pieces"]}, "count": {"type": "INTEGER"},
@@ -35,7 +38,7 @@ PLUGIN = {
         "amount": {"type": "NUMBER"}, "axis": {"type": "STRING", "enum": ["x", "y", "z"]}, "at": {"type": "NUMBER"}, "on": {"type": "BOOLEAN"},
         "look": {"type": "STRING", "enum": list(LOOKS)}, "degrees": {"type": "NUMBER"}, "factor": {"type": "NUMBER"}, "meters": {"type": "NUMBER"},
         "picture": {"type": "BOOLEAN", "description": "make: draw what the picture on the table shows"}, "format": {"type": "STRING", "enum": ["glb", "stl", "blender"], "description": "save"},
-        "question": {"type": "STRING"}, "shape": {"type": "STRING", "enum": list(SHAPES)},
+        "engine": {"type": "STRING", "enum": list(IDS), "description": "only when the user names one"}, "quality": {"type": "STRING", "enum": list(QUALITY)}, "question": {"type": "STRING"}, "shape": {"type": "STRING", "enum": list(SHAPES)},
     }, "required": ["mode"]}}
 _NUMBERS = {"amount": (0, 1), "at": (0, 1), "degrees": (-3600, 3600), "factor": (.05, 20), "meters": (1e-6, 1e9), "size_m": (1e-6, 1e9), "count": (2, 16)}
 
@@ -51,7 +54,7 @@ def _clean(p: dict) -> dict:
             if v != v:
                 raise ValueError(f"{k} bir sayı değil")
             out[k] = max(low, min(high, v))
-    for k, known in (("how", ("auto", "library", "generate", "parts", "pieces")), ("axis", ("x", "y", "z")), ("look", LOOKS), ("format", ("glb", "stl", "blender"))):
+    for k, known in (("how", ("auto", "library", "generate", "parts", "pieces")), ("axis", ("x", "y", "z")), ("look", LOOKS), ("format", ("glb", "stl", "blender")), ("engine", IDS), ("quality", QUALITY)):
         if p.get(k) in known:
             out[k] = p[k]
     if p.get("picture") and str(p["picture"]).lower() not in ("false", "0"):
@@ -133,13 +136,14 @@ def _said(mode: str, p: dict, r: dict) -> str:
             "hide": f"[done] Gizlendi: {r.get('part')}" + (f" ({r['count']} tane)" if r.get("count", 1) > 1 else ""), "show_all": "[done] Bütün parçalar görünüyor.",
             "section": "[done] Kesit kapatıldı." if p.get("on") is False else "[done] Kesit alındı; içi görünüyor.", "look": f"[done] Görünüm: {LOOKS.get(p.get('look'), '')}.", "run": "[done] Durduruldu." if p.get("on") is False else "[done] Çalışıyor.",
             "turn": "[done] Dönüş durdu." if p.get("on") is False else "[done] Kendi kendine dönüyor.", "rotate": "[done] Döndürüldü.", "scale": "[done] Boyu değişti.", "dims": "[done] Ölçüler gizlendi." if p.get("on") is False else f"[done] Ölçüler gösteriliyor{': ' + r['size'] if r.get('size') else '; gerçek boyu bilinmediği için birim olarak'}.", "size": f"[done] Gerçek ölçüsü ayarlandı: {r.get('size')}. Ölçümler artık metre olarak okunur.",
-            "choose": f"[done] Öne alındı: {r.get('title')}.", "remove": f"[done] Masadan kaldırıldı: {r.get('title')}.", "clear": "[done] Masa boş."}[mode]
+            "choose": f"[done] Öne alındı: {r.get('title')}.", "remove": f"[done] Masadan kaldırıldı: {r.get('title')}.", "clear": "[done] Masa boş.",
+            "engines": "[done] Motorlar listesi ekranda. Üretenler: " + "; ".join(f"{e['title']}: {e['good']}" for e in MAKERS if not e.get("hidden"))}[mode]
 
 
 def run(parameters, player=None, session_memory=None):
     try:
         mode, shape = parameters.get("mode", "open"), parameters.get("shape", "Küp")
-        if mode not in {*WINDOW, *BRINGS, *STAGE, "explain"} - {"photo", "state"} or shape not in SHAPES:
+        if mode not in {*WINDOW, *BRINGS, *STAGE, "explain"} - {"photo", "state", "photos"} or shape not in SHAPES:
             return "[failed] Geçersiz Holo Masa işlemi."
         command = getattr(player, "holo_desk_command", None)
         if not callable(command):
@@ -150,7 +154,7 @@ def run(parameters, player=None, session_memory=None):
             result = command({"mode": mode, "shape": shape})
         else:
             p = _clean({**parameters, "mode": mode})
-            lacks = {"show": "query", "make": "query", "change": "query", "file": "path", "look": "look", "size": "meters", "choose": "name"}.get(mode)
+            lacks = {"show": "query", "make": "query", "change": "query", "dress": "query", "file": "path", "look": "look", "size": "meters", "choose": "name"}.get(mode)
             if lacks and lacks not in p and not ((mode == "make" or p.get("how") == "pieces") and (p.get("picture") or p.get("path"))):
                 return {"query": "[failed] Ne istendiği söylenmedi.", "path": "[failed] Dosyanın yolu gerekli.", "look": "[failed] Hangi görünüm: gerçek, hologram, röntgen, tel?", "meters": "[failed] Kaç metre olduğu gerekli.",
                         "name": "[failed] Hangisi olduğu söylenmedi."}[lacks]
@@ -160,6 +164,8 @@ def run(parameters, player=None, session_memory=None):
                 return "[started] Değiştiriyorum; bitince haber vereceğim. (Not changed yet.)"
             if mode in ("find_parts", "name_parts"):
                 return "[started] Parçalarına bakıyorum; bitince haber vereceğim. (Not done yet.)"
+            if mode == "dress":
+                return "[started] Yüzeyini yeniliyorum; bitince haber vereceğim. (Not changed yet.)"
             if mode == "save":
                 return "[started] Dosyayı hazırlıyorum; kaydedilince yerini söyleyeceğim. (Not saved yet.)"
             return "[started] Hazırlıyorum; masaya gelince haber vereceğim. (Not on the table yet.)"

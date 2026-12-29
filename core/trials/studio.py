@@ -550,6 +550,51 @@ def _holo_real_parts(tmp):
     return True, "iki gerçek parça bulundu, üçgenler korundu; ad rafta kaldı; süre dolunca açıkça söylendi"
 
 
+@trial("holo_engines", "sahte Hugging Face")
+def _holo_engines(tmp):
+    """The best free engine is asked first, the next one takes over, the same picture goes to another, and a surface is renewed."""
+    import io
+
+    from PIL import Image
+
+    from core import holo_engine as he, holo_engines as hs, holo_glb, holo_model as hm
+    made = holo_glb.write({"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+                           "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}], "bufferViews": [{"buffer": 0, "byteLength": 36}]}, bytearray(struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)), tmp / "uzak.glb")
+    ends = {"Upsampler/trellis-2": {"/image_to_glb": ["image", "seed", "resolution", "decimation_target", "texture_size"], "/texture_mesh": ["mesh_file", "image", "seed", "resolution", "texture_size"]},
+            "microsoft/TRELLIS.2": {"/preprocess_image": ["input"], "/generate_glb": ["image", "seed", "resolution", "decimation_target", "texture_size"]}}
+    asked, closed = [], set()
+
+    def client(space, _t):
+        if space in closed or space not in ends:
+            raise RuntimeError("PAUSED")
+        return Mock(view_api=lambda **_k: {"named_endpoints": {k: {"parameters": [{"parameter_name": n} for n in v]} for k, v in ends[space].items()}},
+                    predict=lambda api_name, **k: asked.append((space, api_name, k)) or {"path": str(made)})
+    photo, pic = tmp / "foto.png", io.BytesIO()
+    Image.new("RGB", (8, 8)).save(photo)
+    Image.new("RGB", (64, 48)).save(pic, "JPEG")
+    quiet = lambda *_: None
+    with patch.dict("sys.modules", {"gradio_client": Mock(handle_file=lambda p: p)}), patch.object(hm, "token", lambda: "hf_x"), patch.object(hm, "ask_owner", lambda *_: (True, "x")), patch.object(hm, "_client", client), patch.object(hm, "models_dir", lambda: tmp), \
+            patch.object(hm, "tencent_allowed", lambda: False), patch.object(hs, "_saved", lambda _n: ""), patch.object(he, "folder", lambda: tmp), patch("core.image_studio.make", lambda *_a, **_k: (photo, "")):
+        first = he.photos([photo], "Koltuk", quiet, quality="best")
+        need(asked[-1][0] == "Upsampler/trellis-2" and asked[-1][2]["resolution"] == "1536" and "TRELLIS.2" in first["credit"], "en iyi motor ya da istenen kalite kullanılmadı")
+        dressed = he.dress(first["file"], "Koltuk", "kırmızı deri", pic.getvalue(), first["key"], quiet)
+        need(asked[-1][1] == "/texture_mesh" and asked[-1][2]["mesh_file"] == first["file"] and "yüzeyini" in dressed["credit"], "yüzey yenilenmedi")
+        closed.add("Upsampler/trellis-2")
+        he.photos([photo], "Koltuk", quiet)
+        need(asked[-1][:2] == ("microsoft/TRELLIS.2", "/generate_glb"), "ilk motor kapanınca ikincisine geçilmedi")
+        try:
+            he.photos([photo], "Koltuk", quiet, engine="hunyuan")
+            need(False, "izin verilmeden Tencent'e gidildi")
+        except ValueError:
+            pass
+
+    class W(Screen):
+        def holo_desk_command(self, c):
+            return {"status": "started" if c["mode"] != "engines" else "done", "mode": c["mode"]}
+    need("Not changed yet" in use("holo_desk", {"mode": "dress", "query": "ceviz"}, W()) and use("holo_desk", {"mode": "again"}, W()).startswith("[started]") and "TRELLIS.2" in use("holo_desk", {"mode": "engines"}, W()), "sesli komutlar")
+    return True, "en iyi motor ilk soruldu, kapanınca sıradaki devraldı; yüzey yenilendi; izinsiz motora gidilmedi"
+
+
 @trial("holo_files", "sahte pencere")
 def _holo_files(tmp):
     """The user's own files go to the table, the page may read them and nothing else, and what cannot be opened is said."""
@@ -626,8 +671,8 @@ def _holo_scan(tmp):
     body = struct.pack("<II", len(doc), 0x4E4F534A) + doc + struct.pack("<II", 44, 0x004E4942) + pts + tri
     made = tmp / "uzak.glb"
     made.write_bytes(b"glTF" + struct.pack("<II", 2, 12 + len(body)) + body)
-    with patch.object(hm, "token", lambda: "deneme"), patch.object(hm, "ask_owner", lambda *_: (True, "deneme")), patch.object(hm, "spaces", lambda: ["bozuk/a", "iyi/b"]), \
-            patch.object(hm, "_client", lambda s, _t: s), patch.object(hm, "models_dir", lambda: tmp), \
+    with patch.object(hm, "token", lambda: "deneme"), patch.object(hm, "ask_owner", lambda *_: (True, "deneme")), patch.object(hm, "spaces", lambda *_: ["bozuk/a", "iyi/b"]), \
+            patch.object(hm, "_client", lambda s, _t: Mock(view_api=lambda **_k: {})), patch.object(hm, "models_dir", lambda: tmp), \
             patch.object(hm, "_recipe", lambda s: (lambda *_a: None) if s == "bozuk/a" else (lambda *_a: str(made))):
         out = hm.generate(tmp / "foto.png", log=lambda *_: None)
     v, f = hm.load_glb(out)

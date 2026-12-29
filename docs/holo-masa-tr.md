@@ -37,6 +37,19 @@ mı, dolan günlük süre mi, kapalı Space mi.
 Tencent'in **Hunyuan3D** motorları yalnız Anahtarlar menüsünden izin verirsen kullanılır: lisansı AB, Birleşik Krallık
 ve Güney Kore'de geçerli değildir. Kemikli (yürüyen, dans eden) karakterler bölünmez.
 
+## Motorlar
+
+Sol üstteki **Motorlar** düğmesi ücretsiz 3D araçlarını gösterir: ne işe yarar, lisansı ne, ne kadar süre harcar, şu an
+açık mı. “Önce bunu kullan” ile birini öne alabilir ya da sırayı FRIDAY'e bırakabilirsin; ilki kapalıysa sıradaki dener.
+
+- **Kalite:** Hızlı, Normal, En iyi. En iyi daha ince ayrıntı verir ama günlük süreyi çabuk bitirir. Ücretsiz Hugging
+  Face hesabında günde 5 dakika ekran kartı süresi vardır; süre ilk kullanımdan 24 saat sonra yenilenir.
+- **Başka motorla dene:** aynı resmi başka bir motora verir. Eski model masada kalır, ikisini karşılaştırırsın.
+- **Yüzeyini yenile:** üstteki alana “ceviz ağacı” yaz, düğmeye bas ya da “bunu ceviz ağacı yap” de. Şekil değişmez;
+  model tek parça olur, bölünmemiş ve eski hali rafta durur.
+- **Birkaç fotoğraftan:** “Fotoğraftan 3D”de aynı nesnenin 2-6 fotoğrafını seç. Arka yüz tahmin edilmez. Bu motorun
+  sonucu **ticari işte kullanılamaz**; kaynağında yazar.
+
 ## Olmayanı sözle tasarla
 
 “Üç ayaklı, üstünde cam kubbe olan bir uzay evi yap” de. FRIDAY çizer, çizdiğine bir kez kendi bakıp hatasını

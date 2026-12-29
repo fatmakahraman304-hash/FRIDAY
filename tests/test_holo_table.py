@@ -276,6 +276,71 @@ class RealParts(unittest.TestCase):
             self.assertEqual(holo_parts.names("Araba", None, 3), [])
 
 
+class Engines(unittest.TestCase):
+    def client(self, ends, asked, answer):
+        return Mock(view_api=lambda **_k: {"named_endpoints": {k: {"parameters": [{"parameter_name": n} for n in v]} for k, v in ends.items()}}, predict=lambda api_name, **k: asked.append((api_name, k)) or answer.get(api_name))
+
+    def test_a_space_is_asked_by_the_steps_it_has(self):
+        from core import holo_engines as hs
+        cases = (({"/image_to_glb": ["image", "resolution"]}, ["/image_to_glb"]),
+                 ({"/start_session": [], "/preprocess_image": ["input"], "/generate_glb": ["image", "seed", "resolution"]}, ["/start_session", "/preprocess_image", "/generate_glb"]),
+                 ({"/preprocess": ["image"], "/generate_3d": ["image", "seed", "resolution"], "/extract_glb_api": ["state_path", "decimation_target", "texture_size"]}, ["/preprocess", "/generate_3d", "/extract_glb_api"]),
+                 ({"/image_to_3d": ["multiimages", "seed", "resolution"], "/extract_glb": ["decimation_target", "texture_size"]}, ["/image_to_3d", "/extract_glb"]))
+        with patch.dict("sys.modules", {"gradio_client": Mock(handle_file=lambda p: p)}):
+            for ends, steps in cases:
+                asked = []
+                hs.recipe(self.client(ends, asked, {"/generate_3d": {"state_path": "/tmp/x"}}))(["a.png", "b.png"], lambda *_: None, "normal")
+                self.assertEqual([a for a, _k in asked], steps)
+            self.assertEqual(len(asked[0][1]["multiimages"]), 2)
+            for ends in ({"/image_to_3d": ["image", "multiimages"], "/extract_glb": []}, {"/generate": ["image"]}, {}):      # the first TRELLIS, TripoSR, nothing known
+                self.assertIsNone(hs.recipe(self.client(ends, [], {})))
+
+    def test_order_choice_and_permission(self):
+        from core import holo_engines as hs, holo_model as hm
+        for allowed, liked, first in ((False, "", "Upsampler/trellis-2"), (False, "triposr", "stabilityai/TripoSR"), (False, "hunyuan", "Upsampler/trellis-2"), (True, "hunyuan", "tencent/Hunyuan3D-2")):
+            with patch.object(hs, "_saved", lambda n, v=liked: v if n == "engine" else ""), patch.object(hm, "tencent_allowed", lambda v=allowed: v):
+                got = hm.spaces()
+                self.assertEqual((got[0], len(got)), (first, len(set(got))))
+                self.assertNotIn("TencentARC/Pixal3D", got)
+                self.assertEqual(hm.spaces("pixal3d"), ["TencentARC/Pixal3D"])
+        self.assertTrue(all(hs.page(e["id"]).startswith("https://") for g in hs.sheet()["groups"] for e in g["list"]))
+        self.assertEqual(hs.page("https://kotu.example"), "")
+
+    def test_no_time_is_wasted_when_the_day_is_used_up(self):
+        from core import holo_model as hm
+        asked = []
+
+        def client(space, _t):
+            asked.append(space)
+            raise RuntimeError("You have exceeded your GPU quota (45s requested vs. 40s left)")
+        with patch.object(hm, "_key", lambda: "hf_x"), patch.object(hm, "_client", client), patch.object(hm, "tencent_allowed", lambda: False), patch("core.holo_engines._saved", lambda _n: ""):
+            with self.assertRaisesRegex(RuntimeError, "yarın"):
+                hm.build(["a.png"], lambda *_: None)
+        self.assertEqual(asked, ["Upsampler/trellis-2", "trellis-community/TRELLIS", "JeffreyXiang/TRELLIS", "stabilityai/TripoSR"])
+
+    def test_the_same_picture_goes_to_an_engine_that_has_not_seen_it(self):
+        from core import holo_engine as he, holo_engines as hs, holo_model as hm
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp, used = Path(tmp), []
+            (tmp / "x.png").write_bytes(b"p")
+
+            def build(images, _log, engine="", _q=""):
+                used.append(engine or "trellis2")
+                out = tmp / f"uzak{len(used)}.obj"
+                out.write_text("v 0 0 0", encoding="utf-8")
+                return out, hs.known(used[-1])["space"]
+            with patch.object(he, "folder", lambda: tmp), patch.object(hm, "build", build), patch.object(hm, "tencent_allowed", lambda: False):
+                key = he.photos([tmp / "x.png"], "Sandalye")["key"]
+                for _ in range(3):
+                    key = he.again(key)["key"]
+                self.assertEqual(used, ["trellis2", "trellis", "triposr", "pixal3d"])
+                with self.assertRaises(he.Nothing):
+                    he.again(key)
+                self.assertTrue(he.from_shelf(key)["src"])
+                with self.assertRaises(he.Nothing):
+                    he.again("yok")
+
+
 class Key(unittest.TestCase):
     KEY = "hf_" + "a1B2" * 8
 

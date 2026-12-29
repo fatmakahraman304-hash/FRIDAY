@@ -120,7 +120,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
   // ── something on the table ────────────────────────────────────────────────
   class Item {
     constructor(meta, model, clips) {
-      Object.assign(this, { id: ++seq, title: meta.title || 'Model', info: meta.info || '', credit: meta.credit || '', key: meta.key || '', ref: meta.ref || '', undo: !!meta.undo, picture: meta.picture || '', known: meta.names || null, bare: !!meta.bare, apart: 0, apartTo: 0, scale: 1, shrink: 1, born: performance.now(), running: false, look: null, spot: new T.Vector3(), solid: !!meta.solid });
+      Object.assign(this, { id: ++seq, title: meta.title || 'Model', info: meta.info || '', credit: meta.credit || '', key: meta.key || '', ref: meta.ref || '', undo: !!meta.undo, again: !!meta.again, picture: meta.picture || '', known: meta.names || null, bare: !!meta.bare, apart: 0, apartTo: 0, scale: 1, shrink: 1, born: performance.now(), running: false, look: null, spot: new T.Vector3(), solid: !!meta.solid });
       this.root = new T.Group(); this.spin = new T.Group(); this.fit = new T.Group(); this.root.add(this.spin); this.spin.add(this.fit);
       this.reveal = new T.Plane(new T.Vector3(0, -1, 0), 0); this.clips = [this.reveal];
       this.parts = []; this.live = null; this.names = false;
@@ -535,7 +535,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     dirtyList = false; const ul = $('items'); ul.textContent = ''; if (items.length > 1) for (const it of items) { const li = el('li', it === cur ? 'on' : ''), b = el('button', 'n', it.title), x = el('button', 'x', '×'); b.onclick = () => choose(it); x.onclick = () => remove(it); x.setAttribute('aria-label', it.title + ' kalksın'); li.append(b, x); ul.append(li); }
     const box = $('parts'); box.hidden = !cur; aside(); if (!cur) { $('chg').hidden = $('undob').hidden = true; return; } $('ptitle').textContent = cur.title; $('pinfo').textContent = [cur.info, cur.parts.length > 1 ? cur.parts.length + ' parça' : ''].filter(Boolean).join(' · '); $('credit').textContent = cur.credit;
     const ol = $('plist'), top = ol.scrollTop; ol.textContent = ''; if (cur.parts.length > 1) for (const p of cur.parts) { const li = el('li', (p === cur.pick ? 'on ' : '') + (p.hidden ? 'off' : '')), b = el('button', 'n', p.name), e = el('button', 'e', p.hidden ? 'Göster' : 'Gizle'); b.onclick = () => pick(cur.pick === p ? null : p); b.ondblclick = () => only(p); e.onclick = () => { p.hidden = !p.hidden; cur.dress(); dirtyList = true; state(); }; li.append(b, e); ol.append(li); if (p === cur.pick) requestAnimationFrame(() => li.scrollIntoView({ block: 'nearest' })); } ol.scrollTop = top;
-    tuneUI(); $('wise').hidden = !!cur.ref || !!cur.flat || !!cur.picture; $('findb').hidden = !!cur.wise || cur.parts.length > 12 && !cur.split; $('nameb').hidden = cur.parts.length < 2; $('chg').hidden = !cur.ref; $('undob').hidden = !(cur.ref && cur.undo); $('q').placeholder = cur.ref ? 'Ne getireyim ya da neyi değiştireyim?' : 'Masaya ne getireyim?'; $('runb').hidden = !cur.moves; $('runb').textContent = cur.running ? 'Durdur' : 'Çalıştır'; $('runb').setAttribute('aria-pressed', cur.running);
+    tuneUI(); $('wise').hidden = !!cur.ref || !!cur.flat || !!cur.picture; $('findb').hidden = !!cur.wise || cur.parts.length > 12 && !cur.split; $('nameb').hidden = cur.parts.length < 2; $('againb').hidden = !cur.again; $('chg').hidden = !cur.ref; $('undob').hidden = !(cur.ref && cur.undo); $('q').placeholder = cur.ref ? 'Ne getireyim ya da neyi değiştireyim?' : 'Masaya ne getireyim?'; $('runb').hidden = !cur.moves; $('runb').textContent = cur.running ? 'Durdur' : 'Çalıştır'; $('runb').setAttribute('aria-pressed', cur.running);
     const L = cur.look || look; document.querySelectorAll('[data-look]').forEach(b => b.setAttribute('aria-pressed', b.dataset.look === L));
   }
   function setTool(t) { tool = t; document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t)); if (t !== 'olc') mark = []; else say('Ölçmek için modelin üstünde iki noktaya tıkla.'); if (t === 'parca') say('Bir parçayı tut ve çek. İki elinle çekersen model açılır.'); }
@@ -543,6 +543,20 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
   let sayT; function say(t) { $('say').textContent = t; $('say').style.opacity = 1; clearTimeout(sayT); sayT = setTimeout(() => $('say').style.opacity = 0, 2200 + t.length * 65); }
   function work(t) { $('work').hidden = !t; $('work').querySelector('span').textContent = t || ''; }
   function cards(id, list, act) { const b = $(id); b.textContent = ''; for (const d of list) { const x = el('button'); if (d.img) { const i = el('img'); i.src = d.img; i.alt = ''; x.append(i); } x.append(el('span', '', d.title)); x.title = d.title; if (d.on) x.setAttribute('aria-pressed', 'true'); x.onclick = () => act(d); b.append(x); } if (!list.length && id === 'own') b.append(el('p', 'empty', 'Henüz bir şey yok. Yukarıya ne istediğini yaz ya da FRIDAY’e söyle.')); }
+  const OPEN = { on: 'Açık', sleep: 'Uyuyor, istekle uyanır', off: 'Şu an kapalı' };
+  function engines(d) {                                                       // the free makers: what each is good at, and which one the user wants first
+    const q = $('quality'), box = $('makers'), top = $('engines').scrollTop, press = (b, on) => b.setAttribute('aria-pressed', on); q.textContent = box.textContent = '';
+    q.append(el('span', 'hint', 'Kalite')); for (const k of d.qualities) { const b = el('button', '', k.title); press(b, k.id === d.quality); b.onclick = () => { d.quality = k.id; tell('engine', { quality: k.id }); engines(d); }; q.append(b); }
+    const use = id => { d.chosen = id; tell('engine', { id }); engines(d); };
+    d.groups.forEach((g, i) => {
+      box.append(el('h3', '', g.title)); if (!i) { const b = el('button', '', 'Sırayı FRIDAY seçsin'); press(b, !d.chosen); b.onclick = () => use(''); box.append(b); }
+      for (const e of g.list) {
+        const m = el('div', 'maker'), row = el('div'); if (OPEN[e.state]) m.append(el('span', 'st ' + e.state, OPEN[e.state])); m.append(el('b', '', e.title), el('p', '', e.good)); if (e.small) m.append(el('small', '', e.small));
+        if (e.pick) { const b = el('button', '', d.chosen === e.id ? 'Önce bu' : 'Önce bunu kullan'); press(b, d.chosen === e.id); b.onclick = () => use(e.id); row.append(b); } if (e.page) { const b = el('button', '', 'Sayfasını aç'); b.onclick = () => tell('page', { id: e.id }); row.append(b); }
+        m.append(row); box.append(m);
+      }
+    }); $('engines').scrollTop = top;
+  }
   let st = 0; function state() { clearTimeout(st); st = setTimeout(() => tell('state', { state: report() }), 60); }
   function report() { return { ref: cur?.ref || '', key: cur?.key || '', drawn: !!cur?.ref, picture: cur?.picture || '', items: items.map(i => i.title), current: cur?.title || '', info: cur?.info || '', parts: cur ? cur.parts.slice(0, MOST_PARTS * 2).map(p => p.name) : [], hidden: cur ? cur.parts.filter(p => p.hidden).map(p => p.name) : [], picked: cur?.pick?.name || '', picked_info: cur?.pick?.info || '', apart: cur ? Math.round(cur.apartTo * 100) : 0, look: cur?.look || look, cut: cut.on ? cut.axis : '', running: !!cur?.running, moves: !!cur?.moves, measured: distance()?.text || '', size: cur && cur.meters ? ['x', 'y', 'z'].map(a => long(cur.size[a] * cur.meters)).join(' × ') : '' }; }
   let dims = false; function setDims(on) { dims = on; $('dimb').setAttribute('aria-pressed', on); if (on && cur && !cur.meters) say('Gerçek ölçüsü bilinmiyor. “Bu 4,5 metre” dersen metre olarak yazarım.'); }
@@ -551,9 +565,9 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     document.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
       if (d.tool) setTool(d.tool); else if (d.look) setLook(d.look); else if (d.axis) setCut(true, d.axis);
-      else if (d.open) { const s = $(d.open), was = s.hidden; document.querySelectorAll('.sheet').forEach(x => x.hidden = true); s.hidden = !was; if (d.open === 'shelf' && was) tell('shelf', {}); } else if (d.close) $(d.close).hidden = true;
+      else if (d.open) { const s = $(d.open), was = s.hidden; document.querySelectorAll('.sheet').forEach(x => x.hidden = true); s.hidden = !was; if ((d.open === 'shelf' || d.open === 'engines') && was) tell(d.open, {}); } else if (d.close) $(d.close).hidden = true;
       else if (d.act === 'apart') apart(1); else if (d.act === 'together') apart(0); else if (d.act === 'cut') setCut(!cut.on); else if (d.act === 'run') { cur?.run(!cur.running); dirtyList = true; state(); }
-      else if (d.act === 'turn') { turning = !turning; b.setAttribute('aria-pressed', turning); } else if (d.act === 'reset') run({ do: 'reset' }); else if (d.act === 'shot') tell('shot', { data: photo() }); else if (d.act === 'file') tell('file', {}); else if (d.act === 'save') tell('save', {}); else if (d.act === 'find') tell('find_parts', {}); else if (d.act === 'nameb') tell('name_parts', {}); else if (d.act === 'dims') setDims(!dims); else if (d.act === 'pin') { const p = cur?.pick; if (p) tell('adjust', { ref: cur.ref, part: p.name, shift: p.pull.toArray() }); } else if (d.act === 'undo') tell('undo', {}); else if (d.act === 'change') { const t = $('q').value.trim(); if (t) { tell('change', { q: t }); $('q').value = ''; } else { $('q').focus(); say('Neyi değiştireceğimi yaz: “kanatları daha büyük olsun” gibi.'); } }
+      else if (d.act === 'turn') { turning = !turning; b.setAttribute('aria-pressed', turning); } else if (d.act === 'reset') run({ do: 'reset' }); else if (d.act === 'shot') tell('shot', { data: photo() }); else if (d.act === 'file') tell('file', {}); else if (d.act === 'save') tell('save', {}); else if (d.act === 'find') tell('find_parts', {}); else if (d.act === 'nameb') tell('name_parts', {}); else if (d.act === 'again') tell('again', {}); else if (d.act === 'dress') { tell('dress', { q: $('q').value.trim() }); if ($('q').value.trim()) $('q').value = ''; else $('q').focus(); } else if (d.act === 'dims') setDims(!dims); else if (d.act === 'pin') { const p = cur?.pick; if (p) tell('adjust', { ref: cur.ref, part: p.name, shift: p.pull.toArray() }); } else if (d.act === 'undo') tell('undo', {}); else if (d.act === 'change') { const t = $('q').value.trim(); if (t) { tell('change', { q: t }); $('q').value = ''; } else { $('q').focus(); say('Neyi değiştireceğimi yaz: “kanatları daha büyük olsun” gibi.'); } }
     });
     $('explode').addEventListener('input', e => { if (!cur) return; const t = e.target.value / 100; if (t > 0) cur.pieces(); cur.apart = cur.apartTo = t; if (!t) cur.parts.forEach(p => tween(p.pull)); });
     $('explode').addEventListener('change', state); $('cut').addEventListener('input', e => { cut.at = e.target.value / 100; });
@@ -631,6 +645,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
       case 'views': need(); return yes({ data: views(), loose: cur.parts.length > 1 ? loners() : [] });
       case 'numbers': need(); cur.pieces(); if (cur.parts.length < 2) return no('Bu model tek parça; önce gerçek parçalarını bulmak gerekir.'); return yes({ data: numbers(), count: cur.parts.length, bare: cur.bare });
       case 'names': { const it = items.find(i => i.key === c.key) || cur; if (!it) return no(EMPTY); it.known = { count: c.count, list: c.list }; it.call(); it.dress(); dirtyList = true; state(); return yes({ parts: it.parts.map(p => p.name) }); }
+      case 'engines': document.querySelectorAll('.sheet').forEach(x => x.hidden = x.id !== 'engines'); return yes();
       case 'dims': need(); setDims(c.on !== false); return yes({ size: report().size });
     }
     return no('Bilinmeyen masa işlemi.');
@@ -639,7 +654,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
   window.holo = {
     cmd(c) { try { return run(c); } catch (e) { return no(MSG(e)); } },
     add(d, token) { work('Masaya konuyor…'); add(d).then(r => { work(''); tell('added', { token, ...r, state: report() }); if (r.removed) say(`Yer açmak için “${r.removed}” kaldırıldı.`); }).catch(e => { work(''); tell('added', { token, error: MSG(e) }); }); },
-    hands: setHands, frame, paint, say, work, tool: setTool,
+    hands: setHands, frame, paint, engines, say, work, tool: setTool,
     shelf(d) { cards('ready', d.ready || [], x => tell('ready', { key: x.key })); cards('own', d.own || [], x => tell('own', { key: x.key })); },
     others(list) { $('others').hidden = !list?.length; $('others').textContent = ''; (list || []).forEach((d, i) => { const b = el('button'); if (d.img) { const m = el('img'); m.src = d.img; m.alt = ''; b.append(m); } else b.append(el('span', '', d.title)); b.title = d.title + (d.by ? ' · ' + d.by : ''); b.setAttribute('aria-label', d.title); b.setAttribute('aria-pressed', !!d.on); b.onclick = () => tell('other', { n: i }); $('others').append(b); }); },
     pack(kind, token) { work('Dosya hazırlanıyor…'); pack(kind).then(n => { work(''); tell('packed', { token, n }); }).catch(e => { work(''); tell('packed', { token, error: MSG(e) }); }); },
