@@ -19,7 +19,7 @@ KEPT = ROOT / "memory" / "skydive_games.json"
 MOST = 40                                                 # games remembered
 
 HOW = (
-    "HIZLI OYUN: sıra tabanlı oyunda (satranç, 2048, bulmaca) olağan hamlelerle oyna. Gerçek zamanlı oyunda sana sorarak yetişilmez; bir kez plan yaz, saniyede onlarca bakışla ben oynarım:\n"
+    "HIZLI OYUN: sıra tabanlı oyunda (2048, dama, bulmaca) olağan hamlelerle oyna. Gerçek zamanlı oyunda sana sorarak yetişilmez; bir kez plan yaz, saniyede onlarca bakışla ben oynarım:\n"
     '{"action":"play","region":[x,y,w,h],"seconds":60,"objects":[{"name":"top","x":..,"y":..}],"rules":[...]}. Ölçüler bu görüntünün pikseli; region yalnız oyunun alanı (skor ve düğmeler dışarıda). '
     "Nesneyi x,y ile tam üstünden göster, rengini ve boyunu oradan öğrenirim. Aynından çoksa \"many\":true; iki aynı renkli şeyi ayırmak için \"in\":[x,y,w,h]; rengi belirsiz ama hareketliyse \"moving\":true; "
     "çok renkli bir karakteri resminden tanımam için \"look\":[genişlik,yükseklik] (x,y tam ortası).\n"
@@ -59,8 +59,54 @@ def keep(title: str, plan: dict, mapping: dict, seconds: float, whole: bool, pat
     if (whole, seconds) < (bool(old.get("whole")), float(old.get("seconds") or 0)):
         return False
     rows.pop(name, None)
-    rows[name] = {"plan": {k: plan[k] for k in ("region", "objects", "rules", "still") if k in plan}, "w": mapping["w"], "h": mapping["h"], "seconds": round(seconds, 1), "whole": whole}
+    rows[name] = {"plan": {k: plan[k] for k in ("region", "objects", "rules", "still", "thumb") if k in plan}, "w": mapping["w"], "h": mapping["h"], "seconds": round(seconds, 1), "whole": whole}
     return bool(statefile.write(path or KEPT, dict(list(rows.items())[-MOST:])))
+
+
+def _thumb(picture, region):
+    """The game's field, 24 x 14 grey dots: enough to know a screen again."""
+    import cv2
+    x, y, w, h = (int(v) for v in region)
+    part = picture[max(0, y):y + h, max(0, x):x + w]
+    return cv2.resize(part, (24, 14), interpolation=cv2.INTER_AREA).mean(axis=2).round().astype(int).ravel().tolist() if part.size else []
+
+
+def with_colours(d: dict, plan, mapping: dict, picture) -> dict:
+    """The plan as it can be used again without a look by a model: colours and sizes instead of places."""
+    k = mapping.get("k") or 1
+    things = []
+    for o in d.get("objects") or []:
+        t = plan.things.get(str(o.get("name")))
+        if t is not None and t.color is not None:
+            o = {**o, "color": "#%02x%02x%02x" % tuple(reversed(t.color)), "size": round(max(1.0, t.area) ** 0.5 * k, 1)}
+        things.append(o)
+    return {**d, "objects": things, "thumb": _thumb(picture, d.get("region") or (0, 0, picture.shape[1], picture.shape[0]))}
+
+
+def again(title: str, picture, mapping: dict, path=None) -> dict | None:
+    """The plan that went well here before, when the screen looks as it did then and everything the plan speaks of is there."""
+    import numpy as np
+
+    from core import reflex
+    row = _all(path).get(_key(title)) if _key(title) else None
+    d = (row or {}).get("plan") or {}
+    if not d.get("thumb") or (row["w"], row["h"]) != (mapping["w"], mapping["h"]) or float(row.get("seconds") or 0) < 10 and not row.get("whole"):
+        return None
+    now = _thumb(picture, d["region"])
+    if len(now) != len(d["thumb"]) or float(np.abs(np.array(now) - np.array(d["thumb"])).mean()) > 14:
+        return None
+    try:
+        plan = reflex.Plan.from_model(d, picture, mapping)
+    except (ValueError, TypeError, KeyError):
+        return None
+    x, y, w, h = (int(v) for v in d["region"])
+    part = picture[max(0, y):y + h, max(0, x):x + w, ::-1].copy()
+    for t in plan.things.values():
+        if t.color is not None and t.look is None and not t.many:
+            size = t.area * float(mapping.get("k") or 1) ** 2
+            if not any(size * 0.3 <= b[4] <= size * 3.2 for b in reflex.blobs(part, t.color, t.tol + 12, 3)):
+                return None
+    return {"action": "play", "seconds": 120, **{n: d[n] for n in ("region", "objects", "rules", "still") if n in d}}
 
 
 def kept(title: str, path=None) -> str:
@@ -68,7 +114,7 @@ def kept(title: str, path=None) -> str:
     row = _all(path).get(_key(title)) if _key(title) else None
     if not row:
         return ""
-    return (f"BU OYUNDA DAHA ÖNCE EN İYİ GİDEN PLAN ({row['w']}x{row['h']} görüntüde, {row['seconds']:.0f} sn{', yolu bitirdi' if row['whole'] else ''}): {json.dumps(row['plan'], ensure_ascii=False)[:2500]}\n"
+    return (f"BU OYUNDA DAHA ÖNCE EN İYİ GİDEN PLAN ({row['w']}x{row['h']} görüntüde, {row['seconds']:.0f} sn{', yolu bitirdi' if row['whole'] else ''}): {json.dumps({k: v for k, v in row['plan'].items() if k != 'thumb'}, ensure_ascii=False)[:2500]}\n"
             "Aynı ekran ve bölümse yerleri şimdiki görüntüye göre düzeltip kullan; değilse yalnız örnek al.")
 
 
