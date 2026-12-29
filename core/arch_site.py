@@ -61,7 +61,7 @@ def site_plan(plan) -> ao.Drawing:
     f = campus.figures(plan)
     free = [t for t in s["trees"]]
     if free:
-        d.text(((x0 + x1) / 2 + (9.5 if s.get("play") else 0) + (4 if s.get("play") else 0), y1 - 3.8), f"YEŞİL ALAN a:{f['green']:.2f}m2", 0.5, "yazı")
+        d.text(((x0 + x1) / 2 + (9.5 if s.get("play") else 0) + (4 if s.get("play") else 0), y1 - 6.4), f"YEŞİL ALAN a:{f['green']:.2f}m2", 0.5, "yazı")
     ad_n = ad.Drawing("")
     ad._north_rotated(ad_n, (x1 + 7.5, y1 - 2.5), 0)
     d.items += ao.adopt(ad_n).items
@@ -112,7 +112,7 @@ def _between(d, plan):
     boxes = [(b, campus.outline(b)) for b in campus.placed(plan)]
     done = set()
     for b, p in boxes:
-        up = p[3] + 1.6 if b["turn"] % 360 < 90 else p[1] - 1.6
+        up = p[3] + 1.6 if b["turn"] % 360 < 90 else p[1] - 2.3
         d.dim((p[0], p[3] if up > p[3] else p[1]), (p[2], p[3] if up > p[3] else p[1]), up, "VAZIYET ÖLCU")
         right = [(q, n) for n, q in boxes if n is not b and q[0] >= p[2] - 0.01 and min(p[3], q[3]) - max(p[1], q[1]) > 1]
         if right:

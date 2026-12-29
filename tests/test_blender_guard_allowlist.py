@@ -189,11 +189,12 @@ class BlenderStartsWithoutSecrets(unittest.TestCase):
         self.assertEqual(set(env), {"PATH", "SYSTEMROOT", "TEMP", "APPDATA", "PWD"})
 
     def test_every_blender_start_uses_the_clean_environment(self):
-        src = (Path(__file__).parent.parent / "plugins" / "blender_studio.py").read_text(encoding="utf-8")
+        src = "\n".join((Path(__file__).parent.parent / "plugins" / name).read_text(encoding="utf-8") for name in ("blender_studio.py", "_blender_same.py"))     # every window is opened by the second one
         import re
         starts = re.findall(r"subprocess\.Popen\(\[?(?:cmd|binary)[^\n]*(?:\n[^\n]*){0,1}", src)
-        self.assertGreaterEqual(len(starts), 3)
+        self.assertEqual(len(starts), src.count("subprocess.Popen("))
+        self.assertGreaterEqual(len(starts), 2)
         for s in starts:
-            self.assertIn("env=blender_env()", s)
+            self.assertRegex(s, r"env=(?:bs\.)?blender_env\(\)")
         live = (Path(__file__).parent.parent / "plugins" / "_blender_live.py").read_text(encoding="utf-8")
         self.assertIn("env=_clean_env()", live)

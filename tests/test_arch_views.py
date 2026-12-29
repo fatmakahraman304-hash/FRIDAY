@@ -107,8 +107,12 @@ class SaidView(unittest.TestCase):
                 asked.append(mode)
                 (folder / "render.png").write_bytes(b"png")
                 return {}
+            def script(_binary, _source, folder, code):
+                self.assertIn("picture=True", code)                                          # the camera asked for goes into the same scene
+                (folder / "scene.blend").write_bytes(b"x")
+                return {}
             player = mock.Mock()
-            with mock.patch.object(studio, "ROOT", root), mock.patch.object(studio, "building_project", build), mock.patch.object(studio, "invoke", invoke), \
+            with mock.patch.object(studio, "ROOT", root), mock.patch.object(studio, "run_script", script), mock.patch.object(studio, "building_project", build), mock.patch.object(studio, "invoke", invoke), \
                     mock.patch.object(studio, "refine", side_effect=AssertionError("the building was judged, not shown")):
                 said = studio.process("edit", "salonu içeriden göster", str(source / "scene.blend"), binary="blender", player=player)
             self.assertEqual([mode for mode in asked if mode in ("render", "views")], ["render"])
