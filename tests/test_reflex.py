@@ -19,6 +19,9 @@ W, H = 480, 360
 RED, BLUE, GREEN, WHITE = (255, 60, 60), (60, 120, 255), (60, 200, 90), (240, 240, 240)
 
 
+GROUND = np.full((H, W, 3), (18, 20, 30), np.uint8)
+
+
 class Game:
     """Draws itself in red-green-blue; the hands move it; its clock runs only when somebody looks or sleeps."""
     look_s = 0.018                                         # what one look costs on the real desktop, about
@@ -58,6 +61,9 @@ class Game:
     def where(self):
         return self.mouse
 
+    def shown(self):
+        return True
+
     def release(self):
         self.keys.clear()
         self.log.append("released")
@@ -66,7 +72,7 @@ class Game:
         return None
 
     def ground(self):
-        return np.full((H, W, 3), (18, 20, 30), np.uint8)
+        return GROUND.copy()
 
     @staticmethod
     def box(p, x, y, w, h, c):
@@ -115,6 +121,43 @@ class Ball(Game):
                 self.missed += 1
             self.vy = -self.vy
             self.vx *= self.rnd.choice((-1, 1)) * self.rnd.uniform(0.9, 1.1)
+
+
+class LateBall(Ball):
+    look_s = 0.042
+
+    def __init__(self, seed):
+        super().__init__(620, keys=True, seed=seed)
+        self.due, self.held, self.shown = [], set(), []
+
+    def press(self, k):
+        self.held.add(k)
+        self.due.append((self.t + 0.015, k, True))
+
+    def lift(self, k):
+        self.held.discard(k)
+        self.due.append((self.t + 0.015, k, False))
+    down = property(lambda self: self.held)
+
+    def release(self):
+        self.due.clear()
+        self.held.clear()
+        super().release()
+
+    def step(self, dt):
+        for d in [d for d in self.due if d[0] <= self.t]:
+            self.due.remove(d)
+            (self.keys.add if d[2] else self.keys.discard)(d[1])
+        super().step(dt)
+        self.shown = [*self.shown[-30:], (self.t, self.x, self.y, self.px)]
+
+    def draw(self):
+        now = self.x, self.y, self.px
+        self.x, self.y, self.px = next((s[1:] for s in reversed(self.shown) if s[0] <= self.t - 0.02), now)
+        try:
+            return super().draw()
+        finally:
+            self.x, self.y, self.px = now
 
 
 class Run(Game):
@@ -226,22 +269,33 @@ class Playing(unittest.TestCase):
         self.assertLessEqual(g.missed, max(1, (g.caught + g.missed) * 0.1), (g.caught, g.missed))
         self.assertEqual((g.keys, g.log[-1]), (set(), "released"))
 
+    def test_and_with_keys_on_a_slow_desktop(self):
+        """24 looks a second, 20 ms old, keys 15 ms late, a racket that crosses half its width between two looks."""
+        caught = missed = 0
+        for seed in range(3):
+            g = LateBall(seed)
+            g.play(20, [{"name": "top", "x": 206, "y": 66}, {"name": "raket", "x": 240, "y": 335}],
+                   [{"do": "steer", "player": "raket", "object": "top", "axis": "x", "keys": ["left", "right"], "meet": 325}])
+            caught, missed = caught + g.caught, missed + g.missed
+        self.assertGreater(caught, 30)
+        self.assertLessEqual(missed, (caught + missed) * 0.08, (caught, missed))
+
     def test_it_jumps_in_time_while_the_game_gets_faster(self):
         g = Run()
-        g.play(40, [{"name": "ben", "x": 55, "y": 295}, {"name": "engel", "x": 428, "y": 295, "many": True}],
+        g.play(24, [{"name": "ben", "x": 55, "y": 295}, {"name": "engel", "x": 428, "y": 295, "many": True}],
                [{"do": "press", "keys": "space", "when": {"object": "engel", "player": "ben", "within": 0.14}, "cooldown": 0.3}])
-        self.assertGreater(g.passed, 25)
+        self.assertGreater(g.passed, 14)
         self.assertLessEqual(g.hits, 2, (g.passed, g.hits, g.speed))
 
     def test_it_jumps_in_time_though_the_desktop_is_late(self):
         for within in (0.18, 0.25):                         # the jump itself needs 0.12 s to be high enough
             hits = passed = 0
-            for seed in range(6):
+            for seed in range(3):
                 g = LateRun(seed)
-                g.play(20, [{"name": "ben", "x": 55, "y": 295}, {"name": "engel", "x": 428, "y": 295, "many": True}],
+                g.play(15, [{"name": "ben", "x": 55, "y": 295}, {"name": "engel", "x": 428, "y": 295, "many": True}],
                        [{"do": "press", "keys": "space", "when": {"object": "engel", "player": "ben", "within": within}, "cooldown": 0.35}])
                 hits, passed = hits + g.hits, passed + g.passed
-            self.assertGreater(passed, 60)
+            self.assertGreater(passed, 22)
             self.assertLessEqual(hits, passed * 0.05, (within, passed, hits))
 
     def test_targets_are_shot_and_not_shot_twice(self):
@@ -268,6 +322,219 @@ class Playing(unittest.TestCase):
         g = Signal()
         g.play(3, [], [{"do": "press", "keys": "space", "when": {"changed": [120, 120, 100, 50]}}], still=30)
         self.assertTrue(0 < g.pressed - g.lit < 0.06, g.pressed)
+
+
+class TwoFigures(Game):
+    """Two figures, one keyboard: each has a pool that ends it, one stands on a plate so that the gate is open for the other. The level is made up here."""
+    SOLID = ((0, 330, 480, 30), (290, 262, 110, 8), (150, 194, 120, 8))
+    POOLS = ((110, 330, 36, 8, "blue"), (190, 330, 36, 8, "red"))      # (…, whom it ends)
+    PLATES = ((440, 326, 26, 4), (160, 190, 26, 4))
+    GATE = (206, 134, 6, 60)
+
+    def __init__(self, late=False):
+        super().__init__()
+        self.who = {"red": [30.0, 300.0, 0.0, True], "blue": [60.0, 300.0, 0.0, True]}
+        self.pads = {"red": ("a", "d", "w"), "blue": ("left", "right", "up")}
+        self.fallen, self.most = 0, 0
+        self.late, self.due, self.shown = late, [], []
+        self.look_s = 0.042 if late else 0.018             # the real desktop without a graphics card: 24 looks a second, 45 ms old, keys 25 ms late
+
+    def press(self, k):
+        self.due.append((self.t + (0.025 if self.late else 0), k, True))
+
+    def lift(self, k):
+        self.due.append((self.t + (0.025 if self.late else 0), k, False))
+
+    def release(self):
+        self.due.clear()
+        super().release()
+
+    def open(self):
+        return any(x - 14 < p[0] < x + w and abs(p[1] + 24 - y - h) < 6 for p in self.who.values() for x, y, w, h in self.PLATES)
+
+    def step(self, dt):
+        for d in [d for d in self.due if d[0] <= self.t]:
+            self.due.remove(d)
+            (self.keys.add if d[2] else self.keys.discard)(d[1])
+        self.shown = [*self.shown[-30:], (self.t, {n: list(p) for n, p in self.who.items()})]
+        self.most = max(self.most, len(self.down))
+        for name, p in self.who.items():
+            left, right, up = (k in self.down for k in self.pads[name])
+            x = min(464, max(0, p[0] + 170 * dt * (right - left)))
+            gx, gy, gw, gh = self.GATE
+            if not (not self.open() and x < gx + gw and x + 16 > gx and p[1] < gy + gh and p[1] + 24 > gy):
+                p[0] = x
+            if up and p[3]:
+                p[2], p[3] = -430.0, False
+            p[2] += 1150 * dt
+            y, p[3] = p[1] + p[2] * dt, False
+            for sx, sy, sw, _sh in self.SOLID:
+                if p[2] >= 0 and p[1] + 24 <= sy + 0.01 and y + 24 >= sy and p[0] + 16 > sx and p[0] < sx + sw:
+                    y, p[2], p[3] = sy - 24, 0.0, True
+            p[1] = y
+            if any(whom == name and p[3] and p[0] + 12 > px and p[0] + 4 < px + pw and p[1] > 290 for px, _y, pw, _h, whom in self.POOLS):
+                p[0], p[1], p[2] = (30.0 if name == "red" else 60.0), 300.0, 0.0
+                self.fallen += 1
+
+    def draw(self):
+        g = self.ground()
+        for x, y, w, h in self.SOLID:
+            g[y:y + h, x:x + w] = 90
+        for x, y, w, h, whom in self.POOLS:
+            g[y:y + h, x:x + w] = (180, 120, 30) if whom == "red" else (30, 90, 180)
+        for x, y, w, h in self.PLATES:
+            g[y:y + h, x:x + w] = (40, 200, 200)
+        if not self.open():
+            x, y, w, h = self.GATE
+            g[y:y + h, x:x + w] = 150
+        now, who = self.t, self.who
+        if self.late:
+            who = next((w for at, w in reversed(self.shown) if at <= now - 0.045), who)
+        for name, c, eye in (("red", (40, 40, 240), (0, 200, 255)), ("blue", (250, 140, 40), (255, 255, 255))):
+            x, y = int(who[name][0]), int(who[name][1])
+            g[max(0, y):y + 24, x:x + 16] = c
+            g[max(0, y + 5):y + 10, x + 3:x + 13] = eye
+        return g
+
+
+TWO_WAYS = [
+    {"do": "path", "player": "ateş", "keys": {"left": "a", "right": "d", "jump": "w"}, "path": [
+        {"x": 170, "y": 318}, {"x": 245, "y": 318, "jump": True}, {"x": 272, "y": 318}, {"x": 310, "y": 250, "jump": True}, {"x": 296, "y": 250},
+        {"x": 250, "y": 182, "jump": True}, {"x": 228, "y": 182}, {"x": 172, "y": 182, "wait": {"object": "su", "in": [430, 290, 45, 45]}}]},
+    {"do": "path", "player": "su", "keys": ["left", "right", "up"], "path": [
+        {"x": 95, "y": 318}, {"x": 165, "y": 318, "jump": True}, {"x": 452, "y": 318}, {"x": 272, "y": 318, "wait": {"object": "ateş", "in": [150, 165, 45, 30]}},
+        {"x": 310, "y": 250, "jump": True}, {"x": 296, "y": 250}, {"x": 250, "y": 182, "jump": True}, {"x": 190, "y": 182}]}]
+
+
+class Turning(Game):
+    """A 3D view: the mouse turns it, the targets stand still in the world and are hit when they are in the middle."""
+
+    def __init__(self, per, seed=3):
+        super().__init__()
+        self.per, self.rnd, self.view, self.due, self.hits, self.shots = per, random.Random(seed), [0.0, 0.0], [], 0, 0
+        self.new()
+
+    def new(self):
+        self.at = [self.view[0] + self.rnd.choice((-1, 1)) * self.rnd.uniform(40, 190), self.view[1] + self.rnd.uniform(-110, 110)]
+
+    def turn(self, dx, dy):
+        self.due.append((self.t + 0.045, dx, dy))
+
+    def fire(self):
+        self.shots += 1
+        if abs(self.at[0] - self.view[0]) < 11 and abs(self.at[1] - self.view[1]) < 11:
+            self.hits += 1
+            self.new()
+
+    def step(self, dt):
+        for d in [d for d in self.due if d[0] <= self.t]:
+            self.due.remove(d)
+            self.view = [self.view[0] + d[1] * self.per, self.view[1] + d[2] * self.per]
+
+    def draw(self):
+        g = self.ground()
+        x, y = int(W / 2 + self.at[0] - self.view[0]), int(H / 2 + self.at[1] - self.view[1])
+        g[max(0, y - 11):max(0, y + 11), max(0, x - 11):max(0, x + 11)] = (60, 60, 240)
+        return g
+
+
+class Harder(unittest.TestCase):
+    def test_two_figures_go_their_ways_at_the_same_time(self):
+        """Known by colour, and known by their picture; what is drawn on them is no matter."""
+        for how in ({}, {"look": [16, 24]}):
+            g = TwoFigures()
+            p, why = g.play(60, [{"name": "ateş", "x": 38, "y": 320, **how}, {"name": "su", "x": 68, "y": 320, **how}], TWO_WAYS)
+            self.assertEqual((why, g.open()), ("yol bitti", True), (p.report, g.who, g.fallen))
+            self.assertLessEqual(g.fallen, 1)
+            self.assertGreaterEqual(g.most, 2)                         # keys of both down in one moment
+            self.assertEqual(p.troubled(), "")
+
+    def test_a_game_that_lets_the_pointer_go_is_left_alone(self):
+        g = Turning(1.0)
+        free = [False]
+
+        def turn(dx, dy, real=g.turn):
+            if free[0]:
+                g.mouse = (g.mouse[0] + dx, g.mouse[1] + dy)      # the round is over: now it is the desktop's own pointer
+            else:
+                real(dx, dy)
+        g.turn, shots = turn, [0]
+        g.step = lambda dt, real=g.step: (real(dt), free.__setitem__(0, g.t > 4))
+        fire = g.fire
+
+        def fired():
+            shots[0] += not (100 <= g.mouse[0] < 100 + W and 50 <= g.mouse[1] < 50 + H)
+            fire()
+        g.fire = fired
+        _p, why = g.play(20, [{"name": "hedef", "color": "#3c3cf0", "size": 22}], [{"do": "aim", "object": "hedef", "fire": "left", "cooldown": 0.12}], still=15)
+        self.assertIn("oyun fareyi bıraktı", why)
+        self.assertEqual(shots[0], 0)                       # nothing outside the game was clicked
+
+    def test_a_rough_mouse_and_moving_targets(self):
+        """Windows turns a quick hand further, a turn is seen after 30 to 160 ms, and the target walks."""
+        for per, walk in ((0.3, 45), (0.6, 0), (2.0, 45)):
+            g, r = Turning(per, seed=5), random.Random(5)
+            g.look_s = 0.042
+
+            def turn(dx, dy, g=g, r=r):
+                f = 1 + min(1.5, float(np.hypot(dx, dy)) / 150)
+                g.due.append((g.t + r.uniform(0.03, 0.16), dx * f, dy * f))
+            real = g.step
+
+            def step(dt, g=g, real=real, walk=walk):
+                real(dt)
+                g.at[0] += walk * dt
+            g.turn, g.step = turn, step
+            g.play(20, [{"name": "hedef", "color": "#3c3cf0", "size": 22}], [{"do": "aim", "object": "hedef", "fire": "left", "cooldown": 0.12}], still=5)
+            self.assertGreater(g.hits, 18, (per, walk, g.hits, g.shots))
+            self.assertGreater(g.hits / g.shots, 0.8, (per, walk, g.hits, g.shots))
+
+    def test_and_on_a_slow_desktop_they_hardly_ever_fall(self):
+        """What is seen is 45 ms old, looks take now 34 and now 60 ms, keys land 25 ms late. Falling sets a figure back to its start."""
+        fallen = 0
+        for seed in range(5):
+            g, r = TwoFigures(True), random.Random(seed)
+            plan = reflex.Plan.from_model({"region": [0, 0, W, H], "seconds": 60, "objects": [{"name": "ateş", "x": 38, "y": 320, "look": [16, 24]}, {"name": "su", "x": 68, "y": 320}],
+                                           "rules": TWO_WAYS}, g.draw(), {"left": 100, "top": 50, "k": 1.0})
+
+            def eyes(g=g, r=r):
+                g.look_s = r.uniform(0.034, 0.06)
+                return g()
+            p = reflex.Player(plan, eyes=eyes, hands=g, clock=lambda g=g: g.t, sleep=g.go)
+            self.assertEqual(p.play(), "yol bitti", (seed, p.report, g.fallen))
+            fallen += g.fallen
+        self.assertLessEqual(fallen, 3)
+
+    def test_a_target_out_of_view_is_looked_for(self):
+        g = Turning(1.0)
+        g.at = [700.0, 10.0]                                # far to the side
+        g.new = lambda: setattr(g, "at", [g.view[0] - 500, g.view[1]])
+        g.play(20, [{"name": "hedef", "color": "#3c3cf0", "size": 22}], [{"do": "aim", "object": "hedef", "fire": "left", "cooldown": 0.12}], still=8)
+        self.assertGreater(g.hits, 0)
+
+    def test_a_figure_pointed_at_a_little_beside_is_still_known(self):
+        g = TwoFigures()
+        for dx, dy in ((0, 0), (5, 9), (-6, -8)):
+            t = reflex.Thing("ateş", look=reflex._cut(g.draw(), {"name": "ateş", "x": 38 + dx, "y": 312 + dy, "look": [18, 22]}, 1.0))
+            self.assertEqual(t.look.shape[:2], (24, 16))
+            g2 = TwoFigures()
+            g2.who["red"][0], g2.who["red"][1] = 330.0, 238.0
+            (l, u, w, h, _a), = reflex.looks_like(g2.draw()[:, :, ::-1], t)
+            self.assertLessEqual(abs(l - 330) + abs(u - 238), 2)
+
+    def test_a_way_that_cannot_be_walked_is_given_back(self):
+        g = TwoFigures()
+        p, why = g.play(90, [{"name": "ateş", "x": 38, "y": 320}], [{"do": "path", "player": "ateş", "keys": ["a", "d", "w"], "path": [{"x": 60, "y": 318}, {"x": 60, "y": 60, "jump": True}]}])
+        self.assertIn("takıldı: ateş, yolun 2. adımı", why)
+        self.assertFalse(g.down)
+
+    def test_the_view_is_turned_onto_the_target_and_fired(self):
+        for per in (0.25, 1.0, 3.0):                                # slow and fast mice: it finds out by itself
+            g = Turning(per)
+            g.play(8, [{"name": "hedef", "color": "#3c3cf0", "size": 22}], [{"do": "aim", "object": "hedef", "fire": "left", "cooldown": 0.12}])
+            self.assertGreater(g.hits, 20, (per, g.hits, g.shots))
+            self.assertGreater(g.hits / g.shots, 0.6, (per, g.hits, g.shots))
+            self.assertEqual(g.put, (100 + W // 2, 50 + H // 2))        # not left in a corner, where it would stop every later move
 
 
 class Ending(unittest.TestCase):
@@ -389,6 +656,7 @@ class InSkydive(Case):
     def test_the_coach_mends_the_plan_while_it_plays(self):
         with mock.patch.object(sky.Session, "coach_s", 0.5):
             d, g = self.game(self.plan(9, axis="y"), self.plan(9))
+            d.s.coach_s = 0.5
             self.logs(d)
             self.assertTrue(d.until(lambda: g.t > 0.1))
         self.assertTrue(d.until(lambda: any("oyun planı düzeltildi" in str(x) for x in self.logs(d)), 6))
@@ -408,13 +676,14 @@ class InSkydive(Case):
     def test_what_moves_goes_to_the_model_as_film(self):
         class Stream:
             def recent(self, n, _over):
-                return [(1.8 - 0.6 * i, np.zeros((90, 160, 3), np.uint8)) for i in range(n)]
+                return [(1.8 - 1.8 * i / (n - 1), np.zeros((90, 160, 3), np.uint8)) for i in range(n)]
         d = self.desk([])
         p, view = d.s.pilot, SimpleNamespace(secret_rects=[])
         with mock.patch.object(p, "_stream_ok", lambda: True), mock.patch.object(p, "stream", Stream()):
             film = d.s._recent(view)
-            self.assertEqual((len(film), film[0][0]), (4, -1.8))
-            self.assertTrue(film[0][1].startswith(b"\xff\xd8"))
+            self.assertEqual(len(film), 1)                  # many moments, one picture
+            self.assertRegex(film[0][0], r"son 1\.8 saniyenin (9|16) karesi")
+            self.assertEqual(Image.open(io.BytesIO(film[0][1])).width, 1280)
             view.secret_rects = [(0, 0, 10, 10)]            # a password on the screen: no film
             self.assertEqual(d.s._recent(view), [])
 

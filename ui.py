@@ -472,6 +472,11 @@ class FridayUI:
         """
         self._win._image_open_sig.emit(str(path or ""), str(title or ""))
 
+    def show_drawing(self, plans: list, picture: str = "", title: str = "") -> None:
+        """Thread-safe: plan sheets (core/live_plan.py steps) are drawn line by line in a window of their own; the finished picture goes to the
+        middle of the HUD when the last line stands."""
+        self._win._drawing_sig.emit(list(plans), str(picture or ""), str(title or ""))
+
     def stop_video(self) -> None:
         """Thread-safe: close the video and give the HUD back to the avatar."""
         self._win._video_close_sig.emit()

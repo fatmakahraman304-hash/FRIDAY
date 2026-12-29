@@ -64,6 +64,18 @@ def _open(player, d: Path, page: str = "design") -> bool:
     return True
 
 
+def begin(prompt: str, game: bool, gemini: bool = False) -> tuple[Path, str]:
+    """(its new folder, what Kod Ajanı is asked) — the same from the laptop and from the phone (core/phone_jobs.py)."""
+    from core import web_studio as ws
+    d = ws.site_dir(prompt, ws.GAMES_ROOT if game else ws.ROOT)
+    if d.exists() and any(d.iterdir()):
+        d = d.with_name(d.name + "-" + time.strftime("%H%M%S"))
+    d.mkdir(parents=True, exist_ok=True)
+    _last["dir"] = str(d)
+    how = "Gemini ile yap." if gemini else "Arena'da tasarlat."
+    return d, f"{prompt}\n\n({'Baştan bir web oyunu' if game else 'Baştan bir web sitesi'}. {how})"
+
+
 def run(parameters: dict, player=None, session_memory=None, speak=None) -> str:
     try:
         from actions import dev_agent
@@ -86,13 +98,8 @@ def run(parameters: dict, player=None, session_memory=None, speak=None) -> str:
             if not prompt:
                 return "Nasıl bir site istiyorsun? Ne için olduğunu söyle."
             game = str(p.get("kind") or "site").strip().lower() in ("game", "oyun", "games")
-            d = ws.site_dir(prompt, ws.GAMES_ROOT if game else ws.ROOT)
-            if d.exists() and any(d.iterdir()):
-                d = d.with_name(d.name + "-" + time.strftime("%H%M%S"))
-            d.mkdir(parents=True, exist_ok=True)
-            _last["dir"] = str(d)
-            how = "Gemini ile yap." if str(p.get("engine") or "").lower() == "gemini" else "Arena'da tasarlat."
-            said = dev_agent.start(d, f"{prompt}\n\n({'Baştan bir web oyunu' if game else 'Baştan bir web sitesi'}. {how})", "build", speak, player)
+            d, wish = begin(prompt, game, str(p.get("engine") or "").lower() == "gemini")
+            said = dev_agent.start(d, wish, "build", speak, player)
             if not said.startswith("[STARTED]") and not any(d.iterdir()):
                 d.rmdir()                                    # nothing began: no empty project is left behind
             return said

@@ -3,7 +3,7 @@
 The phone does not wait: it can be put away. A finished job comes to it by itself — over the direct line when it is open, otherwise through the
 shared memory, with a notification when the page is closed. What was made, and with which words, is kept, so "değiştir" goes on from it.
 
-These are the same makers the laptop uses: core/image_studio.py, plugins/web_studio.py, core/room_plan.py. Nothing is drawn or written twice.
+These are the same makers the laptop uses: core/image_studio.py, Kod Ajanı (plugins/web_studio.py), core/room_plan.py. Nothing is drawn or written twice.
 """
 from __future__ import annotations
 
@@ -152,39 +152,36 @@ def _picture(job: dict) -> dict:
     return {"pics": [str(path)], "files": [str(path)], "note": why}
 
 
-class _Listener:
-    """Stands where the window would: the studio's cards become this job's stage."""
-
-    def __init__(self, job):
-        self._job = job
-
-    def write_log(self, _text):
-        pass
-
-    def show_hud(self, card):
-        _set(self._job, stage=str(card.get("detail") or ""))
-
-
 def _web(job: dict) -> dict:
+    """Kod Ajanı makes it, as it does for the laptop; the conversation stays there with its code."""
+    from actions import dev_agent
+    from code_chat import arena
     from plugins import web_studio as studio
-    while studio._job["state"] == "running":          # one asked for at the laptop
-        _set(job, stage="laptoptaki işin bitmesini bekliyor")
+    while dev_agent.busy():                           # one conversation works at a time
+        _set(job, stage="Kod Ajanı'ndaki işin bitmesini bekliyor")
         time.sleep(2)
     if job["after"]:
-        folder = Path(get(job["after"])["dir"])
+        folder, wish = Path(get(job["after"])["project"]), job["text"]
         if not folder.is_dir():
             raise CannotDo("Bu işin klasörü artık yok.")
-        studio._run("edit", _Listener(job), None, prompt=job["text"], dir=folder)
     else:
-        studio._run("create", _Listener(job), None, prompt=job["text"], what=job["kind"])
-    if studio._job["state"] != "done":
-        raise CannotDo(studio._job.get("note") or "Yapılamadı.")
-    folder = Path(studio._job["dir"])
-    from core import web_studio as ws
-    views = ws.arena_info(folder).get("previews") or {}
-    link = next((u for u in [views.get("A"), *views.values()] if str(u or "").startswith("https://")), "")
-    shot = folder / "onizleme.png"
-    return {"dir": str(folder), "link": link, "pics": [str(shot)] if shot.is_file() else [], "files": [], "note": studio._job.get("note") or ""}
+        folder, wish = studio.begin(job["text"], job["kind"] == "game")
+    s, ended = dev_agent._begin(folder, wish)
+    while not ended.wait(1):
+        step = next((i for i in reversed(s.items) if i["kind"] == "tool"), {})
+        last = (str(step.get("output") or "").strip().splitlines() or [""])[-1]
+        _set(job, stage="Kod Ajanı izin bekliyor" if s._ask else last or "Kod Ajanı çalışıyor")
+    done = dev_agent.snapshot()
+    said = next((i["text"] for i in reversed(s.items) if i["kind"] in ("error", "assistant") and i.get("text")), "")
+    if done.get("session") == s.id and done["status"] in ("başarısız", "iptal edildi"):
+        raise CannotDo(said or f"Kod Ajanı: {done['status']}.")
+    home, views = arena.home(folder), arena.designs(folder)
+    here = (home / "index.html").is_file()
+    if not here and not views:
+        raise CannotDo(said or "Sayfa çıkmadı.")
+    shown = next((i for i in reversed(s.items) if i["kind"] == "design" and i.get("shot")), None)
+    shot = s.picture_path(shown["shot"]) if shown else None
+    return {"project": str(folder), "dir": str(home), "link": "" if here else views[0]["url"], "pics": [str(shot)] if shot and shot.is_file() else [], "files": [], "note": said}
 
 
 def _room(job: dict) -> dict:
@@ -249,7 +246,6 @@ def show_here(job_id: str) -> None:
     from core import sync_hub
     j = get(job_id)
     if j["kind"] in ("site", "game"):
-        from core import web_studio as ws
-        sync_hub._show("web", j.get("link") or ws.url_for(Path(j["dir"])), KINDS[j["kind"]])
+        sync_hub._show("web", j["project"], KINDS[j["kind"]])
     elif j.get("pics"):
         sync_hub._show("image", j["pics"][0], j["text"][:60] or KINDS[j["kind"]])

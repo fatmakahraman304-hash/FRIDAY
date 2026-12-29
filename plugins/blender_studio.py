@@ -861,6 +861,19 @@ def ensure_live(binary):
         print(f"[Blender] Canlı bağlantı kurulamadı: {exc}")
 
 
+def _watch(binary, output, player) -> bool:
+    """What was designed is put together in the user's open Blender while he looks on. Only with FRIDAY's window there, never in the system audit."""
+    from core import audit_mode
+    if player is None or audit_mode.active():
+        return False
+    try:
+        from plugins import _blender_live as live
+        return live.window(binary) and live.show(output, player)
+    except Exception as exc:                              # the project itself is finished; only the show is missing
+        print(f"[Blender] Canlı kurulum gösterilemedi: {type(exc).__name__}: {exc}")
+        return False
+
+
 def process(action, request, project, topic="", *, binary=None, result="save", player=None, extra=None):
     if action == "install":
         try:
@@ -1007,6 +1020,8 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
             output = folder / "scene.blend"
         if not output.is_file() or not output.stat().st_size:
             raise ValueError("Blender çıktı dosyasını oluşturamadı.")
+        # only a new project: a change is put into the project itself (_blender_same.put), and its open window shows it there
+        watched = action == "new" and _watch(binary, output, player)
         if action in ("new", "edit", "script"):
             from plugins import _blender_brain as brain
             if action != "edit":                       # "salonu sil" is a change, not a subject to look for
@@ -1076,7 +1091,12 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
                 return f"{seen[:1].upper()}{seen[1:]} görünüş hazır{slow}. {picture}"
             # Keep the verified project even if a requested preview fails.
             try:
-                if result in ("open", "both"):
+                if watched:
+                    from plugins import _blender_live as live
+                    if live.shown[0] != str(output):      # looked at once more and made better meanwhile: the better one, without the show
+                        live.open_file(str(output))
+                        live.shown[0] = str(output)
+                elif result in ("open", "both"):
                     same.show(binary, output)
                 if result in ("render", "both"):
                     preview = process("render", "", output, binary=binary, player=player)

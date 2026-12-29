@@ -3,6 +3,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -113,6 +114,38 @@ class Jobs(unittest.TestCase):
             self.wait(phone_jobs.start("image", "ev", to="tel"))
             time.sleep(0.2)
         self.assertEqual((mail.call_args[0][0], mail.call_args[0][1]["kind"], bell.call_args[0][0]), ("tel", "job", "tel"))
+
+    def test_a_site_is_made_in_kod_ajani_and_changed_there(self):
+        from types import SimpleNamespace
+
+        from actions import dev_agent
+        from plugins import web_studio
+        asked, last = [], {}
+
+        def begin(folder, wish):
+            asked.append((folder, wish))
+            made = "yok" not in wish
+            if made:
+                (folder / "index.html").write_text("<p>kafe</p>", encoding="utf-8")
+            last.update(session=f"s{len(asked)}", status="bitti" if made else "başarısız")
+            ended = threading.Event()
+            ended.set()
+            return SimpleNamespace(id=last["session"], _ask=None, items=[{"kind": "assistant", "text": "Hazır." if made else "Model cevap vermedi."}]), ended
+        shown = []
+        with mock.patch("core.web_studio.ROOT", self.top / "siteler"), mock.patch.object(dev_agent, "_begin", begin), mock.patch.object(dev_agent, "busy", return_value=""), \
+                mock.patch.object(dev_agent, "snapshot", lambda: dict(last)), mock.patch("core.sync_hub._show", lambda *a: shown.append(a)):
+            first = self.wait(phone_jobs.start("site", "kafe sitesi"))
+            self.told.clear()
+            second = self.wait(phone_jobs.start("site", "başlık yeşil olsun", after=first["id"]))
+            self.told.clear()
+            third = self.wait(phone_jobs.start("site", "yok"))
+            phone_jobs.show_here(second["id"])
+            opened = []
+            web_studio._open(SimpleNamespace(code_chat=lambda *a: opened.append(a)), Path(shown[0][1]))
+        self.assertEqual((first["state"], first["note"], phone_jobs.public(first)["live"]), ("done", "Hazır.", True))
+        self.assertEqual((asked[1], second["dir"]), ((asked[0][0], "başlık yeşil olsun"), first["dir"]))      # the same project goes on
+        self.assertEqual((third["state"], third["note"]), ("failed", "Model cevap vermedi."))
+        self.assertEqual((shown[0][0], opened[0][0], opened[0][1]["page"]), ("web", "open", "design"))
 
     def test_what_a_restart_cut_off_is_not_running(self):
         (self.top / "isler.json").write_text(json.dumps([{"id": "a", "kind": "game", "text": "x", "state": "running", "at": 1.0}]), encoding="utf-8")

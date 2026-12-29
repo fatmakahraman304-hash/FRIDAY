@@ -397,7 +397,7 @@ def draw(plan: dict, folder: Path, architect: str = "") -> dict:
                                                              encoding="utf-8")
     ds = arch_site.full_set(plan)                                          # the user's own office standard, on every project
     pages = sheet.sheets(plan, ds, {"architect": architect})
-    files = {"pngs": [], "version": version, "base": base}
+    files = {"pngs": [], "version": version, "base": base, "drawings": ds}
     for k, d in enumerate(ds, 1):
         png = sheet.write_png(d, fresh(sub["07_Sunum"] / f"{base}_{k:02d}-{_file_slug(d.title)}.png"))
         files["pngs"].append((d.title, png))
@@ -638,6 +638,19 @@ def _summary(folder: Path, plan: dict, files: dict) -> str:
     return "\n".join(lines)
 
 
+def _draw_live(player, drawings, picture: str, title: str) -> bool:
+    """The new sheets are drawn line by line while the user looks on; the finished picture follows. Not in the system audit."""
+    from core import audit_mode, live_plan
+    if not drawings or not hasattr(player, "show_drawing") or audit_mode.active():
+        return False
+    try:
+        player.show_drawing([live_plan.steps(d) for d in drawings[:3]], picture, title)
+        return True
+    except Exception as exc:                              # the sheets themselves are finished: they are shown as a picture
+        print(f"[Mimari] Canlı çizim gösterilemedi: {type(exc).__name__}: {exc}")
+        return False
+
+
 def _show(player, files, which="plan") -> list[str]:
     """Puts the sheets on the screen and gives their titles; a project's first plan when what was said fits none of them."""
     if str(which or "plan") == "plan" and any(t == "VAZİYET PLANI" for t, _p in files["pngs"]) and any(t.startswith("SİTE") for t, _p in files["pngs"]):
@@ -645,7 +658,9 @@ def _show(player, files, which="plan") -> list[str]:
     want = sheets_for(str(which or "plan"), [t for t, _p in files["pngs"]]) or [files["pngs"][0][0]]
     chosen = [(t, p) for t, p in files["pngs"] if t in want][:4]
     if player is not None and hasattr(player, "show_image"):
-        player.show_image(str(chosen[0][1] if len(chosen) == 1 else _together([p for _t, p in chosen])), " · ".join(t for t, _p in chosen))
+        picture, head = str(chosen[0][1] if len(chosen) == 1 else _together([p for _t, p in chosen])), " · ".join(t for t, _p in chosen)
+        if not _draw_live(player, [d for d in files.get("drawings") or () if d.title in {t for t, _p in chosen}], picture, head):
+            player.show_image(picture, head)
     return [t for t, _p in chosen]
 
 
@@ -1036,7 +1051,8 @@ def build_in_blender(plan: dict, player=None, project: Path | None = None, words
     if project is not None:
         put_text(project / "blender.json", json.dumps({"scene": str(folder / "scene.blend")}, ensure_ascii=False))
         put_text(folder / "mimari.json", json.dumps({"project": str(project)}, ensure_ascii=False))
-    _show_3d(binary, folder / "scene.blend", plan, player)
+    if not bs._watch(binary, folder / "scene.blend", player):              # built before their eyes; without an open window, as a picture
+        _show_3d(binary, folder / "scene.blend", plan, player)
     return str(folder / "scene.blend")
 
 

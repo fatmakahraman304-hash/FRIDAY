@@ -103,7 +103,7 @@ def run(code: str, label: str = "") -> dict:
     why = _blender_guard.reason(code)                 # Blender checks again; this gives a clear error early
     if why:
         raise ValueError("FRIDAY_UNSAFE_SCRIPT: " + why + ". Betiği yalnız bpy/bmesh/mathutils ile yeniden yaz.")
-    r = call("exec", timeout=600.0, code=code, label=label)
+    r = call("exec", timeout=600.0, code=code, label=label, show=label not in ("aç", "seç", "düzeltme"))
     if not r.get("ok"):
         raise ValueError(r.get("error") or "Blender betiği çalışmadı")
     d = r.get("diff") or {}
@@ -115,6 +115,58 @@ def run(code: str, label: str = "") -> dict:
         except OSError as _swallowed_exc:
             _swallowed(_swallowed_exc)
     return r["state"]
+
+
+def window(binary: str, wait_s: float = 45.0) -> bool:
+    """An open Blender that listens: the user's own, or a new one."""
+    import time
+    if available():
+        return True
+    install(binary)
+    subprocess.Popen([str(binary)], env=_clean_env())
+    end = time.monotonic() + wait_s
+    while time.monotonic() < end:
+        time.sleep(0.6)
+        if available():
+            return True
+    return False
+
+
+shown: list = [""]                                        # the scene that was put together last
+
+
+def show(path, player=None, seconds: float = 24.0, wait: bool = False) -> bool:
+    """FRIDAY's scene in the user's open Blender, built up before his eyes. False: his window holds work that is not saved, or does not answer."""
+    import threading
+    import time
+    r = call("show", timeout=180.0, path=str(path), seconds=seconds)
+    if not r.get("ok"):
+        if "KAYDEDILMEMIS" in str(r.get("error")) and player is not None:
+            player.write_log("🟧 Açık Blender'da kaydetmediğin bir çalışma var; ona dokunmadım. Kaydedersen tasarımı orada kurarım.")
+        elif "KAYDEDILMEMIS" not in str(r.get("error")):
+            print(f"[Blender] Canlı kurulum olmadı: {str(r.get('error'))[:300]}")
+        return False
+    shown[0] = str(path)
+
+    def tell():
+        said, end = "", time.monotonic() + seconds + 60
+        try:
+            while time.monotonic() < end:
+                now = call("progress", timeout=10.0)
+                if now.get("done"):
+                    return
+                if now.get("words") and now["words"] != said:
+                    said = now["words"]
+                    if player is not None:
+                        player.write_log(f"🟧 Kuruluyor: {said}")
+                time.sleep(0.5)
+        except (OSError, ValueError, ConnectionError) as exc:      # he closed Blender: nothing is lost, the file is there
+            _swallowed(exc)
+    if wait:
+        tell()
+    else:
+        threading.Thread(target=tell, name="blender-canli", daemon=True).start()
+    return True
 
 
 def last_change() -> dict:

@@ -134,7 +134,7 @@ def _code_send(a):
         if da.busy():
             raise Refused(f"Kod Ajanı şu an '{da.busy()}' üzerinde çalışıyor. Bitince söyle ya da durdur.")
         folder, kind = da._new_folder(_t(a, "name", 60), text), "build"
-    said = da._start(folder, text, kind)
+    said = da.start(folder, text, kind)
     if not said.startswith("[STARTED]"):
         raise Refused(_plain(said))
     return {"id": da.snapshot()["session"]}

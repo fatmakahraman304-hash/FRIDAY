@@ -3,7 +3,7 @@ name: Blender check
 on:
   push:
     branches: [main]
-    paths: ["plugins/blender_studio.py", "plugins/_blender_*.py", "tests/test_blender_*.py", "tools/blender_studio_preview.py", ".github/workflows/blender-check.yml"]
+    paths: ["plugins/blender_studio.py", "plugins/_blender_*.py", "tests/test_blender_*.py", "tools/blender_studio_preview.py", "tools/blender_live_preview.py", ".github/workflows/blender-check.yml"]
   pull_request:
     paths:
       - "plugins/blender_studio.py"
@@ -69,3 +69,8 @@ jobs:
       - name: Studio render preview (contact sheet in the log)
         if: always()
         run: python tools/blender_studio_preview.py
+      - name: Canlı kurulum gerçek bir Blender penceresinde (resimler günlükte)
+        if: always() && matrix.series == '5.3'
+        run: |
+          sudo apt-get install -y -q xvfb libgl1-mesa-dri
+          xvfb-run -s "-screen 0 1280x800x24" python tools/blender_live_preview.py

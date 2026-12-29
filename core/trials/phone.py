@@ -642,15 +642,19 @@ def _phone_jobs(tmp):
     """A game is asked for, the phone is left alone, and it comes to the front and plays; a picture is changed; photographs of a room become its plan."""
     from PIL import Image
 
+    from types import SimpleNamespace
+
+    from actions import dev_agent
     from core import gemini, image_studio, phone_jobs
     from plugins import web_studio as studio
     game = tmp / "oyun"
     game.mkdir()
     (game / "index.html").write_text("<button>0</button><script>localStorage.setItem('x', 7); document.querySelector('button').onclick = e => e.target.textContent = localStorage.getItem('x')</script>", encoding="utf-8")
 
-    def web(_kind, player, _speak, **_kw):
-        player.show_hud({"detail": "kod yazılıyor"})
-        studio._job.update(state="done", dir=str(game), note="Oyun hazır")
+    def coder(_folder, _wish, **_kw):
+        ended = threading.Event()
+        ended.set()
+        return SimpleNamespace(id="deneme", _ask=None, items=[{"kind": "assistant", "text": "Oyun hazır"}]), ended
 
     def paint(text, edit_from=None, **_kw):
         out = tmp / f"r{len(list(tmp.glob('r*.png')))}.png"
@@ -658,45 +662,40 @@ def _phone_jobs(tmp):
         return out, ""
     room = {"name": "Salon", "rooms": [{"name": "Salon", "outline": [[0, 0], [5.2, 0], [5.2, 4.1], [0, 4.1]], "height": 2.7}], "openings": [{"kind": "door", "a": [.3, 0], "b": [1.2, 0], "height": 2.1}], "notes": []}
     asked = []
-    kept = dict(studio._job)
-    try:
-        with chrome() as (browser, address), patch.object(studio, "_run", web), patch.object(image_studio, "make", paint), \
-                patch.object(gemini, "as_json", lambda parts, **_kw: asked.append(parts) or room):
-            if browser is None:
-                return None, "Chrome ya da playwright bu bilgisayarda yok"
-            ctx, page, errors, _refused = open_page(browser, address, "phone", Laptop())
-            page.evaluate("window.FridayJobs.start('game', 'meteor oyunu')")
-            _seen(page, "!document.getElementById('pop').hidden", 40)
-            page.click("#pop .row .btn >> text=Oyna")
-            _seen(page, "!!document.querySelector('#live iframe')", 40)
-            page.wait_for_timeout(800)
-            frame = next(f for f in page.frames if "onizleme" in f.url)
-            frame.click("button")
-            score = frame.inner_text("button")
-            page.go_back()
-            page.click("#pop header .ib")
-            page.evaluate("window.FRIDAY.runTool('make_image', {prompt: 'stone house'})")
-            _seen(page, "!document.getElementById('pop').hidden && (document.querySelector('#pop img') || {}).naturalWidth === 400", 40)
-            page.fill("#pop input", "geceye çevir")
-            page.click("#pop form button")
-            _seen(page, "document.getElementById('pop').hidden", 30)
-            page.evaluate("document.activeElement.blur()")
-            _seen(page, "!document.getElementById('pop').hidden && (document.querySelector('#pop img') || {}).naturalWidth === 400", 40)
-            page.click("#pop header .ib")
-            page.evaluate("window.FRIDAY.panel.goster()")
-            _seen(page, "document.querySelector('#eye video').videoWidth > 0", 15)
-            for _ in range(2):
-                page.click("#eye-shot")
-                page.wait_for_timeout(300)
-            page.fill("#eye-words", "kapı duvarı 5,20")
-            page.click("#eye-plan")
-            _seen(page, "document.getElementById('eye').hidden", 40)
-            page.evaluate("document.activeElement.blur()")
-            _seen(page, "!document.getElementById('pop').hidden && /Salon 21,32 m²/.test(document.querySelector('#pop .said').textContent)", 60)
-            ctx.close()
-    finally:
-        studio._job.clear()
-        studio._job.update(kept)
+    with chrome() as (browser, address), patch.object(dev_agent, "busy", lambda: ""), patch.object(dev_agent, "_begin", coder), patch.object(studio, "begin", lambda text, _game: (game, text)), patch.object(image_studio, "make", paint), \
+            patch.object(gemini, "as_json", lambda parts, **_kw: asked.append(parts) or room):
+        if browser is None:
+            return None, "Chrome ya da playwright bu bilgisayarda yok"
+        ctx, page, errors, _refused = open_page(browser, address, "phone", Laptop())
+        page.evaluate("window.FridayJobs.start('game', 'meteor oyunu')")
+        _seen(page, "!document.getElementById('pop').hidden", 40)
+        page.click("#pop .row .btn >> text=Oyna")
+        _seen(page, "!!document.querySelector('#live iframe')", 40)
+        page.wait_for_timeout(800)
+        frame = next(f for f in page.frames if "onizleme" in f.url)
+        frame.click("button")
+        score = frame.inner_text("button")
+        page.go_back()
+        page.click("#pop header .ib")
+        page.evaluate("window.FRIDAY.runTool('make_image', {prompt: 'stone house'})")
+        _seen(page, "!document.getElementById('pop').hidden && (document.querySelector('#pop img') || {}).naturalWidth === 400", 40)
+        page.fill("#pop input", "geceye çevir")
+        page.click("#pop form button")
+        _seen(page, "document.getElementById('pop').hidden", 30)
+        page.evaluate("document.activeElement.blur()")
+        _seen(page, "!document.getElementById('pop').hidden && (document.querySelector('#pop img') || {}).naturalWidth === 400", 40)
+        page.click("#pop header .ib")
+        page.evaluate("window.FRIDAY.panel.goster()")
+        _seen(page, "document.querySelector('#eye video').videoWidth > 0", 15)
+        for _ in range(2):
+            page.click("#eye-shot")
+            page.wait_for_timeout(300)
+        page.fill("#eye-words", "kapı duvarı 5,20")
+        page.click("#eye-plan")
+        _seen(page, "document.getElementById('eye').hidden", 40)
+        page.evaluate("document.activeElement.blur()")
+        _seen(page, "!document.getElementById('pop').hidden && /Salon 21,32 m²/.test(document.querySelector('#pop .said').textContent)", 60)
+        ctx.close()
     errors = [e for e in errors if "sandboxed" not in e]
     need(score == "7" and not errors, f"oyun telefonda çalışmadı: {score} {errors[:2]}")
     need([j["kind"] for j in phone_jobs.listing()][:4] == ["room", "edit", "image", "game"], f"işler: {phone_jobs.listing()[:4]}")

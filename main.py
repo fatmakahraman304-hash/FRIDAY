@@ -4368,7 +4368,8 @@ class FridayLive:
                 elif kind == "camera":                       # the phone became this computer's camera, or stopped being it
                     ui.start_camera_stream() if target else ui.stop_camera_stream()
                 elif kind == "web":
-                    ui.show_web(target, title)
+                    from plugins import web_studio
+                    web_studio._open(ui, Path(target))       # sites and games are looked at in Kod Ajanı
                 elif kind == "say":
                     self.plugin_say(f"[FROM_DEVICE] The user's other device ({target}) sent this to be told here: "
                                     f"{outcome.untrusted('device', text)}\nSay it in one or two natural sentences.")
