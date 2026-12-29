@@ -24,7 +24,9 @@ exec(compile(code, "friday_live", "exec"), env)
 env["_token"] = lambda: token
 end = time.time() + 400
 due = 0
+import faulthandler
 while time.time() < end and not Path(stop).exists():
+    faulthandler.dump_traceback_later(40, file=sys.__stderr__)      # when it stands still, the log says where
     time.sleep(env["serve_once"]())
     if env["_show"].get("stages") and time.time() >= due:      # no window, no timers: they are run here
         due = time.time() + (env["show_tick"]() or 0)
@@ -45,9 +47,10 @@ class LiveLink(unittest.TestCase):
         cls.stop = Path(cls.tmp.name) / "stop"
         harness = Path(cls.tmp.name) / "harness.py"
         harness.write_text(HARNESS, encoding="utf8")
+        cls.said = open(Path(cls.tmp.name) / "blender.log", "wb")       # not a pipe: nobody reads it, and a full one stops Blender
         cls.proc = subprocess.Popen([shutil.which("blender"), "-b", "--factory-startup", "--python", str(harness), "--",
                                      str(ROOT), cls.token, str(cls.stop)],
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                                    stdout=cls.said, stderr=subprocess.STDOUT)
         cls.p = [patch.object(live, "token", return_value=cls.token),
                  patch.object(brain, "LESSONS", Path(cls.tmp.name) / "lessons.json")]
         for p in cls.p:
@@ -67,6 +70,10 @@ class LiveLink(unittest.TestCase):
             cls.proc.communicate()
         for p in cls.p:
             p.stop()
+        cls.said.close()
+        log = (Path(cls.tmp.name) / "blender.log").read_text(encoding="utf8", errors="replace")
+        if "Timeout (" in log or "EXCEPTION" in log or "crash" in log.lower():
+            print("[Blender]", log[-4000:])
         cls.tmp.cleanup()
 
     def test_1_state_and_selection(self):

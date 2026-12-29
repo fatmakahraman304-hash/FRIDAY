@@ -109,21 +109,32 @@ def _look_of_it():
     return h.hexdigest()
 
 
-def _keep_look(*_a):
-    try:
-        _kept[0] = _look_of_it()
-    except Exception as _exc:                              # then Blender's own sign decides
-        _kept[0] = None
-        print(f"[yutulan hata] _blender_live_addon.py: {type(_exc).__name__}: {_exc}")
+_fresh = [False]
 
 
-_keep_look._bpy_persistent = None                          # what bpy.app.handlers.persistent does: it stays when another file is opened
+def _file_done(*_a):
+    """The window and its file are the same now. Only noted here: inside Blender's own opening and saving nothing is worked out."""
+    _fresh[0], _kept[0] = True, None
+
+
+_file_done._bpy_persistent = None                          # what bpy.app.handlers.persistent does: it stays when another file is opened
 
 
 def _listen_to_files():
     for hooks in (bpy.app.handlers.save_post, bpy.app.handlers.load_post):
-        if _keep_look not in hooks:
-            hooks.append(_keep_look)
+        if _file_done not in hooks:
+            hooks.append(_file_done)
+
+
+def _keep_look():
+    """After FRIDAY's own step: when it saved or opened a file, this is how that file looks."""
+    if not _fresh[0]:
+        return
+    _fresh[0] = False
+    try:
+        _kept[0] = _look_of_it()
+    except Exception as _exc:                              # then Blender's own sign decides
+        print(f"[yutulan hata] _blender_live_addon.py: {type(_exc).__name__}: {_exc}")
 
 
 def _unsaved():
@@ -390,6 +401,7 @@ def show(req):
     _finish_show()
     before = _snapshot() if _own_scene(open_now) else {}
     bpy.ops.wm.open_mainfile(filepath=path, load_ui=False)
+    _keep_look()
     after = _snapshot()
     names = [n for n in after if after[n] != before.get(n)]
     whole = len(names) > len(after) * 0.6 or not names
@@ -470,11 +482,13 @@ def handle(req: dict) -> dict:
             why = _guard_reason(req.get("code", ""))
             if why:
                 return {"ok": False, "error": "FRIDAY_UNSAFE_SCRIPT: " + why}
+            _fresh[0] = False                               # what he saved or opened himself before this step is not this step's
             try:
                 import sys
                 guard = sys.modules["_blender_guard"]           # registered by _guard_reason
                 exec(guard.compile_safe(req.get("code", "")), guard.env_for(env))
                 bpy.context.view_layer.update()
+                _keep_look()
             except Exception:
                 tb = traceback.format_exc()
                 lines = req.get("code", "").splitlines()
@@ -550,8 +564,8 @@ def register():
 def unregister():
     global _server
     for hooks in (bpy.app.handlers.save_post, bpy.app.handlers.load_post):
-        if _keep_look in hooks:
-            hooks.remove(_keep_look)
+        if _file_done in hooks:
+            hooks.remove(_file_done)
     if bpy.app.timers.is_registered(serve_once):
         bpy.app.timers.unregister(serve_once)
     if _server is not None:
