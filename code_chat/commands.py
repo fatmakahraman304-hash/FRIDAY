@@ -15,21 +15,58 @@ COMMANDS = [                                                 # name, what follow
     ("help", "", "Bütün komutları ve tuşları gösterir"), ("clear", "", "Yeni, boş bir sohbet açar; eskisi listede kalır"), ("compact", "[neyi koru]", "Sohbeti özetler, yer açar"),
     ("context", "", "Belleğin neyle ne kadar dolu olduğunu gösterir"), ("rewind", "", "Eski bir mesaja döner: sohbeti, kodu ya da ikisini"), ("branch", "[ad]", "Sohbetin kopyasında başka bir yol dener"),
     ("btw", "soru", "İşi bölmeden yan soru sorar"), ("goal", "[hedef | clear]", "Hedefe ulaşana kadar kendi kendine sürdürür"), ("loop", "10m istek | stop", "Bir isteği aralıklarla yineler"),
-    ("plan", "[iş]", "Önce plan yazar, onaylarsan yapar"), ("model", "[ad]", "Modeli değiştirir"), ("effort", "[low | medium | high | max]", "Ne kadar uğraşacağını seçer"), ("tasks", "", "Arka plan işleri; durdurma"),
+    ("plan", "[iş]", "Önce plan yazar, onaylarsan yapar"), ("model", "[ad]", "Modeli değiştirir"), ("effort", "[low | medium | high | max]", "Ne kadar uğraşacağını seçer"), ("tasks", "", "Arka plan işleri; durdurma"), ("schedule", "[saat iş | liste]", "Bir işi belli saatlerde kendiliğinden başlatır"),
     ("diff", "", "Klasördeki bütün kaydedilmemiş değişiklikler (git)"), ("git", "", "Git ekranı: dal, kaydet, getir, gönder"), ("resume", "[ad]", "Eski bir sohbeti açar"), ("rename", "[ad]", "Sohbetin adını değiştirir"), ("recap", "", "Bu sohbette ne yapıldığını kısaca söyler"),
     ("copy", "[n]", "Son yanıtı kopyalar"), ("export", "", "Sohbeti dosyaya yazar"), ("permissions", "", "Neyin sorulacağı, neyin yasak olduğu"), ("hooks", "", "Adımlardan önce ve sonra çalışan kancalar"),
     ("agents", "", "Uzman ajanlar; kendi ajanını ekleme"), ("skills", "[add sahip/depo]", "Eklentiler; GitHub'dan ekleme"), ("mcp", "", "Bağlantılar ve MCP sunucuları"), ("memory", "", "CLAUDE.md, proje hafızası ve notlar"), ("add", "", "Resim ya da dosya ekler"),
-    ("cd", "", "Başka bir klasörde çalışır"), ("config", "", "Ayarlar"), ("usage", "", "Kullanım ve limitler"), ("status", "", "Sürüm, model, klasör, dal, kurallar"), ("doctor", "", "Eksik program ve ayarları bulur"),
+    ("cd", "", "Başka bir klasörde çalışır"), ("add-dir", "[klasör]", "Başka bir klasörü okumaya açar; oraya yazmaz"), ("changelog", "[kelime]", "Kod Ajanı'nda neler yeni"), ("config", "", "Ayarlar"), ("keybindings", "", "Kısayolları değiştirir"), ("usage", "", "Kullanım ve limitler"), ("status", "", "Sürüm, model, klasör, dal, kurallar"), ("doctor", "", "Eksik program ve ayarları bulur"),
     ("output-style", "[ad]", "Yanıtların biçimi"), ("theme", "", "Koyu ya da açık görünüm"), ("statusline", "", "Alt bilgi satırını açar, kapatır"), ("terminal", "", "Gerçek terminali açar"), ("editor", "", "Editörü açar"),
     ("stop", "", "Çalışan işi durdurur"),
 ]
 ALIASES = {"new": "clear", "reset": "clear", "checkpoint": "rewind", "undo": "rewind", "continue": "resume", "settings": "config", "cost": "usage", "stats": "usage", "allowed-tools": "permissions", "bashes": "tasks", "fork": "branch",
-           "keybindings": "help", "attach": "add"}
+           "attach": "add", "release-notes": "changelog", "routines": "schedule"}
 WORK = {"review": "incele", "code-review": "incele", "debug": "hata-bul", "test": "test-yaz", "explain": "acikla", "design": "tasarla", "run": "verify"}      # names of Claude Code for skills that are here under a Turkish one
 NAMES = {c[0] for c in COMMANDS}
 KEYS = [("Enter", "gönder"), ("Shift+Enter", "yeni satır"), ("/", "komutlar"), ("@", "projeden dosya göster"), ("!", "komutu kendin çalıştır; ajan çıktısını görür"), ("# not", "projenin hafızasına yaz"), ("Shift+Tab", "izin kipini değiştir"),
-        ("↑ ↓", "eski mesajların"), ("Ctrl+R", "eski mesajlarda ara"), ("Esc", "durdur"), ("Esc Esc", "eski bir mesaja dön"), ("Ctrl+O", "adımların ayrıntısını aç, kapat"), ("Ctrl+T", "yapılacaklar"), ("1 2 3", "sorulan izne cevap"),
+        ("↑ ↓", "eski mesajların"), ("Ctrl+R", "eski mesajlarda ara"), ("Esc", "durdur"), ("Esc Esc", "eski bir mesaja dön"), ("Ctrl+O", "adımların ayrıntısını aç, kapat"), ("Ctrl+T", "yapılacaklar"), ("Shift+↑ ↓", "kutu boşken: ne kadar uğraşsın"), ("1 2 3", "sorulan izne cevap"),
         ("Ctrl+E", "editör"), ("Ctrl+`", "terminal"), ("Ctrl+P", "dosya bul"), ("Ctrl+Shift+P", "bütün komutlar")]
+
+# What can be given other keys in Ayarlar → Kısayollar: (id, what it does, the usual keys).
+OWN_KEYS = (("new", "Yeni sohbet", "Ctrl+N"), ("settings", "Ayarlar", "Ctrl+,"), ("find_here", "Sohbetlerde ara", "Ctrl+F"), ("files", "Dosya bul", "Ctrl+P"), ("commands", "Komut paleti", "Ctrl+Shift+P"), ("find", "Projede ara", "Ctrl+Shift+F"),
+            ("terminal", "Terminal", "Ctrl+`"), ("bench", "Editörü aç ya da kapat", "Ctrl+E"), ("past", "Eski mesajlarda ara", "Ctrl+R"), ("details", "Adımların ayrıntısı", "Ctrl+O"), ("todo", "Yapılacaklar", "Ctrl+T"),
+            ("git", "Git ekranı", ""), ("mode", "İzin kipini değiştir", ""), ("effort_up", "Daha çok uğraş", ""), ("effort_down", "Daha az uğraş", ""))
+KEPT = {"Esc", "Return", "Enter", "Shift+Return", "Shift+Tab", "Tab", "Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z", "Ctrl+Y", "Ctrl+A", "Ctrl+S", "Space", "Backspace", "Del"}
+
+
+def keys(own: dict) -> dict[str, str]:
+    """{id: keys}, the owner's over the usual ones. Of two with the same keys the first has them."""
+    out, used = {}, set()
+    for name, _what, usual in OWN_KEYS:
+        k = str(own.get(name, usual) or "")
+        out[name] = "" if k in used else k
+        used |= {k} if k else set()
+    return out
+
+
+def key_problem(name: str, wanted: str, own: dict) -> str:
+    """Why these keys cannot be given to this, or ''."""
+    if wanted in KEPT or len(wanted) == 1 or not re.search(r"Ctrl|Alt|Meta|^F\d", wanted):
+        return "Bu tuş yazı yazmak için gerekli; Ctrl ya da Alt ile birlikte bir tuş seç."
+    taken = next((what for n, what, _u in OWN_KEYS if n != name and keys(own)[n] == wanted), "")
+    return f"Bu tuş “{taken}” için kullanılıyor." if taken else ""
+
+
+def news(want: str = "") -> str:
+    """YENILIKLER.md, or only its lines with these words."""
+    text = Path(__file__).with_name("YENILIKLER.md").read_text(encoding="utf-8")
+    if not want:
+        return text
+    out = []
+    for part in re.split(r"(?m)^(?=## )", text):
+        hits = [r for r in part.split("\n")[1:] if want.casefold() in r.casefold()]
+        if hits:
+            out += [part.split("\n", 1)[0], *hits, ""]
+    return "\n".join(out)
 
 
 def known(name: str) -> str:

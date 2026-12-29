@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-402 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+407 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -368,6 +368,11 @@
 - Kod Ajanı: penceresiz çalışma (python -m code_chat -p)
 - Kod Ajanı: PowerShell, CMD ve bash komutu, soru soran konsol programını deneme
 - Kod Ajanı: ekrana bakma, fare ve klavyeyle uygulama ve site deneme
+- Kod Ajanı: yazdığını bitti demeden kendisi dener, hatayı düzeltip yeniden dener
+- Kod Ajanı: sonucu gündelik Türkçeyle anlatır, denenmeyeni açıkça yazar
+- Kod Ajanı: belli saatlerde kendiliğinden başlayan kod işleri (/schedule)
+- Kod Ajanı: günün ücretsiz kod modellerini kendi bulma (OpenRouter, Mistral, NVIDIA, Gemini)
+- Kod Ajanı: başka bir klasörü okumaya açma (/add-dir), kendi kısayolların, yenilikler
 - Kod Ajanı: tasarım ve oyun kodu altında canlı; bir yeri göster ve söyle
 - Kod Ajanı onayı: komut, gönderme ve bağlantıdan önce sorar
 - GitHub: hazırla, geliştir, test, yayınla, birleştir — `github_develop/develop, github_develop/test, github_develop/merge`

@@ -300,7 +300,7 @@ class Control:
             if self.busy:
                 raise RuntimeError("Ajan çalışırken dal açılamaz; önce durdur.")
             twin = type(self)(self.folder, None, self.store, self._brains)
-            for key in ("title", "model", "mode", "created", "_last_brain", "goal"):
+            for key in ("title", "model", "mode", "created", "_last_brain", "goal", "dirs"):
                 setattr(twin, key, getattr(self, key))
             twin.items, twin.history, twin.files = (json.loads(json.dumps(x, ensure_ascii=False, default=str)) for x in (self.items, self.history, self.files))
             twin.title = name.strip()[:200] or (self.title or "Sohbet") + " · dal"

@@ -261,7 +261,9 @@ class Laptop:
             if why:
                 raise ValueError(why)
             programs = {got[0][0].lower()}
-            if (self.mode != "full" or self._ruled == "ask") and not (programs <= self._always and self._ruled != "ask") and not self._allowed(item, "run", programs):
+            fine = self._ruled != "ask" and (self.mode == "full" or programs <= self._always)
+            alone = None if fine else self._try_ok(ws, item, command)
+            if alone is False or not fine and not alone and not self._allowed(item, "run", programs):
                 return "Kullanıcı bunu başlatmayı reddetti.", False
             self._update(item, status="run")
             if sum(j.running() for j in self.jobs.values()) >= control.MOST_JOBS:
@@ -295,10 +297,12 @@ class Laptop:
         self.on_event("jobs", [j.row() for j in self.jobs.values()])
 
     # ── the screen, the mouse and the keyboard ────────────────────────────
-    def _may_use_screen(self, item: dict) -> bool:
+    def _may_use_screen(self, item: dict, args: dict) -> bool:
         """Asked the first time in every mode, also with full power: the screen shows more than the project, and a model gets the picture."""
         key = "ekran" if item["tool"] == "look_at_screen" else "bilgisayar"
         if (key in self._always or "bilgisayar" in self._always) and self._ruled != "ask":
+            return True
+        if self._screen_ok(item, args):
             return True
         ok = self._allowed(item, "screen", {key})
         if ok:
@@ -344,7 +348,7 @@ class Laptop:
 
     def _do_look_at_screen(self, _ws, item, args):
         from core import screenview                          # noqa: F401 - said here, before the window moves, when this computer cannot
-        if not self._may_use_screen(item):
+        if not self._may_use_screen(item, args):
             return "Kullanıcı ekrana bakmaya izin vermedi.", False
         self._aside(True)
         try:
@@ -372,7 +376,7 @@ class Laptop:
             raise ValueError(f"bu bilgisayarda fare ve klavye kullanılamıyor: {why}")
         if _own_window_busy():
             raise ValueError("FRIDAY şu an başka bir iş için fareyi kullanıyor; bitmesini bekle.")
-        if not self._may_use_screen(item):
+        if not self._may_use_screen(item, args):
             return "Kullanıcı bilgisayarın kullanılmasına izin vermedi.", False
         steps: list[str] = []
 

@@ -496,7 +496,7 @@ def _code_engine(tmp):
     s.done.append(ended.append)
     s.send("alanı değiştir, dene, belgele")
     need(_until(lambda: ended, 120), "iş bitmedi")
-    said = [h["result"] for h in seen[-1] if h["role"] == "tool"]
+    said = [h["result"] for h in next(h for h in reversed(seen) if len(h) > 1) if h["role"] == "tool"]      # the very last one only rewrites the ending
     need("Testler: KALDI" in said[5] and "tests/test_hesap.py:9" in said[5], f"bozuk test bulunmadı: {said[5][:200]}")
     need("Testler: geçti" in said[7], f"düzelince geçmedi: {said[7][:200]}")
     need((proj / "README.md").is_file() and "Açık bulunmadı." in said[8], "uzman ajanların işi birleşmedi")
@@ -609,6 +609,52 @@ def _code_laptop(tmp):
         control.stop_jobs()
         s.delete()
     return True, "kabukta çalıştırdı, soru soran programa cevap yazdı, izin alıp ekrana baktı ve fareyi kullandı; silme sorulmadan yapılmadı, gizli dosya açılmadı"
+
+
+@trial("code_proof", "sahte kodlama modeli")
+def _code_proof(tmp):
+    """Kod Ajanı is not done until it has tried its work: a page is really opened and pressed, a fault found there goes back, the repair is tried again; a stranger's project is asked about; a planned work begins by itself."""
+    from code_chat import engine, hub, planned, proof
+    from core import free_models
+    proj = tmp / "sayac"
+    proj.mkdir()
+    page = "<!doctype html><html lang='tr'><head><meta charset='utf-8'><title>Sayaç</title></head><body><button onclick='arti()'>Artır</button><p id='n'>0</p><script>let n=0;function arti(){%s;document.getElementById('n').textContent='Sayı '+n}</script></body></html>"
+    c = lambda n, **a: {"id": f"{n}{len(str(a))}", "name": n, "args": a}                                     # noqa: E731
+    press = c("try_page", path="index.html", steps=[{"do": "click", "on": "Artır"}, {"do": "see", "value": "Sayı 1"}])
+    end = ("Sayaç hazır. Artır düğmesine her basışta sayı bir artıyor. Kendim açıp bastım ve sayının bir olduğunu gördüm. Eksik bir şey kalmadı, senden bir şey gerekmiyor.", [], None)
+    turns = [("", [c("write_file", path="index.html", content=page % "yok()")], None), end, ("", [press], None), end, ("", [c("edit_file", path="index.html", old="yok()", new="n+=1")], None), end, ("", [press], None), end]
+    seen, asked, ended = [], [], []
+    brain = Mock(turn=lambda h: (seen.append(json.dumps(h, ensure_ascii=False, default=str)), turns.pop(0) if turns else end)[1])
+    brain.name = "deneme"
+    store = tmp / "kod" / "sohbetler"
+    s = engine.Session(proj, None, store, lambda: [brain])
+    s.on_event = lambda kind, data: asked.append(data["ask"]) if kind == "item" and data.get("status") == "ask" else None
+    s.done.append(ended.append)
+    s.send("sayaç sayfası yap")
+    need(_until(lambda: ended, 120), "iş bitmedi")
+    last = next(i for i in reversed(s.items) if i["kind"] == "end")
+    need("try_page ile" in seen[2], "denemeden bitti dedi")
+    need(not asked, f"kendi projesinde sordu: {asked}")
+    blind = bool(s._why_not)
+    if blind:
+        need("Gerçek denemesi yapılmadı" in last["untried"], "denenemeyen iş söylenmedi")
+    else:
+        need("Son deneme hata verdi" in " ".join(seen[4:6]) or "hâlâ düzelmiş görünmüyor" in " ".join(seen), "bulunan hata geri gitmedi")
+        need(last["untried"] == "" and "n+=1" in (proj / "index.html").read_text(encoding="utf-8"), f"düzeltip yeniden denemedi: {last['untried']}")
+    s.delete()
+    ws = engine._workspace(engine.load_agent(), proj)
+    need(not proof.own_program(ws, "npm install") and not proof.own_program(ws, "python -m pip install x"), "kurma komutu sorulmadan geçerdi")
+    row = planned.add("00:00 testleri çalıştır", proj, store)
+    planned.change(row["id"], store, made=0.0)
+    ids = planned.round_(store, lambda: [brain])
+    need(len(ids) == 1 and not planned.round_(store, lambda: [brain]), "zamanlanmış iş bir kez başlamadı")
+    twin = hub.get(ids[0])
+    need(_until(lambda: not twin.busy, 60), "zamanlanmış iş bitmedi")
+    hub.forget(twin.id)
+    twin.delete()
+    free = free_models.openrouter([{"id": "z-ai/glm-5.3:free", "context_length": 1000000, "pricing": {"prompt": "0"}, "supported_parameters": ["tools"]}, {"id": "a/kimi-k4", "context_length": 1000000, "pricing": {"prompt": "1"}, "supported_parameters": ["tools"]}])
+    need(free == ("z-ai/glm-5.3:free", "openrouter/free"), f"ücretli model listeye girdi: {free}")
+    return True, ("bu bilgisayarda tarayıcı açılamadı, bunu sonuçta açıkça yazdı" if blind else "sayfayı kendiliğinden gerçek tarayıcıda açıp düğmeye bastı, çıkan hatayı düzeltip yeniden denedi") + "; zamanlanmış iş bir kez başladı, ücretli model listeye girmedi"
 
 
 @trial("code_arena", "sahte Arena, GitHub ve model")

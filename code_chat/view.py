@@ -476,14 +476,14 @@ class Row(CardRows, QWidget):
             line.addWidget(once)
             if item.get("planned") and not self.view.answered(item["id"]) and said and not item.get("stopped") and not files:
                 self._approve()
-        note = "Geri alındı" if item.get("undone") else "Çalıştırılıp denenmedi" if item.get("unproven") else "Durduruldu" if item.get("stopped") else ""
+        note = "Geri alındı" if item.get("undone") else item["untried"] if item.get("untried") and not item.get("stopped") else "Çalıştırılıp denenmedi" if item.get("unproven") else "Durduruldu" if item.get("stopped") else ""
         if note and not files:
             line.addWidget(label(note, 13, P.DIM))
         line.addStretch(1)
         if item.get("tried"):
             self.lay.addWidget(label("Denendi: " + " · ".join(item["tried"]), 13, P.DIM, wrap=True))
         if note and files:                                   # beside the names of the files it was cut off in a narrow talk
-            self.lay.addWidget(label(note, 13, P.DIM))
+            self.lay.addWidget(label(note, 13, P.NUMBER if item.get("untried") and not item.get("undone") else P.DIM, wrap=True))
         if line.count() > 1:
             holder = QWidget()
             holder.setLayout(line)
@@ -597,9 +597,9 @@ def question(view, item: dict) -> QWidget:
     """What the agent waits for, with the whole of what it would do."""
     run, risky = item["tool"] in ("run", "shell"), item.get("why", "")
     title = (f"{item['target']} silinsin mi?" if item["tool"] == "delete_file" else "Bu uygulamayı başlatayım mı?" if item["tool"] == "start_app"
-             else "Programı başlatayım mı?" if item["tool"] == "console" else "Ekranına bakayım mı?" if item["tool"] == "look_at_screen"
+             else "Programı başlatayım mı?" if item["tool"] == "console" and item.get("ask") != "try" else "Ekranına bakayım mı?" if item["tool"] == "look_at_screen"
              else "Ekranda bunu yapayım mı?" if item["tool"] == "use_computer" and item.get("ask") == "send" else "Bilgisayarını fare ve klavyeyle kullanayım mı?" if item["tool"] == "use_computer"
-             else "Bu komut dikkat ister. Çalıştırayım mı?" if run and risky else "GitHub'a göndereyim mi?" if run and item.get("ask") == "send" else "Bu komutu çalıştırayım mı?" if run
+             else "Bu projede yaptıklarımı çalıştırıp kendim deneyeyim mi?" if item.get("ask") == "try" else "Bu komut dikkat ister. Çalıştırayım mı?" if run and risky else "GitHub'a göndereyim mi?" if run and item.get("ask") == "send" else "Bu komutu çalıştırayım mı?" if run
              else "Bu adıma izin veriyor musun?" if item.get("ask") == "look" else "Bu aracı kullanayım mı?" if item["tool"] == "use_connected_tool" else f"{item['target']} dosyasını değiştireyim mi?")
     card = QFrame()
     card.setObjectName("ask")
@@ -613,6 +613,9 @@ def question(view, item: dict) -> QWidget:
     if item.get("ask") == "screen":
         lay.addWidget(label("Pencerem kenara çekilir. Ekran görüntüsü, ekranı yorumlayan modele gider; şifre ve kart alanları karartılır."
                             + (" Fareyi oynatırsan ya da Durdur dersen bırakırım. Gönderme, satın alma, silme ve kurma ayrıca sorulur." if item["tool"] == "use_computer" else ""), 13, P.SOFT, wrap=True))
+    if item.get("ask") == "try":
+        lay.addWidget(label("Bu klasör burada başlamadı, içindeki kodu çalıştırmadan soruyorum. ‘Bir daha sorma’ dersen bu projede yazdığımı hep kendim denerim: programı açar, gerekirse beş saniye önceden haber verip fareyle kullanırım. "
+                            "Kurma, gönderme ve silme yine sorulur.", 13, P.SOFT, wrap=True))
     if item.get("diff"):
         lay.addWidget(CodeBox(None, diff_html(item["diff"]), item["diff"], 320))
     else:
@@ -647,6 +650,7 @@ class Composer(QPlainTextEdit):
     enter_sends = True
     turned = pyqtSignal()                             # Shift+Tab
     past = pyqtSignal(int)                            # ↑ 1, ↓ -1
+    effort = pyqtSignal(int)                          # Shift+↑ 1, Shift+↓ -1 in the empty box
     picked = pyqtSignal(int)                          # 1, 2 or 3 while a question stands open and the box is empty
 
     def focusNextPrevChild(self, next_: bool) -> bool:
@@ -692,6 +696,9 @@ class Composer(QPlainTextEdit):
         ctrl, shift = bool(e.modifiers() & Qt.KeyboardModifier.ControlModifier), bool(e.modifiers() & Qt.KeyboardModifier.ShiftModifier)
         if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and (ctrl or self.enter_sends and not shift):
             self.sent.emit()
+            return
+        if e.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down) and shift and not ctrl and not self.toPlainText():
+            self.effort.emit(1 if e.key() == Qt.Key.Key_Up else -1)
             return
         one = self.document().blockCount() == 1 and self.document().firstBlock().layout().lineCount() <= 1
         if e.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down) and not (ctrl or shift) and (self.browsing or e.key() == Qt.Key.Key_Up and one):
@@ -783,10 +790,13 @@ class CodeChatView(Steer, QWidget):
         self.bench: Bench | None = None               # made when it is first opened; it lives on when the window is drawn anew, with its shells
         self._once = Once()
         self._build()
-        keys_here = [] if inside else [("Escape", self.escape)]      # inside, FRIDAY's window owns Esc and passes it on: two would cancel each other
-        for keys, fn in (*keys_here, ("Ctrl+N", self.new), ("Ctrl+,", self.show_settings), ("Ctrl+F", self.find_here), ("Ctrl+P", lambda: self.do("files")), ("Ctrl+Shift+P", lambda: self.do("commands")),
-                         ("Ctrl+Shift+F", lambda: self.do("find")), ("Ctrl+`", lambda: self.do("terminal")), ("Ctrl+E", lambda: self.do("bench")), ("Ctrl+R", self.search_past), ("Ctrl+O", self.flip_details), ("Ctrl+T", self.flip_todo)):
-            QShortcut(QKeySequence(keys), self, fn, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        if not inside:                                         # inside, FRIDAY's window owns Esc and passes it on: two would cancel each other
+            QShortcut(QKeySequence("Escape"), self, self.escape, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._own_keys: dict[str, QShortcut] = {}
+        self.lay_keys()
+        if store is None:                                      # the real conversations, not a trial's
+            from code_chat import planned
+            planned.start()
         from code_chat.settings_page import tidy
         tidy(self.store, self.settings["keep_days"])
         self.refresh_list()
@@ -795,6 +805,15 @@ class CodeChatView(Steer, QWidget):
         if last:
             self.open_path(last[0]["path"])
         threading.Thread(target=self._find_models, daemon=True, name="kod-modelleri").start()
+
+    def lay_keys(self) -> None:
+        """The keys as the owner has them now; settings call this after a change."""
+        does = {"new": self.new, "settings": self.show_settings, "find_here": self.find_here, "past": self.search_past, "details": self.flip_details, "todo": self.flip_todo, "git": lambda: self._do_git(""), "mode": self.next_mode,
+                "effort_up": lambda: self.step_effort(1), "effort_down": lambda: self.step_effort(-1), **{k: lambda k=k: self.do(k) for k in ("files", "commands", "find", "terminal", "bench")}}
+        for name, keys in commands.keys(self.settings["keys"]).items():
+            if name not in self._own_keys:
+                self._own_keys[name] = QShortcut(QKeySequence(), self, does[name], context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            self._own_keys[name].setKey(QKeySequence(keys))
 
     def _wear(self):
         wear(self.settings["theme"], self.settings["text_size"])
@@ -1051,6 +1070,7 @@ class CodeChatView(Steer, QWidget):
         self.entry.textChanged.connect(self._draw_send)
         self.entry.turned.connect(self.next_mode)
         self.entry.past.connect(self.look_back)
+        self.entry.effort.connect(self.step_effort)
         self.entry.picked.connect(self._pick_answer)
         lay.addWidget(self.entry)
         row = QHBoxLayout()

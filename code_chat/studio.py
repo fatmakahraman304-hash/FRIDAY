@@ -301,6 +301,8 @@ def use(url: str, steps: list[dict], room: Path, seconds: float = 90, show: bool
                 try:
                     if time.monotonic() > end:
                         raise Error("süre doldu")
+                    if do in ("click", "see", "gone") and not (on or value).strip() or do == "fill" and not on.strip() or do == "press" and not value.strip():
+                        raise Error("neye uygulanacağı yazılmamış; on (düğme ya da alan) ve value (yazı) alanlarını doldur")      # an empty name would fit anything, and prove nothing
                     if do == "click":
                         find(on or value).click()
                     elif do == "fill":
@@ -314,7 +316,7 @@ def use(url: str, steps: list[dict], room: Path, seconds: float = 90, show: bool
                     elif do == "wait":
                         page.wait_for_timeout(min(5000, int(re.sub(r"\D", "", value) or 500)))
                     else:
-                        raise Error("bilinmeyen adım")
+                        raise Error("bilinmeyen adım; click, fill, press, see, gone ya da wait yaz")
                     page.wait_for_timeout(120)
                     said.append(f"{n}. {do} {on or value}: oldu")
                 except Error as exc:

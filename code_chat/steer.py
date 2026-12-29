@@ -13,7 +13,7 @@ from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QInputDialog, QMessageBox, QVBoxLayout, QWidget
 
-from code_chat import commands, control, engine, extras, hub, studio
+from code_chat import commands, control, engine, extras, hub, planned, studio
 from code_chat.look import P, CodeBox, button, diff_html, font, glyph_button, label, plain_html, shorten
 from code_chat.settings import STYLES
 from code_chat.wire import model_name
@@ -315,6 +315,43 @@ class Steer:
             self._loop_clock.start(every * 1000)
             self.tell(f"Her {every // 60} dakikada bir, en çok {LOOP_MOST} kez; pencere açık kaldıkça.")
             self._loop_round()
+        self._draw_facts()
+
+    def _do_schedule(self, rest):
+        if not rest or rest.lower() in ("list", "liste"):
+            self.show_settings("zamanli")
+            return
+        if not (self.session or self._begin()) or self.session is None:
+            return
+        try:
+            row = planned.add(rest, self.session.folder, self.store)
+        except (ValueError, OSError) as exc:
+            self.tell(str(exc))
+            return
+        planned.start()
+        self.tell(f"Zamanlandı: {planned.said(row)}, {self.session.folder.name}. FRIDAY o sırada açık olmalı; kapalıysa aynı gün açılınca yapılır. Listesi: /schedule")
+
+    def _do_add_dir(self, rest):
+        if self.session is None and not self._begin():
+            return
+        from PyQt6.QtWidgets import QFileDialog
+        folder = rest.strip("\"'") or QFileDialog.getExistingDirectory(self, "Ajan hangi klasörü de okusun?", str(self.session.folder.parent))
+        if folder:
+            self.tell(self.session.add_dir(folder))
+
+    def _do_changelog(self, rest):
+        said = commands.news(rest)
+        self.card("Yenilikler", text=said) if said.strip() else self.tell(f"Yeniliklerde “{rest}” geçmiyor.")
+
+    def _do_keybindings(self, _rest):
+        self.show_settings("kisayollar")
+
+    def step_effort(self, by: int) -> None:
+        """Shift+↑ and Shift+↓ in the empty box."""
+        names = list(control.EFFORTS)
+        i = max(0, min(len(names) - 1, names.index(self.settings["effort"]) + by if self.settings["effort"] in names else 0))
+        self.settings.set(effort=names[i])
+        self.tell("Çaba: " + control.EFFORTS[names[i]][0])
         self._draw_facts()
 
     def _loop_round(self):

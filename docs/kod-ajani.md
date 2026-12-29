@@ -63,7 +63,45 @@ Ayarlar → Eklentiler ya da `/skills add sahip/depo`. Depo indirilir, içindeki
 
 ## Ne denendi
 
-Her işin altındaki **Denendi** satırı ajanın sözünden değil, gerçekten çalışan adımlardan yazılır.
+Her işin altındaki **Denendi** satırı ajanın sözünden değil, gerçekten çalışan adımlardan yazılır. Denenmesi gerekip denenemeyen iş **Gerçek denemesi yapılmadı** diye, nedeniyle yazılır.
+
+## Kendi işini dener
+
+Kod değişince ajan, son değişiklikten sonra işin türüne uyan gerçek denemeyi yapmadan bitiremez (`code_chat/proof.py`):
+
+| Yazdığı | Nasıl dener |
+|---|---|
+| Düğmesi, formu ya da betiği olan sayfa, web oyunu | `try_page`: açar, basar, doldurur, sonucu görür |
+| Pencereli program (tkinter, PyQt, pygame, WPF…) | Açar, `use_computer` ile ekranda kullanır |
+| Soru soran konsol programı | `console` ile cevap yazar |
+| Diğer kod | Çalıştırır ya da projenin testlerini çalıştırır |
+
+Hata çıkarsa düzeltip yeniden dener; en çok üç kez geri gönderilir. Ayarlar → İzinler → **Kendi işini denesin**: *Kendiliğinden dene* (varsayılan), *Dene, ama her seferinde sor*, *Yalnız çalıştır*.
+
+Kendiliğinden denerken:
+
+- Yalnız projenin kendi programını ve testini sormadan başlatır. Paket kurma, gönderme, silme ve kabuk komutları eskisi gibi sorulur; "Her adımda sor" kipi ve "hep sor" kuralı bunun üstündedir.
+- Boş klasörde burada başlayan proje senindir. Başka yerden gelen klasörde ilk seferde sorar; "bir daha sorma" yalnız o proje içindir.
+- Fareyi almadan 5 saniye önce **Durdur** düğmeli çubukta haber verir. Sen fareyi ya da klavyeyi kullanıyorsan elin durana kadar bekler (en çok 90 saniye, sonra sorar).
+- Fareyi sormadan yalnız kendi yazdığı ve başlattığı program çalışırken alır. Bütün ekranın görüntüsü FRIDAY'in Gemini modeline gider.
+
+Kapanış mesajı çok kısa ya da teknikse gerçek adımlara bakılarak gündelik Türkçeyle yeniden yazılır (Ayarlar → Kişiselleştirme).
+
+## Zamanlanmış işler
+
+`/schedule hafta içi 09:00 testleri çalıştır, bozulanı düzelt`, `/schedule pzt cum 18:30 …`, `/schedule 3 saatte bir …`. Liste: `/schedule` ya da Ayarlar → Zamanlanmış işler. FRIDAY açık olmalı; o saatte kapalıysa aynı gün açılınca bir kez yapılır. İzin isteyen adım seni bekler.
+
+## Ücretsiz modeller
+
+Ayarlar → Zekâ → Beyinler'e anahtarı yapıştırman yeter; en iyisi önce denenir, yanıt vermezse sıradaki sürdürür.
+
+| Servis | Kod için | Bilmen gereken |
+|---|---|---|
+| NVIDIA Build | Kimi K3.1 Pro, GLM, Step 5, MiniMax M3.1 Flash | Deneme içindir; sınırı hesap sayfanda yazar |
+| Google Gemini | Gemini Helium, Hydrogen, Flash | Ücretsiz kullanımda yazdıkların Google'ın ürünlerini geliştirmede kullanılabilir |
+| OpenRouter | O gün ücretsiz ve araç kullanabilen modeller; liste 6 saatte bir okunur | Günde 50 istek; bazı modeller yazdıklarını eğitimde kullanır |
+| Mistral | Hesabının gördüğü en güçlü model | Eğitimde kullanımı Mistral'in Privacy sayfasından kapatırsın |
+| Z.ai | GLM-4.7-Flash | Aynı anda tek istek; yedek |
 
 ## Laptopta deneme
 
@@ -76,7 +114,7 @@ Her işin altındaki **Denendi** satırı ajanın sözünden değil, gerçekten 
 | `look_at_screen` | Açılan pencereye bakar |
 | `use_computer` | FRIDAY'in ekran ajanıyla (`core/screen_agent.py`) fare ve klavyeyi kullanır |
 
-- Ekran ve fare her sohbette ilk kullanımda sorulur, Tam yetkide de. Kod Ajanı'nın penceresi kenara çekilir, altta **Durdur** düğmeli bir çubuk kalır. Fareyi oynatınca bırakır.
+- Ekran ve fare her sohbette ilk kullanımda sorulur, Tam yetkide de; kendi yazdığı programı denemesi bunun dışındadır (yukarıda). Kod Ajanı'nın penceresi kenara çekilir, altta **Durdur** düğmeli bir çubuk kalır. Fareyi oynatınca bırakır.
 - Görüntü ekranı yorumlayan modele gider. Şifre ve kart alanları karartılır; öndeki pencerenin dışı kod modeline gönderilmez. Fareyi kullanırken bütün ekran FRIDAY'in Gemini modeline gider.
 - Silen, gönderen, kuran, ayar değiştiren ve klasör dışına uzanan kabuk komutu her kipte sorulur. Bu, komutun sözlerine bakan bir denetimdir, yalıtılmış ortam değildir: izin verdiğin program senin yetkinle çalışır.
 
@@ -93,10 +131,11 @@ Her işin altındaki **Denendi** satırı ajanın sözünden değil, gerçekten 
 Claude Code'daki adlarla. `/` yazınca liste açılır, `/help` hepsini gösterir.
 
 - **Sohbet:** `/clear` `/resume` `/rename` `/branch` `/rewind` `/compact` `/context` `/copy` `/export` `/btw` `/recap`
-- **İş:** `/plan` `/goal` `/loop 10m …` `/tasks` `/diff` `/stop` ve hazır akışlar: `/init` `/review` `/security-review` `/simplify` `/verify` `/debug` `/commit` `/ship` `/fix-ci` `/batch` `/deep-research`
-- **Ayar:** `/model` `/effort` `/permissions` `/hooks` `/agents` `/skills` `/mcp` `/memory` `/config` `/usage` `/status` `/doctor` `/theme` `/output-style` `/statusline`
+- **İş:** `/plan` `/goal` `/loop 10m …` `/schedule` `/tasks` `/diff` `/stop` ve hazır akışlar: `/init` `/review` `/security-review` `/simplify` `/verify` `/debug` `/commit` `/ship` `/fix-ci` `/batch` `/deep-research`
+- **Ayar:** `/model` `/effort` `/permissions` `/hooks` `/agents` `/skills` `/mcp` `/memory` `/config` `/usage` `/status` `/doctor` `/theme` `/output-style` `/statusline` `/keybindings` `/changelog` `/add-dir`
+- Kısayolları Ayarlar → Kısayollar'dan değiştirirsin. `/add-dir` başka bir klasörü yalnız okumaya açar.
 - `!komut` komutu senin adına çalıştırır, ajan çıktısını görür. `# not` proje hafızasına yazar. `@` dosya gösterir.
-- **Shift+Tab** izin kipi (Tam yetki bu sırada yoktur), **Esc Esc** eski mesaja dön, **↑ ↓** ve **Ctrl+R** eski mesajlar, **Ctrl+O** ayrıntı, **Ctrl+T** yapılacaklar, **1 2 3** izin sorusuna cevap.
+- **Shift+Tab** izin kipi (Tam yetki bu sırada yoktur), **Esc Esc** eski mesaja dön, **↑ ↓** ve **Ctrl+R** eski mesajlar, **Ctrl+O** ayrıntı, **Ctrl+T** yapılacaklar, kutu boşken **Shift+↑ ↓** çaba, **1 2 3** izin sorusuna cevap.
 
 Eski mesaja dönmek yalnız ajanın dosya araçlarıyla yaptığı değişikliği geri alır; bir komutun değiştirdiği dosyayı almaz.
 
@@ -126,7 +165,7 @@ Verdiğin her evet ve hayır `onaylar.jsonl` dosyasına yazılır. Bir komut bil
 
 ## Ne sorulur
 
-- **Düzenlemeleri kabul et** (varsayılan): dosyaları düzenler, komuttan önce sorar.
+- **Düzenlemeleri kabul et** (varsayılan): dosyaları düzenler, komuttan önce sorar; burada başlayan projede kendi programını ve testini sormadan çalıştırır.
 - **Her adımda sor / Tam yetki / Yalnız plan**: seçilebilir. Tam yetki sohbet kapanınca kalkar.
 - Dosya silmek ve uygulama başlatmak Tam yetki dışında sorulur. Silinen dosya "Geri al" ile döner.
 - `git push` ve veri gönderen ya da değiştiren bağlantılar Tam yetkide de her seferinde sorulur.

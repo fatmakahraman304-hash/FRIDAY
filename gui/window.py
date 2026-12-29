@@ -406,6 +406,7 @@ class MainWindow(QMainWindow):
 
         self._warm_wake_state()
         QTimer.singleShot(4000, self._refresh_shortcut_icon)
+        QTimer.singleShot(20_000, self._planned_code)
 
         self._log._ai_name_lc = self._assistant_name.lower()
 
@@ -3095,6 +3096,15 @@ class MainWindow(QMainWindow):
         if isinstance(data, dict) and data.get("session"):
             view.show_session(str(data["session"]), str(data.get("page") or ""))
         view.entry.setFocus()
+
+    @staticmethod
+    def _planned_code() -> None:
+        """Coding work the owner has set to start at an hour (/schedule), also when the coding screen was never opened."""
+        try:
+            from code_chat import planned
+            planned.start()
+        except Exception as exc:                             # noqa: BLE001 - the window lives without it
+            _swallowed(exc)
 
     def _open_code_settings(self) -> None:
         self._code_chat_command("open", {})
