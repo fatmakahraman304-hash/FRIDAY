@@ -131,7 +131,7 @@ class Playing(unittest.TestCase):
 
     def test_a_game_already_going_needs_the_position(self):
         t = Table()
-        for a, b in (("e2", "e4"), ("e7", "e5")):
+        for a, b in (("e2", "e4"), ("e7", "e5"), ("g1", "f3"), ("b8", "c6")):
             t.go((cb.square(a), cb.square(b), ""))
         self.assertIn("oyun ortasından", t.match().play())
         now = t.board

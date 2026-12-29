@@ -80,6 +80,19 @@ def no_model(*_a, **_k):
     yield ""
 
 
+def dump():
+    """What the eye saw, when it did not understand."""
+    from core import chess_play as cp, reflex, screenview
+    r = screenview.monitor_rect()
+    p = reflex.Eyes((r["left"], r["top"], r["width"], r["height"]))()
+    s = cp.find(p)
+    print("   tahta:", s and (round(s.left), round(s.top), round(s.cell, 2), s.light, s.dark), "| ekran", p.shape)
+    if s:
+        rows = cp.squares(p, s)
+        for y in range(8):
+            print("   ", " ".join(f"{a:.2f}/{b:3.0f}" for a, b in rows[y * 8:y * 8 + 8]))
+
+
 def session(**more):
     from core import skydive
     states: list = []
@@ -106,6 +119,7 @@ def main() -> int:
                 print("  ", states[-1])
         v = screenview.look()
         print("SONUÇ:", s.played, "| önde:", v.title, [(e.role, e.name[:40]) for e in v.elements if e.name][:70])
+        dump()
         s.close()
         proc.terminate()
         return 0
@@ -121,6 +135,8 @@ def main() -> int:
         won = page.board.status() == "mat" and page.board.white == black
         bad += not won
         print("✓" if won else "✗", "siyahla" if black else "beyazla", "|", page.plies, "hamle,", round(time.monotonic() - began), "sn |", s.played, "|", states[-3:])
+        if not won:
+            dump()
         s.close()
         page.order = "close"
         time.sleep(1.5)

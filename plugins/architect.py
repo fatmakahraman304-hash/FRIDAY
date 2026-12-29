@@ -947,6 +947,8 @@ def build_in_blender(plan: dict, player=None) -> str:
     pointer = folder / "latest.tmp"
     pointer.write_text(folder.name, encoding="utf8")
     pointer.replace(bs.ROOT / "latest.txt")
+    if bs._watch(binary, folder / "scene.blend", player):
+        return str(folder / "scene.blend")
     if player is not None and hasattr(player, "show_image"):
         try:
             png, _ = bs.views_sheet(binary, folder / "scene.blend", folder)

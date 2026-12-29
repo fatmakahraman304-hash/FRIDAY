@@ -49,7 +49,7 @@ def next_button(elements, pressed: dict):
     for rx in _STARTS:
         for e in elements:
             said = " ".join(re.findall(r"[^\W_]+", fold(str(getattr(e, "name", "") or ""))))
-            if said and getattr(e, "interactable", True) and re.fullmatch(rx, said) and time.monotonic() - pressed.get(e.name, -99.0) > 12:
+            if said and getattr(e, "role", "button") in ("button", "link", "radio", "menuitem") and getattr(e, "interactable", True) and re.fullmatch(rx, said) and time.monotonic() - pressed.get(e.name, -99.0) > 12:
                 return e
     return None
 
@@ -206,18 +206,27 @@ def colours(rows: list[tuple[float, float]], middle: float) -> str:
     return "".join("." if s < COVERED else "w" if light > middle else "b" for s, light in rows)
 
 
-def beginning(rows: list[tuple[float, float]]) -> tuple[float, bool] | None:
-    """(middle lightness, is the board seen from black's side?) when all pieces stand where a game begins."""
-    if len(rows) != 64 or any((s >= COVERED) != (n < 16 or n >= 48) for n, (s, _l) in enumerate(rows)):
+def beginning(rows: list[tuple[float, float]]) -> tuple[float, bool, "brain.Board"] | None:
+    """(middle lightness, is the board seen from black's side?, the position) when a game has just begun: nobody has moved, or one or two moves
+    are made, as when the other side is white."""
+    if len(rows) != 64:
         return None
-    up, down = sorted(l for _s, l in rows[:16]), sorted(l for _s, l in rows[48:])
-    a, b = up[8], down[8]
+    up, down = sorted(l for s, l in rows[:16] if s >= COVERED), sorted(l for s, l in rows[48:] if s >= COVERED)
+    if len(up) < 14 or len(down) < 14:
+        return None
+    a, b = up[len(up) // 2], down[len(down) // 2]
     if abs(a - b) < 25:
         return None
-    middle = (a + b) / 2
-    if sum(l > middle for l in up) not in (0, 1, 2, 14, 15, 16) or sum(l > middle for l in down) not in (0, 1, 2, 14, 15, 16):
+    low, high = (down, up) if a > b else (up, down)
+    middle = (low[-1] + high[0]) / 2 if low[-1] < high[0] else (a + b) / 2      # between the lightest black piece and the darkest white one
+    turned, board = a > b, brain.Board()
+    seen = colours(rows, middle)
+    moves = follow(board, seen[::-1] if turned else seen)
+    if moves is None:
         return None
-    return middle, a > b
+    for m in moves:
+        board = board.after(m)
+    return middle, turned, board
 
 
 def follow(board: brain.Board, seen: str) -> list[tuple] | None:
@@ -265,11 +274,11 @@ class Match:
         rows = squares(picture, self.seen)
         start = beginning(rows)
         if start:
-            self.middle, self.turned = start
-            self.board = brain.Board()
+            self.middle, self.turned, self.board = start
         else:
             got = self.position(self) if self.position else None       # in the middle of a game somebody has to say which piece is which
             if got is None:
+                self.rows = rows
                 return "oyun ortasından başlıyor; taşları tanıyamadım. Yeni bir oyun açarsan kendim oynarım"
             self.board, self.turned = got
             pieces = sorted(l for s, l in rows if s >= COVERED)
