@@ -91,8 +91,8 @@
   const core = window.FridayReactor ? FridayReactor($('core')) : null;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const SCRIPTS = ['stark', 'reactor', 'devkit', 'relay', 'setup_link', 'steady', 'pace', 'vault', 'source', 'turkish', 'facts', 'mic-worklet', 'app', 'dev-common', 'smart', 'site', 'plan', 'dev-phone', 'dev-tablet', 'dev-tv', 'dev-projector', 'dev-watch', 'android'];
-  const FILES = ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'friday-theme.css', 'sw.js', 'denetim.html', ...SCRIPTS.map(n => n + '.js')];
+  const SCRIPTS = ['stark', 'reactor', 'devkit', 'relay', 'setup_link', 'steady', 'pace', 'vault', 'source', 'turkish', 'facts', 'mic-worklet', 'app', 'dev-common', 'smart', 'site', 'plan', 'dev-phone', 'line', 'laptop', 'panels', 'attach', 'dev-tablet', 'dev-tv', 'dev-projector', 'dev-watch', 'android'];
+  const FILES = ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'friday-theme.css', 'sw.js', 'denetim.html', 'onizleme.html', ...SCRIPTS.map(n => n + '.js')];
   const VIEWS = [['pc', 1440, 900], ['phone', 390, 844], ['tablet', 820, 1180], ['tv', 1920, 1080], ['projector', 1280, 800], ['watch', 240, 240]];
   const KIND_TR = { pc: 'Bilgisayar', phone: 'Telefon', tablet: 'Tablet', tv: 'Televizyon', projector: 'Projeksiyon', watch: 'Akıllı saat' };
   let results = [], total = 0, running = false;
@@ -167,7 +167,7 @@
         if (d.title !== 'FRIDAY' || d.getElementById('brand-name')?.textContent !== 'FRIDAY') return fail('Başlık FRIDAY değil');
         if (!d.body.classList.contains('friday-stark')) return fail('HUD kabuğu (stark.js) çalışmadı');
         const nav = d.querySelectorAll('.stark-nav button').length, ret = d.querySelector('.stark-reticle .core');
-        return nav === 4 && ret ? ok('4 bölüm düğmesi, çekirdek nişangâhta, canlı saat ve ağ göstergesi') : fail(`Bölüm düğmesi ${nav}/4, çekirdek ${ret ? 'var' : 'yok'}`);
+        return nav === 3 && ret ? ok('3 bölüm düğmesi, çekirdek nişangâhta, canlı saat ve ağ göstergesi') : fail(`Bölüm düğmesi ${nav}/3, çekirdek ${ret ? 'var' : 'yok'}`);
       });
       add('ANA ARAYÜZ', 'Holografik çekirdek çiziyor', async ctx => {
         const a = need(ctx), c = a.doc.getElementById('core'); await sleep(400);

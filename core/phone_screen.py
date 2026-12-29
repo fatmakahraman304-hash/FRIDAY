@@ -81,6 +81,9 @@ def _number(v, low: float, high: float) -> float:
 
 def touch(op: str, a: dict) -> dict:
     """One thing the finger did. Raises ValueError for what there is no such thing as."""
+    name = str(a.get("name") or "").lower()
+    if op == "key" and name not in KEYS:
+        raise ValueError("böyle bir tuş yok")
     g = _gui()
     if op in ("tap", "double", "right", "down", "up", "move"):
         import mss
@@ -103,9 +106,6 @@ def touch(op: str, a: dict) -> dict:
     elif op == "scroll":
         g.scroll(round(_number(a.get("by"), -2400, 2400)))
     elif op == "key":
-        name = str(a.get("name") or "").lower()
-        if name not in KEYS:
-            raise ValueError("böyle bir tuş yok")
         g.hotkey(*name.split("+"))
     elif op == "type":
         from core import screenact                   # characters, not keys: Turkish letters and @ come out right on every layout

@@ -31,6 +31,8 @@ NOT_HERE: dict[str, str] = {
     "core/sandbox/windows.py": "yalnız Windows'ta ayrı süreçte çalışır",
     **({"core/sandbox/posix.py": "yalnız Linux ve macOS'ta çalışır"} if sys.platform == "win32" else {}), "core/sandbox/worker.py": "yalıtılmış ayrı süreçte çalışır",
     "gui/globe_page.py": "küreyi FRIDAY'in yanında, ayrı süreçte çizer",
+    "gui/line_page.py": "telefon hattının laptoptaki ucu, ayrı süreçte çalışır; phone_line denemesi onu açar",
+    "core/phone_screen.py": "telefon hattının ayrı sürecinde ekranı çeker; phone_line denemesi oradan görüntü alır",
     "gui/draw_page.py": "çekirdeği ve tartışma odasının ışığını FRIDAY'in yanında, ayrı süreçte çizer; 'drawn_apart' denemesi onu çalıştırır",
     "plugins/_blender_arch.py": _BLENDER, "plugins/_blender_kit.py": _BLENDER, "plugins/_blender_live_addon.py": _BLENDER,
     "plugins/_blender_modern.py": _BLENDER, "plugins/_blender_scene.py": _BLENDER, "plugins/_blender_world.py": _BLENDER,

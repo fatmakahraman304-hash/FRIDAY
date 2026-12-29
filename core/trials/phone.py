@@ -10,6 +10,7 @@ import datetime
 import functools
 import http.server
 import json
+import os
 import re
 import threading
 import time
@@ -594,6 +595,8 @@ def _phone_line(tmp):
         import PyQt6.QtWebEngineCore                                        # noqa: F401
     except ImportError:
         return None, "PyQt6-WebEngine kurulu değil; doğrudan hat onunla açılır"
+    if getattr(os, "geteuid", lambda: 1)() == 0 and "--no-sandbox" not in os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", ""):
+        return None, "yönetici (root) olarak çalışırken tarayıcı motoru korumalı açılmıyor"
     big = tmp / "video.mp4"
     big.write_bytes(bytes(range(256)) * 12_000)
     before = line._line["ice"]

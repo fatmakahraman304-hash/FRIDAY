@@ -81,7 +81,7 @@ def _listen(proc) -> None:
 def _complaints(proc) -> None:
     for line in proc.stderr:
         text = line.decode("utf-8", "replace").rstrip()
-        if text and not text.startswith(("DevTools", "[")):
+        if text and (not text.startswith(("DevTools", "[")) or ":ERROR:" in text):
             print(f"[Telefon hattı] {text[:300]}")
 
 
