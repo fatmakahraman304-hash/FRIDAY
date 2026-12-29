@@ -3,12 +3,15 @@
 Sign-in   the user's own Google client (console.cloud.google.com, free), in their browser, with PKCE and a door on 127.0.0.1 that
           is open only while they sign in. FRIDAY never sees the password; the key Google hands back lies with the other keys
           (memory/config_manager) and can be given back at any time (`forget`).
+Channels  any number of them, each with its own key (`channels`, `use`). A job keeps the channel it began with (`on`), whatever is
+          chosen on the screen meanwhile.
 Upload    in pieces that go on where the line broke. A film whose end is not known is looked for on the channel first and never
           sent a second time blindly. What YouTube then says about it is read back: "yayında" is said only when it is.
 """
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import html
 import json
@@ -27,14 +30,17 @@ TOKEN = "https://oauth2.googleapis.com/token"
 REVOKE = "https://oauth2.googleapis.com/revoke"
 SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
 WATCHED = "https://www.googleapis.com/auth/yt-analytics.readonly"        # how long the films were watched; without it the rest works
+EARNED = "https://www.googleapis.com/auth/yt-analytics-monetary.readonly"  # what the ads brought; only a channel that shares in them has it
 PIECE = 8 * 1024 * 1024
 PRIVACY = {"public": "herkese açık", "unlisted": "liste dışı", "private": "gizli"}
 SETUP = ("1) console.cloud.google.com'da ücretsiz bir proje aç. 2) 'YouTube Data API v3' ile 'YouTube Analytics API'yi etkinleştir. 3) OAuth izin ekranını 'Harici' kur. Branding sayfasına ana sayfa olarak "
          "https://github.com/fatmakahraman304-hash/FRIDAY , gizlilik bağlantısı olarak https://github.com/fatmakahraman304-hash/FRIDAY/blob/main/GIZLILIK.md , yetkili alan olarak github.com yazıp kaydet; "
          "sonra Audience sayfasında YAYINLA (deneme durumunda kalırsa giriş 7 günde düşer). 4) Kimlik bilgileri → OAuth istemci kimliği → 'Masaüstü uygulaması' → JSON'u indir. "
          "5) 'YouTube'u bağla' de; İndirilenler'deki dosyayı kendim bulurum.")
-_token = {"value": "", "until": 0.0}
+_token = {"value": "", "until": 0.0, "for": ""}
 _lock = threading.Lock()
+_here = threading.local()                      # the channel this thread works for, when it is not the chosen one
+_OWN = ("refresh_token", "channel", "channel_id", "uploads", "scopes")          # what belongs to a channel; the client belongs to the owner
 
 
 class ChannelError(RuntimeError):
@@ -53,12 +59,71 @@ def _http():
 # ── the client and the sign-in ──────────────────────────────────────────────
 def _cfg() -> dict:
     from memory.config_manager import get_plugin_config
-    return get_plugin_config(NS)
+    cfg = get_plugin_config(NS)
+    pinned = getattr(_here, "id", "")
+    if pinned and pinned != cfg.get("channel_id"):
+        cfg = {**cfg, **dict.fromkeys(_OWN, ""), **_vault(cfg).get(pinned, {})}
+    return cfg
 
 
 def _keep(**values) -> None:
     from memory.config_manager import save_plugin_config
     save_plugin_config(NS, values)
+
+
+def _vault(cfg: dict) -> dict[str, dict]:
+    """Every channel with its key. A channel from before there could be several is in it too."""
+    rows = {str(k): v for k, v in (cfg.get("channels") or {}).items() if isinstance(v, dict) and v.get("refresh_token")} if isinstance(cfg.get("channels"), dict) else {}
+    if cfg.get("refresh_token") and cfg.get("channel_id") and cfg["channel_id"] not in rows:
+        rows[cfg["channel_id"]] = {k: cfg.get(k, "") for k in _OWN}
+    return rows
+
+
+def channels() -> list[dict]:
+    """[{id, name, chosen}], the chosen one first."""
+    from memory.config_manager import get_plugin_config
+    cfg = get_plugin_config(NS)
+    return sorted(({"id": k, "name": str(v.get("channel") or k), "chosen": k == cfg.get("channel_id")} for k, v in _vault(cfg).items()), key=lambda c: (not c["chosen"], c["name"].casefold()))
+
+
+def channel_id() -> str:
+    return str(_cfg().get("channel_id") or "")
+
+
+def find(said: str) -> dict | None:
+    """The channel the owner names: its id, its name, or a part of the name that fits only one."""
+    from core.action_risk import fold
+    said = " ".join(fold(said or "").lstrip("@").split())
+    rows = channels()
+    exact = [c for c in rows if said and said in (fold(c["id"]), fold(c["name"]))]
+    part = [c for c in rows if said and said in fold(c["name"])]
+    return exact[0] if exact else part[0] if len(part) == 1 else None
+
+
+def use(cid: str) -> str:
+    """From now on this is the chosen channel; its name."""
+    from memory.config_manager import get_plugin_config
+    cfg = get_plugin_config(NS)
+    rows = _vault(cfg)
+    if cid not in rows:
+        raise ChannelError("Bu kanal bağlı değil")
+    _keep(channels=rows, **{k: rows[cid].get(k, "") for k in _OWN})
+    return str(rows[cid].get("channel") or cid)
+
+
+@contextlib.contextmanager
+def on(cid: str):
+    """This thread works for that channel until the end of the block. "" = the chosen one, as it is now."""
+    from memory.config_manager import get_plugin_config
+    cfg = get_plugin_config(NS)
+    cid = cid or str(cfg.get("channel_id") or "")
+    if cid and cid not in _vault(cfg):
+        raise ChannelError("Bu işin kanalı artık bağlı değil")
+    old, _here.id = getattr(_here, "id", ""), cid
+    try:
+        yield
+    finally:
+        _here.id = old
 
 
 def connected() -> bool:
@@ -85,7 +150,7 @@ def take_client(path: Path) -> None:
         raise ChannelError("Bu dosya 'Masaüstü uygulaması' türünde bir Google istemci dosyası değil") from None
     if not cid.endswith(".apps.googleusercontent.com"):
         raise ChannelError("Dosyadaki istemci kimliği Google'ın değil")
-    _keep(client_id=cid, client_secret=secret, refresh_token="", channel="", channel_id="")
+    _keep(client_id=cid, client_secret=secret, refresh_token="", channel="", channel_id="", uploads="", scopes="", channels={})
 
 
 def has_client() -> bool:
@@ -120,7 +185,7 @@ def sign_in(open_page, wait: float = 300.0) -> str:
         door.timeout = 1.0
         back = f"http://127.0.0.1:{door.server_port}"
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-        open_page(AUTH + "?" + urllib.parse.urlencode({"client_id": cfg["client_id"], "redirect_uri": back, "response_type": "code", "scope": f"{SCOPE} {WATCHED}", "state": state,
+        open_page(AUTH + "?" + urllib.parse.urlencode({"client_id": cfg["client_id"], "redirect_uri": back, "response_type": "code", "scope": f"{SCOPE} {WATCHED} {EARNED}", "state": state,
                                                        "code_challenge": challenge, "code_challenge_method": "S256", "access_type": "offline", "prompt": "consent select_account"}))
         end = time.monotonic() + wait
         while not answer and time.monotonic() < end:
@@ -134,26 +199,32 @@ def sign_in(open_page, wait: float = 300.0) -> str:
         raise ChannelError("Google kalıcı giriş izni vermedi; bağlantıyı yeniden dene")
     if SCOPE not in str(got.get("scope") or SCOPE).split():
         raise ChannelError("YouTube iznini işaretlemeden devam edilmiş; yeniden bağlanırken kutuyu işaretle")
-    with _lock:
-        _token.update(value=got["access_token"], until=time.time() + float(got.get("expires_in") or 3600) - 120)
-    rows = _call("GET", "channels", params={"part": "snippet,contentDetails", "mine": "true"}).get("items") or []
+    _here.bearer = got["access_token"]
+    try:
+        rows = _call("GET", "channels", params={"part": "snippet,contentDetails", "mine": "true"}).get("items") or []
+    finally:
+        _here.bearer = ""
     if not rows:
         raise ChannelError("Bu Google hesabında YouTube kanalı yok; youtube.com'da bir kanal oluşturup yeniden bağla")
-    _keep(refresh_token=got["refresh_token"], channel=rows[0]["snippet"]["title"], channel_id=rows[0]["id"], uploads=rows[0]["contentDetails"]["relatedPlaylists"]["uploads"])
-    return channel_name()
+    new = {"refresh_token": got["refresh_token"], "channel": rows[0]["snippet"]["title"], "channel_id": rows[0]["id"], "uploads": rows[0]["contentDetails"]["relatedPlaylists"]["uploads"], "scopes": str(got.get("scope") or "")}
+    _keep(channels={**_vault(_cfg()), new["channel_id"]: new}, **new)
+    with _lock:
+        _token.update(value="", until=0.0, **{"for": ""})
+    return new["channel"]
 
 
 def forget() -> None:
-    """Sign out: the key is given back to Google and removed here."""
-    old = _cfg().get("refresh_token")
+    """Sign out of the chosen channel: the key is given back to Google and removed here. Another connected one is chosen then."""
+    cfg = _cfg()
+    old, left = cfg.get("refresh_token"), {k: v for k, v in _vault(cfg).items() if k != cfg.get("channel_id")}
     if old:
         try:
             _http().post(REVOKE, data={"token": old}, timeout=15)
         except Exception as exc:                                      # offline: removed here all the same
             print(f"[YouTube] izin Google'da geri alınamadı: {type(exc).__name__}")
-    _keep(refresh_token="", channel="", channel_id="", uploads="")
+    _keep(channels=left, **(dict.fromkeys(_OWN, "") | (next(iter(left.values())) if left else {})))
     with _lock:
-        _token.update(value="", until=0.0)
+        _token.update(value="", until=0.0, **{"for": ""})
 
 
 def _post_token(fields: dict) -> dict:
@@ -171,16 +242,19 @@ def _post_token(fields: dict) -> dict:
 
 
 def _bearer(fresh: bool = False) -> str:
+    if getattr(_here, "bearer", ""):                                  # in the middle of a sign-in
+        return _here.bearer
+    cfg = _cfg()
+    old, mine = cfg.get("refresh_token"), str(cfg.get("channel_id") or "")
     with _lock:
-        if not fresh and _token["value"] and time.time() < _token["until"]:
+        if not fresh and _token["value"] and time.time() < _token["until"] and _token["for"] == mine:
             return _token["value"]
-    old = _cfg().get("refresh_token")
     if not old:
         raise ChannelError("YouTube kanalı bağlı değil")
     got = _post_token({"grant_type": "refresh_token", "refresh_token": old})
     with _lock:
-        _token.update(value=got["access_token"], until=time.time() + float(got.get("expires_in") or 3600) - 120)
-        return _token["value"]
+        _token.update(value=got["access_token"], until=time.time() + float(got.get("expires_in") or 3600) - 120, **{"for": mine})
+        return got["access_token"]
 
 
 _WHY = {
@@ -234,7 +308,7 @@ def on_channel(title: str, since: float) -> str:
     return ""
 
 
-def upload(video: Path, *, title: str, description: str, tags: list[str], category: str = "24", privacy: str = "private", kids: bool = False, synthetic: bool = False,
+def upload(video: Path, *, title: str, description: str, tags: list[str], category: str = "24", privacy: str = "private", kids: bool = False, synthetic: bool = False, publish_at: str = "", paid: bool = False,
            language: str = "tr", progress=lambda p: None, stop=None) -> str:
     """Send one film; its id. ChannelError.unknown: it may have arrived."""
     video = Path(video)
@@ -243,9 +317,13 @@ def upload(video: Path, *, title: str, description: str, tags: list[str], catego
         raise ChannelError("Görünürlük belli değil")
     meta = {"snippet": {"title": title[:100], "description": description, "tags": tags, "categoryId": category, "defaultLanguage": language, "defaultAudioLanguage": language},
             "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": bool(kids), "containsSyntheticMedia": bool(synthetic), "embeddable": True}}
+    if paid:                                                          # YouTube shows "includes paid promotion"
+        meta["paidProductPlacementDetails"] = {"hasPaidProductPlacement": True}
+    if publish_at:                                                    # YouTube opens it by itself at that moment; until then it is private
+        meta["status"].update(privacyStatus="private", publishAt=publish_at)
     httpx = _http()
     try:
-        r = httpx.post(UP + "videos", params={"uploadType": "resumable", "part": "snippet,status"}, json=meta, timeout=60,
+        r = httpx.post(UP + "videos", params={"uploadType": "resumable", "part": ",".join(meta)}, json=meta, timeout=60,
                        headers={"Authorization": "Bearer " + _bearer(), "X-Upload-Content-Length": str(size), "X-Upload-Content-Type": "video/mp4"})
     except ChannelError:
         raise
@@ -303,6 +381,12 @@ def state(video_id: str) -> dict:
     return {"privacy": s.get("privacyStatus", ""), "upload": s.get("uploadStatus", ""), "why": s.get("rejectionReason") or s.get("failureReason") or ""} if s else {}
 
 
+def opens(video_id: str) -> str:
+    """The moment a waiting film opens by itself, as YouTube holds it."""
+    rows = _call("GET", "videos", params={"part": "status", "id": video_id}).get("items") or []
+    return str((rows[0].get("status") or {}).get("publishAt") or "") if rows else ""
+
+
 def set_privacy(video_id: str, privacy: str) -> str:
     rows = _call("GET", "videos", params={"part": "status", "id": video_id}).get("items") or []
     if not rows:
@@ -310,6 +394,94 @@ def set_privacy(video_id: str, privacy: str) -> str:
     old = rows[0]["status"]
     _call("PUT", "videos", params={"part": "status"}, body={"id": video_id, "status": {**{k: old[k] for k in ("embeddable", "license", "publicStatsViewable", "selfDeclaredMadeForKids") if k in old}, "privacyStatus": privacy}})
     return state(video_id).get("privacy", "")
+
+
+# ── what is on the channel ──────────────────────────────────────────────────
+def films(count: int = 200) -> list[dict]:
+    """Everything on the channel, newest first, whoever made it: {id, title, views, likes, comments, privacy, at, seconds}."""
+    from core.youtube_watch import _seconds
+    ids, token = [], ""
+    while len(ids) < count:
+        got = _call("GET", "playlistItems", params={"part": "contentDetails", "playlistId": _cfg().get("uploads", ""), "maxResults": 50, **({"pageToken": token} if token else {})})
+        ids += [i["contentDetails"]["videoId"] for i in got.get("items") or []]
+        token = str(got.get("nextPageToken") or "")
+        if not token:
+            break
+    out = []
+    for a in range(0, min(len(ids), count), 50):
+        for v in _call("GET", "videos", params={"part": "snippet,statistics,status,contentDetails", "id": ",".join(ids[a: a + 50])}).get("items") or []:
+            n = v.get("statistics") or {}
+            out.append({"id": v["id"], "title": v["snippet"]["title"], "views": _i(n.get("viewCount")), "likes": _i(n.get("likeCount")), "comments": _i(n.get("commentCount")), "privacy": (v.get("status") or {}).get("privacyStatus", ""),
+                        "opens": (v.get("status") or {}).get("publishAt", ""), "at": v["snippet"].get("publishedAt", "")[:10], "seconds": _seconds((v.get("contentDetails") or {}).get("duration")), "tags": v["snippet"].get("tags") or [], "description": v["snippet"].get("description", "")})
+    return out
+
+
+def edit(video_id: str, *, title: str = "", description: str = "", tags: list[str] | None = None) -> dict:
+    """Change only what is given; YouTube empties what is left out, so the rest is read first and sent back."""
+    rows = _call("GET", "videos", params={"part": "snippet", "id": video_id}).get("items") or []
+    if not rows:
+        raise ChannelError("Video kanalda bulunamadı")
+    old = rows[0]["snippet"]
+    sn = {k: old[k] for k in ("title", "description", "tags", "categoryId", "defaultLanguage", "defaultAudioLanguage") if k in old}
+    sn.update({k: v for k, v in (("title", title[:100]), ("description", description[:4900]), ("tags", tags)) if v})
+    _call("PUT", "videos", params={"part": "snippet"}, body={"id": video_id, "snippet": sn})
+    now = (_call("GET", "videos", params={"part": "snippet", "id": video_id}).get("items") or [{}])[0].get("snippet") or {}
+    return {"title": now.get("title", ""), "description": now.get("description", ""), "tags": now.get("tags") or []}
+
+
+def delete(video_id: str) -> bool:
+    """Gone for good. True when YouTube no longer has it."""
+    _call("DELETE", "videos", params={"id": video_id})
+    return not _call("GET", "videos", params={"part": "status", "id": video_id}).get("items")
+
+
+def playlists() -> list[dict]:
+    rows = _call("GET", "playlists", params={"part": "snippet,contentDetails", "mine": "true", "maxResults": 50}).get("items") or []
+    return [{"id": p["id"], "title": p["snippet"]["title"], "count": _i((p.get("contentDetails") or {}).get("itemCount"))} for p in rows]
+
+
+def new_playlist(title: str, description: str = "", privacy: str = "public") -> str:
+    got = _call("POST", "playlists", params={"part": "snippet,status"}, body={"snippet": {"title": title[:150], "description": description[:4900]}, "status": {"privacyStatus": privacy}})
+    if not got.get("id"):
+        raise ChannelError("YouTube listeyi onaylamadı", unknown=True)
+    return got["id"]
+
+
+def into_playlist(playlist: str, video_id: str) -> None:
+    have = _call("GET", "playlistItems", params={"part": "id", "playlistId": playlist, "videoId": video_id}).get("items")
+    if not have:
+        _call("POST", "playlistItems", params={"part": "snippet"}, body={"snippet": {"playlistId": playlist, "resourceId": {"kind": "youtube#video", "videoId": video_id}}})
+
+
+def branding() -> dict:
+    rows = _call("GET", "channels", params={"part": "snippet,brandingSettings", "mine": "true"}).get("items") or []
+    if not rows:
+        raise ChannelError("Kanal okunamadı")
+    c = (rows[0].get("brandingSettings") or {}).get("channel") or {}
+    return {"id": rows[0]["id"], "title": rows[0]["snippet"]["title"], "handle": rows[0]["snippet"].get("customUrl", ""), "channel": c, "image": (rows[0].get("brandingSettings") or {}).get("image") or {}}
+
+
+def dress(*, description: str = "", keywords: list[str] | None = None, country: str = "", banner: Path | None = None, trailer: str = "") -> list[str]:
+    """About text, keywords, country, opening film and banner; what YouTube really took over, in words. Its name and round picture have no door here
+    (core/youtube_open.py does them on the page)."""
+    now, took = branding(), []
+    if description or keywords or country or trailer:
+        words = " ".join(f'"{k}"' if " " in k else k for k in (keywords or []))[:490]
+        c = {k: v for k, v in now["channel"].items() if k in ("description", "keywords", "country", "defaultLanguage", "unsubscribedTrailer", "trackingAnalyticsAccountId", "title")}
+        c.setdefault("title", now["title"])
+        c.update({k: v for k, v in (("description", description[:990]), ("keywords", words), ("country", country), ("unsubscribedTrailer", trailer)) if v})
+        _call("PUT", "channels", params={"part": "brandingSettings"}, body={"id": now["id"], "brandingSettings": {"channel": c}})
+        after = branding()["channel"]
+        took += [name for key, name, want in (("description", "hakkında yazısı", description), ("keywords", "anahtar kelimeler", keywords), ("country", "ülke", country), ("unsubscribedTrailer", "tanıtım videosu", trailer)) if want and after.get(key)]
+    if banner:
+        url = _call("POST", "channelBanners/insert", base=UP, content=Path(banner).read_bytes(), headers={"Content-Type": "image/jpeg" if Path(banner).suffix.lower() in (".jpg", ".jpeg") else "image/png"}, timeout=120).get("url")
+        if not url:
+            raise ChannelError("YouTube banner resmini almadı")
+        c = {k: v for k, v in branding()["channel"].items() if k in ("description", "keywords", "country", "defaultLanguage", "unsubscribedTrailer", "title")}
+        _call("PUT", "channels", params={"part": "brandingSettings"}, body={"id": now["id"], "brandingSettings": {"channel": c, "image": {"bannerExternalUrl": url}}})
+        if branding()["image"].get("bannerExternalUrl"):
+            took.append("banner")
+    return took
 
 
 # ── follow ──────────────────────────────────────────────────────────────────

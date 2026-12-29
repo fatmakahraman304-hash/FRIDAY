@@ -3,8 +3,12 @@
 import React from 'react';
 import {AbsoluteFill, Audio, Easing, Img, OffthreadVideo, Sequence, interpolate, random, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
 import {Actor} from './Actors.jsx';
+import {Cast, HOP, height, isToon} from './Toon.jsx';
 import {Place, THINGS} from './Places.jsx';
 import {Drawn, Ink} from './Drawn.jsx';
+import {Near} from './Life.jsx';
+import {Ball, World} from './World.jsx';
+import {Painted} from './Paint.jsx';
 
 // The look of a film: ground colours, accent, card colour, letter shape.
 export const LOOKS = {
@@ -39,7 +43,7 @@ const openAt = (line, s) => {
 };
 
 // The words being said, the one that is spoken now in the accent colour.
-const Caption = ({lines, s, L, names, how}) => {
+export const Caption = ({lines, s, L, names, how}) => {
   const {width: w, height: h} = useVideoConfig();
   const line = lines.find((l) => s >= l.from - 0.05 && s <= l.from + l.dur + 0.18);
   if (!line) return null;
@@ -76,13 +80,14 @@ const Bubble = ({text, x, y, w, left}) => {
 
 // Who does what now: a line may bring its own act and feeling. The act lasts as long as the line (a jump until the feet are down again),
 // the feeling until the character's next line. core/youtube_film.py (`_feet`) puts the sound of the feet at the same moments.
-const HOPS = new Set(['jump', 'cheer']);
+const HOPS = new Set(['jump']);
+const OLD = {present: 'point', shrug: 'think', laugh: 'dance', clap: 'cheer', cry: 'idle', idea: 'point', scared: 'idle', read: 'idle', excited: 'happy', laughing: 'happy', none: 'normal', crying: 'sad', smug: 'normal', curious: 'surprised', proud: 'happy'};
 const actingAt = (a, lines, s) => {
   let act = a.act, mood = a.mood, at = 0;
   for (const l of lines) {
     if (l.who !== a.id || s < l.from) continue;
     if (l.mood) mood = l.mood;
-    const end = l.from + (HOPS.has(l.act) ? Math.ceil(l.dur * 1.7) / 1.7 : l.dur + 0.15);
+    const end = l.from + (HOPS.has(l.act) ? Math.ceil(l.dur / HOP) * HOP : l.dur + 0.15);
     if (l.act && s < end) { act = l.act; at = l.from; } else if (l.act) { act = a.act; at = end; }
   }
   return {act, mood, at};
@@ -109,6 +114,8 @@ const Stage = ({sc, s, seed, film}) => {
   const ground = h * (tall ? 0.66 : 0.75);
   const many = sc.actors.length;
   const base = tall ? (w * (many > 2 ? 0.46 : many > 1 ? 0.62 : sc.things.some((x) => !x.high) ? 0.66 : 0.9)) / 400 : (h * (many > 3 ? 0.42 : 0.54)) / 400;
+  const biggest = Math.max(0.5, ...sc.actors.map((a) => height(a, 1)));
+  const unit = (base * 390) / biggest ** 0.75;                  // small ones alone on the stage are shown larger
   const p = s / sc.dur;
   const shot = {wide: [1, 1.05], close: [1.28, 1.36], push: [1, 1.24], pull: [1.26, 1], pan: [1.1, 1.1]}[sc.shot] || [1, 1.06];
   const zoom = interpolate(p, [0, 1], shot, clamp);
@@ -116,31 +123,34 @@ const Stage = ({sc, s, seed, film}) => {
   const speaker = sc.lines.find((l) => s >= l.from && s <= l.from + l.dur);
   const who = sc.actors.find((a) => a.id === speaker?.who);
   const fx = (sc.shot === 'close' || sc.shot === 'push') && (who || sc.actors[0]) ? (who || sc.actors[0]).x : 0.5;
-  const cut = cutTo(sc, s), cutX = cut && sc.actors.find((a) => a.id === cut.who).x;
+  const cut = cutTo(sc, s), star = cut && sc.actors.find((a) => a.id === cut.who), cutX = cut && star.x;
+  const cutY = cut && ((ground - height(star, unit) * 0.62) / h) * 100;            // the camera goes to the face, not to the feet
   const ox = cut ? cutX : sc.shot === 'pan' ? interpolate(p, [0, 1], [0.2, 0.8]) : 0.5 + (fx - 0.5) * 0.8;
-  return <AbsoluteFill style={{transform: `scale(${cut ? (HOPS.has(cut.act) ? 1.22 : tall ? 1.3 : 1.42) + 0.05 * Math.min(1, (s - cut.from) / 3) : z})`, transformOrigin: `${ox * 100}% ${cut ? (tall ? 52 : 56) : tall ? 56 : 62}%`}}>
+  return <AbsoluteFill style={{transform: `scale(${cut ? (HOPS.has(cut.act) ? 1.22 : tall ? 1.3 : 1.42) + 0.05 * Math.min(1, (s - cut.from) / 3) : z})`, transformOrigin: `${ox * 100}% ${cut ? Math.min(tall ? 56 : 62, cutY + 8) : tall ? 56 : 62}%`}}>
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
-      {own[sc.place] ? <Drawn d={own[sc.place]} t={s} /> : <Place name={sc.place} light={sc.light} w={w} h={h} ground={ground} t={s} seed={`${seed}${sc.place}`} pan={p} />}
+      <defs><filter id="outline" x="-6%" y="-6%" width="112%" height="112%"><feMorphology in="SourceAlpha" operator="dilate" radius="3" result="fat" /><feFlood floodColor="#2a201e" /><feComposite in2="fat" operator="in" result="line" /><feMerge><feMergeNode in="line" /><feMergeNode in="SourceGraphic" /></feMerge></filter></defs>
+      {own[sc.place] ? <g><Drawn d={own[sc.place]} t={s + sc.from} /><Near name="" light={sc.light} w={w} h={h} ground={ground} t={s + sc.from} seed={`${seed}${sc.place}`} /></g> : <Place name={sc.place} light={sc.light} w={w} h={h} ground={ground} t={s + sc.from} seed={`${seed}${sc.place}`} pan={p} />}
       {sc.things.map((x, i) => {
         const inn = spring({frame: Math.max(0, (s - 0.4 - i * 0.25) * 30), fps: 30, config: {damping: 11}});
         const big = (h / 1080) * (tall ? 0.8 : 1.05) * (x.size || 1), half = Math.min(0.5, (100 * big) / w);       // whole on the picture, feet on the ground
         return <g key={i} transform={`translate(${Math.max(half, Math.min(1 - half, x.x)) * w},${x.high ? h * 0.24 + Math.sin(s * 2 + i) * 12 : ground + 44 - 86 * big}) scale(${inn * big})`} filter={own[x.name] ? undefined : ink}>{own[x.name] ? <Drawn d={own[x.name]} t={s} /> : THINGS[x.name]}</g>;
       })}
+      {sc.actors.some((a) => isToon(a.kind)) ? <g filter={ink}><Cast sc={sc} s={s} w={w} h={h} ground={ground} unit={unit} tag={`${seed}${Math.round(sc.from * 30)}`.replace(/\W/g, '')} /></g> : null}
       {sc.actors.map((a, i) => {
-        // a character comes in from its side when the script says so; walking and running cover ground
+        if (isToon(a.kind)) return null;                             // the penguin is still FRIDAY's own drawing, with the same ink line round it
         const side = a.x < 0.5 ? -0.25 : 1.25;
         const comes = a.enter ? interpolate(s, [0, 1.3], [side, a.x], {...clamp, easing: Easing.out(Easing.quad)}) : a.x;
         const goes = a.act === 'walk' || a.act === 'run' ? (a.flip ? -1 : 1) * interpolate(p, [0, 1], [-0.045, 0.045]) : 0;
         const line = sc.lines.find((l) => l.who === a.id && s >= l.from && s <= l.from + l.dur);
         const now = actingAt(a, sc.lines, s);
-        const act = a.enter && s < 1.3 ? 'walk' : now.act;
-        const gaze = who && who.id !== a.id ? Math.sign(who.x - a.x) : null;                       // who listens looks at who speaks
-        return <g key={a.id} transform={`translate(${(comes + goes) * w},${ground + (tall ? 46 : 54) + (i % 2) * 20}) scale(${base * (a.size || 1)})`} filter={ink}>
-          <Actor kind={a.kind} color={a.color} person={a.person} act={act} mood={now.mood} at={now.at} gaze={gaze} t={s} open={openAt(line, s)} flip={a.enter && s < 1.3 ? a.x >= 0.5 : a.flip} seed={i * 0.8} /></g>;
+        const act = a.enter && s < 1.3 ? 'walk' : OLD[now.act] || now.act;
+        const gaze = who && who.id !== a.id ? Math.sign(who.x - a.x) : null;
+        return <g key={a.id} transform={`translate(${(comes + goes) * w},${ground + (tall ? 46 : 54) + (i % 2) * 20}) scale(${unit * 0.92 * (a.size || 1) / 400})`} filter={ink || 'url(#outline)'}>
+          <Actor kind={a.kind} color={a.color} person={a.person} act={act} mood={OLD[now.mood] || now.mood} at={now.at} gaze={gaze} t={s} open={openAt(line, s)} flip={a.enter && s < 1.3 ? a.x >= 0.5 : a.flip} seed={i * 0.8} /></g>;
       })}
       {sc.bubble && s > 0.5 ? (() => {
         const a = who || sc.actors[0];
-        return a ? <Bubble text={sc.bubble} x={a.x * w} y={ground - base * (a.size || 1) * 385} w={w} left={a.x > 0.5} /> : null;
+        return a ? <Bubble text={sc.bubble} x={a.x * w} y={ground - height(a, unit)} w={w} left={a.x > 0.5} /> : null;
       })() : null}
     </svg></AbsoluteFill>;
 };
@@ -229,15 +239,16 @@ const Shot = ({sc, i, film}) => {
   const {fps, width: w, height: h} = useVideoConfig();
   const s = f / fps;
   const L = look(film.look, film.hand);
-  const k = i === 0 ? 1 : interpolate(f, [0, 11], [0, 1], {...clamp, easing: Easing.inOut(Easing.quad)});
+  const hard = sc.kind === 'paint' || (sc.kind === 'map' && film.scenes[i - 1]?.kind === 'map');       // these cut, or fly on by themselves
+  const k = i === 0 || hard ? 1 : interpolate(f, [0, 11], [0, 1], {...clamp, easing: Easing.inOut(Easing.quad)});
   // three ways into the next scene, in turn: an iris, a slide, a wipe
   const way = i % 3;
   const style = k >= 1 ? {} : way === 0 ? {clipPath: `circle(${k * Math.hypot(w, h) * 0.55}px at 50% 50%)`} : way === 1 ? {transform: `translateX(${(1 - k) * 100}%)`} : {clipPath: `inset(${(1 - k) * 100}% 0 0 0)`};
   const seed = `${film.seed}-${i}`;
   return <AbsoluteFill style={style}>
-    {sc.kind === 'stage' ? <Stage sc={sc} s={s} seed={film.seed} film={film} /> : sc.kind === 'clip' ? <Footage sc={sc} s={s} L={L} /> : sc.kind === 'picture' ? <Picture sc={sc} s={s} L={L} i={i} /> : <Words sc={sc} s={s} L={L} seed={seed} name={film.look} />}
+    {sc.kind === 'stage' ? <Stage sc={sc} s={s} seed={film.seed} film={film} /> : sc.kind === 'map' ? <World sc={sc} s={s} film={film} /> : sc.kind === 'paint' ? <Painted sc={sc} s={s} i={i} /> : sc.kind === 'clip' ? <Footage sc={sc} s={s} L={L} /> : sc.kind === 'picture' ? <Picture sc={sc} s={s} L={L} i={i} /> : <Words sc={sc} s={s} L={L} seed={seed} name={film.look} />}
     {sc.kind === 'stage' && sc.title ? <Title text={sc.title} L={L} s={s} at={0.2} size={fit(sc.title, w * 0.84, h > w ? 84 : 74)} style={{position: 'absolute', left: '7%', right: '7%', top: h > w ? '10%' : '6%', textAlign: 'center', color: '#fff', WebkitTextStroke: '10px #2b2440', paintOrder: 'stroke fill', opacity: interpolate(s, [2.6, 3.1], [1, 0], clamp)}} /> : null}
-    {film.captions === 'none' ? null : <Caption lines={sc.lines} s={s} L={L} how={film.captions} names={film.names && sc.kind === 'stage'} />}
+    {film.captions === 'none' || sc.kind === 'map' ? null : <Caption lines={sc.lines} s={s} L={L} how={film.captions} names={film.names && sc.kind === 'stage'} />}
   </AbsoluteFill>;
 };
 
@@ -252,6 +263,13 @@ export const Film = (film) => {
   </AbsoluteFill>;
 };
 
+// The star of the cover: caught in the middle of a word.
+const covers = new WeakMap();
+const COVER = (c) => {
+  if (!covers.has(c)) covers.set(c, {dur: 2, actors: [{id: 'star', x: 0.76, flip: true, act: 'idle', mood: c.mood || 'surprised', ...c.actor, size: 1}], lines: [{who: 'star', text: 'aaa aaa aaa', from: 0.1, dur: 1.6, act: 'present', mood: c.mood || 'surprised'}]});
+  return covers.get(c);
+};
+
 // The picture people click on: one character or thing, big, and at most four words.
 export const Cover = (film) => {
   const {width: w, height: h} = useVideoConfig();
@@ -260,10 +278,12 @@ export const Cover = (film) => {
   const words = String(c.words || '').toLocaleUpperCase(film.lang || 'tr');
   const size = Math.min(190, (w * 0.52) / (Math.max(3, ...words.split(/\s+/).map((x) => x.length)) * 0.78), (h * 0.74) / Math.max(1, words.split(/\s+/).length) / 1.02);
   return <AbsoluteFill style={{overflow: 'hidden', background: `linear-gradient(135deg, ${L.bg[0]}, ${L.bg[1]})`}}>
-    {c.picture ? <Img src={staticFile(c.picture)} style={{position: 'absolute', width: '100%', height: '100%', objectFit: 'cover'}} />
+    {c.balls?.length ? <AbsoluteFill style={{background: 'radial-gradient(circle at 70% 40%, #2a62b0, #0a1430)'}}>{c.balls.slice(0, 3).map((b, i) => <div key={i} style={{position: 'absolute', left: w * [0.6, 0.76, 0.47][i], top: h * [0.36, 0.1, 0.62][i]}}><Ball c={b} size={h * [0.5, 0.36, 0.3][i]} t={0.4} mood={['surprised', 'happy', 'angry'][i]} mouth={0.7} talking={i === 0} seed={1} /></div>)}</AbsoluteFill>
+    : c.picture ? <Img src={staticFile(c.picture)} style={{position: 'absolute', width: '100%', height: '100%', objectFit: 'cover'}} />
       : <svg width={w} height={h} style={{position: 'absolute'}}>
         {(film.drawings || {})[c.place] ? <g transform={`translate(${w / 2},${h / 2}) scale(${Math.max(w / film.width, h / film.height)}) translate(${-film.width / 2},${-film.height * (film.tall ? 0.52 : 0.5)})`}><Drawn d={film.drawings[c.place]} t={2} /></g> : c.actor ? <Place name={c.place} light={c.light} w={w} h={h} ground={h * 0.86} t={2} seed={film.seed} /> : [...Array(18).keys()].map((i) => <path key={i} d={`M${w * 0.74},${h / 2} L${w * 0.74 + Math.cos(i * 0.349) * 1500},${h / 2 + Math.sin(i * 0.349) * 1500} L${w * 0.74 + Math.cos(i * 0.349 + 0.17) * 1500},${h / 2 + Math.sin(i * 0.349 + 0.17) * 1500} Z`} fill="#fff" opacity={0.12} />)}
-        {c.actor ? <g transform={`translate(${w * 0.76},${h * 1.12}) scale(${h / 440})`}><Actor kind={c.actor.kind} color={c.actor.color} person={c.actor.person} act="cheer" mood={c.mood || 'surprised'} t={0} open={0.75} flip seed={0.4} /></g>
+        {c.actor && isToon(c.actor.kind) ? <Cast sc={COVER(c)} s={0.7} w={w} h={h} ground={h * (height(c.actor, 1) < 0.8 ? 0.86 : 1.1)} unit={(h * (height(c.actor, 1) < 0.8 ? 0.68 : 0.98)) / height(c.actor, 1)} tag="cover" />
+          : c.actor ? <g transform={`translate(${w * 0.76},${h * 1.12}) scale(${h / 440})`}><Actor kind={c.actor.kind} color={c.actor.color} person={c.actor.person} act="cheer" mood={OLD[c.mood] || c.mood || 'surprised'} t={0} open={0.75} flip seed={0.4} /></g>
           : <g transform={`translate(${w * 0.76},${h * 0.5}) scale(${h / 330})`}>{THINGS[c.icon] || THINGS.star}</g>}
       </svg>}
     <AbsoluteFill style={{background: 'linear-gradient(90deg, rgba(20,10,50,.62), rgba(20,10,50,.25) 48%, transparent 66%)'}} />

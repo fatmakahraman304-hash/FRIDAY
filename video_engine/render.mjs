@@ -19,6 +19,20 @@ try {
     out({done: args.sheet});
     process.exit(0);
   }
+  if (args.brand) {                                        // a channel's pictures: the round one and the wide one
+    for (const [id, file] of [['Round', args.brand], ['Wide', args.brand.replace(/profil\.png$/, 'banner.png')]]) {
+      const still = await selectComposition({serveUrl, id, inputProps: props, browserExecutable});
+      await renderStill({composition: still, serveUrl, output: file, inputProps: props, browserExecutable, imageFormat: 'png'});
+    }
+    out({done: args.brand});
+    process.exit(0);
+  }
+  if (args.still) {                                        // only the cover, for a film that is already there
+    const still = await selectComposition({serveUrl, id: 'Cover', inputProps: props, browserExecutable});
+    await renderStill({composition: still, serveUrl, output: args.still, inputProps: props, browserExecutable, imageFormat: 'jpeg', jpegQuality: 90});
+    out({done: args.still});
+    process.exit(0);
+  }
   const composition = await selectComposition({serveUrl, id: 'Main', inputProps: props, browserExecutable});
   out({stage: 'render', frames: composition.durationInFrames});
   let last = -1;

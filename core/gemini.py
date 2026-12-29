@@ -624,6 +624,8 @@ def _carries_recording(contents) -> bool:
     for item in items:
         if isinstance(item, str):
             continue
+        if getattr(item, "file_data", None) is not None or (isinstance(item, dict) and (item.get("file_data") or item.get("fileData"))):
+            return True                                                # a film by its address (core/youtube_watch.py): Google's own models only
         mime = None
         blob = getattr(item, "inline_data", None)
         if blob is not None:
