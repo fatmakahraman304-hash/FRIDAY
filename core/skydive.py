@@ -1882,7 +1882,7 @@ class Session:
         """A game against the site's own computer. The buttons are known by their names, so nobody has to be asked."""
         if not self.open_page(chess.HOME):
             return False
-        end, pressed = time.monotonic() + 40, {}
+        end, pressed = time.monotonic() + 60, {}
         while time.monotonic() < end:
             check()
             time.sleep(0.4)
@@ -1899,7 +1899,7 @@ class Session:
                         self.pilot._act(self.pilot.hands.press, "f11")      # the whole screen has room for it
                         time.sleep(1.2)
                         continue
-                pressed[el.name] = time.monotonic()
+                pressed[chess._spot(el)] = time.monotonic()
                 self.pilot._act(self.pilot.hands.click, el)
         return False
 

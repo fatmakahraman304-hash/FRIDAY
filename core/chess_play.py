@@ -44,12 +44,22 @@ def against_people(title: str, words: str) -> bool:
 _STARTS = (r"play (?:with|against) (?:the )?computer|bilgisayar(?:a karsi|la) oyna|play (?:vs )?(?:computer|bots?)", r"(?:level|seviye) 3|3", r"white|beyaz(?:lar)?|play as white", r"play|oyna|start|basla|choose|sec")
 
 
+def _spot(e) -> tuple:
+    """Which control: its name and where it is. A dialog's button often says the same as the one that opened it."""
+    x, y = getattr(e, "center", (0, 0))
+    return str(getattr(e, "name", "")), int(x) // 40, int(y) // 40
+
+
 def next_button(elements, pressed: dict):
-    """The next control to press, or None. The same one is pressed again only after a while."""
+    """The next control to press, or None. The same one is pressed again only after a while, and until then no plain "Play" is pressed instead:
+    what it opens needs a moment, and a menu of that name would throw it away."""
+    now = time.monotonic()
     for rx in _STARTS:
+        if rx is _STARTS[-1] and any(now - at < 9 for at in pressed.values()):
+            return None
         for e in elements:
             said = " ".join(re.findall(r"[^\W_]+", fold(str(getattr(e, "name", "") or ""))))
-            if said and getattr(e, "role", "button") in ("button", "link", "radio", "menuitem") and getattr(e, "interactable", True) and re.fullmatch(rx, said) and time.monotonic() - pressed.get(e.name, -99.0) > 12:
+            if said and getattr(e, "role", "button") in ("button", "link", "radio", "menuitem") and getattr(e, "interactable", True) and re.fullmatch(rx, said) and now - pressed.get(_spot(e), -99.0) > 9:
                 return e
     return None
 
