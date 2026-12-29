@@ -40,7 +40,7 @@ const openAt = (line, s) => {
 };
 
 // The words being said, the one that is spoken now in the accent colour.
-const Caption = ({lines, s, L, names, how}) => {
+export const Caption = ({lines, s, L, names, how}) => {
   const {width: w, height: h} = useVideoConfig();
   const line = lines.find((l) => s >= l.from - 0.05 && s <= l.from + l.dur + 0.18);
   if (!line) return null;

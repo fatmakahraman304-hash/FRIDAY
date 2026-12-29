@@ -1151,6 +1151,144 @@ def _youtube_channel(tmp):
     return True, "onayla yükledi, bağlantıyı söyledi; izlenme, yorum, cevap, görünürlük; günlük video kuruldu ve kapandı"
 
 
+def _channels_vault(names=("Deneme", "İkinci")):
+    """A settings store that holds these connected channels."""
+    from core import youtube_channel as yc
+    ids = ["UC" + c * 22 for c in "abcdef"]
+    rows = {i: {"refresh_token": "r" + i[-1], "channel": n, "channel_id": i, "uploads": "UU" + i[2:], "scopes": yc.EARNED} for i, n in zip(ids, names)}
+    return {"client_id": "1", "client_secret": "s", "channels": rows, **rows[ids[0]]}
+
+
+@trial("youtube_new_channel", "sahte tasarımcı ve sahte YouTube sayfası")
+def _youtube_new_channel(tmp):
+    """'Yeni kanal aç': thought up, drawn, shown with the account, opened only after the yes; then the connected channel gets its look."""
+    from core import confirm, video_studio as vs, youtube_brand as yb, youtube_channel as yc, youtube_open as yo
+    from core.trials.deep import _until
+    from plugins import youtube_studio as ys
+    cfg, scr, asked, opened, dressed = _channels_vault(("Deneme",)), Screen(), [], [], []
+    brand = {"name": "Zaman Kapsülü", "handle": "zamankapsulu", "theme": "tarih", "format": "tarih", "kids": False, "slogan": "Geçmiş burada", "about": "Tarih videoları.", "keywords": ["tarih"], "country": "TR"}
+    pics = {"round": tmp / "profil.png", "banner": tmp / "banner.jpg"}
+    for p in pics.values():
+        p.write_bytes(b"x")
+    over = lambda: _until(lambda: ys._job["state"] != "running")                                                      # noqa: E731
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch("memory.config_manager.get_plugin_config", lambda _n: dict(cfg)), patch("memory.config_manager.save_plugin_config", lambda _n, v: cfg.update(v)), \
+            patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(yb, "design", lambda *_a, **_k: dict(brand)), patch.object(yb, "as_text", lambda b: b["name"]), \
+            patch.object(yb, "folder_for", lambda _b: tmp), patch.object(yb, "draw", lambda *_a, **_k: pics), patch.object(yo, "accounts", lambda *_a: ["a@gmail.com"]), \
+            patch.object(yo, "open_channel", lambda acc, *_a: opened.append(acc) or {"id": "UC" + "n" * 22, "name": brand["name"], "account": acc, "picture": True}), patch.object(yo, "dress", lambda *_a, **_k: ["profil resmi"]), \
+            patch.object(yc, "branding", lambda: {"title": "Deneme", "handle": "@deneme", "channel": {}}), patch.object(yc, "films", lambda *_a: []), patch.object(yc, "dress", lambda **k: dressed.append(k) or ["hakkında", "banner"]), \
+            patch.object(confirm, "request", lambda *a, **_k: asked.append(a) or "SORULDU"):
+        use("youtube_studio", {"action": "new_channel", "topic": "tarih"}, scr)
+        need(_until(lambda: asked) and not opened, "onay sorulmadan kanal açtı ya da hiç sormadı")
+        need("a@gmail.com" in asked[0][2] and "Zaman Kapsülü" in asked[0][2], f"hesap ve ad gösterilmedi: {asked[0]}")
+        asked[0][3]()
+        need(_until(lambda: len(asked) > 1) and opened == ["a@gmail.com"], f"kanal bir kez açılmadı: {opened} {ys._job}")
+        need("bağlansın" in asked[1][1], "yeni kanal için izin istenmedi")
+        need(over(), "iş bitmedi")
+        use("youtube_studio", {"action": "brand", "topic": "tarih"}, scr)
+        need(_until(lambda: len(asked) > 2) and not dressed, "kanalın görünümünü sormadan değiştirdi")
+        asked[2][3]()
+        need(over() and dressed and dressed[0]["description"] == "Tarih videoları." and "banner" in ys._job["note"], f"görünüm uygulanmadı: {ys._job}")
+    return True, "kanalı tasarladı, hesabı ve adı gösterip sordu, onaydan sonra bir kez açtı, izin istedi; bağlı kanalın görünümünü de sorarak değiştirdi"
+
+
+@trial("youtube_manage", "sahte kanallar")
+def _youtube_manage(tmp):
+    """Several channels, every number, and the work on films that are already there."""
+    from PIL import Image
+    from core import confirm, youtube_channel as yc, youtube_film as yf, youtube_numbers as yn, youtube_watch as yw
+    from core.trials.deep import _until
+    from plugins import youtube_studio as ys
+    cfg, scr, asked, did = _channels_vault(), Screen(), [], []
+
+    def yes(_key, title, detail, run, **_k):
+        asked.append(f"{title}\n{detail}")
+        return run()
+    film = {"id": "V", "title": "İlk film", "description": "Eski", "tags": ["a"], "privacy": "public", "views": 40, "likes": 2, "comments": 1}
+
+    def model(prompt):
+        return {"title": "Yeni başlık", "description": "Yeni", "tags": ["b"]} if prompt.startswith("Rewrite") else {"text": "Boşluk burada."}
+
+    def call(_m, path, **_k):
+        return {"items": [{"id": {"channelId": "UCx"}}]} if path == "search" else {"items": [{"id": "UCx", "snippet": {"title": "Büyük Kanal"}, "statistics": {"subscriberCount": "5000", "viewCount": "90000", "videoCount": "30"}}]}
+    pic = tmp / "resim.png"
+    Image.new("RGB", (900, 900), "red").save(pic)
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch("memory.config_manager.get_plugin_config", lambda _n: dict(cfg)), patch("memory.config_manager.save_plugin_config", lambda _n, v: cfg.update(v)), \
+            patch.object(confirm, "request", yes), patch.object(yf, "_ask", model), patch.object(yc, "_call", call), patch.object(yc, "films", lambda *_a: [film]), \
+            patch.object(yn, "ask", lambda metrics, **k: [{"views": 40, "estimatedMinutesWatched": 600, "country": "TR"}] if k.get("by", "") in ("", "country") and metrics != yn.MONEY else []), \
+            patch.object(yc, "stats", lambda **_k: {"channel": yc.channel_name(), "subscribers": 12, "views": 400, "videos": []}), patch.object(yc, "goal", lambda *_a: {"subscribers": 1000, "hours": 4000, "shorts": 10_000_000, "watched": 1.0}), \
+            patch.object(yc, "edit", lambda v, **k: did.append(("edit", v)) or {"title": k["title"], "description": k["description"], "tags": k["tags"]}), patch.object(yc, "delete", lambda v: did.append(("delete", v)) or True), \
+            patch.object(yc, "playlists", lambda: []), patch.object(yc, "new_playlist", lambda t, *_a: did.append(("list", t)) or "PL"), patch.object(yc, "into_playlist", lambda *a: did.append(a)), patch.object(yc, "cover", lambda *a: did.append(("cover", a[0])) or ""), \
+            patch.object(yw, "best", lambda *_a, **_k: []):
+        need("İkinci" in use("youtube_studio", {"action": "channels"}, scr), "kanallar sayılmadı")
+        said = use("youtube_studio", {"action": "report", "period": 7}, scr)
+        need("12 abone" in said and "10 saat" in said and "Türkiye" in said, f"sayılar eksik: {said[:300]}")
+        need("40 izlenme" in use("youtube_studio", {"action": "report", "video": "ilk"}, scr), "tek videonun sayıları yok")
+        need("Yeni başlık" in use("youtube_studio", {"action": "edit", "video": "ilk"}, scr) and "Yeni başlık" in asked[-1], "metinler gösterilmeden ya da hiç değişmedi")
+        need("oluşturuldu" in use("youtube_studio", {"action": "playlist", "title": "Masallar", "video": "ilk"}, scr) and ("PL", "V") in did, "oynatma listesi kurulmadı")
+        use("youtube_studio", {"action": "cover", "video": "ilk", "file": str(pic)}, scr)
+        need(_until(lambda: ("cover", "V") in did), f"kapak konmadı: {ys._job}")
+        need("Büyük Kanal: 5.000 abone" in use("youtube_studio", {"action": "research", "topic": "tarih"}, scr), "alan araştırılmadı")
+        need("silindi" in use("youtube_studio", {"action": "delete", "video": "ilk"}, scr) and "Geri alınamaz" in asked[-1], "silmenin kalıcı olduğu söylenmedi")
+        need("İkinci" in use("youtube_studio", {"action": "use_channel", "channel": "ikinci"}, scr) and "İkinci" in use("youtube_studio", {"action": "report"}, scr), "öteki kanala geçmedi")
+    return True, "iki kanal, bütün sayılar, metin düzeltme, liste, kapak, araştırma, silme; değişiklikler sorularak"
+
+
+@trial("youtube_fields", "sahte araştırma, model, ses ve video motoru")
+def _youtube_fields(tmp):
+    """A film that states facts is looked up first; what was found goes into the script and the sources under the film."""
+    import numpy as np
+    from core import video_studio as vs, youtube_channel as yc, youtube_film as yf, youtube_sound as snd, youtube_voices as yv
+    from core.trials.deep import _until
+    from plugins import youtube_studio as ys
+    prompts, scr, found = [], Screen(), [None]
+
+    def model(prompt):
+        prompts.append(prompt)
+        return _film_script(prompt)
+
+    def render(_e, _s, _film, out, **_k):
+        out.write_bytes(b"x" * 4000)
+        return True, ""
+    over = lambda: _until(lambda: ys._job["state"] != "running", 60)                                                  # noqa: E731
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(yf, "research", lambda *_a, **_k: found[0]), patch.object(yc, "connected", lambda: False), \
+            patch.object(snd, "say_gemini", lambda *_a: (0.4 * np.sin(np.arange(24000 * 5) / 20)).astype(np.float32)), patch.object(yv, "local_ready", lambda: False), patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), \
+            patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
+        ask = {"action": "create", "topic": "kara delik", "format": "tarih", "kids": False, "drawn": False}
+        use("youtube_studio", ask, scr)
+        need(over() and "araştıramadım" in ys._job["note"] and not prompts, f"araştırmadan yazdı: {ys._job}")
+        found[0] = {"text": "BULUNAN-BILGI", "sources": ["https://example.org/kara-delik"]}
+        use("youtube_studio", ask, scr)
+        need(over() and ys._job["state"] == "done" and any("BULUNAN-BILGI" in p for p in prompts), f"bulduğu senaryoya geçmedi: {ys._job}")
+        need("https://example.org/kara-delik" in ys._book()["films"][-1]["description"], "kaynak açıklamaya yazılmadı")
+    return True, "araştıramayınca yazmadı; araştırınca bilgiyle yazdı ve kaynağı açıklamaya koydu"
+
+
+@trial("youtube_cut", "sahte dinleyici ve video motoru")
+def _youtube_cut(tmp):
+    """A long recording of the owner's becomes a Short, in his own picture and sound."""
+    from types import SimpleNamespace
+    from core import media, video_studio as vs, youtube_channel as yc, youtube_cut as cut, youtube_film as yf
+    from core.trials.deep import _until
+    from plugins import youtube_studio as ys
+    film, scr = tmp / "uzun.mp4", Screen()
+    film.write_bytes(b"x" * 100)
+    lines = [{"s": i * 5.0, "e": i * 5.0 + 4.5, "text": f"Cümle {i}."} for i in range(20)]
+
+    def render(_e, _s, _p, out, **_k):
+        out.write_bytes(b"x" * 4000)
+        return True, ""
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(media, "probe", lambda _p: SimpleNamespace(film=True, sound=True, seconds=100.0)), patch.object(media, "speech", lambda *_a: [(0.0, film)]), \
+            patch.object(media, "trim", lambda _a, out, *_t: out.write_bytes(b"x")), patch.object(media, "frame", lambda _a, out, *_t: out.write_bytes(b"x")), patch.object(cut, "_hear", lambda _f: {"lines": lines}), \
+            patch.object(yf, "_ask", lambda *_a, **_k: {"moments": [{"start": 10, "end": 40, "title": "En iyi an", "why": "Tek başına anlaşılıyor"}]}), patch.object(yc, "connected", lambda: False), patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), \
+            patch.object(vs, "refresh_engine", lambda *_a: None), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
+        (tmp / "motor").mkdir()
+        need("Hangi video" in use("youtube_studio", {"action": "clips"}, scr), "dosyasız başladı")
+        use("youtube_studio", {"action": "clips", "file": str(film), "kids": False}, scr)
+        need(_until(lambda: ys._job["state"] != "running") and ys._book()["films"] and ys._book()["films"][-1]["title"] == "En iyi an", f"Shorts çıkmadı: {ys._job}")
+        need(ys._book()["films"][-1]["tall"] and not ys._book()["films"][-1]["id"], "dik değil ya da sorulmadan yüklendi")
+    return True, "kayıt dinlendi, en iyi an tam cümlelerle kesildi, Kütüphane'ye girdi; hiçbir şey yüklenmedi"
+
+
 @trial("youtube_kids", "sahte model, ses ve video motoru")
 def _youtube_kids(tmp):
     """A children's series keeps its friends; an episode the voice ran out on is finished later without a new script."""

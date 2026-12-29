@@ -431,6 +431,9 @@ class YoutubePage(QWidget):
         self.auto_btn = _button("Kendisi bulsun, yazsın ve üretsin", "choice", lambda: self._learn(True), 38)
         self.auto_btn.setToolTip("En iyi Shorts'ları izler, en iyi fikri kendi seçer ve videoyu sonuna kadar yapar. Yüklemeden önce sen izlersin.")
         lay.addWidget(self.auto_btn)
+        self.cut_btn = _button("Uzun videomdan Shorts çıkar", "choice", self._cut, 38)
+        self.cut_btn.setToolTip("Bilgisayarındaki uzun bir videonu dinler, en iyi anlarını seçer ve altyazılı Shorts'lara böler. Kendi görüntün ve kendi sesin kalır.")
+        lay.addWidget(self.cut_btn)
         self.text_on = self._check("Metnim hazır, olduğu gibi okunsun", False, "Yukarıya yazdığın metin tek kelimesi değişmeden seslendirilir; görüntüleri FRIDAY seçer.")
         self.text_on.toggled.connect(self._text_mode)
         lay.addWidget(self.text_on)
@@ -583,7 +586,7 @@ class YoutubePage(QWidget):
         right.addWidget(self.steps_title)
         self.steps = {}
         for i, (key, name) in enumerate(ys.STEPS):
-            self.steps[key] = StepRow(key, name, i or "▶")
+            self.steps[key] = StepRow(key, name, i - 1 if i > 1 else "▶")              # the first two belong to other jobs than a film
             right.addWidget(self.steps[key])
         right.addStretch(1)
         self._cols.addWidget(_scroll(inner), 1)
@@ -631,14 +634,17 @@ class YoutubePage(QWidget):
         self.source.setVisible(bool(f.get("clips")))
         self.drawn.setVisible(not f.get("clips"))
         fixed = bool(f.get("kids"))
-        if fixed:
-            self.kids.set_value(True)
+        # a film about money or football is not a children's film; the owner can still say otherwise
+        self.kids.set_value(fixed or self.format.currentData() == "cizgi_film")
+        if self.format.currentData() == "uzun_belgesel":
+            self.shape.set_value(False)
         self.kids.setEnabled(not fixed)
         self._seconds_changed()
 
     def _seconds_changed(self, *_a) -> None:
         tall = self.shape.value()
-        self.seconds.setMaximum(58 // 5 if tall else 96)
+        from core import youtube_film as yf
+        self.seconds.setMaximum(58 // 5 if tall else yf.LONGEST // 5)
         s = self.seconds.value() * 5
         self.seconds_text.setText(f"{s} sn" if s < 60 else f"{s // 60} dk {s % 60:02d}" if s % 60 else f"{s // 60} dk")
 
@@ -659,7 +665,8 @@ class YoutubePage(QWidget):
 
     def wishes(self) -> dict:
         words, ready = self.topic.toPlainText().strip(), self.text_on.isChecked()
-        clips = self.format.currentData() == "gercek"
+        from core import youtube_film as yf
+        clips = bool(yf.FORMATS[self.format.currentData()].get("clips"))
         return {"action": "create", "topic": "" if ready else words, "text": words if ready else "", "count": 1 if ready else self.count.value(), "folder": self.own_folder if clips else "", "format": self.format.currentData(), "shorts": self.shape.value(), "seconds": self.seconds.value() * 5, "voice": self.voice.currentData(),
                 "tone": self.tone.value(), "kids": self.kids.value(), "drawn": self.drawn.isChecked() and not clips, "captions": "big" if self.big.isChecked() else "none", "mark": self.mark.text().strip(), "url": self.like}
 
@@ -696,6 +703,14 @@ class YoutubePage(QWidget):
         self.learn_btn.setEnabled(False)
         self.auto_btn.setEnabled(False)
         self._run(w, self._say)
+
+    def _cut(self) -> None:
+        from PyQt6.QtWidgets import QFileDialog
+        file, _kind = QFileDialog.getOpenFileName(self, "Shorts'a bölünecek videon", "", "Video (*.mp4 *.mov *.mkv *.webm *.avi *.m4v)")
+        if file:
+            self.player.stop()
+            self.cut_btn.setEnabled(False)
+            self._run({"action": "clips", "file": file, "count": max(3, self.count.value()), "text": self.topic.toPlainText().strip()[:300], "kids": self.kids.value()}, self._say)
 
     def _set_like(self, vid: str, title: str) -> None:
         self.like = vid
@@ -809,11 +824,14 @@ class YoutubePage(QWidget):
         rows = {r["key"]: r for r in now["steps"]}
         for key, row in self.steps.items():
             row.set_state(rows.get(key))
-            row.setVisible(key in rows if now["kind"] in ("youtube-upload", "youtube-connect", "youtube-engine", "youtube-watch", "youtube-learn", "youtube-voices") else key not in ("yukleme", "izleme") or key in rows)
+            row.setVisible(key in rows if now["kind"] in ("youtube-upload", "youtube-connect", "youtube-engine", "youtube-watch", "youtube-learn", "youtube-voices", "youtube-design", "youtube-open", "youtube-brand", "youtube-cover") else key not in ("yukleme", "izleme", "kanal") or key in rows)
         self.steps_title.setVisible(any(not r.isHidden() for r in self.steps.values()))
         self.make_btn.setEnabled(not running)
         self.learn_btn.setEnabled(not running)
         self.auto_btn.setEnabled(not running)
+        self.cut_btn.setEnabled(not running)
+        self.new_btn.setEnabled(not running)
+        self.look_btn.setEnabled(not running and yc.connected())
         self.watch_btn.setEnabled(not running)
         if running and now["kind"] == "youtube-watch":
             self.watch_note.setText(f"{now['stage'] or 'başlıyor'}  ·  {int(time.time() - now['at'])} sn")
@@ -832,6 +850,9 @@ class YoutubePage(QWidget):
             self._seen = (now["state"], now["note"])
             if now["state"] in ("done", "failed"):
                 self.job_note.setText(now["note"])
+                if now["kind"] in ("youtube-design", "youtube-open", "youtube-brand", "youtube-connect"):
+                    self.channel_note.setText(now["note"])
+                    self.channel_note.show()
                 if now["kind"] == "youtube-watch":
                     self.watch_note.setText("" if now["video"] else now["note"])
                     if now["video"]:
@@ -1055,20 +1076,104 @@ class YoutubePage(QWidget):
         self.go(0)
 
     # ── Kanalım ─────────────────────────────────────────────────────────────
+    NO_NUMBERS = "Kanalını bağlayınca abone, izlenme, gelir, ülkeler ve öteki bütün sayılar burada görünür."
+
+    def _channel_job(self, params: dict) -> None:
+        def said(got):
+            text = str(got)
+            self.channel_note.show()
+            self.channel_note.setText("Ekrandaki onayı bekliyor." if text.startswith("[CONFIRMATION_PENDING]") else text.removeprefix("[STARTED] ")[:600])
+            self._tick()
+        self._run(params, said)
+
+    def _choose_channel(self) -> None:
+        cid = self.which.currentData()
+        if not cid:
+            return
+
+        def chosen(got):
+            self.channel_note.setText(str(got))
+            self.channel_note.show()
+            self._no_tiles()
+            self.numbers_text.setText("Bu kanalın sayıları için Kanalı incele'ye bas.")
+            self._tick()
+        self._run({"action": "use_channel", "channel": cid}, chosen)
+
+    def _no_tiles(self) -> None:
+        while self.tiles.count():
+            w = self.tiles.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+
+    def _show_numbers(self, got) -> None:
+        """The figures that are looked for first stand large; everything else is written under them."""
+        from core import youtube_numbers as yn
+        self._no_tiles()
+        if isinstance(got, Exception):
+            self.numbers_text.setText(f"Sayılar okunamadı: {got}")
+            return
+        for name, value, under in yn.headline(got):
+            box = QFrame()
+            box.setObjectName("tile")
+            box.setStyleSheet(f"QFrame#tile {{ background: {C.PANEL2}; border: 1px solid {C.BORDER}; border-radius: 6px; }}")
+            col = QVBoxLayout(box)
+            col.setContentsMargins(14, 10, 14, 10)
+            col.setSpacing(2)
+            col.addWidget(_label(name, 12, C.TEXT_MED))
+            col.addWidget(_label(value, 22, C.WHITE, True))
+            col.addWidget(_label(under, 12, C.TEXT_DIM, wrap=True))
+            self.tiles.addWidget(box, 1)
+        self.numbers_text.setText(yn.as_text(got).replace("\n", "\n\n").replace("\n\n  ", "\n   "))
+
     def _reading_page(self) -> QWidget:
         inner = QWidget()
         lay = QVBoxLayout(inner)
         lay.setContentsMargins(22, 18, 22, 18)
         lay.setSpacing(12)
         row = QHBoxLayout()
-        row.addWidget(_label("Kanal analizi", 17, C.WHITE, True), 1)
+        row.addWidget(_label("Kanalın", 17, C.WHITE, True))
+        self.which = self._combo([], "")
+        self.which.setMinimumWidth(190)
+        self.which.setToolTip("Bağlı kanalların; seçtiğin kanalın sayıları gösterilir, yeni videolar onun için yapılır.")
+        self.which.activated.connect(lambda _i: self._choose_channel())
+        row.addWidget(self.which)
+        row.addStretch(1)
+        self.period = Choice((("7 gün", 7), ("28 gün", 28), ("90 gün", 90), ("1 yıl", 365)), 1)
+        self.period.setFixedWidth(330)
+        row.addWidget(self.period)
         self.read_btn = _button("Kanalı incele", "primary", self._read, 38)
         row.addWidget(self.read_btn)
         lay.addLayout(row)
         self.numbers, nl = _card()
-        self.numbers_text = _label("Kanalını bağlayınca izlenme, abone ve gelir sınırına uzaklık burada görünür.", 14, wrap=True)
+        self.tiles = QHBoxLayout()
+        self.tiles.setSpacing(12)
+        nl.addLayout(self.tiles)
+        self.numbers_text = _label(self.NO_NUMBERS, 14, wrap=True)
+        self.numbers_text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         nl.addWidget(self.numbers_text)
         lay.addWidget(self.numbers)
+        card, cl = _card()
+        cl.addWidget(_label("Yeni kanal aç", 14, C.WHITE, True))
+        cl.addWidget(_label("FRIDAY adı, konuyu, hakkında yazısını, profil resmini ve banner'ı hazırlar, açık Google hesaplarından birini seçer ve sana gösterir. Onaylarsan kanalı açar.", 13, C.TEXT_DIM, wrap=True))
+        row = QHBoxLayout()
+        self.wish = QLineEdit()
+        self.wish.setPlaceholderText("Ne hakkında olsun? Boş bırakırsan kendisi seçer")
+        self.wish.setFont(px_font(13))
+        self.wish.setMinimumHeight(38)
+        self.wish.setMaxLength(300)
+        self.wish.setStyleSheet(f"QLineEdit {{ {_field_css()} }} QLineEdit:focus {{ border-color: {C.PRI}; }}")
+        row.addWidget(self.wish, 1)
+        self.new_btn = _button("Yeni kanal aç", "primary", lambda: self._channel_job({"action": "new_channel", "topic": self.wish.text().strip()}), 38)
+        self.look_btn = _button("Seçili kanalı tasarla", "choice", lambda: self._channel_job({"action": "brand", "topic": self.wish.text().strip()}), 38)
+        self.look_btn.setToolTip("Seçili kanalın hakkında yazısını, banner'ını ve profil resmini yeniler; önce sana gösterir.")
+        row.addWidget(self.new_btn)
+        row.addWidget(self.look_btn)
+        row.addWidget(_button("Kanal bağla", "dim", lambda: self._channel_job({"action": "connect"}), 38))
+        cl.addLayout(row)
+        self.channel_note = _label("", 13, C.TEXT_MED, wrap=True)
+        self.channel_note.hide()
+        cl.addWidget(self.channel_note)
+        lay.addWidget(card)
         card, cl = _card()
         cl.addWidget(_label("Ne işe yarıyor, ne yaramıyor?", 14, C.TEXT_MED, True))
         self.report = _label("", 14, wrap=True)
@@ -1087,9 +1192,12 @@ class YoutubePage(QWidget):
         self.read_btn.setEnabled(False)
         self.read_btn.setText("İnceliyorum…")
 
-        def numbers(got):
-            self.numbers_text.setText(str(got))
-        self._run({"action": "stats"}, numbers)
+        days = self.period.value()
+
+        def look():
+            from core import youtube_numbers as yn
+            return yn.everything(days)
+        self._later(look, self._show_numbers)
 
         def done(got):
             self.read_btn.setEnabled(True)
@@ -1099,8 +1207,12 @@ class YoutubePage(QWidget):
 
     def _show_report(self, said: str = "") -> None:
         from core import youtube_channel as yc
-        if yc.connected() and self.numbers_text.text().startswith("Kanalını bağlayınca"):
-            self.numbers_text.setText("İzlenme, abone ve gelir sınırına uzaklık için Kanalı incele'ye bas.")
+        if yc.connected() and self.numbers_text.text() == self.NO_NUMBERS:
+            self.numbers_text.setText("Abone, izlenme, gelir ve öteki bütün sayılar için Kanalı incele'ye bas.")
+        self.which.clear()
+        for c in yc.channels():
+            self.which.addItem(c["name"], c["id"])
+        self.which.setVisible(self.which.count() > 0)
         from plugins import youtube_studio as ys
         r = ys._book()["report"]
         self.report.setText(r["text"] if r["at"] and (not said or said.startswith(r["text"][:40])) else said or "Henüz inceleme yapılmadı. Birkaç video yayınlandıktan sonra Kanalı incele'ye bas.")

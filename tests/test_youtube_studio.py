@@ -189,7 +189,7 @@ class WithChannel(unittest.TestCase):
         self.dir = Path(self.t.name)
         self.cfg = {"client_id": "1.apps.googleusercontent.com", "client_secret": "s", "refresh_token": "r", "channel": "Deneme Kanalı", "channel_id": "UC1", "uploads": "UU1"}
         self.google = Google()
-        for p in (mock.patch.object(yc, "_cfg", lambda: dict(self.cfg)), mock.patch.object(yc, "_keep", lambda **v: self.cfg.update(v)), mock.patch.object(yc, "_http", lambda: self.google),
+        for p in (mock.patch.object(yc, "_cfg", lambda: dict(self.cfg)), mock.patch.object(yc, "_keep", lambda **v: self.cfg.update(v)), mock.patch("memory.config_manager.get_plugin_config", lambda _n: dict(self.cfg)), mock.patch.object(yc, "_http", lambda: self.google),
                   mock.patch.object(yc.time, "sleep", lambda *_a: None), mock.patch.object(ys, "_path", lambda: self.dir / "youtube.json")):
             p.start()
             self.addCleanup(p.stop)
@@ -238,7 +238,7 @@ class Channel(WithChannel):
 
         def browser(url):
             q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
-            self.assertEqual((q["code_challenge_method"], q["scope"]), ("S256", f"{yc.SCOPE} {yc.WATCHED}"))
+            self.assertEqual((q["code_challenge_method"], q["scope"]), ("S256", f"{yc.SCOPE} {yc.WATCHED} {yc.EARNED}"))
 
             def go():
                 try:
