@@ -61,6 +61,9 @@ class Game:
     def where(self):
         return self.mouse
 
+    def shown(self):
+        return True
+
     def release(self):
         self.keys.clear()
         self.log.append("released")

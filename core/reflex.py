@@ -452,6 +452,18 @@ class Hands:
         from core import screenact
         return tuple(screenact.pyautogui.position())
 
+    def shown(self) -> bool:
+        """Can the pointer be seen? In doubt yes."""
+        if self.win is None:
+            return True
+        import ctypes
+        from ctypes import wintypes
+
+        class Info(ctypes.Structure):
+            _fields_ = [("size", wintypes.DWORD), ("flags", wintypes.DWORD), ("cursor", ctypes.c_void_p), ("at", wintypes.POINT)]
+        info = Info(size=ctypes.sizeof(Info))
+        return not self.win.GetCursorInfo(ctypes.byref(info)) or bool(info.flags & 1 and info.cursor)
+
     def release(self) -> None:
         for k in list(self.down):
             try:
@@ -878,7 +890,7 @@ class Player:
         t, sight = self.tracks[r["object"]], self.sights[i]
         l, u, w, h = self.plan.region
         x, y = self.hands.where()
-        if not (l <= x < l + w and u <= y < u + h):        # a game that holds the pointer keeps it inside: it has let go, and the next shot would hit something else
+        if not (l <= x < l + w and u <= y < u + h) and self.hands.shown():       # a game that holds the pointer hides it: it has let go, and the next shot would hit something else
             self.astray = True
             return
         seen = t.all if t.thing.many else [(t.at[0] - t.size[0] / 2, t.at[1] - t.size[1] / 2, *t.size)] if t.there(now) else []
