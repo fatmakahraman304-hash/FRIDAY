@@ -102,6 +102,7 @@ class Backdrop(QWidget):
 class HudCanvas(QWidget):
     _opening = None                        # when the opening began; None once she is there
     _say_until = 0.0
+    _seen, _seen_at = True, 0.0
     covered = staticmethod(lambda: False)  # does a screen lie over the whole window? The window says (gui/window.py). Every picture
     #                                        of the core painted all of the YouTube studio and of Kod Ajanı again, thirty times a second
 
