@@ -479,6 +479,109 @@ def _play(_tmp):
     return True, f"hızlı topu {g.caught} kez yakaladı, {g.missed} kez kaçırdı; hile korumalı oyuna girmedi; hareket film olarak gitti"
 
 
+@trial("skydive_level", "sahte oyun ve saat")
+def _level(tmp):
+    """Two figures walk and leap at the same time, a view is turned onto its target, many keys go down together, the best plan is kept."""
+    import numpy as np
+
+    from core import reflex, skydive_play
+
+    class Level:
+        t, put, view, hits = 0.0, None, 150.0, 0
+
+        def __init__(self):
+            self.down, self.at = set(), {"a": [40.0, 200.0, 0.0], "b": [80.0, 200.0, 0.0]}
+
+        def draw(self):
+            p = np.full((260, 480, 3), 20, np.uint8)
+            p[216:] = 90
+            for n, c in (("a", (240, 40, 40)), ("b", (40, 140, 250))):
+                x, y, _v = self.at[n]
+                p[max(0, int(y)):int(y) + 16, int(x):int(x) + 14] = c
+            return p
+
+        def go(self, dt):
+            while dt > 1e-9:
+                step = min(0.004, dt)
+                dt, self.t = dt - step, self.t + step
+                for n, (left, right, up) in (("a", ("a", "d", "w")), ("b", ("left", "right", "up"))):
+                    p = self.at[n]
+                    p[0] += 160 * step * ((right in self.down) - (left in self.down))
+                    if up in self.down and p[1] >= 200:
+                        p[2] = -400.0
+                    p[1], p[2] = min(200.0, p[1] + p[2] * step), p[2] + 1200 * step
+
+        def __call__(self):
+            p = self.draw()
+            self.go(0.02)
+            return p[:, :, ::-1]
+
+        press, lift, release = (lambda s, k: s.down.add(k)), (lambda s, k: s.down.discard(k)), (lambda s: s.down.clear())
+        where = staticmethod(lambda: (0, 0))
+    g = Level()
+    way = [{"x": 200, "y": 208}, {"x": 290, "y": 208, "jump": True}]
+    plan = reflex.Plan.from_model({"region": [0, 0, 480, 260], "objects": [{"name": "a", "x": 47, "y": 208}, {"name": "b", "x": 87, "y": 208}], "rules": [
+        {"do": "path", "player": "a", "keys": ["a", "d", "w"], "path": way}, {"do": "path", "player": "b", "keys": ["left", "right", "up"], "path": [{"x": p["x"] + 60, **{k: v for k, v in p.items() if k != "x"}} for p in way]}]},
+        g.draw(), {"left": 0, "top": 0, "k": 1.0})
+    player = reflex.Player(plan, eyes=g, hands=g, clock=lambda: g.t, sleep=g.go)
+    need(player.play() == "yol bitti" and not g.down, player.report)
+    sight, off, shot = reflex.Sight(), 180.0, 0.0
+    for i in range(200):
+        shot += 0.02
+        off -= sight.turn((off, 0.0), shot)[0] * 0.5
+    need(abs(off) < 6, f"görüş hedeften {off:.0f} nokta uzakta kaldı")
+    need(len(reflex.keys_of(["all"])) == len(reflex.KEYS) and reflex.keys_of("w+d") == ["w", "d"], "birden basılacak tuşlar")
+    f = tmp / "oyun.json"
+    skydive_play.keep("Deneme Oyunu", {"rules": [1]}, {"w": 1, "h": 1}, 20, True, f)
+    need("yolu bitirdi" in skydive_play.kept("deneme oyunu 2", f), "iyi plan saklanmadı")
+    return True, "iki karakter yolunu birlikte bitirdi; görüş hedefe döndü; tuşlara birden bastı; iyi planı sakladı"
+
+
+@trial("skydive_drawing", "sahte program")
+def _drawing(_tmp):
+    """Names of design programs, one that is not there, lines for the command line, what is refused, and the way she writes."""
+    from core import skydive, skydive_programs as programs
+    need(skydive.quick("autocad aç") == [{"action": "open_app", "text": "AutoCAD"}], "“autocad aç” anlaşılmadı")
+    said = programs.missing("AutoCAD", lambda: {"autocad": False, "blender": True})
+    need("kurulu değil" in said and "Blender" in said, said)
+    need("ÇİZİM KOMUTLA" in programs.how("acad.exe", "") and "blender_studio" in programs.how("", "blender de bir ev yap"), "program bilgisi")
+    need(programs.script(["LINE", "0,0", ""]) == ["LINE", "0,0", ""], "komut satırları")
+    try:
+        programs.script(["SHELL"])
+        refused = False
+    except ValueError:
+        refused = True
+    need(refused, "çizim dışına çıkan komutu yazdı")
+    need(set(skydive.HUMOUR) == {"funny", "serious"}, "üslup")
+    return True, "program adları, kurulu olmayan, komutla çizim ve şakacı/ciddi üslup"
+
+
+@trial("skydive_card_picture", "sahte arama")
+def _card_picture(_tmp):
+    """The picture for a card: a real one in parts first, else a photo and then a drawing that says it is one."""
+    import io
+    import os
+
+    from PIL import Image
+
+    from core import skydive_card, skydive_picture
+    buf = io.BytesIO()
+    Image.new("RGB", (80, 60), "white").save(buf, "JPEG")
+    need(skydive_card.picture_of("[[resim: V8 engine | parçalı]]\nMetin") == ("V8 engine", True, "Metin"), "resim satırı")
+    rows = [{"thumb": "t", "full": "f", "title": "Motor", "page": "https://ornek.org/1"}]
+
+    def run(choose):
+        out = list(skydive_picture.pictures("V8 engine", True, find=lambda _q: rows, get=lambda _u: buf.getvalue(), choose=choose, make=lambda _p: ("cizim.png", "")))
+        for g in out:
+            if not g["drawn"]:
+                os.unlink(g["path"])
+        return out
+    need([g["drawn"] for g in run(lambda _j, _a: 1)] == [False], "parçalı gerçek resim")
+    got = run(lambda _j, a: 1 if "fotoğraf" in a else 0)
+    need([g["drawn"] for g in got] == [False, True] and got[1]["under"] == skydive_picture.DRAWN, "önce fotoğraf, sonra çizim")
+    return True, "parçalı resim bulundu; bulunamayınca önce fotoğraf, sonra çizim olduğu yazılı çizim geldi"
+
+
 @trial("skydive_guard", "sahte ekran, model ve onay")
 def _guard(_tmp):
     """Asked once before a deletion; nothing secret in what a model gets; and the way back from what was done."""

@@ -15,11 +15,17 @@ Sen konuşurken (ya da yazarken) FRIDAY fareyi ve klavyeyi kullanır. "Skydive a
 | `core/pdf_ocr.py` | Kontrol göstermeyen pencerede yazıyı Windows'un kendi yazı tanımasıyla, yerleriyle okur |
 | `core/skydive_text.py` | Ekrandaki konuşma balonları: boş yeri bulur, görünüşlerini, canlı yorumu ve altyazıyı bilir |
 | `core/reflex.py` | Hızlı oyunlar: modelin yazdığı planı saniyede onlarca bakışla, modele sormadan oynar |
+| `core/skydive_play.py` | Oyun planının dili, her oyunda en iyi giden plan, film resmi |
+| `core/skydive_programs.py` | Mimari programların adları, kurulu mu, nasıl kullanılır, komut satırı |
+| `core/skydive_picture.py` | Özet kartındaki resim: önce gerçek parçalı resim, yoksa fotoğraf ve çizim |
 | `core/skydive_undo.py` | "Sence bu hangi yıl?", "bir laf at" | Cevap ekranda, sözünü ettiği yerin yanında, hiçbir şeyi örtmeyen bir balonda; yazılırken görünür |
 | "Ekrana Merhaba yaz" | Tam o yazı ekranda durur; "ekrandaki yazıları sil" deyince gider |
 | "Balonları sarı yap", "ekrandaki yazıları büyüt" | Balonların rengi ve boyu; hatırlar |
 | "Ben oynarken yorum yap", "ekranı izle ve yorumla" | Ekran değiştikçe, en sık 5 saniyede bir, bakar ve kısa yazar; hiçbir yere basmaz. "Dur" ya da yeni söz bitirir; 20 dakikada kendisi durur |
 | "Şu oyunu oyna" | Sıra tabanlı oyunda bakıp düşünerek, hızlı oyunda refleksle oynar. "Dur", yeni söz, iki kez Esc ya da farenin sende olması durdurur |
+| "AutoCAD'i aç", "LibreCAD'de iki odalı plan çiz" | Programı açar (kurulu değilse söyler), komut satırına yazarak gözünün önünde çizer |
+| "Bu motor ne işe yarıyor, özetle" | Kartta özet, üstünde parçalarına ayrılmış resim; "resimsiz özetle" yalnız yazı |
+| "Şakacı ol" / "Ciddi ol" | Ekrandaki sözlerinin üslubu; ayarlarda da var |
 | "Söylediklerimi İngilizce altyazı yap" | Her cümlen altta çevrilmiş yazılır; dil söylemezsen sözün olduğu gibi. "Altyazıyı kapat" |
 | "Yaptığını geri al" |
 | `core/skydive_meter.py` | Ölçümler ve yarım kalan iş |
@@ -56,7 +62,11 @@ Bir model, cevap verene kadar geçen sürede hızlı oyunu kaçırır. Bu yüzde
 önce bas). Planı bilgisayar kendisi oynar. Model 7 saniyede bir son karelere bakar, gerekiyorsa planı oyun sürerken düzeltir. Ekranda bir şey hareket ediyorsa her soruda tek kare yerine son
 iki saniyeden dört kare gider.
 
-İyi olduğu: top ve raket, koşup zıplama, çıkan hedefe tıklama, işarete tepki. Zayıf olduğu: üç boyutlu nişan oyunları, her an başka kural isteyen karmaşık sahneler, rengi zeminden ayrılmayan
+İki karakterli oyunda (Ateş ve Su gibi) model her karakter için ayrı bir yol çizer; ikisi aynı anda yürür, zıplar, düğmede birbirini bekler. Takılan adım beş kez denenir, sonra model yolu
+yeniden çizer. Tek kişilik üç boyutlu oyunda görüş hedefe çevrilir ve ateş edilir. En iyi giden plan `memory/skydive_games.json` içinde kalır. Oyun iyi giderken model gittikçe seyrek
+sorulur (7 saniyeden 45 saniyeye); bu, Gemini kotasını korur. Film, son sorudan beri olan her şeyi (en çok 6 saniye) tek resimde 9 ya da 16 kare olarak taşır.
+
+İyi olduğu: top ve raket, koşup zıplama, çıkan hedefe tıklama, işarete tepki. Zayıf olduğu: uzun bölümler ve bulmacalar (yolu model bulmalı), her an başka kural isteyen karmaşık sahneler, rengi zeminden ayrılmayan
 nesneler. Hile korumalı çevrim içi oyunlarda (Valorant, CS2, Fortnite, LoL, Roblox…) oynamaz: hesabın kapanabilir; yorum yapıp yol gösterir.
 
 Sınama: `python tools/skydive_games.py --own-profile` (gerçek Chrome'da dört oyun, skoru sayfa tutar). GitHub'ın ekran kartsız Windows makinesinde

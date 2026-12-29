@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-398 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+405 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -80,6 +80,13 @@
 - Skydive: cümle biterken cevabı hazırdır; susan modelin yanına ikincisi girer; boştayken küçülen panel ve ayar penceresi
 - Skydive: hızlı oyun oynar: model planı yazar, yerel refleks saniyede onlarca bakışla tuşa ve fareye basar; model izleyip planı düzeltir
 - Skydive: ekranda bir şey hareket ediyorsa modele tek kare yerine son iki saniyenin film karelerini verir
+- Skydive: iki karakterli platform oyunu (Ateş ve Su gibi): ikisini aynı anda kendi tuşlarıyla yürütür, zıplatır, birbirini bekletir; takılan adımı yeniden dener
+- Skydive: üç boyutlu tek kişilik oyunda görüşü hedefe çevirir ve ateş eder; görüş alanından çıkanı arar
+- Skydive: istediğin kadar tuşa aynı anda ya da sırayla basar
+- Skydive: her oyunda en iyi giden planı saklar, bir dahaki sefere onunla başlar
+- Skydive: mimari programları adıyla açar, kurulu değilse hemen söyler; AutoCAD türü programda komut satırıyla gözünün önünde çizer
+- Skydive: anlattığı cismin parçalarına ayrılmış resmini kartta özetin üstüne koyar; bulamazsa çizer ve çizim olduğunu yazar
+- Skydive: “şakacı ol” ve “ciddi ol” ile üslup değiştirir, istediğin emojiyi kullanır
 - Skydive: “yaptığını geri al”: alan, kutu, liste, yazı ve çizim eski haline döner; geri alınamayanı söyler — `skydive/undo`
 - Skydive: şifre, kart numarası ve doğrulama kodu modele gitmez: listeden çıkar, görüntüde karartılır; kart numarasını yazmaz
 - Skydive: internet kesilince işi saklar, gelince sürdürür; kapanıp açılınca “devam et” ile sürer

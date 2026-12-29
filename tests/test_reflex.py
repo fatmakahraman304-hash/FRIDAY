@@ -376,6 +376,13 @@ class Harder(unittest.TestCase):
             self.assertGreaterEqual(g.most, 2)                         # keys of both down in one moment
             self.assertEqual(p.troubled(), "")
 
+    def test_a_target_out_of_view_is_looked_for(self):
+        g = Turning(1.0)
+        g.at = [700.0, 10.0]                                # far to the side
+        g.new = lambda: setattr(g, "at", [g.view[0] - 500, g.view[1]])
+        g.play(20, [{"name": "hedef", "color": "#3c3cf0", "size": 22}], [{"do": "aim", "object": "hedef", "fire": "left", "cooldown": 0.12}], still=8)
+        self.assertGreater(g.hits, 0)
+
     def test_a_figure_pointed_at_a_little_beside_is_still_known(self):
         g = TwoFigures()
         for dx, dy in ((0, 0), (5, 9), (-6, -8)):

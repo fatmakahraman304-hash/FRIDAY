@@ -5,7 +5,6 @@ on:
     paths: ["core/skydive*.py", "gui/skydive.py", "core/screenview.py", "core/trials/sky.py", "core/screenact.py", "core/screen_agent.py", "core/screen_stream.py", "core/screen_watch.py", "core/screen_secrets.py", "core/pdf_ocr.py", "tools/skydive_bench.py", "tools/skydive_programs.py", "tests/test_skydive.py", "tests/test_skydive_live.py", "tests/test_skydive_text.py", "core/skydive_text.py", "core/reflex.py", "tests/test_reflex.py", "tools/skydive_games.py", "tools/skydive_cad.py", "tests/test_skydive_more.py", ".github/workflows/skydive-windows.yml"]
 permissions:
   contents: read
-  models: read
 jobs:
   windows:
     runs-on: windows-latest
@@ -34,14 +33,6 @@ jobs:
         env:
           QT_QPA_PLATFORM: windows
         run: python tools/skydive_games.py --own-profile
-      - name: Oyunu hiç görmemiş gerçek bir model planı yazınca (ölçüm; sonucu modele bağlı, geçme şartı değil)
-        if: always()
-        continue-on-error: true
-        timeout-minutes: 7
-        env:
-          QT_QPA_PLATFORM: windows
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python tools/skydive_games.py --own-profile --only fare,kosu,hedef,iki --github openai/gpt-4.1
       - name: Gerçek bir CAD programında komutla çizim (LibreCAD)
         if: always()
         continue-on-error: true          # depends on a download from elsewhere
@@ -58,6 +49,12 @@ jobs:
           name: cad
           path: skydive_cad.png
           if-no-files-found: ignore
+      - name: Özet kartı için gerçek resim araması (açık kaynaklar; seçimi yapan model burada yok)
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          python -c "import time; from core import skydive_picture as p; t=time.time(); r=list(p.pictures('V8 engine', True, choose=lambda j,a: 1, make=lambda x: (None,''))); print('resim:', r, round(time.time()-t,1), 'sn')"
       - name: Uzun süreli çalışma ve tüketim (gerçek Chrome, canlı ekran akışı)
         if: always()
         timeout-minutes: 8

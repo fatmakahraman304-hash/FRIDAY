@@ -44,9 +44,7 @@ def main() -> int:
         time.sleep(3)
 
     def shot():
-        from PIL import Image
-        import io
-        return np.asarray(Image.open(io.BytesIO(screenview.capture()[0])).convert("L"), np.int16)
+        return np.asarray(screenview.capture()[0].convert("L"), np.int16)
     said: list = []
     s = skydive.Session(brain=brain, recipes=None, rules=[], keep=False, log=lambda t: (said.append(t), print("  ", t))).open()
     before = shot()

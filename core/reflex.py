@@ -508,7 +508,9 @@ class Way:
         self.free = True
         gap, rise = step["x"] - x, me.at[1] - step["y"]
         flying = abs(me.v[1]) > 45
-        if abs(step["x"] - me.at[0]) <= max(7.0, wide * 0.45) and abs(rise) <= max(12.0, high * 0.75) and not flying:
+        near, leaps = max(7.0, wide * 0.45), self.at + 1 < len(self.steps) and self.steps[self.at + 1].get("jump") is True and not self.steps[self.at + 1]["wait"]
+        low, high_x = (min(me.at[0], x), max(me.at[0], x)) if leaps else (me.at[0], me.at[0])      # before a leap: by the time the key lands it is that far, not later over the edge
+        if low - near <= step["x"] <= high_x + near and abs(rise) <= max(12.0, high * 0.75) and not flying:
             if self.at + 1 >= len(self.steps):
                 self.done = True
                 return set()
@@ -550,9 +552,20 @@ class Sight:
         self.per = 0.0                                     # dots for one step of the mouse; 0: not known yet
         self.last = None                                   # (when, how far it was off, step)
         self.drift = (0.0, 0.0)                            # it moves by itself: dots a second
+        self.gone = None                                   # (since when nothing is seen, how often was looked around, when last)
 
-    def lost(self) -> None:
+    def search(self, now: float, wide: float) -> int:
+        """How far to turn while nothing is in view."""
+        back = self.last[2][0] if self.last is not None else 0
+        if self.gone is None:
+            self.gone = [now, 0, now]
+        if now - self.gone[2] < 0.16 or self.gone[1] >= 40:
+            return 0
+        self.gone[1:] = [self.gone[1] + 1, now]
         self.last, self.drift = None, (0.0, 0.0)
+        if self.gone[1] == 1 and back:
+            return -back // 2
+        return int(wide * 0.4 / (self.per or 1.0))
 
     def turn(self, off, now: float) -> tuple[int, int]:
         if self.last is not None and now - self.last[0] < self.FLIGHT_S:
@@ -772,8 +785,12 @@ class Player:
         _l, _u, w, h = self.plan.region
         seen = t.all if t.thing.many else [(t.at[0] - t.size[0] / 2, t.at[1] - t.size[1] / 2, *t.size)] if t.there(now) else []
         if not seen:
-            sight.lost()
+            turn = sight.search(now, w)                    # out of view: back the way it came, then all around
+            if turn:
+                self.hands.turn(turn, 0)
+                self.acts += 1
             return
+        sight.gone = None
         off, size = min((((b[0] + b[2] / 2 - w / 2, b[1] + b[3] / 2 - h / 2), b[2:4]) for b in seen), key=lambda s: math.hypot(*s[0]))
         turn = sight.turn(off, now)
         if turn != (0, 0):

@@ -3,7 +3,7 @@
     python tools/skydive_games.py --own-profile          every game once; exit code 1 when one is played badly
 
 A stand-in reads the plan out of what the page says about itself (where the ball and the player stand); eyes, hands, tracking and timing
-are FRIDAY's own. What a real model makes of a game it has never seen is another question, and is asked with --model (the key in FRIDAY's settings) or --github NAME (a free model of GitHub Models, with GITHUB_TOKEN).
+are FRIDAY's own. What a real model makes of a game it has never seen is another question, and is asked with --model: the key in FRIDAY's settings, on his own computer.
 """
 import json
 import statistics
@@ -109,35 +109,6 @@ def reader(page):
     return brain
 
 
-def github(name: str):
-    """A real model that has never seen these games: it gets what FRIDAY's own gets, the words, the list and the picture."""
-    import base64
-    import os
-    import urllib.error
-    import urllib.request
-
-    from core import skydive
-
-    def brain(words, view, jpeg, m, history, extra, _heavy, film=()):
-        pic = [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(j).decode()}} for j in [jpeg, *(f[1] for f in film[:1])]]
-        body = {"model": name, "messages": [{"role": "user", "content": [{"type": "text", "text": skydive.question(words, view, m, history, extra)}, *pic]}]}
-        req = urllib.request.Request("https://models.github.ai/inference/chat/completions", json.dumps(body).encode(),
-                                     {"Content-Type": "application/json", "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"})
-        at = time.monotonic()
-        try:
-            with urllib.request.urlopen(req, timeout=90) as r:
-                raw = r.read()
-            if not raw.lstrip().startswith(b"{"):
-                print("    MODEL yerine başka bir şey geldi:", raw[:300])
-            said = json.loads(raw)["choices"][0]["message"]["content"]
-        except urllib.error.HTTPError as exc:
-            print("    MODEL cevap vermedi:", exc.code, exc.read()[:300])
-            raise
-        print(f"    MODEL {time.monotonic() - at:.0f} sn:", " ".join(said.split())[:1500])
-        yield said
-    return brain
-
-
 def main() -> int:
     from core import skydive, skydive_exam
     skydive_exam.PAGE = PAGE
@@ -145,11 +116,10 @@ def main() -> int:
     print(page.open() or "sayfa açık")
     time.sleep(2.5)
     said: list = []
-    other = github(sys.argv[sys.argv.index("--github") + 1]) if "--github" in sys.argv else None
     only = sys.argv[sys.argv.index("--only") + 1].split(",") if "--only" in sys.argv else [g[0] for g in GAMES]
-    extra = {} if "--model" in sys.argv else {"brain": other or reader(page)}
+    extra = {} if "--model" in sys.argv else {"brain": reader(page)}
     s = skydive.Session(recipes=None, rules=[], keep=False, log=lambda t: said.append(t), **extra).open()
-    s.coach_s = 1e9 if extra and not other else s.coach_s
+    s.coach_s = 1e6 if extra else s.coach_s
     bad = 0
     try:
         for name, _label, words, need in GAMES:
