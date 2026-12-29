@@ -526,7 +526,17 @@ def shadow_study(binary, source, folder, p) -> tuple[Path, str]:
 
 def building_project(binary, folder, request, plan=None, player=None):
     """A building from a checked plan, built by the architecture engine (exact geometry, no guessed coordinates)."""
-    from plugins import _blender_brain as brain
+    from plugins import _arch_campus as campus, _blender_brain as brain
+    if not plan and (want := campus.wanted(request)):            # a site: the building it repeats, then the blocks, the road and the garden
+        one = campus.one_of_them(request)
+        try:
+            first = brain.make_plan(one)
+        except Exception as exc:
+            from plugins._arch_templates import fallback_plan
+            print(f"[Blender] Model blok planı veremedi, sözden kuruyorum: {str(exc)[:120]}")
+            first = fallback_plan(one)
+        plan = campus.arrange(first, want)
+        plan["brief"] = request
     if not plan:
         try:
             plan = brain.make_plan(request)
@@ -542,12 +552,12 @@ def building_project(binary, folder, request, plan=None, player=None):
             if player is not None:
                 player.write_log(f"🟧 {note}")
     if player is not None:
-        player.write_log(f"🟧 Bina planı: {plan.get('floors')} kat, {plan.get('width')}×{plan.get('depth')} m, "
+        player.write_log(f"🟧 {campus.said(plan)}" if campus.is_campus(plan) else f"🟧 Bina planı: {plan.get('floors')} kat, {plan.get('width')}×{plan.get('depth')} m, "
                          f"{len(plan.get('rooms') or [])} oda/kat, çatı: {(plan.get('roof') or {}).get('type', 'beşik')}")
     for _ in range(3):
         # the plan travels as a JSON string the script parses: true/false/null are JSON, not Python
         code = ("import bpy, json\nclear()\nplan = json.loads(" + repr(json.dumps(plan, ensure_ascii=False)) +
-                ")\nbuilding(plan)\noutdoor(plan=plan)\n")
+                ")\nbuilding(plan)\noutdoor(plan=plan)\nstamp()\n")
         try:
             rep = run_script(binary, None, folder, code) or {}
             for w in rep.get("warnings") or []:          # the building stands; say what did not
@@ -788,6 +798,56 @@ def install():
 _live_ready = False
 
 
+def _has_project() -> bool:
+    try:
+        return project_path(None).is_file()
+    except (ValueError, OSError):
+        return False
+
+
+def _from_scratch(request) -> bool:
+    from core.turkish import fold
+    return bool(re.search(r"\b(?:yeni (?:bir )?(?:proje|sahne|dosya|bina|ev|model)|sifirdan|bastan yap|bos sahne)", fold(request)))
+
+
+def _of_this_one(request) -> bool:
+    """"Bu binaya pergola ekle", "aynı projede çatıyı değiştir": said of what is already there."""
+    from core.turkish import fold
+    said = fold(request)
+    return not _from_scratch(request) and bool(re.search(r"\b(?:bu|su|ayni|onceki|son|yaptigin|mevcut) (?:bina|ev|villa|proje|sahne|model|site|apartman|blok)|\b(?:buna|bunu|bunun|suna|sunu|sunun|ona|onu|onun|ustune|uzerine)\b", said)
+                                               and re.search(r"ekle|degistir|kaldir|sil\b|buyut|kucult|tasi|kaydir|dondur|yap\b|olsun|koy\b|boya|cevir", said))
+
+
+def _means_selected(request) -> bool:
+    """"Bunu kırmızı yap", "seçtiğimi sil": what they picked in the window, not the plan."""
+    from core.turkish import fold
+    return bool(re.search(r"\b(?:bunu|sunu|bunlari|sunlari|buna|suna|bunun|sunun|sec(?:ili|tig\w*|im\w*))\b", fold(request)))
+
+
+def _free_name(folder, stem) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    n = 1
+    while (folder / f"{stem}-{n}.png").exists():
+        n += 1
+    return folder / f"{stem}-{n}.png"
+
+
+def _follow(source, request, player=None) -> None:
+    """The architecture project this scene belongs to gets the same change as a new version of its drawings."""
+    link = Path(source).parent / "mimari.json"
+    if not link.is_file():
+        return
+    try:
+        from plugins import architect
+        project = Path(json.loads(link.read_text(encoding="utf8"))["project"])
+        if (project / "plan.json").is_file():
+            architect.take_plan(project, json.loads((Path(source).parent / "plan.json").read_text(encoding="utf8")), request)
+            if player is not None:
+                player.write_log(f"🟧 Mimari çizimler de güncellendi: {project.name}")
+    except Exception as exc:
+        print(f"[Blender] Mimari çizimler güncellenemedi: {exc}")
+
+
 def ensure_live(binary):
     """Install the live link into Blender once per session (new Blender windows pick it up)."""
     global _live_ready
@@ -823,10 +883,14 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
                                approved)
     if action in ("undo", "redo"):
         from plugins import _blender_live as live
-        if not live.available():
-            return "Açık bir Blender penceresine bağlı değilim; geri alma açık sahnede çalışır."
-        live.undo(redo=action == "redo")
-        return "Geri aldım." if action == "undo" else "Yineledim."
+        if live.available():
+            from plugins import _blender_same as same
+            return same.in_window(action == "undo")
+        from core import undo
+        last = undo.peek() if action == "undo" else ""
+        if last and last.startswith("Blender projesi:"):        # no window: the project's file goes back
+            return undo.undo_last()
+        return "Açık bir Blender penceresine bağlı değilim; geri alma açık sahnede çalışır."
     if action in ("render", "preview") and not project:
         from plugins import _blender_live as live
         if live.available():                           # the open window: render a copy, the window stays free
@@ -837,20 +901,29 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
             return f"Render hazır: {out}"
         if action == "preview":
             return "Açık bir Blender penceresine bağlı değilim. Blender'ı aç (FRIDAY bağlantısı kuruluysa kendiliğinden bağlanır)."
+    from plugins import _blender_same as same
+    if action in ("new", "script") and not project:                # a later wish belongs to the project that is there, whatever the job was called
+        there = _has_project()
+        if action == "new" and there and _of_this_one(request):
+            action = "edit"
+        elif action == "script" and (_from_scratch(request) or not there):
+            action = "new"
+    if action in ("edit", "script") and project:
+        try:                                                # the project they named is the one on their screen: change it there
+            if same.same(same.opened(), project_path(project)):
+                project = None
+        except (ValueError, OSError) as exc:
+            _swallowed(exc)
     if action in ("edit", "script") and not project:
         from plugins import _blender_live as live
         if live.available():                           # the user's open window: change it in place
             st = live.state()
             opened = Path(st.get("file") or "")
-            if opened.name and (opened.parent / "plan.json").is_file():
-                # a FRIDAY building is open: change its plan exactly, then show the result in the same window
-                result_text = process(action, request, str(opened), binary=binary or executable(), player=player)
-                try:
-                    live.open_file(str(project_path(None)))
-                except Exception as exc:
-                    return f"{result_text} (Açık pencereye yükleyemedim: {exc})"
-                return result_text
-            return live.edit(request, player)
+            if opened.name and (opened.parent / "plan.json").is_file() and not (st.get("selected") and _means_selected(request)):
+                project = str(opened)                       # a FRIDAY building is open: its plan changes, and the change is put into this window
+                action = "edit"
+            else:
+                return live.edit(request, player)
     if action == "lessons":
         from plugins import _blender_brain as brain
         return brain.summary()
@@ -886,10 +959,9 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
                   f"yanıtla. Bir işlem yaptığını söyleme. Yerel API eşleşmeleri: "
                   f"{json.dumps(report['operators'])}. Soru: {request}")
         return gemini.text(prompt, tier=gemini.SMART) or "Blender açıklaması alınamadı."
-    source = None if action == "new" or (action == "script" and not project) else project_path(project)
+    source = None if action == "new" else project_path(project)
     if action == "open":
-        subprocess.Popen([binary, "--disable-autoexec", str(source)], env=blender_env())
-        return f"Blender'a açma isteği gönderildi. {source}"
+        return f"{same.show(binary, source)} {source}"
     ROOT.mkdir(parents=True, exist_ok=True)
     if action == "inspect":
         with tempfile.TemporaryDirectory() as temp:
@@ -972,6 +1044,27 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
                     print(f"[Blender] Sonuç görüntüsü gösterilemedi: {exc}")
             if player is not None and score >= 0:
                 player.write_log(f"🟧 Blender sonucu: {max(score, 0):.0f}/10")
+        if action in ("edit", "script") and source is not None:      # what is said later is done to the same project
+            if exact:
+                how = same.put(binary, source, folder, request, picture=bool(seen))
+                _follow(source, request, player)
+            else:
+                same.replace(binary, source, output, request)
+                how = "Aynı projenin üstünde değiştirdim, yeni dosya açmadım."
+            if picture is not None:
+                kept = _free_name(Path(source).parent / "goruntuler", "gorunus")
+                shutil.copyfile(picture, kept)
+                picture = kept
+            shutil.rmtree(folder, ignore_errors=True)
+            said = f"{seen[:1].upper()}{seen[1:]} görünüş hazır{slow}. {picture}" if picture is not None else f"{how} {source}"
+            try:
+                if result in ("open", "both"):
+                    said += " " + same.show(binary, source)
+                if result in ("render", "both") and picture is None:
+                    said += "  " + process("render", "", source, binary=binary, player=player)
+            except Exception as exc:
+                said += f" Gösterim tamamlanamadı: {exc}"
+            return said
         if action in ("new", "edit", "script"):
             pointer = folder / "latest.tmp"
             pointer.write_text(folder.name, encoding="utf8")
@@ -984,7 +1077,7 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
             # Keep the verified project even if a requested preview fails.
             try:
                 if result in ("open", "both"):
-                    subprocess.Popen([binary, "--disable-autoexec", str(output)], env=blender_env())
+                    same.show(binary, output)
                 if result in ("render", "both"):
                     preview = process("render", "", output, binary=binary, player=player)
                     return f"Blender projesi hazır. {output}  {preview}"

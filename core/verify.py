@@ -100,9 +100,37 @@ def _floor_name(level: int) -> str:
     return "bodrum kat" if level < 0 else "zemin kat" if level == 0 else f"{level}. kat"
 
 
+def _site_changes(before, after_) -> list[str]:
+    from plugins import _arch_campus as campus
+    a, b = (p.get("campus") if campus.is_campus(p) else None for p in (before, after_))
+    if a == b:
+        return []
+    if not a:
+        return [f"{len(b['blocks'])} bloklu site oldu"]
+    if not b:
+        return ["site tek binaya döndü"]
+    out = []
+    one, two = ({q["name"]: q for q in campus.placed(p)} for p in (before, after_))
+    out += [f"{campus.label(after_, n)} eklendi" for n in two if n not in one] + [f"{campus.label(before, n)} kaldırıldı" for n in one if n not in two]
+    for n in two:
+        if n in one:
+            p, q = one[n], two[n]
+            if len(one) == len(two) and max(abs(p["at"][0] - q["at"][0]), abs(p["at"][1] - q["at"][1])) > 0.01:
+                out.append(f"{q['label']} yer değiştirdi")
+            if p["turn"] != q["turn"] and len(one) == len(two):
+                out.append(f"{q['label']} döndürüldü")
+            if p["plan"].get("floors") != q["plan"].get("floors"):
+                out.append(f"{q['label']} {p['plan'].get('floors')} → {q['plan'].get('floors')} kat")
+            elif n in b.get("types", {}) and p["plan"] != q["plan"]:
+                out.append(f"{q['label']} değişti")
+    if a.get("gap") != b.get("gap"):
+        out.append(f"bloklar arası {a.get('gap'):g} → {b.get('gap'):g} m")
+    return out or ["site yerleşimi değişti"]
+
+
 def changes(before: dict, after_: dict) -> list[str]:
     """What is different between two plans, in the architect's terms."""
-    out = []
+    out = _site_changes(before, after_)
     for key, label in (("floors", "kat sayısı"), ("width", "bina genişliği"), ("depth", "bina derinliği"),
                        ("floor_height", "kat yüksekliği")):
         a, b = before.get(key), after_.get(key)
@@ -169,8 +197,23 @@ def _named_rooms(text: str, rooms: dict) -> list:
     return hits
 
 
+def _site_problems(request, plan) -> list[str]:
+    from plugins import _arch_campus as campus
+    want = campus.wanted(request)
+    out = []
+    if want and len(plan["campus"]["blocks"]) != want["n"] and "daha" not in request.lower():
+        out.append(f"{want['n']} blok istendi, planda {len(plan['campus']['blocks'])} blok var")
+    for name, n in (want or {}).get("floors", {}).items():
+        if any(b["name"] == name for b in plan["campus"]["blocks"]) and int(campus.type_of(plan, name).get("floors") or 1) != n:
+            out.append(f"{name} blok {n} katlı istendi, planda {campus.type_of(plan, name).get('floors')} kat var")
+    return out
+
+
 def request_problems(request: str, plan: dict) -> list[str]:
     """Things the words fix in numbers that the plan does not have (floors, roof, balcony, room count)."""
+    from plugins import _arch_campus as campus
+    if campus.is_campus(plan):
+        return _site_problems(request, plan) + (request_problems(campus.one_of_them(request), campus.base(plan)) if campus.wanted(request) else [])
     t = _norm(request)
     out = []
     m = re.search(r"\b(\d+|" + "|".join(_NUM) + r")\s*kat(li\b| (yap|olsun|bina|villa|ev)\b)", t)
@@ -218,10 +261,18 @@ def request_problems(request: str, plan: dict) -> list[str]:
 
 def edit_problems(request: str, before: dict, after_: dict) -> list[str]:
     """Where an edited plan does not do what was said, or does what was not said."""
+    from plugins import _arch_campus as campus
     t = _norm(request)
     done = changes(before, after_)
     if not done:
         return ["planda hiçbir şey değişmemiş"]
+    if campus.is_campus(before) or campus.is_campus(after_):
+        said = campus.change(before, request)
+        if said is None:                                               # a change to the building every block repeats
+            return edit_problems(request, campus.base(before), campus.base(after_)) if campus.base(before) != campus.base(after_) else []
+        if said[0] == "block" and campus.is_campus(after_):
+            return edit_problems(said[2], campus.type_of(before, said[1]), campus.type_of(after_, said[1])) if said[2] else []
+        return []
     out = request_problems(request, after_)
     a, b = _rooms(before), _rooms(after_)
     named = _named_rooms(t, a)

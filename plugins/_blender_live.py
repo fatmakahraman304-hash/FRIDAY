@@ -239,4 +239,4 @@ def render(player=None, width=1920, height=1080, samples=128) -> Path:
 
 def open_file(path: str) -> None:
     """Show a .blend in the user's open window (after FRIDAY rebuilt it)."""
-    run(f"import bpy\nbpy.ops.wm.open_mainfile(filepath={path!r})\n", "aç")
+    run(f"open_scene({str(path)!r})\n", "aç")

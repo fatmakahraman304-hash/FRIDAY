@@ -73,6 +73,8 @@ class Drawing(ad.Drawing):
             elif kind == "dim":
                 a, b, at, flat, _s = d
                 plain.items.append(("line", layer, ((a[0], at), (b[0], at), 1) if flat else ((at, a[1]), (at, b[1]), 1)))
+            elif kind == "image":
+                plain.items.append(("line", layer, (d[0], (d[0][0] + d[1], d[0][1] + d[2]), 1)))
             else:
                 plain.items.append((kind, layer, d))
         x0, y0, x1, y1 = plain.bounds()

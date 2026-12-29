@@ -33,7 +33,7 @@ NOT_HERE: dict[str, str] = {
     "gui/globe_page.py": "küreyi FRIDAY'in yanında, ayrı süreçte çizer",
     "gui/draw_page.py": "çekirdeği ve yüzü FRIDAY'in yanında, ayrı süreçte çizer; 'drawn_apart' denemesi onu çalıştırır",
     "plugins/_blender_arch.py": _BLENDER, "plugins/_blender_kit.py": _BLENDER, "plugins/_blender_live_addon.py": _BLENDER,
-    "plugins/_blender_modern.py": _BLENDER, "plugins/_blender_scene.py": _BLENDER, "plugins/_blender_world.py": _BLENDER,
+    "plugins/_blender_campus.py": _BLENDER, "plugins/_blender_modern.py": _BLENDER, "plugins/_blender_scene.py": _BLENDER, "plugins/_blender_world.py": _BLENDER,
     "code_chat/__main__.py": "Kod Ajanı'nı FRIDAY olmadan tek başına açan başlangıç dosyası",
     "plugins/_template.py": "çalışan bir parça değil, yeni eklenti için örnek",
 }

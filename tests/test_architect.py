@@ -106,6 +106,11 @@ class Studio(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.patch = mock.patch.object(architect, "ROOT", Path(self.tmp.name) / "Mimari")
         self.patch.start()
+        from core import arch_perspective                    # one picture a project here: each view has its own test (test_arch_campus)
+        real = arch_perspective.drawings
+        few = mock.patch.object(arch_perspective, "drawings", lambda plan, which=None, dots=600: real(plan, which or ["ÖN PERSPEKTİF"], 600))
+        few.start()
+        self.addCleanup(few.stop)
 
     def tearDown(self):
         self.patch.stop()

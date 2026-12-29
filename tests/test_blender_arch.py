@@ -233,8 +233,8 @@ class ShapedBuildings(unittest.TestCase):
         names = [o[0] for o in report["objects"]]
         b = Building(plan)
         for level in range(b.floors):
-            for k, p in enumerate(ai.furniture(b, level)):
-                self.assertTrue(any(n.startswith(f"{p.name} {level}-{k + 1}") for n in names), p.name)
+            for label in ai.labels(ai.furniture(b, level), level):
+                self.assertTrue(any(n.startswith(label) for n in names), label)
         self.assertTrue(any(n.startswith("Armatür") for n in names))
         bare = self.build(dict(plan, furniture=False), "mobilyasiz")
         self.assertFalse(any(n.startswith(("Yatak ", "Kanepe ")) for n in [o[0] for o in bare["objects"]]))
@@ -245,7 +245,7 @@ class ShapedBuildings(unittest.TestCase):
         plan["furniture"] = {"Mutfak": [{"item": "counter", "rect": [1.56, -4.69, 6.69, -4.09]},
                                         {"item": "table", "rect": [3.0, -2.0, 4.2, -1.2]}]}
         report = self.build(plan, "verilen-mobilya")
-        self.assertTrue(any(o[0].startswith("Tezgah 0-") for o in report["objects"]))
+        self.assertTrue(any(o[0].startswith("Tezgah Mutfak 0-") for o in report["objects"]))
         self.assertEqual(report["issues"], [])
 
     def test_site_with_parcel_kerb_and_road(self):

@@ -697,7 +697,7 @@ def t_blender_building():
     from core import arch_interior as ai
     from plugins._arch_layout import Building
     b = Building(plan)
-    want = [f"{p.name} {lv}-{k + 1}" for lv in range(b.floors) for k, p in enumerate(ai.furniture(b, lv))]
+    want = [n for lv in range(b.floors) for n in ai.labels(ai.furniture(b, lv), lv)]
     furniture = [w for w in want if any(n.startswith(w) for n in names)]
     lights = [n for n in names if n.startswith("Armatür")]
     site = [n for n in ("Parsel", "Yol 1", "Kaldırım 1") if n in names]

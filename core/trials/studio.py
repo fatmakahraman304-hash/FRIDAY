@@ -203,6 +203,43 @@ def _levels(tmp):
     return True, f"bodrum, {b.lift()['stops']} duraklı asansör ve {b.void_area(1):.0f} m² galeri paftalarda, alanda ve IFC'de; çizili eve sonradan da eklendi"
 
 
+@trial("arch_campus")
+def _campus(tmp):
+    from core import arch_dxf3d, arch_exchange as ax, arch_site
+    from plugins import _arch_campus as campus, _arch_templates as ready, _blender_brain as brain
+    words = "3 bloklu site, 4 katlı 2+1 daireler"
+    p = campus.arrange(ready.fallback_plan(campus.one_of_them(words)), campus.wanted(words))
+    need(not [n for n in campus.problems(p) if "otopark yeri" not in n], f"site yerleşimi tutmuyor: {campus.problems(p)[:2]}")
+    four = brain.edit_plan(brain.edit_plan(p, "bir blok daha ekle"), "B blok 7 katlı olsun")
+    need([b["plan"]["floors"] for b in campus.placed(four)] == [4, 7, 4, 4], "blok ekleme ya da B bloğun katı yanlış")
+    need([d.title for d in arch_site.full_set(four, views=False)][:2] == ["VAZİYET PLANI", "SİTE TABLOSU"], "vaziyet planı ya da site tablosu çizilmedi")
+    need(ax.write_ifc(four, tmp / "s.ifc").read_text(encoding="utf-8").count("=IFCBUILDING(") == 4 and ax.verify(tmp / "s.ifc")[0], "Revit dosyasında 4 bina yok")
+    need(arch_dxf3d.write(four, tmp / "s.dxf").read_bytes().count(b"\n0\nINSERT\n") == 4, "AutoCAD 3B dosyasında 4 blok yok")
+    f = campus.figures(four)
+    return True, f"{f['blocks']} blok, {f['homes']} konut, {f['bays']} otopark: vaziyet planında, AutoCAD 3B'de ve Revit dosyasında"
+
+
+@trial("arch_perspective")
+def _perspective(tmp):
+    from core import arch_dxf3d, arch_perspective as ap, office_sheets as sheet
+    from plugins import _arch_templates as ready
+    p = ready.fallback_plan("bodrumlu iki katlı modern villa 4+1")
+    ds = ap.drawings(p, dots=700)
+    thin = [d.title for d in ds if sum(i[0] == "line" for i in d.items) < 40]
+    need(len(ds) >= 8 and not thin, f"boş perspektif: {thin}")
+    need(ap.from_words(p, "salonun iç perspektifi") == ["İÇ PERSPEKTİF SALON"], "salonun iç perspektifi anlaşılmadı")
+    dxf = sheet.write_dxf(sheet.sheets(p, ds), tmp / "p.dxf").read_bytes()
+    need(dxf.count(b"AcDbLine") > 1000 and b"ON_PERSPEKTIF" in arch_dxf3d.write(p, tmp / "m.dxf").read_bytes(), "perspektif çizgileri ya da AutoCAD görünüşleri yok")
+    from plugins import architect
+    with patch.object(architect, "ROOT", tmp / "M"), patch.object(architect, "_background", lambda _p, _t, work: work()):
+        architect.ROOT.mkdir()
+        folder = architect.ROOT / "villa"
+        architect.draw({**p, "views": False}, folder)
+        said = use("architect", {"action": "perspective", "request": "izometrik çiz", "project": "villa"}, Screen())
+        need("İZOMETRİK GÖRÜNÜŞ" in said and list(folder.glob("03_AutoCAD/*izometrik*.dxf")), f"izometrik istenince çizilmedi: {said[:150]}")
+    return True, f"{len(ds)} perspektif ve 3B görünüş çizildi; çizgileri AutoCAD dosyasında, görünüşleri 3B dosyada kayıtlı"
+
+
 @trial("arch_parts")
 def _parts(tmp):
     """One list of parts reaches the plan, the elevation, the section and the exchange files."""
@@ -982,9 +1019,9 @@ def _bl(_tmp):
         use("blender_studio", {"action": "undo"}, Screen())
         use("blender_studio", {"action": "redo"}, Screen())
         end = time.monotonic() + 3
-        while len(ops) < 2 and time.monotonic() < end:
+        while "redo" not in ops and time.monotonic() < end:
             time.sleep(0.02)
-    need(ops == ["undo", "redo"], f"geri al / yinele: {ops}")
+    need([op for op in ops if op in ("undo", "redo")] == ["undo", "redo"], f"geri al / yinele: {ops}")
     text = use("blender_studio", {"action": "lessons"}, Screen())
     need(text and "hata" not in text.lower()[:20], f"dersler okunamadı: {text[:100]}")
     from plugins import blender_studio as bs

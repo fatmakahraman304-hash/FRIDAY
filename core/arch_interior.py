@@ -435,44 +435,67 @@ def _utility(f: RoomFit):
 
 
 def _living(f: RoomFit):
+    """A sofa, the television it looks at, a coffee table, an armchair, a dining table: of the ways they fit, the one where the screen is not in
+    front of a window and nobody dines between the sofa and the screen."""
     x0, y0, x1, y1 = f.box
     area = (x1 - x0) * (y1 - y0)
-    sofa = None
-    for side in f.sides_by_length(window_free_first=True):
-        if f.depth(side) < 3.0:
-            continue
-        sofa = f.place("sofa", min(2.4, f.length(side) - 0.8), 0.9, [side], "centre", use=0.0)
-        if sofa:
-            break
-    if sofa is None:
-        sofa = f.place("sofa", 2.0, 0.9, None, "centre", use=0.0)
-    if sofa:
-        s = sofa.side
-        a, b = (sofa.rect[0], sofa.rect[2]) if s in ("S", "N") else (sofa.rect[1], sofa.rect[3])
-        mid = (a + b) / 2
-        opp = f.opposite(s)
-        f.place("tv", 1.8, 0.45, [opp], mid, use=0.0)
-        # coffee table in front of the sofa
-        if s == "S":
-            r = (mid - 0.55, sofa.rect[3] + 0.4, mid + 0.55, sofa.rect[3] + 1.0)
-        elif s == "N":
-            r = (mid - 0.55, sofa.rect[1] - 1.0, mid + 0.55, sofa.rect[1] - 0.4)
-        elif s == "W":
-            r = (sofa.rect[2] + 0.4, mid - 0.55, sofa.rect[2] + 1.0, mid + 0.55)
-        else:
-            r = (sofa.rect[0] - 1.0, mid - 0.55, sofa.rect[0] - 0.4, mid + 0.55)
-        f.free_piece("coffee", r)
-        f.zones.append(_grow(sofa.rect, 0.5))
-        # an armchair at the side of the coffee table
-        c = ((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)
-        for dx, dy in ((1.0, 0), (-1.0, 0), (0, 1.0), (0, -1.0)):
-            if (s in ("S", "N") and dy) or (s in ("W", "E") and dx):
+    best, before = None, (list(f.pieces), list(f.zones))
+    for order, side in enumerate(f.sides_by_length(window_free_first=True)):
+        for where in ("centre", "corner"):
+            f.pieces[:], f.zones[:] = before
+            sofa = f.place("sofa", min(2.4, f.length(side) - 0.8), 0.9, [side], where, use=0.0) if f.depth(side) >= 3.0 else None
+            if sofa is None:
                 continue
-            ar = (c[0] + dx * 1.05 - 0.4, c[1] + dy * 1.05 - 0.4, c[0] + dx * 1.05 + 0.4, c[1] + dy * 1.05 + 0.4)
-            if f.free_piece("armchair", ar):
-                break
-    if area >= 24:
-        _dining(f, 1.6, 0.9, 6)
+            quiet = _sofa_and_screen(f, sofa)
+            table = area >= 24 and (_dining(f, 1.6, 0.9, 6) or _dining(f, 1.3, 0.85, 4) or _dining(f, 1.1, 0.75, 4))
+            score = (3 if quiet == 2 else quiet) + (2 if table else 0) - 0.05 * order - (0.02 if where == "corner" else 0)
+            if best is None or score > best[0]:
+                best = (score, list(f.pieces), list(f.zones))
+    f.pieces[:], f.zones[:] = best[1:] if best else before
+    if best is None and (sofa := f.place("sofa", 2.0, 0.9, None, "centre", use=0.0)):
+        _sofa_and_screen(f, sofa)
+        if area >= 24:
+            _dining(f, 1.6, 0.9, 6)
+
+
+def _sofa_and_screen(f, sofa) -> int:
+    """What stands before a sofa. 2: the screen on a quiet wall, 1: before a window, 0: no screen."""
+    s = sofa.side
+    a, b = (sofa.rect[0], sofa.rect[2]) if s in ("S", "N") else (sofa.rect[1], sofa.rect[3])
+    mid = (a + b) / 2
+    opp = f.opposite(s)
+    tv = f.place("tv", 1.8, 0.45, [opp], mid, use=0.0, window_ok=False)
+    quiet = 2
+    if tv is not None and abs((tv.rect[0] + tv.rect[2]) / 2 - mid if s in "SN" else (tv.rect[1] + tv.rect[3]) / 2 - mid) > 1.2:      # too far to the side to be watched
+        f.pieces.remove(tv)
+        tv = None
+    if tv is None:
+        quiet, tv = 1, f.place("tv", 1.8, 0.45, [opp], mid, use=0.0)
+    # coffee table in front of the sofa
+    if s == "S":
+        r = (mid - 0.55, sofa.rect[3] + 0.4, mid + 0.55, sofa.rect[3] + 1.0)
+    elif s == "N":
+        r = (mid - 0.55, sofa.rect[1] - 1.0, mid + 0.55, sofa.rect[1] - 0.4)
+    elif s == "W":
+        r = (sofa.rect[2] + 0.4, mid - 0.55, sofa.rect[2] + 1.0, mid + 0.55)
+    else:
+        r = (sofa.rect[0] - 1.0, mid - 0.55, sofa.rect[0] - 0.4, mid + 0.55)
+    f.free_piece("coffee", r)
+    f.zones.append(_grow(sofa.rect, 0.5))
+    # an armchair at the side of the coffee table
+    c = ((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)
+    for dx, dy in ((1.0, 0), (-1.0, 0), (0, 1.0), (0, -1.0)):
+        if (s in ("S", "N") and dy) or (s in ("W", "E") and dx):
+            continue
+        ar = (c[0] + dx * 1.05 - 0.4, c[1] + dy * 1.05 - 0.4, c[0] + dx * 1.05 + 0.4, c[1] + dy * 1.05 + 0.4)
+        if f.free_piece("armchair", ar):
+            break
+    if tv is None:
+        return 0
+    p, q = sofa.rect, tv.rect                                             # the look from the sofa to the screen stays free
+    f.zones.append((min(max(p[0], q[0]), min(p[2], q[2])), min(p[1], q[1]), max(max(p[0], q[0]), min(p[2], q[2])), max(p[3], q[3])) if s in "SN" else
+                   (min(p[0], q[0]), min(max(p[1], q[1]), min(p[3], q[3])), max(p[2], q[2]), max(max(p[1], q[1]), min(p[3], q[3]))))
+    return quiet
 
 
 def _grow(r, k):
@@ -650,6 +673,51 @@ def _moved_piece(p: Piece, m) -> Piece:
                  m.wall(p.front))
 
 
+def _towards(p, q):
+    """The side of p that looks at q."""
+    (x0, y0, x1, y1), (cx, cy) = q.rect, _centre(p.rect)
+    dx, dy = min(max(cx, x0), x1) - cx, min(max(cy, y0), y1) - cy
+    if abs(dx) < 1e-6 and abs(dy) < 1e-6:                     # pushed under the table: the nearest edge decides
+        gaps = {"E": cx - x0, "W": x1 - cx, "N": cy - y0, "S": y1 - cy}
+        return min(gaps, key=gaps.get)
+    return ("E" if dx > 0 else "W") if abs(dx) > abs(dy) else ("N" if dy > 0 else "S")
+
+
+_OPPOSITE = {"S": "N", "N": "S", "W": "E", "E": "W"}
+SEAT_AT = {"chair": (("table", "desk", "meeting", "counter"),), "armchair": (("coffee",), ("tv", "screen"), ("sofa",)), "sofa": (("coffee",), ("tv", "screen"))}
+
+
+def _gap(p, q):
+    return math.hypot(max(p.rect[0] - q.rect[2], q.rect[0] - p.rect[2], 0.0), max(p.rect[1] - q.rect[3], q.rect[1] - p.rect[3], 0.0))
+
+
+def labels(pieces, level) -> list[str]:
+    """A name for every piece by its room: what changes next door does not rename it."""
+    count, out = {}, []
+    for p in pieces:
+        k = count[(p.room, p.name)] = count.get((p.room, p.name), 0) + 1
+        out.append(f"{p.name} {p.room} {level}-{k}")
+    return out
+
+
+def looks_at(p, pieces):
+    """What a seat is for: the table a chair is drawn up to, the coffee table or the screen of an armchair; None for a chair on its own."""
+    for kinds in SEAT_AT.get(p.kind, ()):
+        near = [q for q in pieces if q.kind in kinds and q.room == p.room and _gap(p, q) <= (0.9 if p.kind == "chair" else 6.0)]
+        if near:
+            return min(near, key=lambda q: _gap(p, q))
+    return None
+
+
+def _seated(pieces):
+    """Every seat turned to what it is for. `side` is the wall behind a piece, `front` the side its back is on when no wall is there."""
+    for p in pieces:
+        at = looks_at(p, pieces)
+        if at is not None and (p.kind == "chair" or not p.side):
+            p.side, p.front = "", _OPPOSITE[_towards(p, at)]
+    return pieces
+
+
 def furniture(b, level) -> list[Piece]:
     if b.first is not None:                               # a turned / mirrored building: its furniture came along
         out = furniture(b.first, level)
@@ -665,6 +733,7 @@ def furniture(b, level) -> list[Piece]:
         given = (own or {}).get(name) if isinstance(own, dict) else None
         if isinstance(given, list):
             box = _norm(room["rect"])
+            mine = []
             for g in given:
                 if not isinstance(g, dict) or not g.get("rect"):
                     continue
@@ -674,8 +743,9 @@ def furniture(b, level) -> list[Piece]:
                     continue
                 kind = item_kind(g.get("item") or g.get("kind") or g.get("name") or "table")
                 side = wall_side(g.get("side"), rect, box)
-                out.append(Piece(kind, str(g.get("name") or NAMES.get(kind, kind)), rect, side,
+                mine.append(Piece(kind, str(g.get("name") or NAMES.get(kind, kind)), rect, side,
                                  float(g.get("height", HEIGHT.get(kind, 0.75))), name))
+            out += _seated(mine)
             continue
         f = RoomFit(b, level, room)
         layout = (lambda fit: _kitchen(fit, beside_living=True)) if open_plan(name) else (b.plan.get("furnish") == 2 and FULLER.get(room_type(name))) or LAYOUTS.get(room_type(name))
@@ -684,7 +754,7 @@ def furniture(b, level) -> list[Piece]:
                 layout(f)
             except Exception as exc:                          # one room never stops the drawing set
                 print(f"[Mimari] room could not be furnished: {exc!r}")
-        out += f.pieces
+        out += _seated(f.pieces)
     return out
 
 
@@ -1155,8 +1225,12 @@ def draw_piece(d, p: Piece, layer="MOBILYA"):
         d.circle((cx, cy), min(w, h) / 2, layer)
         d.text((cx, cy), "SU", 0.14, "YAZI")
         return
-    if k in ("chair",):
+    if k in ("chair",):                                       # the seat, and its back away from the table
         d.circle((cx, cy), min(w, h) / 2 * 0.9, layer)
+        n = _BACK.get(p.side or p.front, (0, -1))
+        e, s = min(w, h) / 2 * 0.95, min(w, h) / 2 * 0.75
+        for off in (e, e - 0.05):
+            d.line((cx + n[0] * off - n[1] * s, cy + n[1] * off + n[0] * s), (cx + n[0] * off + n[1] * s, cy + n[1] * off - n[0] * s), layer)
         return
     _rect(d, p.rect, layer)
     head = {"S": (0, -1), "N": (0, 1), "W": (-1, 0), "E": (1, 0)}.get(p.side, (0, -1))

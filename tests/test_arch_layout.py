@@ -87,12 +87,13 @@ class EveryEngine(unittest.TestCase):
     def test_drawings_autocad_and_checks_follow_the_outline(self):
         import tempfile
         from pathlib import Path
+        from core import arch_perspective
         from plugins import architect, autocad_live as al
         from plugins._blender_brain import check_plan
         plan = dict(L_PLAN, rooms=[{"name": "Salon", "rect": [-7.75, -4.75, -0.25, 1]}])
         with tempfile.TemporaryDirectory() as tmp:
             architect.draw(plan, Path(tmp))
-            self.assertEqual(len(list(Path(tmp).glob("07_Sunum/*.png"))), 16)
+            self.assertEqual(len(list(Path(tmp).glob("07_Sunum/*.png"))), 16 + len(arch_perspective.views(plan)))
         slabs = [d for k, layer, d in al.solids(plan) if layer == "DOSEME"]
         self.assertAlmostEqual(L.area2(slabs[0][0]) / 2, 16 * 6 + 8 * 5)
         self.assertEqual(check_plan(plan), [])
