@@ -413,10 +413,20 @@ def generate(said: str, wish: str, log=print) -> dict:
     return _keep(_thing(out, said, credit="Yapay zekâ üretti; ölçüleri ve içi gerçek değildir"), out, said)
 
 
-def draw(said: str, log=print) -> dict:
+def draw(said: str, log=print, picture: str = "") -> dict:
+    """A drawing from words, or from a picture and words."""
     from core import holo_blueprint
     from core import statefile
-    plan = holo_blueprint.compose(said, log)
+    seen = None
+    if picture:
+        from PIL import Image, ImageOps
+        try:
+            seen = ImageOps.exif_transpose(Image.open(Path(picture))).convert("RGB")
+            seen.thumbnail((1600, 1600))
+        except OSError:
+            raise ValueError("Bakacağım resmi açamadım.") from None
+        said = said or "Resimdeki nesne"
+    plan = holo_blueprint.compose(said, log, seen)
     out = folder() / f"cizim-{time.strftime('%Y%m%d-%H%M%S')}.json"
     statefile.write(out, plan)
     return {**_keep(_drawn(plan, key=out.stem, credit=DRAWN), out, said), "look_again": said}
@@ -457,15 +467,51 @@ def undo(ref: str) -> dict:
     return {**_redrawn(ref, now["past"][-1], now["past"][:-1], ""), "did": "Son değişiklik geri alındı.", "changed": []}
 
 
-def look_again(ref: str, said: str, png: bytes) -> dict | None:
-    """FRIDAY looks once at what it has just drawn and mends what is wrong. None: it stays."""
+def adjust(ref: str, part: str, **how) -> dict:
+    """A part set by hand: size, place, colour or material. The same undo as for a change in words."""
+    from core import holo_blueprint
+    now = _drawings.get(ref)
+    if now is None:
+        raise Nothing(STANDS)
+    plan = holo_blueprint.adjusted(now["plan"], part, **how)
+    return {**_redrawn(ref, plan, [*now["past"], now["plan"]], now["last"]), "did": "", "changed": [part], "keep": True}
+
+
+def save(data: bytes, title: str, kind: str, path: str = "") -> Path:
+    """What stands on the table as a file for other programs; never over an older one."""
+    from core import image_studio
+    if path:
+        out = Path(path)
+    else:
+        name = re.sub(r"[^\w -]", "", title).strip()[:50] or "Model"
+        out = image_studio.out_dir() / f"{name}.{kind}"
+        n = 2
+        while out.exists():
+            out, n = out.with_name(f"{name} {n}.{kind}"), n + 1
+    part = out.with_name(out.name + ".part")
+    part.write_bytes(data)
+    part.replace(out)
+    return out
+
+
+def to_blender(path: Path) -> None:
+    """Opens the saved model in the user's Blender."""
+    import subprocess
+
+    from plugins import blender_studio
+    code = ("import bpy\nfor o in list(bpy.data.objects): bpy.data.objects.remove(o, do_unlink=True)\n" f"bpy.ops.import_scene.gltf(filepath={json.dumps(str(path))})\n")
+    subprocess.Popen([blender_studio.executable(), "--disable-autoexec", "--python-expr", code], env=blender_studio.blender_env())
+
+
+def look_again(ref: str, said: str, png: bytes, loose=()) -> dict | None:
+    """FRIDAY looks at what it has just drawn, from four sides, and mends what is wrong. None: it stays."""
     import io
 
     from PIL import Image
 
     from core import holo_blueprint
     now = _drawings.get(ref)
-    better = holo_blueprint.improve(now["plan"], said, Image.open(io.BytesIO(png)).convert("RGB")) if now else None
+    better = holo_blueprint.improve(now["plan"], said, Image.open(io.BytesIO(png)).convert("RGB"), loose) if now else None
     return _redrawn(ref, better, now["past"], "") if better else None
 
 
@@ -560,7 +606,7 @@ def open_file(path, log=print) -> dict:
         raise ValueError("Dosya masa için çok büyük (320 MB'tan fazla).")
     name = path.stem.replace("_", " ")
     if kind in PICTURES:
-        return _thing(path, name, kind="image")
+        return _thing(path, name, kind="image", picture=str(path))
     if kind == ".dxf":
         return drawing(path)
     if kind == ".blend":

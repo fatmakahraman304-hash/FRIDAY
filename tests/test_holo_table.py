@@ -95,6 +95,38 @@ class Changes(unittest.TestCase):
                 self.assertTrue(got is None or len(got["parts"]) >= len(self.plan["parts"]) * .8, raw)
 
 
+class ByHand(unittest.TestCase):
+    def test_cuts_are_held_to_their_limits(self):
+        box = {"type": "box", "size": [1, 1, 1]}
+        p = holo_blueprint.check({"parts": [{"name": "Duvar", "shapes": [box], "cut": [{**box, "repeat": {"n": 20, "step": [1, 0, 0]}}, {**box, "repeat": {"n": 9, "step": [1, 0, 0]}}, {"type": "coil", "r": 1, "wire": .1, "h": 1, "turns": 3}, "x"], "fix": {"scale": [0, 900, -2]}}]})
+        self.assertEqual((len(p["parts"][0]["cut"]), p["dropped"], p["parts"][0]["fix"]["scale"]), (1, 3, [.05, 20, 2]))
+        self.assertNotIn("cut", holo_blueprint.check({"parts": [{"shapes": [box], "cut": "x"}]})["parts"][0])
+
+    def test_only_the_part_that_was_set_changes(self):
+        plan = holo_ready.plan("villa")
+        new = holo_blueprint.adjusted(plan, "Çatı", mat="wood", shift=[0, 1, 0])
+        for a, b in zip(plan["parts"], new["parts"]):
+            (self.assertNotEqual if a["name"] == "Çatı" else self.assertEqual)(a, b)
+        again = holo_blueprint.adjusted(new, "Çatı", shift=[0, 1, 0])
+        self.assertEqual(next(p for p in again["parts"] if p["name"] == "Çatı")["fix"]["shift"], [0, 2, 0])
+        for wrong in ({"part": "Yok"}, {"part": "Çatı"}, {"part": "Çatı", "color": "red"}, {"part": "Çatı", "mat": "hava"}):
+            with self.assertRaises(ValueError):
+                holo_blueprint.adjusted(plan, **wrong)
+
+    def test_a_colour_keeps_what_the_material_is(self):
+        new = holo_blueprint.adjusted(holo_ready.plan("jet"), "Fan", color="#00FF00")
+        mat = new["materials"]["renk Fan"]
+        self.assertEqual((mat["base"], mat["color"]), ("titanium", "#00ff00"))
+        self.assertEqual(holo_blueprint.adjusted(new, "Fan", color="#0000ff")["materials"]["renk Fan"]["base"], "titanium")
+
+    def test_make_needs_words_or_a_picture(self):
+        player = Mock()
+        player.holo_desk_command.return_value = {"status": "started"}
+        self.assertIn("[failed]", command.run({"mode": "make"}, player))
+        self.assertIn("[started]", command.run({"mode": "make", "picture": True}, player))
+        self.assertIn("[started]", command.run({"mode": "make", "path": "a.png"}, player))
+
+
 class Files(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

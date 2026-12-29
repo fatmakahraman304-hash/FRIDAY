@@ -52,7 +52,7 @@
     const rt = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: 4, stencilBuffer: true });
     composer = new T.EffectComposer(R, rt);
     composer.addPass(new T.RenderPass(scene, cam));
-    bloom = new T.UnrealBloomPass(new T.Vector2(4, 4), .26, .45, 3); composer.addPass(bloom);
+    bloom = new T.UnrealBloomPass(new T.Vector2(4, 4), .17, .4, 3); composer.addPass(bloom);
     composer.addPass(new T.OutputPass());
     paint(col); size(); addEventListener('resize', size);
     R.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); tell('error', { text: 'Ekran kartı 3D görüntüyü bıraktı; masa birazdan geri gelir.' }); });
@@ -120,7 +120,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
   // ── something on the table ────────────────────────────────────────────────
   class Item {
     constructor(meta, model, clips) {
-      Object.assign(this, { id: ++seq, title: meta.title || 'Model', info: meta.info || '', credit: meta.credit || '', key: meta.key || '', ref: meta.ref || '', undo: !!meta.undo, apart: 0, apartTo: 0, scale: 1, shrink: 1, born: performance.now(), running: false, look: null, spot: new T.Vector3(), solid: !!meta.solid });
+      Object.assign(this, { id: ++seq, title: meta.title || 'Model', info: meta.info || '', credit: meta.credit || '', key: meta.key || '', ref: meta.ref || '', undo: !!meta.undo, picture: meta.picture || '', apart: 0, apartTo: 0, scale: 1, shrink: 1, born: performance.now(), running: false, look: null, spot: new T.Vector3(), solid: !!meta.solid });
       this.root = new T.Group(); this.spin = new T.Group(); this.fit = new T.Group(); this.root.add(this.spin); this.spin.add(this.fit);
       this.reveal = new T.Plane(new T.Vector3(0, -1, 0), 0); this.clips = [this.reveal];
       this.parts = []; this.live = null; this.names = false;
@@ -136,14 +136,14 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     addPart(meshes, d) {
       const holder = new T.Group(); this.fit.add(holder);
       for (const m of meshes) { m.castShadow = m.receiveShadow = true; m.userData.real = m.material; holder.add(m); }
-      const p = { n: this.parts.length + 1, name: d.name, info: d.info || '', group: d.group || '', given: d.explode || null, spin: d.spin || null, move: d.move || null, link: d.link || null, holder, meshes, pull: new T.Vector3(), hidden: false, faint: false };
+      const p = { n: this.parts.length + 1, name: d.name, info: d.info || '', group: d.group || '', given: d.explode || null, spin: d.spin || null, move: d.move || null, link: d.link || null, fix: d.fix || null, mat: d.mat || '', color: d.color || '', tune: null, holder, meshes, pull: new T.Vector3(), hidden: false, faint: false };
       meshes.forEach(m => m.userData.part = p); this.parts.push(p); return p;
     }
     fromScene(model, clips) {
       model.updateMatrixWorld(true);
       let skinned = false; model.traverse(o => { if (o.isSkinnedMesh) skinned = true; });
       if (clips.length || skinned) {                                          // it moves by itself: kept whole until someone takes it apart
-        this.live = model; this.fit.add(model); this.moves = clips.length > 0;
+        this.live = model; this.films = clips; this.fit.add(model); this.moves = clips.length > 0;
         model.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; o.userData.real = o.material; } });
         if (clips.length) { this.mixer = new T.AnimationMixer(model); this.acts = clips.map(c => this.mixer.clipAction(c)); }
       } else this.flatten(model);
@@ -220,14 +220,14 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     dress() {                                                                 // puts the chosen look, the cut and the selection on every mesh
       const L = this.look || look;
       this.mats ||= {}; for (const m of Object.values(this.mats)) { m.dispose(); const i = ghosts.indexOf(m); if (i >= 0) ghosts.splice(i, 1); }
-      this.mats = { holo: ghost(col.pri, .55, .1, 1), xray: ghost('#bfe3ff', .32, .05, 0), faint: ghost(col.pri, .1, .02, 0), pick: Object.assign(ghost(col.ok, .7, .2, 0, true), { depthTest: false }), wire: new T.MeshBasicMaterial({ color: col.pri, wireframe: true, transparent: true, opacity: .32, toneMapped: false }) };
+      this.mats = { holo: ghost(col.pri, .55, .1, 1), xray: ghost('#bfe3ff', .32, .05, 0), faint: ghost(col.pri, .1, .02, 0), pick: Object.assign(ghost(col.ok, .7, .2, 0, true), { depthTest: false }), wire: new T.MeshBasicMaterial({ color: col.pri, wireframe: true, transparent: true, opacity: .32, toneMapped: false }), clay: new T.MeshStandardMaterial({ color: '#dcd8d1', roughness: .92, side: T.DoubleSide }) };
       this.clips = cut.on && this === cur ? [this.reveal, cutPlane] : [this.reveal];
       for (const m of Object.values(this.mats)) m.clippingPlanes = this.clips;
       this.meshes((m, p) => {
         m.userData.over?.removeFromParent(); m.userData.over = null;
         m.visible = !(p && p.hidden);
         const want = p?.faint ? 'faint' : L; m.material = want === 'real' ? m.userData.real : this.mats[want];
-        m.castShadow = want === 'real' && !(m.material.transparent && m.material.opacity < .6);
+        m.castShadow = want === 'clay' || want === 'real' && !(m.material.transparent && m.material.opacity < .6);
         for (const x of [m.userData.real].flat()) { x.clippingPlanes = this.clips; x.clipShadows = true; if (cut.on && this === cur) x.side = T.DoubleSide; }
         if (p && p === this.pick && m.visible) { const o = new T.Mesh(m.geometry, this.mats.pick); o.raycast = () => { }; o.renderOrder = 4; m.add(o); m.userData.over = o; }
       });
@@ -257,7 +257,8 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
         const t = ease(clamp(this.apart * 1.6 - p.turn * .6, 0, 1));
         v1.copy(p.out).multiplyScalar(t).add(p.pull);
         if (this.running && p.move) { const a = Math.sin(now / 1000 * (p.move.speed || 1) * Math.PI * 2 + (p.move.phase || 0) * Math.PI / 180) * p.move.amount; v1.x += p.move.axis[0] * a; v1.y += p.move.axis[1] * a; v1.z += p.move.axis[2] * a; }
-        p.holder.position.copy(v1);
+        p.holder.position.copy(v1); p.holder.scale.set(1, 1, 1);
+        if (p.tune) { p.holder.scale.set(...p.tune); p.holder.position.add(v2.set(p.mid.x * (1 - p.tune[0]), p.mid.y * (1 - p.tune[1]), p.mid.z * (1 - p.tune[2]))); }
         if (p.link) {                                                         // a piston and its rod follow the crank, as in a real engine
           const l = p.link, a = (l.phase || 0) * Math.PI / 180 + (this.running ? now / 1000 * (l.speed || 1) : 0), z = l.throw * Math.sin(a), dy = l.throw * Math.cos(a) + Math.sqrt(l.len * l.len - z * z) - l.throw - l.len;
           p.holder.position.y += dy;
@@ -360,7 +361,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     let gone = ''; if (items.length >= MOST_ITEMS) { gone = items[0].title; remove(items[0], true); }
     scene.add(it.root); it.meshes(m => { const g = m.geometry; if ((g.index ? g.index.count : g.attributes.position.count) > 30000) g.computeBoundsTree(); });
     items.push(it);
-    if (was) { if (front || !cur) { cur = null; choose(it); if (sliced) setCut(true, sliced.axis, sliced.at); } it.pick = it.parts.find(p => (d.changed || []).includes(p.name)) || null; it.dress(); arrange(); dirtyList = true; const lit = it.pick; if (lit) setTimeout(() => { if (items.includes(it) && it.pick === lit) { it.pick = null; it.dress(); dirtyList = true; state(); } }, 2200); }     // shown for a moment, then its own colour is seen
+    if (was) { if (front || !cur) { cur = null; choose(it); if (sliced) setCut(true, sliced.axis, sliced.at); } it.pick = it.parts.find(p => (d.changed || []).includes(p.name)) || null; it.dress(); arrange(); dirtyList = true; const lit = it.pick; if (lit && !d.keep) setTimeout(() => { if (items.includes(it) && it.pick === lit) { it.pick = null; it.dress(); dirtyList = true; state(); } }, 2200); }     // shown for a moment, then its own colour is seen
     else { it.root.position.set(0, .4, 0); choose(it); arrange(); home(); }
     let tris = 0; it.meshes(m => { const g = m.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3; });
     if (d.thumb) setTimeout(() => shoot(it, d.key), 1900);
@@ -490,18 +491,40 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
       lay(L, false); lay(Rr, true);
     }
     if (mark.length && cur) { const p = mark.map(m => flat(m.p.localToWorld(v1.copy(m.at)))); if (p.every(Boolean)) { p.forEach(a => svg.push(`<circle cx="${a[0]}" cy="${a[1]}" r="4"/>`)); if (p[1]) { svg.push(`<path class="m" d="M${p[0]}L${p[1]}"/>`); const e = label(n++), d = distance(); e.className = 'lab m'; e.style.left = (p[0][0] + p[1][0]) / 2 + 'px'; e.style.top = (p[0][1] + p[1][1]) / 2 + 'px'; if (e.dataset.t !== d.text) { e.dataset.t = d.text; e.textContent = d.text; } } } }
+    if (dims && cur && !cur.live && cur.apart < .02) {                         // width, height and depth, as on a drawing
+      const b = cur.box, o = cur.size, off = Math.max(o.x, o.y, o.z) * .07, P = (x, y, z) => flat(cur.fit.localToWorld(new T.Vector3(x, y, z)));
+      const say3 = k => cur.meters ? long(o[k] * cur.meters) : tr(o[k], 2) + ' birim', A = b.min, B = b.max;
+      for (const [k, a, z] of [['x', [A.x, A.y, B.z + off], [B.x, A.y, B.z + off]], ['z', [B.x + off, A.y, A.z], [B.x + off, A.y, B.z]], ['y', [B.x + off, A.y, B.z + off], [B.x + off, B.y, B.z + off]]]) {
+        const p = P(...a), q = P(...z); if (!p || !q) continue; const L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, u = [-(q[1] - p[1]) / L * 5, (q[0] - p[0]) / L * 5];
+        svg.push(`<path class="d" d="M${p}L${q}M${p[0] - u[0]} ${p[1] - u[1]}L${p[0] + u[0]} ${p[1] + u[1]}M${q[0] - u[0]} ${q[1] - u[1]}L${q[0] + u[0]} ${q[1] + u[1]}"/>`);
+        const e = label(n++), t = say3(k); e.className = 'lab d'; e.style.left = (p[0] + q[0]) / 2 + 'px'; e.style.top = (p[1] + q[1]) / 2 + 'px'; if (e.dataset.t !== t) { e.dataset.t = t; e.textContent = t; }
+      }
+    }
     for (let i = n; i < labs.length; i++) labs[i].className = 'lab gone'; for (let i = 0; i < labs.length; i++) labs[i].style.display = i < n ? '' : 'none';
     const s = svg.join(''); if (s !== drawLabels.s) $('wires').innerHTML = drawLabels.s = s;
   }
 
   // ── lists and buttons ─────────────────────────────────────────────────────
+  const TR = { steel: 'Çelik', dark_steel: 'Koyu çelik', iron: 'Demir', aluminium: 'Alüminyum', chrome: 'Krom', copper: 'Bakır', brass: 'Pirinç', gold: 'Altın', titanium: 'Titanyum', black: 'Siyah', white: 'Beyaz', plastic: 'Plastik', rubber: 'Lastik', paint_red: 'Kırmızı boya', paint_blue: 'Mavi boya', glass: 'Cam', dark_glass: 'Koyu cam', water: 'Su', wood: 'Ahşap', light_wood: 'Açık ahşap', concrete: 'Beton', plaster: 'Sıva', stone: 'Taş', brick: 'Tuğla', tile: 'Karo', grass: 'Çim', earth: 'Toprak', leather: 'Deri', fabric: 'Kumaş', bone: 'Kemik', muscle: 'Kas', skin: 'Ten', leaf: 'Yaprak', glow_blue: 'Mavi ışık', glow_orange: 'Turuncu ışık', glow_white: 'Beyaz ışık', glow_red: 'Kırmızı ışık', glow_green: 'Yeşil ışık' };
+  function tuneUI() {                                                         // the part that is chosen, set by hand; only a drawing can be
+    const p = cur?.ref ? cur.pick : null; $('tune').hidden = !p; if (!p) return;
+    $('tname').textContent = p.name; ['tx', 'ty', 'tz'].forEach((id, i) => { if (document.activeElement !== $(id) || !p.tune) $(id).value = Math.round((p.fix?.scale[i] || 1) * (p.tune?.[i] || 1) * 100); });
+    $('tcol').value = p.color || '#888888'; $('tmat').value = TR[p.mat] ? p.mat : ''; $('pin').hidden = !(p.pull.lengthSq() > 1e-6 && cur.apartTo === 0);
+  }
+  function tuneOn() {
+    $('tmat').append(...[['', 'Özel'], ...Object.entries(TR)].map(([v, t]) => Object.assign(document.createElement('option'), { value: v, textContent: t })));
+    const send = d => { if (cur?.ref && cur.pick) tell('adjust', { ref: cur.ref, part: cur.pick.name, ...d }); };
+    ['tx', 'ty', 'tz'].forEach((id, i) => { let t; const go = () => { clearTimeout(t); const p = cur?.pick; if (!p?.tune) return; const s = [0, 1, 2].map(k => (p.fix?.scale[k] || 1) * p.tune[k]); send({ scale: s }); };
+      $(id).addEventListener('input', () => { const p = cur?.pick; if (!p) return; p.tune ||= [1, 1, 1]; p.tune[i] = $(id).value / 100 / (p.fix?.scale[i] || 1); clearTimeout(t); t = setTimeout(go, 700); }); $(id).addEventListener('change', go); });
+    $('tcol').addEventListener('change', () => send({ color: $('tcol').value })); $('tmat').addEventListener('change', () => $('tmat').value && send({ mat: $('tmat').value }));
+  }
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   function aside() { const w = innerWidth, off = cur && w > 900 ? $('parts').offsetWidth / 2 : 0; if (off) cam.setViewOffset(w, innerHeight, off * .8, 0, w, innerHeight); else cam.clearViewOffset(); }     // the model stands in the middle of the free part of the screen
   function lists() {
     dirtyList = false; const ul = $('items'); ul.textContent = ''; if (items.length > 1) for (const it of items) { const li = el('li', it === cur ? 'on' : ''), b = el('button', 'n', it.title), x = el('button', 'x', '×'); b.onclick = () => choose(it); x.onclick = () => remove(it); x.setAttribute('aria-label', it.title + ' kalksın'); li.append(b, x); ul.append(li); }
     const box = $('parts'); box.hidden = !cur; aside(); if (!cur) { $('chg').hidden = $('undob').hidden = true; return; } $('ptitle').textContent = cur.title; $('pinfo').textContent = [cur.info, cur.parts.length > 1 ? cur.parts.length + ' parça' : ''].filter(Boolean).join(' · '); $('credit').textContent = cur.credit;
     const ol = $('plist'), top = ol.scrollTop; ol.textContent = ''; if (cur.parts.length > 1) for (const p of cur.parts) { const li = el('li', (p === cur.pick ? 'on ' : '') + (p.hidden ? 'off' : '')), b = el('button', 'n', p.name), e = el('button', 'e', p.hidden ? 'Göster' : 'Gizle'); b.onclick = () => pick(cur.pick === p ? null : p); b.ondblclick = () => only(p); e.onclick = () => { p.hidden = !p.hidden; cur.dress(); dirtyList = true; state(); }; li.append(b, e); ol.append(li); if (p === cur.pick) requestAnimationFrame(() => li.scrollIntoView({ block: 'nearest' })); } ol.scrollTop = top;
-    $('chg').hidden = !cur.ref; $('undob').hidden = !(cur.ref && cur.undo); $('q').placeholder = cur.ref ? 'Ne getireyim ya da neyi değiştireyim?' : 'Masaya ne getireyim?'; $('runb').hidden = !cur.moves; $('runb').textContent = cur.running ? 'Durdur' : 'Çalıştır'; $('runb').setAttribute('aria-pressed', cur.running);
+    tuneUI(); $('chg').hidden = !cur.ref; $('undob').hidden = !(cur.ref && cur.undo); $('q').placeholder = cur.ref ? 'Ne getireyim ya da neyi değiştireyim?' : 'Masaya ne getireyim?'; $('runb').hidden = !cur.moves; $('runb').textContent = cur.running ? 'Durdur' : 'Çalıştır'; $('runb').setAttribute('aria-pressed', cur.running);
     const L = cur.look || look; document.querySelectorAll('[data-look]').forEach(b => b.setAttribute('aria-pressed', b.dataset.look === L));
   }
   function setTool(t) { tool = t; document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t)); if (t !== 'olc') mark = []; else say('Ölçmek için modelin üstünde iki noktaya tıkla.'); if (t === 'parca') say('Bir parçayı tut ve çek. İki elinle çekersen model açılır.'); }
@@ -510,19 +533,46 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
   function work(t) { $('work').hidden = !t; $('work').querySelector('span').textContent = t || ''; }
   function cards(id, list, act) { const b = $(id); b.textContent = ''; for (const d of list) { const x = el('button'); if (d.img) { const i = el('img'); i.src = d.img; i.alt = ''; x.append(i); } x.append(el('span', '', d.title)); x.title = d.title; if (d.on) x.setAttribute('aria-pressed', 'true'); x.onclick = () => act(d); b.append(x); } if (!list.length && id === 'own') b.append(el('p', 'empty', 'Henüz bir şey yok. Yukarıya ne istediğini yaz ya da FRIDAY’e söyle.')); }
   let st = 0; function state() { clearTimeout(st); st = setTimeout(() => tell('state', { state: report() }), 60); }
-  function report() { return { ref: cur?.ref || '', drawn: !!cur?.ref, items: items.map(i => i.title), current: cur?.title || '', info: cur?.info || '', parts: cur ? cur.parts.slice(0, MOST_PARTS * 2).map(p => p.name) : [], hidden: cur ? cur.parts.filter(p => p.hidden).map(p => p.name) : [], picked: cur?.pick?.name || '', picked_info: cur?.pick?.info || '', apart: cur ? Math.round(cur.apartTo * 100) : 0, look: cur?.look || look, cut: cut.on ? cut.axis : '', running: !!cur?.running, moves: !!cur?.moves, measured: distance()?.text || '', size: cur && cur.meters ? ['x', 'y', 'z'].map(a => long(cur.size[a] * cur.meters)).join(' × ') : '' }; }
+  function report() { return { ref: cur?.ref || '', drawn: !!cur?.ref, picture: cur?.picture || '', items: items.map(i => i.title), current: cur?.title || '', info: cur?.info || '', parts: cur ? cur.parts.slice(0, MOST_PARTS * 2).map(p => p.name) : [], hidden: cur ? cur.parts.filter(p => p.hidden).map(p => p.name) : [], picked: cur?.pick?.name || '', picked_info: cur?.pick?.info || '', apart: cur ? Math.round(cur.apartTo * 100) : 0, look: cur?.look || look, cut: cut.on ? cut.axis : '', running: !!cur?.running, moves: !!cur?.moves, measured: distance()?.text || '', size: cur && cur.meters ? ['x', 'y', 'z'].map(a => long(cur.size[a] * cur.meters)).join(' × ') : '' }; }
+  let dims = false; function setDims(on) { dims = on; $('dimb').setAttribute('aria-pressed', on); if (on && cur && !cur.meters) say('Gerçek ölçüsü bilinmiyor. “Bu 4,5 metre” dersen metre olarak yazarım.'); }
   function buttons() {
+    tuneOn();
     document.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
       if (d.tool) setTool(d.tool); else if (d.look) setLook(d.look); else if (d.axis) setCut(true, d.axis);
       else if (d.open) { const s = $(d.open), was = s.hidden; document.querySelectorAll('.sheet').forEach(x => x.hidden = true); s.hidden = !was; if (d.open === 'shelf' && was) tell('shelf', {}); } else if (d.close) $(d.close).hidden = true;
       else if (d.act === 'apart') apart(1); else if (d.act === 'together') apart(0); else if (d.act === 'cut') setCut(!cut.on); else if (d.act === 'run') { cur?.run(!cur.running); dirtyList = true; state(); }
-      else if (d.act === 'turn') { turning = !turning; b.setAttribute('aria-pressed', turning); } else if (d.act === 'reset') run({ do: 'reset' }); else if (d.act === 'shot') tell('shot', { data: photo() }); else if (d.act === 'file') tell('file', {}); else if (d.act === 'undo') tell('undo', {}); else if (d.act === 'change') { const t = $('q').value.trim(); if (t) { tell('change', { q: t }); $('q').value = ''; } else { $('q').focus(); say('Neyi değiştireceğimi yaz: “kanatları daha büyük olsun” gibi.'); } }
+      else if (d.act === 'turn') { turning = !turning; b.setAttribute('aria-pressed', turning); } else if (d.act === 'reset') run({ do: 'reset' }); else if (d.act === 'shot') tell('shot', { data: photo() }); else if (d.act === 'file') tell('file', {}); else if (d.act === 'save') tell('save', {}); else if (d.act === 'dims') setDims(!dims); else if (d.act === 'pin') { const p = cur?.pick; if (p) tell('adjust', { ref: cur.ref, part: p.name, shift: p.pull.toArray() }); } else if (d.act === 'undo') tell('undo', {}); else if (d.act === 'change') { const t = $('q').value.trim(); if (t) { tell('change', { q: t }); $('q').value = ''; } else { $('q').focus(); say('Neyi değiştireceğimi yaz: “kanatları daha büyük olsun” gibi.'); } }
     });
     $('explode').addEventListener('input', e => { if (!cur) return; const t = e.target.value / 100; if (t > 0) cur.pieces(); cur.apart = cur.apartTo = t; if (!t) cur.parts.forEach(p => tween(p.pull)); });
     $('explode').addEventListener('change', state); $('cut').addEventListener('input', e => { cut.at = e.target.value / 100; });
     $('ask').addEventListener('submit', e => { e.preventDefault(); const t = $('q').value.trim(); if (t) { tell('ask', { q: t }); $('q').value = ''; $('q').blur(); } });
     let nt; $('note').addEventListener('input', () => { clearTimeout(nt); nt = setTimeout(() => tell('note', { text: $('note').value }), 500); });
+  }
+  /* The same thing from four sides in one picture, and the parts that touch nothing: what FRIDAY checks its own drawing by. */
+  function views() {
+    const it = cur, W = 640, H = 480, sheet = document.createElement('canvas'); sheet.width = W * 2; sheet.height = H * 2; const g = sheet.getContext('2d');
+    const keep = { p: cam.position.clone(), q: cam.quaternion.clone(), v: cam.view && { ...cam.view }, L: it.look, k: it.pick, b: it.born }, others = items.filter(i => i !== it), wasCut = cut.on;
+    it.look = 'real'; it.pick = null; cut.on = false; it.dress(); others.forEach(i => i.root.visible = false); table.visible = false; const back = scene.background, dim = scene.backgroundIntensity; bloom.enabled = false; scene.background = new T.Color('#5b6068'); scene.backgroundIntensity = 1; it.reveal.constant = 1e4; cam.clearViewOffset(); scene.updateMatrixWorld();
+    const box = it.box3(), c = box.getCenter(new T.Vector3()), d = box.getSize(v1).length() / 2 / Math.sin(cam.fov * Math.PI / 360) * .86;
+    [[.8, .55, 1], [1, .12, 0], [-.8, .45, -1], [.001, 1, .02]].forEach((a, i) => { cam.position.copy(c).addScaledVector(new T.Vector3(...a).normalize(), d); cam.lookAt(c); cam.updateMatrixWorld(); composer.render(); const s = R.domElement, k = Math.min(s.width / W, s.height / H); g.drawImage(s, (s.width - W * k) / 2, (s.height - H * k) / 2, W * k, H * k, i % 2 * W, (i >> 1) * H, W, H); });
+    cam.position.copy(keep.p); cam.quaternion.copy(keep.q); table.visible = true; bloom.enabled = quality > 0; scene.background = back; scene.backgroundIntensity = dim; others.forEach(i => i.root.visible = true); it.look = keep.L; it.pick = keep.k; cut.on = wasCut; it.dress(); aside(); return sheet.toDataURL('image/jpeg', .88);
+  }
+  function loners() {
+    const l = cur.parts.filter(p => p.box && !p.box.isEmpty()), near = Math.max(cur.size.x, cur.size.y, cur.size.z) * .012, up = l.map((_, i) => i), root = i => up[i] === i ? i : up[i] = root(up[i]);
+    l.forEach((p, i) => { const b = p.box.clone().expandByScalar(near); for (let j = i + 1; j < l.length; j++) if (b.intersectsBox(l[j].box)) up[root(j)] = root(i); });
+    const n = {}; l.forEach((_, i) => { n[root(i)] = (n[root(i)] || 0) + 1; }); const main = +Object.keys(n).sort((a, b) => n[b] - n[a])[0]; return l.filter((_, i) => root(i) !== main).map(p => p.name);
+  }
+  /* The thing as a file other programs open: whole, without what is hidden, in metres (STL: millimetres, standing on z). */
+  let parcel = ''; async function pack(kind) {
+    if (!cur) throw new Error(EMPTY); const k = cur.meters || 1, o = new T.Group(); o.name = cur.title; let raw;
+    const bare = m => { const n = m.clone(); n.clippingPlanes = null; return n; }, was = cur.live;
+    if (was) { was.traverse(m => { if (m.isMesh) m.material = m.userData.real; }); o.add(was); } else for (const p of cur.parts) { if (p.hidden) continue; const h = new T.Group(); h.name = p.name; for (const m of p.meshes) { const c = new T.Mesh(m.geometry, [m.userData.real].flat().map(bare)[0]); if (Array.isArray(m.userData.real)) c.material = m.userData.real.map(bare); c.matrixAutoUpdate = false; c.matrix.copy(m.matrixAutoUpdate ? new T.Matrix4().compose(m.position, m.quaternion, m.scale) : m.matrix); h.add(c); } o.add(h); }
+    try {
+      const top = new T.Group(); top.add(o); top.scale.setScalar(kind === 'stl' && cur.meters ? k * 1000 : k); if (kind === 'stl') top.rotation.x = Math.PI / 2; top.updateMatrixWorld(true);
+      raw = kind === 'stl' ? new T.STLExporter().parse(top, { binary: true }).buffer : await new T.GLTFExporter().parseAsync(top, { binary: true, animations: cur.films || [], onlyVisible: false });
+    } finally { if (was) { cur.fit.add(was); cur.dress(); } }
+    const b = new Uint8Array(raw); let s = ''; for (let i = 0; i < b.length; i += 32766) s += btoa(String.fromCharCode.apply(null, b.subarray(i, i + 32766))); parcel = s; return s.length;
   }
   function photo() { composer.render(); return R.domElement.toDataURL('image/png'); }
 
@@ -551,6 +601,8 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
       case 'clear': [...items].forEach(i => remove(i, true)); state(); return yes();
       case 'reset': need(); only(null); apart(0); setCut(false); cur.stop(); cur.scale = 1; cur.spin.quaternion.copy(cur.base); cur.moved = false; mark = []; turning = false; $('turnb').setAttribute('aria-pressed', false); arrange(); home(); return yes();
       case 'photo': need(); return yes({ data: photo() });
+      case 'views': need(); return yes({ data: views(), loose: cur.parts.length > 1 ? loners() : [] });
+      case 'dims': need(); setDims(c.on !== false); return yes({ size: report().size });
     }
     return no('Bilinmeyen masa işlemi.');
   }
@@ -561,6 +613,8 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     hands: setHands, frame, paint, say, work, tool: setTool,
     shelf(d) { cards('ready', d.ready || [], x => tell('ready', { key: x.key })); cards('own', d.own || [], x => tell('own', { key: x.key })); },
     others(list) { $('others').hidden = !list?.length; $('others').textContent = ''; (list || []).forEach((d, i) => { const b = el('button'); if (d.img) { const m = el('img'); m.src = d.img; m.alt = ''; b.append(m); } else b.append(el('span', '', d.title)); b.title = d.title + (d.by ? ' · ' + d.by : ''); b.setAttribute('aria-label', d.title); b.setAttribute('aria-pressed', !!d.on); b.onclick = () => tell('other', { n: i }); $('others').append(b); }); },
+    pack(kind, token) { work('Dosya hazırlanıyor…'); pack(kind).then(n => { work(''); tell('packed', { token, n }); }).catch(e => { work(''); tell('packed', { token, error: MSG(e) }); }); },
+    piece(from, n) { const s = parcel.slice(from, from + n); if (from + n >= parcel.length) parcel = ''; return s; },
     note(t, locked) { $('note').value = t; $('note').readOnly = !!locked; },
     active(on) { if (active === on) return; active = on; if (on) { last = 0; slow = 0; requestAnimationFrame(loop); } },
     still(t) { active = false; const now = performance.now() + (t || 0); for (const i of items) i.born -= 1e5; for (let k = 0; k < 160; k++) tick(now + k * 50, .05); composer.render(); drawLabels(); lists(); },   // the state a second later, drawn once (tests)

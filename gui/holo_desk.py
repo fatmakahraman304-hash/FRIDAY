@@ -345,24 +345,27 @@ class HoloDesk(QWidget):
         """Starts bringing a thing to the table. Returns "" or why it did not start; report(result) comes on the Qt thread
         when the thing stands there, or could not be brought."""
         if self.stage is None:return "Bunun için PyQt6-WebEngine gerekiyor (pip install PyQt6-WebEngine)."
-        if self._bringing and params.get("mode") in ("change","undo"):      # said one after another: done one after another
+        if params.get("mode")=="save":return self._save(params,report)
+        if self._bringing and params.get("mode") in ("change","undo","adjust"):      # said one after another: done one after another
             if len(self._line)>=12:return "Sırada çok değişiklik var; bunlar bitince yenisini söyle."
             self._line.append((dict(params),report));return ""
         if self._bringing:return f"Şu an “{self._bringing}” hazırlanıyor; bitince yenisini getiririm."
         mode=params.get("mode","show");said=str(params.get("query") or "").strip();now=self._other
-        self._bringing=said or {"next":"başka model","blender":"Blender projesi","undo":"önceki hali"}.get(mode,"dosya")
+        self._bringing=said or {"next":"başka model","blender":"Blender projesi","undo":"önceki hali","adjust":"ayar","make":"resimdeki nesne"}.get(mode,"dosya")
         self._report=report;self.stage.work(f"{self._bringing} hazırlanıyor…")
         size=params.get("size_m") or 0
         ref,picked=str(self.stage.state.get("ref") or ""),str(params.get("part") or self.stage.state.get("picked") or "")
+        seen=str(params.get("path") or (self.stage.state.get("picture") if not said or params.get("picture") else "") or "")
         def work():
             from core import holo_engine as engine
             try:
                 if mode=="next":thing=engine.another(params.get("n"),now,self._status.emit)
                 elif mode=="file":thing=engine.open_file(params.get("path") or said,self._status.emit)
                 elif mode=="blender":thing=engine.blender(self._status.emit)
-                elif mode=="make":thing=engine.draw(said,self._status.emit)
+                elif mode=="make":thing=engine.draw(said,self._status.emit,seen)
                 elif mode=="change":thing=engine.change(ref,said,picked,self._status.emit)
                 elif mode=="undo":thing=engine.undo(ref)
+                elif mode=="adjust":thing=engine.adjust(ref,picked,**{k:params[k] for k in ("scale","shift","mat","color") if params.get(k)})
                 elif mode=="ready":thing=engine.ready(said)
                 elif mode=="own":thing=engine.from_shelf(said)
                 else:thing=engine.bring(said,str(params.get("english") or ""),params.get("how") or "auto",self._status.emit)
@@ -396,7 +399,7 @@ class HoloDesk(QWidget):
             result={"credit":thing.get("credit",""),"did":thing.get("did",""),"drawn":thing["kind"]=="plan",**said}
             if thing.get("did") and not said.get("error"):self.stage.say(thing["did"])
             if thing.get("look_again") and not said.get("error"):
-                self._first=(thing,lambda:finish(result));self.stage.work("Çizdiğime bir de kendim bakıyorum…")
+                self._first=(thing,lambda:finish(result),1);self.stage.work("Çizdiğime bir de kendim bakıyorum…")
                 QTimer.singleShot(2300,self._look_again)
             else:finish(result)
         self.stage.put(thing,stands)
@@ -417,19 +420,50 @@ class HoloDesk(QWidget):
                 import base64
                 from core import holo_engine as engine
                 from core.swallowed import note
-                try:better=engine.look_again(thing["ref"],thing["look_again"],base64.b64decode(body))
+                try:better=engine.look_again(thing["ref"],thing["look_again"],base64.b64decode(body),photo.get("loose") or ())
                 except Exception as exc:                    # the drawing stands already; a failed look takes nothing from it
                     note(exc);better=None
                 try:self._looked.emit(better)
                 except RuntimeError as exc:note(exc)
             threading.Thread(target=work,daemon=True,name="friday-holo-bak").start()
-        self.stage.command({"do":"photo"},seen)
+        self.stage.command({"do":"views"},seen)
 
     def _second(self,better):
         first,self._first=self._first,None
         if first is None:return
         if better is None or self.stage is None:first[1]();return
-        self.stage.put(better,lambda _said:first[1]())
+        def stands(said):
+            if first[2]<2 and not said.get("error"):        # what was mended is looked at once more
+                self._first=({**better,"look_again":first[0]["look_again"]},first[1],2);QTimer.singleShot(900,self._look_again)
+            else:first[1]()
+        self.stage.put(better,stands)
+
+    def _save(self,params,report=None):
+        """The thing on the table as a file: GLB (Blender, SketchUp, web), STL (3D printer), or straight into Blender."""
+        kind="stl" if params.get("format")=="stl" else "glb"
+        title=str(self.stage.state.get("current") or "")
+        if not title:return "Masada kaydedilecek bir şey yok."
+        def told(result):
+            self._tell(result.get("error") or result["did"])
+            if report:report({"asked":title,**result})
+        def packed(data,error):
+            if data is None:told({"error":error});return
+            from core import holo_engine as engine
+            try:
+                path=engine.save(data,title,kind,str(params.get("path") or ""))
+                if params.get("format")=="blender":engine.to_blender(path)
+            except (OSError,ValueError) as exc:told({"error":f"Kaydedemedim: {exc}"});return
+            told({"did":("Blender'da açılıyor; dosya burada da duruyor: " if params.get("format")=="blender" else "Kaydedildi: ")+str(path),"path":str(path)})
+        self.stage.pack(kind,packed)
+        return ""
+
+    def _ask_save(self):
+        title="".join(c for c in str(self.stage.state.get("current") or "") if c.isalnum() or c in " -_").strip()
+        if not title:self.stage.say("Masada kaydedilecek bir şey yok.");return
+        path,which=QFileDialog.getSaveFileName(self,"Masadakini kaydet",str(Path.home()/f"{title}.glb"),"3D model (*.glb);;3D yazıcı (*.stl)")
+        if path:
+            stl=path.lower().endswith(".stl") or "stl" in which and not path.lower().endswith(".glb")
+            self._start({"mode":"save","format":"stl" if stl else "glb","path":path if path.lower().endswith((".glb",".stl")) else path+(".stl" if stl else ".glb")})
 
     def order(self,params,done):
         """A command for what stands on the table; done(result) comes with the page's own answer."""
@@ -442,6 +476,8 @@ class HoloDesk(QWidget):
         if name=="ask":self._start({"mode":"show","query":str(said.get("q",""))[:300]})
         elif name=="change":self._start({"mode":"change","query":str(said.get("q",""))[:600]})
         elif name=="undo":self._start({"mode":"undo"})
+        elif name=="save":self._ask_save()
+        elif name=="adjust" and said.get("ref")==self.stage.state.get("ref"):self._start({"mode":"adjust","part":str(said.get("part","")),**{k:said[k] for k in ("scale","shift","mat","color") if k in said}})
         elif name in ("ready","own") and "key" in said:self._start({"mode":name,"query":str(said["key"])})
         elif name=="other":self._start({"mode":"next","n":int(said.get("n",0))})
         elif name=="file":
