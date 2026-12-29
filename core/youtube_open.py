@@ -29,6 +29,15 @@ _HANDLE = re.compile(r"(tutamaç|tutamac|kullanıcı adı|handle)", re.I)
 _CHANNEL = re.compile(r"/channel/(UC[\w-]{22})")
 
 
+async def _still(ask) -> bool:
+    """is_enabled / is_editable of something that may leave the page between two looks: then it is not there, and nobody waits half a minute for it."""
+    from playwright.async_api import TimeoutError as Gone
+    try:
+        return await ask(timeout=1500)
+    except Gone:
+        return False
+
+
 class ChannelOpener(BgWindow):
     name = "youtube-channel"
 
@@ -108,7 +117,7 @@ class ChannelOpener(BgWindow):
         for role in ("button", "link"):
             hit = self.page.get_by_role(role, name=name)
             for i in range(await hit.count()):
-                if await hit.nth(i).is_visible() and await hit.nth(i).is_enabled():
+                if await hit.nth(i).is_visible() and await _still(hit.nth(i).is_enabled):
                     return hit.nth(i)
         return None
 
@@ -121,7 +130,7 @@ class ChannelOpener(BgWindow):
         """The box that carries this label; without labels the nth text box of the open dialog."""
         hit = self.page.get_by_label(name)
         for i in range(await hit.count()):
-            if await hit.nth(i).is_visible() and await hit.nth(i).is_editable():
+            if await hit.nth(i).is_visible() and await _still(hit.nth(i).is_editable):
                 return hit.nth(i)
         rows = (await self._form()).locator('input[type="text"]:visible, input:not([type]):visible')
         return rows.nth(nth) if await rows.count() > nth else None

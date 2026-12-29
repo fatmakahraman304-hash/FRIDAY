@@ -75,7 +75,7 @@ def _state():
                      "materials": [s.name for s in o.material_slots][:4]})
     return {"version": bpy.app.version_string, "file": bpy.data.filepath, "selected": sel, "active": active,
             "count": len(scene.objects), "objects": objs, "camera": scene.camera.name if scene.camera else None,
-            "frame": scene.frame_current, "dirty": bool(bpy.data.is_dirty)}
+            "frame": scene.frame_current, "dirty": _unsaved()}
 
 
 def _snapshot():
@@ -87,6 +87,48 @@ def _snapshot():
                         tuple(s.material.name if s.material else "" for s in o.material_slots),
                         len(o.data.vertices) if o.type == "MESH" and o.data else 0, o.hide_viewport)
     return snap
+
+
+_kept = [None]                                              # how the open file looked when it was opened or saved from here
+
+
+def _look_of_it():
+    """The whole scene, down to where the points of a mesh and the colours of a material are."""
+    import hashlib
+    from array import array
+    bpy.context.view_layer.update()                        # right after a file is opened nothing has its place yet
+    h = hashlib.sha256(repr((bpy.data.filepath, sorted(_snapshot().items()))).encode("utf8"))
+    for me in sorted({o.data for o in bpy.context.scene.objects if o.type == "MESH" and o.data and o.mode == "OBJECT"}, key=lambda m: m.name):
+        at = array("f", bytes(12 * len(me.vertices)))
+        me.vertices.foreach_get("co", at)
+        h.update(at.tobytes())
+    for m in sorted({s.material for o in bpy.context.scene.objects for s in o.material_slots if s.material}, key=lambda m: m.name):
+        for n in (m.node_tree.nodes if m.node_tree else ()):
+            h.update(repr((m.name, n.name, [tuple(i.default_value) if hasattr(i.default_value, "__len__") and not isinstance(i.default_value, str) else i.default_value
+                                            for i in n.inputs if hasattr(i, "default_value") and i.type in ("RGBA", "VALUE", "VECTOR")])).encode("utf8"))
+    return h.hexdigest()
+
+
+def _keep_look(*_a):
+    try:
+        _kept[0] = _look_of_it()
+    except Exception as _exc:                              # then Blender's own sign decides
+        _kept[0] = None
+        print(f"[yutulan hata] _blender_live_addon.py: {type(_exc).__name__}: {_exc}")
+
+
+_keep_look._bpy_persistent = None                          # what bpy.app.handlers.persistent does: it stays when another file is opened
+
+
+def _listen_to_files():
+    for hooks in (bpy.app.handlers.save_post, bpy.app.handlers.load_post):
+        if _keep_look not in hooks:
+            hooks.append(_keep_look)
+
+
+def _unsaved():
+    """Is there work in this window that is in no file? Blender's own sign also comes on when FRIDAY only looked at or showed something."""
+    return bool(bpy.data.is_dirty) and (any(o.mode != "OBJECT" for o in bpy.context.scene.objects) or _kept[0] is None or _kept[0] != _look_of_it())
 
 
 def _diff(before, after):
@@ -342,7 +384,7 @@ def show(req):
     if not path:
         return {"ok": False, "error": "yalnız FRIDAY'ın kendi sahnesi açılır"}
     open_now = bpy.data.filepath
-    if bpy.data.is_dirty and (open_now or len(bpy.context.scene.objects) > 3):      # work that is not saved, in his own file or by hand in
+    if (open_now or len(bpy.context.scene.objects) > 3) and _unsaved():      # work that is not saved, in his own file or by hand in
         #                                                    one of FRIDAY's: it is not thrown away for a show
         return {"ok": False, "error": "KAYDEDILMEMIS"}
     _finish_show()
@@ -401,6 +443,7 @@ def handle(req: dict) -> dict:
         return {"ok": False, "error": "token"}
     op = req.get("op")
     try:
+        _listen_to_files()
         if op == "progress":
             return {"ok": True, "i": _show.get("i", 0), "total": _show.get("total", 0), "words": _show.get("words", ""), "done": _show.get("done", True)}
         if op == "show":
@@ -499,12 +542,16 @@ def serve_once() -> float:
 
 
 def register():
+    _listen_to_files()
     if not bpy.app.timers.is_registered(serve_once):
         bpy.app.timers.register(serve_once, first_interval=1.0, persistent=True)
 
 
 def unregister():
     global _server
+    for hooks in (bpy.app.handlers.save_post, bpy.app.handlers.load_post):
+        if _keep_look in hooks:
+            hooks.remove(_keep_look)
     if bpy.app.timers.is_registered(serve_once):
         bpy.app.timers.unregister(serve_once)
     if _server is not None:

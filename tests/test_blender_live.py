@@ -101,6 +101,13 @@ class LiveLink(unittest.TestCase):
         r = live.call("show", timeout=60, path=str(second), seconds=3)      # after a change: only what is new
         self.assertEqual((r["ok"], r["whole"], r["new"]), (True, False, ["Havuz"]), r)
         self.assertFalse(live.call("show", path="/etc/hosts")["ok"])
+        self.assertFalse(live.state()["dirty"])                             # to be shown is not to be changed
+        live.run("import bpy\nbpy.data.objects['Havuz'].data.vertices[0].co.z += 0.5\n")
+        self.assertTrue(live.state()["dirty"])
+        self.assertIn("KAYDEDILMEMIS", live.call("show", path=str(first))["error"])      # what he changed by hand in FRIDAY's own scene is not thrown away
+        live.run("save_here()\n")
+        self.assertFalse(live.state()["dirty"])
+        self.assertTrue(live.call("show", timeout=60, path=str(first), seconds=1)["ok"])
 
     def test_2_this_means_the_selection(self):
         from core import gemini

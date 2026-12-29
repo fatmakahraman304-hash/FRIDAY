@@ -148,7 +148,7 @@ def _blender(tmp):
         asked.append(request)
         (max(bs.ROOT.glob("proje-*"), key=lambda p: p.stat().st_mtime_ns) / "scene.blend").write_bytes(b"BLENDER " + request.encode())
         return "kod", 1
-    with patch.object(bs, "ROOT", tmp / "B"), patch.object(bs, "executable", lambda: "blender"), patch.object(bs, "invoke", invoke), patch.object(bs, "ensure_live", lambda *_a, **_k: None), \
+    with patch.object(bs, "ROOT", tmp / "B"), patch.object(bs, "executable", lambda: "blender"), patch.object(bs, "invoke", invoke), patch.object(bs, "ensure_live", lambda *_a, **_k: None), patch.object(bs, "_watch", lambda *_a: False), \
             patch.object(live, "available", lambda *_a, **_k: False), patch.object(brain, "run_with_fixes", write), patch.object(bs, "brain_is_building", lambda _r: False), \
             patch.object(bs, "make_it_match", lambda _b, _s, _f, out, _r: out), patch.object(bs, "refine", lambda _b, _f, out, _r, **_k: (out, 8.0)), \
             patch.object(bs, "views_sheet", lambda *_a: (None, None)):
