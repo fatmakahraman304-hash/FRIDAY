@@ -291,7 +291,7 @@ class Window(Desk):
         view, s = self.open(("Selam.", [], None), *[("Yan.", [], None)] * 3)
         view.say("selam")
         self.assertTrue(self.until(lambda: not s.busy and s.items))
-        leaves = {"cd", "add", "rename", "export", "clear", "branch", "plan", "terminal", "editor", "theme"}       # these open a dialog of the system or another place
+        leaves = {"cd", "add", "add-dir", "worktree", "watch", "autofix-pr", "rename", "export", "clear", "branch", "plan", "terminal", "editor", "theme"}       # these open a dialog of the system or another place
         for name, _h, _a in commands.COMMANDS:
             self.assertTrue(callable(getattr(view, "_do_" + name.replace("-", "_"), None)), name)
             if name in leaves:
@@ -300,7 +300,7 @@ class Window(Desk):
             before = len(self.cards(view))
             self.type(view, "/" + name)
             self.until(lambda: not s.busy, 5)
-            seen = view.note.text() or view.page or view.finder.isVisible() or len(self.cards(view)) > before or name in ("compact", "recap", "stop", "statusline")
+            seen = view.note.text() or view.page or view.finder.isVisible() or len(self.cards(view)) > before or name in ("compact", "recap", "stop", "statusline") or view.git.isVisible()
             self.assertTrue(seen, name)
             if view.page:
                 view.close_settings() if hasattr(view, "close_settings") else view.escape()

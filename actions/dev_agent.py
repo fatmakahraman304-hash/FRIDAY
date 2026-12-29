@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -136,7 +137,7 @@ def work_and_wait(folder: Path, request: str, player=None, *, full: bool = False
     return job["status"], job["result"]
 
 
-def _start(folder: Path, request: str, kind: str, speak=None, player=None, pid=None) -> str:
+def start(folder: Path, request: str, kind: str, speak=None, player=None, pid=None) -> str:
     """Begin in the background and answer the voice at once; the result comes back into the conversation by itself."""
     from code_chat import engine
     why = engine.refusal(folder)
@@ -163,7 +164,7 @@ def _start(folder: Path, request: str, kind: str, speak=None, player=None, pid=N
         except Exception as exc:                             # noqa: BLE001
             _swallowed(exc)
         if speak:
-            speak(f"[DEV_AGENT_DONE] {said[:900]} | Kullanıcıya bir veya iki Türkçe cümlede ne yapıldığını anlat. Dosya yollarını sesli okuma.")
+            speak(f"[DEV_AGENT_DONE] {said[:900]} | Kullanıcıya kod bilmeyen birine anlatır gibi, iki üç kısa Türkçe cümleyle söyle: istediği oldu mu, onun için ne değişti, denendi mi, eksik ya da ondan beklenen bir şey var mı. Terim ve dosya yolu okuma.")
     threading.Thread(target=tell, daemon=True, name="kod-haberi").start()
     return (f"[STARTED] İstek Kod Ajanı ekranında '{folder.name}' sohbetine yazıldı ve iş başladı. Yalnızca başladığını ve bitince haber "
             "vereceğini bir cümlede söyle.")
@@ -280,7 +281,7 @@ def resume(target: str = "", speak=None, player=None) -> str:
     if not str(p.get("folder") or "").strip() or not folder.is_dir():
         return f"'{p['title']}' klasörüne erişemiyorum. İş kaydı duruyor."
     _journal(p["id"], status="çalışıyor")
-    out = _start(folder, p["instruction"] + "\n\n(Bu iş bitmeden kesilmişti. Klasörün şimdiki hâline bak, yapılmış olanı koru, kalanı tamamla.)",
+    out = start(folder, p["instruction"] + "\n\n(Bu iş bitmeden kesilmişti. Klasörün şimdiki hâline bak, yapılmış olanı koru, kalanı tamamla.)",
                  p["kind"], speak, player, pid=p["id"])
     if not out.startswith("[STARTED]"):
         _journal(p["id"], status="yarıda kaldı", note=out)
@@ -314,8 +315,9 @@ def changes(target: str = "", player=None) -> str:
     if turn is None:
         return "Bu ada ait bir kodlama işi bulamadım." if target else "Dosya değiştiren bir kodlama işi yok."
     rows = [f"{f['path']}: " + ("yeni dosya, " if f.get("new") else "") + f"{f['add']} satır eklendi, {f['del']} satır çıktı" for f in turn["files"]]
-    if player is not None and hasattr(player, "show_content"):
-        player.show_content(f"DEĞİŞENLER · {s.folder.name}", "\n".join(rows) + "\n\n" + "\n".join(str(f.get("diff") or "") for f in turn["files"])[:20_000])
+    show = getattr(player, "code_chat", None)
+    if callable(show):
+        show("open", {"session": s.id, "page": "changes"})
     more = f"\n… ve {len(rows) - 12} dosya daha" if len(rows) > 12 else ""
     return f"{s.folder.name}, son iş ({time.strftime('%d.%m.%Y %H:%M', time.localtime(turn['at']))}): {len(rows)} dosya.\n" + "\n".join(rows[:12]) + more
 
@@ -327,6 +329,13 @@ def take_back(target: str = "") -> str:
         return "Bu ada ait bir kodlama işi bulamadım." if target else "Geri alınacak bir kodlama işi yok."
     said = s.undo(turn["id"])
     return f"{s.folder.name}: {said}"
+
+
+def work_on_file(path: Path, wish: str, speak=None, player=None) -> str:
+    """One loose code file: a copy of it becomes a small project in Kod Ajanı, so its neighbours in Downloads are left alone."""
+    folder = _new_folder(path.stem, wish)
+    shutil.copy2(path, folder / path.name)
+    return start(folder, f"@{path.name} {wish}", "improve", speak, player)
 
 
 def dev_agent(parameters: dict, response=None, player=None, session_memory=None, speak=None) -> str:
@@ -365,17 +374,17 @@ def dev_agent(parameters: dict, response=None, player=None, session_memory=None,
             where = Path(job["path"]) if job and not folder and not name and Path(job["path"]).is_dir() else None
         if where is None:
             return "Bunun için bir proje klasörü gerekiyor. Yükleme alanına bir klasör bırak ya da adını söyle."
-        return _start(where, said, "improve", speak, player)
+        return start(where, said, "improve", speak, player)
     if not said:
         return "Ne yapmamı istediğini açıkla."
     language = str(p.get("language") or "").strip()
-    return _start(_new_folder(name, said), said + (f"\n(Dil: {language})" if language and language.lower() not in said.lower() else ""), "build", speak, player)
+    return start(_new_folder(name, said), said + (f"\n(Dil: {language})" if language and language.lower() not in said.lower() else ""), "build", speak, player)
 
 
 TOOL = {
     "name": "dev_agent",
     "description": (
-        "Kod Ajanı: ALL coding goes here — write, fix, explain, review or run code, build a website, app, game or tool. The request is written into the "
+        "Kod Ajanı: ALL coding goes here — write, fix, explain, review or run code, build an app or tool (a new website or web game begins with web_studio, which opens here too). The request is written into the "
         "Kod Ajanı screen, where the user watches, approves, stops and continues it. mode='improve' works in an EXISTING folder — the uploaded one, one they "
         "name, or the project of the last job; when a folder is uploaded, ANY request to add, change or explain something is improve. mode='build' creates a new "
         "project, only when no folder is meant. mode='status' says what it is doing or did; use it for every question about coding work. mode='resume' continues "

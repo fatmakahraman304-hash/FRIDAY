@@ -1053,17 +1053,13 @@ def _blender_files(tmp):
 
 @trial("arena_only", "Chrome bağlı değil")
 def _arena(_tmp):
-    """Without Arena a site is not quietly given to Gemini; it is when the owner chose that."""
-    from core import arena_web, web_studio as ws
-    from memory import config_manager as cm
+    """Without Arena the reason is told (Kod Ajanı then says it goes on by itself: trial code_arena)."""
+    from core import arena_web
     with patch.object(arena_web, "available", lambda: False), patch("core.chrome_bridge.ensure", lambda *_a: False), \
             patch("core.chrome_bridge.why_not", lambda: "Chrome kapalı"):
-        ready, why = ws._arena_ready()
+        ready, why = arena_web.ready()
     need(not ready and "Chrome kapalı" in why, f"Arena yokken hazır dedi: {why}")
-    need(ws._gemini_fallback_allowed() is False, "sormadan Gemini'ye geçiyor")
-    with patch.object(cm, "read_config", lambda *_a: {"web_studio_fallback": "gemini"}):
-        need(ws._gemini_fallback_allowed() is True, "kullanıcının seçimi dinlenmiyor")
-    return True, "Arena yokken nedenini söyledi; Gemini'ye yalnız kullanıcı seçince geçti"
+    return True, "Arena yokken nedenini söyledi"
 
 
 @trial("hands", "çizilmiş el")

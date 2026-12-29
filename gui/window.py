@@ -143,7 +143,6 @@ class MainWindow(QMainWindow):
     _cam_frame_sig  = pyqtSignal(bytes)      # live camera frame → HUD area
     _video_open_sig  = pyqtSignal(str, str, bool, str)  # video, title, muted, audio
     _image_open_sig  = pyqtSignal(str, str)   # still picture on the HUD: path, title
-    _web_open_sig    = pyqtSignal(str, str)   # live web page on the HUD: url, title
     _wake_btns_sig   = pyqtSignal()          # wake state resolved off-thread
     _video_close_sig = pyqtSignal()
     _video_mute_sig  = pyqtSignal(bool)
@@ -408,6 +407,7 @@ class MainWindow(QMainWindow):
 
         self._warm_wake_state()
         QTimer.singleShot(4000, self._refresh_shortcut_icon)
+        QTimer.singleShot(20_000, self._planned_code)
 
         self._log._ai_name_lc = self._assistant_name.lower()
 
@@ -476,7 +476,6 @@ class MainWindow(QMainWindow):
         self._wake_btns_sig.connect(self._refresh_wake_btns)
         self._video_open_sig.connect(self._on_video_open)
         self._image_open_sig.connect(self._on_image_open)
-        self._web_open_sig.connect(self._open_web)
         self._video_close_sig.connect(self._on_video_close)
         self._video_mute_sig.connect(self._on_video_mute)
         self._video_seek_sig.connect(self._on_video_seek)
@@ -515,26 +514,6 @@ class MainWindow(QMainWindow):
 
         if sys.platform != "win32":                            # on Windows it is heard in every program (main.py)
             QShortcut(QKeySequence("Ctrl+Shift+Space"), self).activated.connect(self._open_skydive)
-
-    def _open_web(self, url: str, title: str) -> None:
-        """A live site on the HUD (sites FRIDAY built). Back / stop closes it."""
-        from gui.web_panel import WebPanel
-
-        panel = getattr(self, "_web_panel", None)
-        if panel is None:
-            panel = self._web_panel = WebPanel(self._hud_cam_stack)
-            panel.back_requested.connect(self._close_web)
-            self._hud_cam_stack.addWidget(panel)
-        if getattr(self, "_video_on", False) or getattr(self, "_video_kind", ""):
-            self._on_video_close()
-        self._hud_cam_stack.setCurrentWidget(panel)
-        panel.show_url(url, title)
-
-    def _close_web(self) -> None:
-        panel = getattr(self, "_web_panel", None)
-        if panel is not None:
-            panel.clear()
-        self._hud_cam_stack.setCurrentWidget(self.hud)
 
     def _show_camera_frame(self, img_bytes: bytes):
         """Slot — display camera preview overlay (main thread)."""
@@ -3120,8 +3099,17 @@ class MainWindow(QMainWindow):
                 _swallowed(_swallowed_exc)
             view.refresh_list()
         if isinstance(data, dict) and data.get("session"):
-            view.show_session(str(data["session"]))
+            view.show_session(str(data["session"]), str(data.get("page") or ""))
         view.entry.setFocus()
+
+    @staticmethod
+    def _planned_code() -> None:
+        """Coding work the owner has set to start at an hour (/schedule), also when the coding screen was never opened."""
+        try:
+            from code_chat import planned
+            planned.start()
+        except Exception as exc:                             # noqa: BLE001 - the window lives without it
+            _swallowed(exc)
 
     def _open_code_settings(self) -> None:
         self._code_chat_command("open", {})

@@ -11,10 +11,10 @@ import uuid
 
 from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter
-from PyQt6.QtWidgets import QApplication, QHBoxLayout, QInputDialog, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QApplication, QHBoxLayout, QInputDialog, QMessageBox, QVBoxLayout, QWidget
 
-from code_chat import commands, control, engine, extras, hub, studio
-from code_chat.look import P, CodeBox, button, diff_html, font, glyph_button, label, plain_html, shorten
+from code_chat import commands, control, engine, extras, hub, marks, planned, studio
+from code_chat.look import P, CodeBox, button, diff_html, font, glyph_button, icon, label, plain_html, shorten
 from code_chat.settings import STYLES
 from code_chat.wire import model_name
 
@@ -140,6 +140,54 @@ class CardRows:
         lay.addWidget(Words(item["answer"]) if item.get("answer") else label("Düşünüyor…", 14, P.SOFT))
         self.lay.addWidget(card)
 
+    def _race(self, item):
+        """The same work by several models: what each looks like, what was found, and one button to take it."""
+        from PyQt6.QtGui import QPixmap
+        from code_chat.view import Words, sheet
+        card, lay = sheet()
+        done, picked = item.get("done"), item.get("picked")
+        lay.addWidget(label("Yarış durduruldu." if item.get("stopped") else "Bir çözüm alındı." if picked is not None else "Hangisini alayım? Hiçbiri henüz projede değil." if done else "Modeller aynı işi ayrı kopyalarda yapıyor…", 15, P.TEXT, 500, wrap=True))
+        for n, r in enumerate(item.get("rows") or []):
+            line = QHBoxLayout()
+            line.setSpacing(10)
+            line.addWidget(label(r["name"], 14, P.TEXT, 500))
+            line.addWidget(label(model_name(r["brain"])[0] if r["brain"] else "", 13, P.DIM))
+            if done and item.get("best") == n:
+                line.addWidget(label("denetimlerde en temizi", 13, P.GREEN))
+            line.addStretch(1)
+            line.addWidget(label("" if done else f"{r['state'][:40]} · {r['steps']} adım", 13, P.DIM))
+            lay.addLayout(line)
+            if not done:
+                continue
+            if r["failed"]:
+                lay.addWidget(label("Yapamadı: " + r["said"][:300], 13, P.RED, wrap=True))
+                continue
+            seen = QPixmap(str(self.view.session.picture_path(r["shot"]))) if r.get("shot") else QPixmap()
+            if not seen.isNull():
+                pic = label("", 13)
+                pic.setPixmap(seen.scaled(420, 262, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+                lay.addWidget(pic)
+            faults = r.get("faults") or []
+            facts = [f"{len(r['files'])} dosya", f"{len(faults)} sorun: {faults[0][:120]}" if faults else "denetimde sorun çıkmadı"] + ([f"testler {r['tests']}"] if r.get("tests") else [])
+            lay.addWidget(label(" · ".join(facts), 13, P.NUMBER if faults or r.get("tests") == "kaldı" else P.SOFT, wrap=True))
+            if r["said"]:
+                lay.addWidget(Words(r["said"][:900]))
+            if picked is None and not item.get("stopped"):
+                row = QHBoxLayout()
+                row.setSpacing(8)
+                take = button("Bunu al", "main" if item.get("best") == n else "plain", 14, 32)
+                take.clicked.connect(lambda _c, n=n: self.view.session.send(f"/race-al {item['id']}:{n}", typed=True))
+                row.addWidget(take)
+                if r.get("page"):
+                    see = button("Tarayıcıda aç", "quiet", 14, 32)
+                    see.clicked.connect(lambda _c, n=n, p=r["page"]: self.view.open_rival(item["id"], n, p))
+                    row.addWidget(see)
+                row.addStretch(1)
+                lay.addLayout(row)
+            elif picked == n:
+                lay.addWidget(label("Alındı", 13, P.GREEN))
+        self.lay.addWidget(card)
+
     def _approve(self):
         """Under a finished plan: do it, or say what to change."""
         from code_chat.view import sheet
@@ -164,6 +212,14 @@ class Steer:
         self._back_at, self._draft, self._esc_at = -1, "", 0.0
         self._todo_on, self._loop, self._cards = True, None, {}
         self._strip, self._was, self._grown = None, None, False
+        self._watch: dict | None = None
+        self._watch_clock = QTimer(self)
+        self._watch_clock.setInterval(2500)
+        self._watch_clock.timeout.connect(self._watch_round)
+        self._recorder = None
+        self._mic_clock = QTimer(self)
+        self._mic_clock.setInterval(300)
+        self._mic_clock.timeout.connect(self._mic_tick)
         self._loop_clock = QTimer(self)
         self._loop_clock.timeout.connect(self._loop_round)
 
@@ -275,6 +331,213 @@ class Steer:
         self._show(hub.adopt(twin))
         self.tell("Dal açıldı; asıl sohbet listede duruyor. Dosyalar iki sohbette de aynı.")
 
+    def _do_fork(self, rest):
+        if not self._need():
+            return
+        if not rest:
+            self.tell("Kopyada yapılacak işi yanına yaz: /fork aynı sayfayı koyu renkle dene")
+            return
+        try:
+            twin = hub.adopt(self.session.branch(" ".join(rest.split())[:60]))
+        except (RuntimeError, OSError) as exc:
+            self.tell(str(exc))
+            return
+        twin.send(rest)
+        self.refresh_list()
+        self.tell("Kopya arka planda çalışıyor; soldaki listeden bakabilirsin. Dosyalar iki sohbette de aynı; ayrı dosyalar için /worktree.")
+
+    def _do_race(self, rest):
+        if not rest:
+            self.tell("Yarıştırılacak işi yanına yaz: /race portfolyo sitesi yap")
+        elif self.session or self._begin():
+            self.session.send("/race " + rest, typed=True)
+            self._made = None
+            self._bind()
+            self._draw_choices()
+
+    def _do_worktree(self, rest):
+        s, what = self.session, rest.lower()
+        if s is None:
+            self.tell("Önce bir proje aç.")
+            return
+        mine = s.copy_of()
+        if s.busy:
+            self.tell("Ajan çalışırken olmaz; bitmesini bekle ya da durdur.")
+        elif mine is None and what:
+            self.tell("Bu sohbet bir kopyada değil. Kopya açmak için yalnız /worktree yaz.")
+        elif mine is None:
+            self.tell("Proje kopyalanıyor…")
+
+            def work():
+                try:
+                    twin, why = s.copy_off(), ""
+                except (RuntimeError, OSError) as exc:
+                    twin, why = None, str(exc)
+                self.later_sig.emit(lambda: (self._show(hub.adopt(twin)), self.refresh_list(), self.tell("Kopyadasın; asıl projeye dokunulmuyor.")) if twin else self.tell(why))
+            threading.Thread(target=work, daemon=True, name="kod-kopya").start()
+        elif what in ("al", "apply", "merge"):
+            home = hub.for_folder(mine["from"], self.store, self._brains)
+            if home.busy:
+                self.tell("Asıl projede bir iş sürüyor; bitince yeniden dene.")
+            elif s.bring_home(home):
+                self._show(home)
+            else:
+                self.tell("Kopyada değişen bir şey yok.")
+        elif what in ("sil", "remove", "discard"):
+            n = len(s.copy_changes())
+            if QMessageBox.question(self, "Ayrı kopya", f"Kopya ve bu sohbet silinsin mi? {n} dosyadaki değişiklik gider; asıl proje olduğu gibi kalır.") == QMessageBox.StandardButton.Yes:
+                import shutil
+                self.new()
+                hub.forget(s.id)
+                s.delete()
+                shutil.rmtree(s.folder.parent, ignore_errors=True)
+                self.refresh_list()
+        else:
+            n = len(s.copy_changes())
+            self.tell(f"Bu sohbet {mine['from']} projesinin kopyasında; {n} dosya farklı. /worktree al: asıl projeye al · /worktree sil: kopyayı at")
+
+    # ── a clearer wish, and speaking it ───────────────────────────────────
+    def _do_improve(self, rest):
+        text = rest or self.entry.toPlainText().strip()
+        if not text or text.startswith("/"):
+            self.tell("Önce ne istediğini kısaca yaz, sonra yıldız düğmesine bas.")
+            return
+        folder, brains, off = self.session.folder if self.session else None, self._brains, set(self.settings["off"])
+        self.spark.setEnabled(False)
+        self.tell("İsteğin açılıyor…")
+
+        def work():
+            try:
+                pool = [b for b in (brains() if brains else engine.load_agent().brains()) if b.name not in off]
+                said, why = engine.improved(pool, text, folder), "Oku, istersen düzelt, sonra gönder. Ctrl+Z eski hâline döndürür."
+            except Exception as exc:                         # noqa: BLE001 - the words in the box stay; the reason is said under it
+                said, why = "", str(exc)[:200]
+            self.later_sig.emit(lambda: self._improved(text, said, why))
+        threading.Thread(target=work, daemon=True, name="kod-istek").start()
+
+    def _improved(self, was: str, said: str, why: str) -> None:
+        self.spark.setEnabled(True)
+        now = self.entry.toPlainText().strip()
+        if said and now and now != was:
+            why = "Bu arada yazdığını değiştirdin; üstüne yazılmadı."
+        elif said:
+            self._put_words(said, True)
+        self.tell(why)
+
+    def _put_words(self, text: str, whole: bool) -> None:
+        """Into the box in a way Ctrl+Z can take back."""
+        c = self.entry.textCursor()
+        if whole:
+            c.select(c.SelectionType.Document)
+        elif c.position() and not self.entry.toPlainText()[c.position() - 1].isspace():
+            text = " " + text
+        c.insertText(text)
+        self.entry.setTextCursor(c)
+        self.entry.setFocus()
+
+    def speak(self) -> None:
+        """The microphone button: once to begin, once more to have it written down."""
+        from code_chat import dictation
+        if self._recorder is None:
+            mic = dictation.Recorder()
+            window = self.window()                           # FRIDAY must not answer what is said to the box
+            self._hushed = window if self.inside and hasattr(window, "_set_muted") and not getattr(window, "_muted", True) else None
+            if self._hushed:
+                self._hushed._set_muted(True, "Kod Ajanı'na yazdırıyorsun; FRIDAY bu sırada dinlemez.")
+            try:
+                mic.start()
+            except RuntimeError as exc:
+                self._unhush()
+                self.tell(str(exc))
+                return
+            self._recorder = mic
+            self.mic.setIcon(icon("stop", P.RED, 19))
+            self._mic_clock.start()
+            self._mic_tick()
+            return
+        mic, self._recorder = self._recorder, None
+        self._mic_clock.stop()
+        self.mic.setIcon(icon("mic", P.SOFT, 19))
+        heard = mic.stop()
+        self._unhush()
+        if not heard:
+            self.tell("Ses duyulmadı. Mikrofonu FRIDAY'in ayarlarından seçebilirsin.")
+            return
+        self.tell("Yazıya dökülüyor…")
+
+        def work():
+            try:
+                said, why = dictation.written(heard), ""
+            except Exception as exc:                         # noqa: BLE001 - said under the box
+                said, why = "", str(exc)[:200]
+            self.later_sig.emit(lambda: (self._put_words(said, False), self.tell("")) if said else self.tell(why or "Bir söz anlaşılmadı."))
+        threading.Thread(target=work, daemon=True, name="kod-dikte").start()
+
+    def _unhush(self) -> None:
+        if getattr(self, "_hushed", None):
+            self._hushed._set_muted(False, "FRIDAY yeniden dinliyor.")
+        self._hushed = None
+
+    def _mic_tick(self) -> None:
+        if self._recorder is not None:
+            s = self._recorder.seconds()
+            self.tell(f"Dinliyorum, {int(s)} sn. Bitince mikrofona yeniden bas.")
+            if s >= 178:
+                self.speak()
+
+    # ── notes in the code ─────────────────────────────────────────────────
+    def _do_watch(self, _rest):
+        if self._watch:
+            self._watch = None
+            self._watch_clock.stop()
+            self.tell("Koddaki AI notlarına artık bakılmıyor.")
+        elif self.session is None:
+            self.tell("Önce bir proje aç.")
+        else:
+            self._watch = {"id": self.session.id, "watch": None, "busy": False}
+            self._watch_clock.start()
+            self._watch_round()
+            self.tell("Bakılıyor. Editörde bir satıra ‘# AI! şunu düzelt’ ya da ‘// bu ne yapıyor AI?’ yazıp kaydet; ajan yapar ya da cevaplar. Durdurmak için yine /watch.")
+        self._draw_facts()
+
+    def _watch_round(self) -> None:
+        w = self._watch
+        s = hub.get(w["id"]) if w else None
+        if s is None:
+            self._watch = None
+            self._watch_clock.stop()
+        elif not w["busy"]:
+            w["busy"] = True
+            idle = not s.busy
+
+            def work():
+                rows = []
+                try:
+                    if w["watch"] is None:
+                        w["watch"] = marks.Watch(s.folder)
+                    elif idle:
+                        rows = w["watch"].fresh()
+                finally:
+                    w["busy"] = False
+                if rows:
+                    self.later_sig.emit(lambda: self._watch is w and s.send(marks.wish(rows)))
+            threading.Thread(target=work, daemon=True, name="kod-notlar").start()
+
+    def _do_insights(self, _rest):
+        said = commands.insights(self.store, self.usage)
+        self.card("Son 30 gün", text=said) if said else self.tell("Son 30 günde sayılacak bir sohbet yok.")
+
+    def _do_autofix_pr(self, rest):
+        if rest.lower() in ("stop", "dur"):
+            self._do_loop("stop")
+            return
+        if self.session or self._begin():
+            self._loop = {"id": self.session.id, "text": "/fix-ci", "left": LOOP_MOST, "every": 300, "until_green": True}
+            self._loop_clock.start(300_000)
+            self.tell("Denetimlere 5 dakikada bir bakılır; kırmızıysa ajan düzeltir, yeşil olunca durur. GitHub'a göndermeden her seferinde sorar. Durdurmak için /loop stop")
+            self._draw_facts()
+            self._loop_round()                               # looks first: what is green already costs no model a word
+
     def _do_btw(self, rest):
         if self._need():
             if rest:
@@ -317,18 +580,76 @@ class Steer:
             self._loop_round()
         self._draw_facts()
 
+    def _do_schedule(self, rest):
+        if not rest or rest.lower() in ("list", "liste"):
+            self.show_settings("zamanli")
+            return
+        if not (self.session or self._begin()) or self.session is None:
+            return
+        try:
+            row = planned.add(rest, self.session.folder, self.store)
+        except (ValueError, OSError) as exc:
+            self.tell(str(exc))
+            return
+        planned.start()
+        self.tell(f"Zamanlandı: {planned.said(row)}, {self.session.folder.name}. FRIDAY o sırada açık olmalı; kapalıysa aynı gün açılınca yapılır. Listesi: /schedule")
+
+    def _do_add_dir(self, rest):
+        if self.session is None and not self._begin():
+            return
+        from PyQt6.QtWidgets import QFileDialog
+        folder = rest.strip("\"'") or QFileDialog.getExistingDirectory(self, "Ajan hangi klasörü de okusun?", str(self.session.folder.parent))
+        if folder:
+            self.tell(self.session.add_dir(folder))
+
+    def _do_changelog(self, rest):
+        said = commands.news(rest)
+        self.card("Yenilikler", text=said) if said.strip() else self.tell(f"Yeniliklerde “{rest}” geçmiyor.")
+
+    def _do_keybindings(self, _rest):
+        self.show_settings("kisayollar")
+
+    def step_effort(self, by: int) -> None:
+        """Shift+↑ and Shift+↓ in the empty box."""
+        names = list(control.EFFORTS)
+        i = max(0, min(len(names) - 1, names.index(self.settings["effort"]) + by if self.settings["effort"] in names else 0))
+        self.settings.set(effort=names[i])
+        self.tell("Çaba: " + control.EFFORTS[names[i]][0])
+        self._draw_facts()
+
     def _loop_round(self):
         s = hub.get(self._loop["id"]) if self._loop else None
         if s is None or self._loop["left"] <= 0:
             self._loop = None
             self._loop_clock.stop()
             self._draw_facts()
+        elif self._loop.get("until_green") and not self._loop.pop("seen", False):
+            loop = self._loop
+
+            def work():
+                from code_chat import github
+                try:
+                    state = github.checks(s.folder)
+                except github.GitHubError as exc:
+                    state = str(exc)
+                self.later_sig.emit(lambda: self._loop is loop and self._pr_state(state))
+            threading.Thread(target=work, daemon=True, name="kod-denetim").start()
         elif not s.busy:                                     # still at it from the last time: this round is left out
             self._loop["left"] -= 1
             if s is self.session:
                 self.say_new(self._loop["text"])
             else:
                 s.send(self._loop["text"])
+
+    def _pr_state(self, state: str) -> None:
+        if state == "red":
+            self._loop["seen"] = True
+            self._loop_round()
+        elif state != "running":
+            self._loop = None
+            self._loop_clock.stop()
+            self.tell({"green": "GitHub denetimlerinin hepsi yeşil.", "none": "Bu dalda açık bir pull request ya da denetim yok."}.get(state, state))
+            self._draw_facts()
 
     def say_new(self, text: str) -> None:
         """say(), also as the first words of a conversation."""
@@ -401,6 +722,53 @@ class Steer:
             self.card("Kaydedilmemiş değişiklikler", diff=diff, text="Yeni dosyalar: " + ", ".join(f"`{n}`" for n in new[:60]) + (f" ve {len(new) - 60} dosya daha" if len(new) > 60 else "") if new else "")
         else:
             self.tell("Kaydedilmemiş değişiklik yok.")
+
+    def _do_git(self, _rest):
+        if self.session is None:
+            self.tell("Önce bir proje aç.")
+        else:
+            self.show_git()
+
+    def _do_skills(self, rest):
+        m = re.fullmatch(r"(?:add|ekle)\s+(\S+)", rest)
+        self.skills_from_github(m[1]) if m else self.show_settings("eklentiler")
+
+    def skills_from_github(self, name: str) -> None:
+        """Bring a repository down out of sight, and let the user choose which of its skills come in."""
+        self.tell(f"{name} indiriliyor…")
+
+        def work():
+            try:
+                got, why = extras.offered(name), ""
+            except (extras.CannotRead, OSError) as exc:
+                got, why = None, str(exc)
+            try:
+                self.later_sig.emit(lambda: self._offered(name, got, why))
+            except RuntimeError:
+                print("[KodAjani] pencere kapandı")
+        threading.Thread(target=work, daemon=True, name="kod-eklenti").start()
+
+    def _offered(self, name: str, got, why: str) -> None:
+        if why:
+            self.tell(why)
+            return
+        self.tell("")
+        rows = [(f"/{s['name']}   {s['about'][:110]}" + (f"   · {s['scripts']} betik" if s["scripts"] else "") + (f"   · {s['license'][:30]}" if s["license"] else ""), lambda s=s: self._take_skill(name, s)) for s in got]
+        self.finder.ask("pick", f"{name}: hangi eklenti gelsin?", rows)
+
+    def _take_skill(self, name: str, s: dict) -> None:
+        text = (f"/{s['name']} eklensin mi?\n\nKaynak: github.com/{name}\n{s['about'][:300]}\n\nEklenti ajana yönerge verir. Güvendiğin kaynaktan al."
+                + (f" İçinde {s['scripts']} betik var; ajan onları çalıştırmak isterse izinlerin geçerlidir." if s["scripts"] else ""))
+        if QMessageBox.question(self, "Eklenti", text) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            added = self._skills().add(s["path"], f"https://github.com/{name}")
+        except (extras.CannotRead, OSError) as exc:
+            self.tell(str(exc))
+            return
+        self.tell(f"/{added} eklendi.")
+        if self.page:
+            self.show_settings("eklentiler")
 
     def _do_resume(self, rest):
         rows = engine.sessions(self.store)
@@ -493,7 +861,7 @@ class Steer:
 
     def _open_settings(section):                             # noqa: N805 - makes the commands that only open a page of the settings
         return lambda self, _rest: self.show_settings(section)
-    _do_permissions, _do_hooks, _do_agents, _do_skills = _open_settings("izinler"), _open_settings("kancalar"), _open_settings("ajanlar"), _open_settings("eklentiler")
+    _do_permissions, _do_hooks, _do_agents = _open_settings("izinler"), _open_settings("kancalar"), _open_settings("ajanlar")
     _do_mcp, _do_memory, _do_config, _do_usage = _open_settings("baglantilar"), _open_settings("proje"), _open_settings("genel"), _open_settings("limitler")
     del _open_settings
 
@@ -637,6 +1005,8 @@ class Steer:
         rows += [f"dal {branch}"] if branch else []
         if self.settings["effort"] != "medium":
             rows.append("çaba " + control.EFFORTS[self.settings["effort"]][0].lower())
+        rows += ["ayrı kopya"] if s and s.copy_of() else []
+        rows += ["AI notlarına bakıyor"] if self._watch and s and self._watch["id"] == s.id else []
         n = sum(j.running() for j in s.jobs.values()) if s else 0
         rows += [f"arka planda {n} iş"] if n else []
         rows += [f"hedef: {s.goal[:40]}"] if s and s.goal else []

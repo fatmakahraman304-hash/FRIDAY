@@ -154,6 +154,10 @@ def _work(action, site, prompt, new, rounds, player):
         if action == "code" or (action == "develop" and res.get("codes")):
             files = save_codes(res.get("codes") or [], prompt)
             if files:
+                show = getattr(player, "code_chat", None)     # the code is worked on in Kod Ajanı
+                if callable(show):
+                    from code_chat import hub
+                    show("open", {"session": hub.for_folder(files[0].parent).id, "page": "design"})
                 extra = f"\n\nKod dosyaları: {files[0].parent}\n" + "\n".join(f"• {f.name}" for f in files)
         title = f"{name.upper()} · {'GELİŞTİRME' if action == 'develop' else 'KOD' if action == 'code' else 'CEVAP'}"
         _show(player, title, body + extra)

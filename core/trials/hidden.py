@@ -180,7 +180,6 @@ def _side(tmp):
         from gui.agent_overlay import AgentOverlay
         from gui.book_panel import BookPanel
         from gui.scan_panel import ScanPanel
-        from gui.web_panel import WebPanel
         jpg = tmp / "x.jpg"
         Image.open(picture(tmp / "x.png")).convert("RGB").save(jpg)
         scan, book = ScanPanel(host), BookPanel(host)
@@ -194,9 +193,7 @@ def _side(tmp):
         ring = AgentOverlay()
         ring.status("Menüyü açıyorum", "2. adım", ["aç", "seç"], 1)
         ring.ring("click")
-        web = WebPanel(host)
-        web.show_url("about:blank", "Deneme")
-        for w in (scan, book, ring, web):
+        for w in (scan, book, ring):
             w.resize(900, 600)
             w.show()
             ui_tour.pump(0.1)
@@ -216,8 +213,7 @@ def _side(tmp):
         world.deleteLater()
         from gui import collector
         need(collector.look() in (-1, 0, 1, 2) and not (collector._timer and gc.isenabled()), "çöp toplayıcı pencerenin işinde değil")
-        web.clear()
-        for w in (scan, book, ring, web, host):
+        for w in (scan, book, ring, host):
             w.hide()
             w.deleteLater()
         ui_tour.pump(0.1)

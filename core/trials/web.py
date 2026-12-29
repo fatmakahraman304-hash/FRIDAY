@@ -436,7 +436,7 @@ def _chat(tmp):
 
 @trial("web_studio", "sahte tasarım servisi")
 def _studio(_tmp):
-    """A site is made, changed and taken back one version; the finished page is on FRIDAY's own address."""
+    """A site asked for by voice is written into Kod Ajanı; the ones made before are listed, opened there and taken back."""
     from core import web_studio as ws
     page = "<!doctype html><html lang='tr'><head><title>Kafe</title><style>body{color:#222}</style></head><body><h1>%s</h1></body></html>"
     need(ws.static_problems(page % "x") is not None, "site denetleyicisi yok")
@@ -446,17 +446,17 @@ def _studio(_tmp):
     need(any(d.name == "deneme" for d in ws.list_sites()), "site listede yok")
     scr = Screen()
     need("deneme" in use("web_studio", {"action": "list"}, scr), "sitelerim listelenmedi")
-    text = use("web_studio", {"action": "show", "site": "deneme"}, scr)
-    need("ekranda" in text, f"site gösterilmedi: {text[:100]}")
+    shown = []
+    scr.code_chat = lambda *a: shown.append(a)
+    need("Kod Ajanı" in use("web_studio", {"action": "show", "site": "deneme"}, scr) and shown and shown[0][1]["page"] == "design", f"Kod Ajanı'nda açılmadı: {shown}")
     need("yok" in use("web_studio", {"action": "undo", "site": "deneme"}, scr), "geri alınacak sürüm yokken aldı dedi")
-    from plugins import web_studio as plug
+    from actions import dev_agent
     jobs = []
-    with patch.object(plug, "_run", lambda kind, *_a, **k: jobs.append((kind, k.get("prompt")))):
+    with patch.object(dev_agent, "start", lambda d, wish, kind, *_a: jobs.append((kind, wish.split("\n")[0])) or "[STARTED]"):
         use("web_studio", {"action": "create", "prompt": "kafe sitesi"}, scr)
         use("web_studio", {"action": "edit", "site": "deneme", "prompt": "başlık yeşil olsun"}, scr)
-        need(_until(lambda: len(jobs) == 2), f"iş başlamadı: {jobs}")
-    need(set(jobs) == {("create", "kafe sitesi"), ("edit", "başlık yeşil olsun")}, f"yanlış iş: {jobs}")
-    return True, "siteler listelendi ve gösterildi; sürüm yokken geri almadı"
+    need(jobs == [("build", "kafe sitesi"), ("improve", "başlık yeşil olsun")], f"yanlış iş: {jobs}")
+    return True, "istek Kod Ajanı'na yazıldı; siteler listelendi ve orada açıldı; sürüm yokken geri almadı"
 
 
 @trial("whatsapp", "sahte WhatsApp penceresi")

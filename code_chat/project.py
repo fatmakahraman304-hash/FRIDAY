@@ -21,7 +21,7 @@ from core.swallowed import note as _swallowed
 
 EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop")
 CLAUDE = {"read_file": "Read", "write_file": "Write", "edit_file": "Edit", "run": "Bash", "search": "Grep", "list_files": "Glob", "fetch_url": "WebFetch", "web_search": "WebSearch", "ask_agents": "Task",
-          "plan": "TodoWrite", "delete_file": "Edit", "move_file": "Edit", "save_attachment": "Write", "make_image": "Write", "export_page": "Write", "start_app": "Bash", "shell": "Bash", "console": "Bash", "look_at_screen": "Computer", "use_computer": "Computer"}
+          "plan": "TodoWrite", "delete_file": "Edit", "move_file": "Edit", "save_attachment": "Write", "make_image": "Write", "export_page": "Write", "start_app": "Bash", "shell": "Bash", "console": "Bash", "arena_design": "WebFetch", "look_at_screen": "Computer", "use_computer": "Computer"}
 _RULE = re.compile(r"^([A-Za-z_][\w*-]*)(?:\((.*)\))?$", re.S)
 
 
@@ -188,7 +188,8 @@ class Project:
                 out.append(f"### {rel}\n{text.strip()}")
             for m in re.finditer(r"(?m)(?:^|\s)@([\w./~-]+\.\w+)", re.sub(r"```.*?```|`[^`\n]*`", "", text, flags=re.S)):
                 add(p.parent / m[1], depth + 1, True)
-        for name in ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"):
+        others = sorted(p.relative_to(self.folder).as_posix() for p in (self.folder / ".cursor" / "rules").glob("*.md*"))[:20]      # what was written for another agent counts here too
+        for name in ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "GEMINI.md", ".windsurfrules", ".clinerules", *others):
             try:
                 add(self.folder / name, 0, False)
             except OSError as exc:

@@ -79,6 +79,8 @@ class Control:
             which = str(args.get("name") or "")
             server, _, tool = which.removeprefix("mcp:").partition("/")
             return ("mcp__" + re.sub(r"[^\w-]", "_", server) + "__" + re.sub(r"[^\w-]", "_", tool) if which.startswith("mcp:") else "mcp__uygulama__" + re.sub(r"[^\w-]", "_", which.removeprefix("app:"))), which
+        if name == "arena_design":
+            return "WebFetch", "https://arena.ai/"
         target = str(args.get("command") or args.get("goal") or args.get("path") or args.get("url") or args.get("pattern") or args.get("query") or args.get("out") or "")
         tool = project.CLAUDE.get(name, name)
         return tool, self._plain(target) if tool in ("Read", "Write", "Edit") else target
@@ -298,7 +300,7 @@ class Control:
             if self.busy:
                 raise RuntimeError("Ajan çalışırken dal açılamaz; önce durdur.")
             twin = type(self)(self.folder, None, self.store, self._brains)
-            for key in ("title", "model", "mode", "created", "_last_brain", "goal"):
+            for key in ("title", "model", "mode", "created", "_last_brain", "goal", "dirs"):
                 setattr(twin, key, getattr(self, key))
             twin.items, twin.history, twin.files = (json.loads(json.dumps(x, ensure_ascii=False, default=str)) for x in (self.items, self.history, self.files))
             twin.title = name.strip()[:200] or (self.title or "Sohbet") + " · dal"

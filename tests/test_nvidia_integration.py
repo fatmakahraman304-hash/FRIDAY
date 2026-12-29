@@ -37,6 +37,7 @@ class NvidiaAccountTests(unittest.TestCase):
              mock.patch("memory.config_manager.get_plugin_config", return_value={}), \
              mock.patch("memory.config_manager.get_provider_config", return_value={}):
             models = nvidia.available_models("private", refresh=True)
+        self.assertEqual(models.pop(0), "moonshotai/kimi-k3.1-pro")      # its free endpoint answers though the list leaves it out
         self.assertEqual(models[:2], ["nvidia/nemotron-3.5-super-vl-120b-a12b",
                                      "z-ai/glm-5.3-flash"])
         request = req.call_args.args[0]

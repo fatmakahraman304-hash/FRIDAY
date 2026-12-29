@@ -75,6 +75,7 @@ class Preview(QWidget):
     def __init__(self, settings=None, parent=None):
         super().__init__(parent)
         self.settings, self.code, self._got, self._faults = settings, None, None, []
+        self._whole, self.letter = {}, ""
         self.folder, self.item, self.url, self.web, self.phone = None, {}, "", None, False
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -104,6 +105,15 @@ class Preview(QWidget):
             b.setStyleSheet(b.styleSheet() + f"QPushButton:checked {{ background: {P.HOVER}; color: {P.TEXT}; }}")
             b.clicked.connect(fn)
             bar.insertWidget(1 + n, b)
+        self.letters = {}                                     # the designs of two models, one beside the other
+        for n, letter in enumerate("AB"):
+            b = self.letters[letter] = button(letter, "quiet", 14, 30)
+            b.setCheckable(True)
+            b.setToolTip(f"{letter} tasarımı")
+            b.setStyleSheet(b.styleSheet() + f"QPushButton:checked {{ background: {P.HOVER}; color: {P.TEXT}; }}")
+            b.clicked.connect(lambda _c, x=letter: self.show_letter(x))
+            bar.insertWidget(1 + n, b)
+            b.hide()
         lay.addLayout(bar)
         self.frame = QWidget()
         self.frame.setObjectName("sheet")
@@ -171,23 +181,34 @@ class Preview(QWidget):
 
     def show_item(self, folder: Path, item: dict, picture: Path | None) -> None:
         """One design of the conversation. item: {path, note, past, …}"""
+        many = item.get("variants") or []
+        one = next((v for v in many if v["letter"] == item.get("at")), many[0] if many else None)
+        self._whole, self.letter = item, one["letter"] if one and len(many) > 1 else ""
+        if one:
+            item = {**item, "path": one["path"]}
+        for letter, b in self.letters.items():
+            b.setVisible(any(v["letter"] == letter for v in many) and len(many) > 1)
+            b.setChecked(letter == self.letter)
         self.folder, self.item = Path(folder), item
-        path = item.get("path", "")
-        self.name.setText(shorten(path or "Çalışan uygulama", self.name.font(), 220, Qt.TextElideMode.ElideMiddle))
+        path, away = item.get("path", ""), one["url"] if one and not one["path"] else ""
+        self.name.setText(shorten(path or ("Arena'daki canlı sayfa" if away else "Çalışan uygulama"), self.name.font(), 220, Qt.TextElideMode.ElideMiddle))
         self.name.setToolTip(path)
         self.down_btn.setVisible(bool(path))
         self.set_asking(not item.get("past"))
         self._picture = picture
-        app = None if path else studio.app_of(self.folder)
+        app = None if path or away else studio.app_of(self.folder)
         there = (self.folder / path).is_file() if path else app is not None
         self.point(False)
         self._clear_faults()
-        self.url = (studio.shelf(self.folder).url(path) if path else app.url) if there else ""
+        self.url = away or ((studio.shelf(self.folder).url(path) if path else app.url) if there else "")
         self._draw()
         can = bool(self.settings and there and path and Path(path).suffix.lower() in (*studio.PAGES, ".svg"))
         self.code_btn.setVisible(can)
         self._can_code = can
         self.show_code(can and self.settings["design_code"], keep=False)
+
+    def show_letter(self, letter: str) -> None:
+        self.show_item(self.folder, {**self._whole, "at": letter}, self._picture)
 
     # ── the code under it ─────────────────────────────────────────────────
     def show_code(self, on: bool, keep: bool = True) -> None:
@@ -204,7 +225,10 @@ class Preview(QWidget):
                 self.code.told.connect(self.told)
                 self.halves.addWidget(self.code)
                 self.halves.setSizes([600, 400])
-            self.code.show_files(self.folder, beside.parts(self.folder, self.item["path"]), self.item["path"])
+            files = beside.parts(self.folder, self.item["path"])
+            if self.code.open and self.item["path"] not in self.code.open:                  # another page, the other design: its own files
+                self.code.leave()
+            self.code.show_files(self.folder, files, self.item["path"])
         if self.code is not None:
             self.code.setVisible(on)
 
@@ -341,7 +365,7 @@ class Preview(QWidget):
 def verdicts(answer) -> list:
     """The three answers to a design, as buttons."""
     out = []
-    for text, what, kind, tip in (("Beğendim, devam et", "yes", "main", "Bu tasarımla sürdürür"), ("Değiştir…", "change", "plain", "Neyi değiştireceğini yaz"),
+    for text, what, kind, tip in (("Beğendim", "yes", "main", "Bu tasarımla sürdürür"), ("Değiştir…", "change", "plain", "Neyi değiştireceğini yaz"),
                                   ("Baştan yap", "again", "plain", "Bunu bırakır, başka bir tasarım yapar")):
         b = button(text, kind, 14, 34)
         b.setToolTip(tip)

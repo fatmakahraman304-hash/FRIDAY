@@ -20,7 +20,7 @@ from code_chat.look import P, Switch, button, clear, field_css, font, icon, labe
 from code_chat.settings import CONTEXTS, STYLES
 
 SECTIONS = (("genel", "Genel"), ("kisisel", "Kişiselleştirme"), ("modeller", "Modeller"), ("limitler", "Kullanım ve limitler"), ("baglam", "Bağlam"),
-            ("proje", "Proje hafızası"), ("izinler", "İzinler"), ("kancalar", "Kancalar"), ("ajanlar", "Uzman ajanlar"), ("github", "GitHub"), ("eklentiler", "Eklentiler"), ("baglantilar", "Bağlantılar"), ("veri", "Veri ve gizlilik"),
+            ("proje", "Proje hafızası"), ("izinler", "İzinler"), ("zamanli", "Zamanlanmış işler"), ("kancalar", "Kancalar"), ("ajanlar", "Uzman ajanlar"), ("github", "GitHub"), ("eklentiler", "Eklentiler"), ("baglantilar", "Bağlantılar"), ("veri", "Veri ve gizlilik"),
             ("kisayollar", "Kısayollar"), ("hakkinda", "Hakkında"))
 
 
@@ -243,6 +243,10 @@ class SettingsPage(QWidget):
         self.choice("text_size", "Yazı boyutu", "", {90: "Küçük", 100: "Normal", 115: "Büyük", 130: "Çok büyük"}, lambda _v: self.relook.emit())
         self.switch("enter_sends", "Enter ile gönder", "Kapalıyken Enter alt satıra geçer, Ctrl+Enter gönderir.")
         self.switch("notify", "İş bitince haber ver", "Pencere arkadayken görev çubuğunda yanıp söner; izin beklediğinde de.")
+        self.head("Site ve oyun")
+        self.choice("designer", "Baştan istenen siteyi ve oyunu kim yapsın?", "Arena senin Chrome'unda iki güçlü modele aynı anda yaptırır; isteğin arena.ai'ye gider. ‘Gemini ile yap’ dersen Gemini yapar.",
+                    {"arena": "Arena", "own": "Kod Ajanı'nın modelleri"})
+        self.switch("design_code", "Tasarımın altında kodunu göster", "")
         self.head("Editör")
         self.switch("ide", "Editörle aç", "Dosyalar, editör ve terminal sohbetin yanında durur (Ctrl+E).")
         self.switch("autosave", "Otomatik kaydet", "Yazmayı bırakınca dosya kaydedilir. Kapalıyken Ctrl+S.")
@@ -268,6 +272,7 @@ class SettingsPage(QWidget):
             self.lay.addWidget(box)
         self.lay.addSpacing(10)
         self.choice("style", "Yanıt tarzı", "", {k: v[0] for k, v in STYLES.items()})
+        self.switch("plain_end", "Sonucu anlaşılır yazsın", "Kapanış mesajı çok kısa ya da teknik kaldıysa ajan onu gündelik Türkçeyle bir kez daha yazar: ne oldu, nasıl denedi, ne eksik. Bir istek daha harcar.")
         self.switch("memory", "Hafıza", "“Bunu hatırla” dediğin şeyler sonraki sohbetlerde de geçerli olur.")
         notes = self.settings["notes"]
         self.head("Hatırladıkları")
@@ -414,6 +419,11 @@ class SettingsPage(QWidget):
     def _izinler(self):
         self.choice("mode", "Yeni sohbetlerin izni", "Tam yetki yalnız sohbetin içinde açılır ve o sohbetle biter.",
                     {k: engine.MODES[k] for k in (engine.EDITS, engine.ASK, engine.PLAN)}, lambda v: self.view.fresh() and self.view._set_mode(v))
+        from code_chat import proof
+        self.choice("own_test", "Kendi işini denesin", "Kod yazınca bitti demeden önce gerçekten dener: sayfada düğmelere basar, pencereli programı ekranda fareyle kullanır, konsolda konuşur; hata varsa düzeltir. Fareyi almadan 5 saniye önce haber verir, "
+                    "sen bilgisayarı kullanıyorsan bekler. Ekran görüntüsü, ekranı yorumlayan modele gider. Başka yerden gelen projede ilk seferde sorar; kurma, gönderme, silme ve satın alma hep sorulur.", proof.MODES)
+        self.switch("instant_check", "Yazarken denetle", "Her dosya yazıldığı anda çalışmasını engelleyecek hatalara bakılır ve ajana söylenir (Python, JavaScript, sayfa içindeki betikler, JSON).")
+        self.switch("format", "Projenin biçimlendiricisini kullan", "Projede ruff, black, prettier, gofmt ya da rustfmt ayarlıysa yazılan dosya onun biçimine sokulur. Ayarlı değilse dokunulmaz.")
         self.head("Sormadan çalışsın")
         self.say("Buradaki programlar hiçbir sohbette sorulmaz. Örn. python, npm test, git commit.")
         for a in self.settings["allowed"]:
@@ -645,6 +655,12 @@ class SettingsPage(QWidget):
         self.row("Eklenti ekle", "Klasör, .md, .zip ya da .skill", [
             self.press("Dosyadan", lambda: add(QFileDialog.getOpenFileName(self, "Eklenti seç", "", "Eklenti (*.md *.zip *.skill)")[0])),
             self.press("Klasörden", lambda: add(QFileDialog.getExistingDirectory(self, "İçinde SKILL.md olan klasör")))])
+        self.head("GitHub'dan")
+        repo = self.field("sahip/depo")
+        self.line(repo, self.press("Bak", lambda: repo.text().strip() and self.view.skills_from_github(repo.text().strip())))
+        for name, about in extras.KNOWN:
+            self.row(name, about, self.press("Bak", lambda n=name: self.view.skills_from_github(n)))
+        self.head("Eklentilerin")
         for s in skills.all(project):
             sw = Switch(s["on"], s["name"])
             sw.toggled.connect(lambda on, n=s["name"]: skills.switch(n, on))
@@ -733,11 +749,81 @@ class SettingsPage(QWidget):
         self.show_section("veri")
 
     # ── Kısayollar, Hakkında ──────────────────────────────────────────────
+    def _zamanli(self):
+        """What starts by itself, and when."""
+        from code_chat import planned
+        store = self.view.store
+        self.say("Bir kod işi belli saatlerde kendiliğinden başlar ve yeni bir sohbet olur. FRIDAY açık olmalı; kapalıysa aynı gün açılınca yapılır. Sorulması gereken bir adım gelirse seni bekler.")
+        for r in planned.rows(store):
+            s = Switch(r["on"], r["text"][:60])
+            s.toggled.connect(lambda on, i=r["id"]: planned.change(i, store, on=on))
+            after = time.strftime("%d.%m %H:%M", time.localtime(planned.following(r))) if r["on"] else "kapalı"
+            self.row(r["text"][:120], f"{planned.said(r)} · {Path(r['folder']).name} · sıradaki: {after}" + (time.strftime(" · son: %d.%m %H:%M", time.localtime(r["last"])) if r["last"] else ""),
+                     [self.press("Sil", lambda i=r["id"]: (planned.remove(i, store), self.show_section("zamanli")), "quiet"), s])
+        here = self.view.session.folder if self.view.session else None
+        if here is None:
+            self.say("Yeni bir iş eklemek için önce bir projenin sohbetini aç.")
+            return
+        words = self.field("hafta içi 09:00 testleri çalıştır, bozulanı düzelt")
+        note = self.say("")
+        self.lay.removeWidget(note)
+
+        def keep():
+            try:
+                planned.add(words.text(), here, store)
+            except (ValueError, OSError) as exc:
+                note.setText(str(exc))
+                return
+            planned.start()
+            self.show_section("zamanli")
+        words.returnPressed.connect(keep)
+        self.line(words, self.press("Ekle", keep))
+        self.lay.addWidget(note)
+        self.say(f"Eklenen iş {here.name} projesinde çalışır. Hafta sonu 10:00 …, pzt cum 18:30 … ya da 3 saatte bir … da yazabilirsin.")
+
+    def _own_key(self, name: str, what: str, now: str) -> None:
+        """One line whose keys can be pressed anew."""
+        from PyQt6.QtGui import QKeySequence
+        from PyQt6.QtWidgets import QKeySequenceEdit
+
+        from code_chat import commands
+        box = QKeySequenceEdit(QKeySequence(now))
+        box.setFixedSize(170, 34)
+        box.setMaximumSequenceLength(1)
+        box.setClearButtonEnabled(True)
+        inner = box.findChild(QLineEdit)
+        inner.setPlaceholderText("Tuşa bas")
+        inner.setMinimumHeight(34)
+        inner.setStyleSheet(field_css())
+        w = self.row(what, "", box)
+
+        def done():
+            wanted = box.keySequence().toString()
+            own = dict(self.settings["keys"])
+            if wanted == commands.keys(own)[name]:
+                return
+            why = commands.key_problem(name, wanted, own) if wanted else ""
+            if why:
+                self.key_note.setText(why)
+                box.setKeySequence(QKeySequence(commands.keys(own)[name]))
+                return
+            self.settings.set(keys={**own, name: wanted})
+            self.view.lay_keys()
+            self.key_note.setText(f"{what}: {wanted or 'tuşu yok'}")
+        box.editingFinished.connect(done)
+        return w
+
     def _kisayollar(self):
+        from code_chat import commands
+        self.say("Kutuya tıkla ve yeni tuşa bas; hemen geçerli olur. Boşaltırsan tuşu kalmaz.")
+        self.key_note = self.say("", P.NUMBER)
+        for name, what, _usual in commands.OWN_KEYS:
+            self._own_key(name, what, commands.keys(self.settings["keys"])[name])
+        self.line(self.press("Hepsini eski hâline getir", lambda: (self.settings.set(keys={}), self.view.lay_keys(), self.show_section("kisayollar")), "quiet"))
+        self.head("Değişmeyen tuşlar")
         enter = self.settings["enter_sends"]
-        for name, keys in (("Gönder", "Enter" if enter else "Ctrl + Enter"), ("Alt satır", "Shift + Enter" if enter else "Enter"), ("Durdur", "Esc"), ("Yeni sohbet", "Ctrl + N"),
-                           ("Sohbetlerde ara", "Ctrl + F"), ("Ayarlar", "Ctrl + ,"), ("Komutlar", "/"), ("Kendi komutunu çalıştır", "!"), ("İzin kipini değiştir", "Shift + Tab"), ("Eski mesajlar", "↑ ↓, Ctrl + R"), ("Adımların ayrıntısı", "Ctrl + O"), ("Yapılacaklar", "Ctrl + T"), ("Projedeki dosyayı göster", "@"), ("Resim yapıştır", "Ctrl + V"),
-                           ("Editörü aç ya da kapat", "Ctrl + E"), ("Dosya bul", "Ctrl + P"), ("Komut paleti", "Ctrl + Shift + P"), ("Projede ara", "Ctrl + Shift + F"), ("Terminal", "Ctrl + `"), ("Kaydet", "Ctrl + S"),
+        for name, keys in (("Gönder", "Enter" if enter else "Ctrl + Enter"), ("Alt satır", "Shift + Enter" if enter else "Enter"), ("Durdur", "Esc"),
+                           ("Komutlar", "/"), ("Kendi komutunu çalıştır", "!"), ("İzin kipini değiştir", "Shift + Tab"), ("Eski mesajlar", "↑ ↓"), ("Ne kadar uğraşsın (kutu boşken)", "Shift + ↑ ↓"), ("Projedeki dosyayı göster", "@"), ("Resim yapıştır", "Ctrl + V"), ("Kaydet", "Ctrl + S"),
                            ("Dosyada bul ve değiştir", "Ctrl + F"), ("Tanıma git", "F12"), ("Kullanıldığı yerler", "Shift + F12"), ("Adını her yerde değiştir", "F2"), ("Seçili kod için ajana söyle", "Ctrl + K"),
                            ("Burayı tamamla", "Alt + \\"), ("Biçimlendir", "Shift + Alt + F"), ("Birden çok imleç", "Alt + tık, Ctrl + D")):
             self.row(name, "", label(keys, 14, P.SOFT, mono=True))

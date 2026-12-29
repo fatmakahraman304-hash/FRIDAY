@@ -16,7 +16,7 @@ import urllib.request
 PICTURE = re.compile(r"\[\[gorsel:([0-9a-f]{10})\]\]")
 LONGEST = 900.0                   # seconds one answer may take
 _SEES = re.compile(r"gemini|openai|anthropic|claude|gpt-[4-9]|\bvl\b|-vl-|vision|pixtral|llava|omni|llama-4|scout|maverick|"
-                   r"gemma-[34]|qwen[\d.]*-?vl", re.I)
+                   r"gemma-[34]|kimi-k3|glm-5\.3-flash|minimax-m3\.1|step-5|particle-1|qwen[\d.]*-?vl", re.I)
 
 
 def sees(name: str) -> bool:

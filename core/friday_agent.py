@@ -783,13 +783,15 @@ def _version(name: str) -> float:
 
 
 def rank_gemini(names: list[str]) -> list[str]:
-    """Text models that can code, best first: Pro before Flash before
-    Flash-Lite, newer before older, stable before preview."""
+    """Text models that can code, best first. Helium and Hydrogen lead: the strongest ones with a free tier, and Google
+    writes no number into the newest names. Then Pro before Flash before Flash-Lite, newer before older, stable before preview."""
     bad = ("image", "tts", "audio", "live", "embedding", "vision", "robotics", "computer-use", "aqa",
            "learnlm", "gemma", "exp-", "thinking", "omni")
     keep = [n for n in names if n.startswith("gemini-") and not any(b in n for b in bad)]
 
     def tier(n):
+        if "helium" in n or "hydrogen" in n:
+            return -2 if "helium" in n else -1
         return 0 if "-pro" in n else 2 if "lite" in n else 1
     return sorted(dict.fromkeys(keep), key=lambda n: (tier(n), -_version(n), "preview" in n, len(n)))
 

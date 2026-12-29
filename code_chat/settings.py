@@ -11,17 +11,17 @@ from pathlib import Path
 
 DEFAULTS = {
     # general
-    "theme": "koyu", "text_size": 100, "enter_sends": True, "notify": True, "reopen": False, "status_line": True, "details": False,
+    "theme": "koyu", "text_size": 100, "enter_sends": True, "notify": True, "reopen": False, "status_line": True, "details": False, "keys": {"*": ""},
     # what the agent knows and how it answers
     "about_me": "", "how": "", "style": "normal", "memory": True, "notes": [""],
     # models and limits
-    "model": "", "off": [""], "second_look": True, "by_task": True, "effort": "medium", "day_limit": 0, "max_steps": 80, "command_seconds": 120,
+    "model": "", "off": [""], "second_look": True, "by_task": True, "effort": "medium", "day_limit": 0, "max_steps": 80, "command_seconds": 120, "own_test": "oto", "instant_check": True, "format": True, "plain_end": True,
     # context
     "context": 350_000, "rules": True, "map": True, "project_memory": True,
     # permissions
     "mode": "edits", "allowed": [""], "rules_allow": [""], "rules_ask": [""], "rules_deny": [""],
     # the editor beside the talk
-    "ide": False, "autosave": True, "minimap": True, "wrap": False, "editor_size": 14, "design_code": True, "hidden_files": False,
+    "ide": False, "autosave": True, "minimap": True, "wrap": False, "editor_size": 14, "design_code": True, "designer": "arena", "hidden_files": False,
     # keeping
     "keep_days": 0,
 }
