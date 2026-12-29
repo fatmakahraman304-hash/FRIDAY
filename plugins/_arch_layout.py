@@ -420,6 +420,13 @@ def move_plan(plan, kind, q=0, remember=True):
     if isinstance(new.get("floor_rooms"), dict):
         new["floor_rooms"] = {k: rects(v) for k, v in new["floor_rooms"].items()}
 
+    if isinstance(new.get("basement"), dict):
+        low = new["basement"]
+        if isinstance(low.get("rooms"), list):
+            low["rooms"] = rects(low["rooms"])
+        if low.get("footprint"):
+            low["footprint"] = m.outline(low["footprint"])
+
     st = new.get("stairs")
     if isinstance(st, dict) and st.get("rect"):
         x0, y0, x1, y1 = (float(v) for v in st["rect"][:4])
@@ -633,6 +640,10 @@ class Building:
         self.fh = float(p.get("floor_height", 3.0))
         self.t, self.ti, self.ts = float(p.get("wall", 0.25)), float(p.get("inner_wall", 0.12)), float(p.get("slab", 0.2))
         self.wall_h = self.fh - self.ts
+        self.below = bool(p.get("below"))                        # this is the basement of another building
+        self.base = -self.fh if self.below else 0.0              # its top slab is that building's ground slab
+        self.cellar, self.rails = None, []
+        self.has_cellar = not self.below and bool(basement_of(p))
         W, D = float(p.get("width", 12)), float(p.get("depth", 9))
         base = clean(expand_footprint(p["footprint"])) if p.get("footprint") else \
             [(-W / 2, -D / 2), (W / 2, -D / 2), (W / 2, D / 2), (-W / 2, D / 2)]
@@ -683,6 +694,8 @@ class Building:
         self.first = Building(was) if was else None             # the building before it was turned / mirrored
         if self.first:
             self._doors_as_first()
+        if self.has_cellar:
+            self._dig(p)
         self.site = self._site(p.get("site"))
         for k in range(1, self.floors):
             if any(not inside(inset(self.polys[k - 1], -0.05), q) for q in self.polys[k]):
@@ -691,6 +704,163 @@ class Building:
                     self.notes.append(f"{k}. kat {far:.2f} m konsol çıkıyor: konsol kirişleri statik projede çözülmeli.")
                 else:
                     self.notes.append(f"{k}. kat alttaki katın dışına {far:.2f} m taşıyor: konsol için çok uzun (en çok {CANTILEVER:g} m), altına kolon ya da duvar gerekir.")
+
+    # ── under the ground ──
+    def _dig(self, p):
+        """The basement: a floor of its own under the ground slab, with its own rooms, doors and light wells."""
+        spec = basement_of(p)
+        height = min(4.5, max(2.3, _number(spec.get("height"), 2.8)))
+        poly = clean(expand_footprint(spec["footprint"])) if spec.get("footprint") else self.polys[0]
+        self.cellar = c = Building({
+            "below": True, "name": self.name, "floors": 1, "floor_height": height, "wall": self.t, "inner_wall": self.ti, "slab": self.ts, "footprint": [list(q) for q in poly],
+            "rooms": spec["rooms"], "door_rule": 2, "windows": {"sides": []}, "roof": {"type": "flat"}, "doors": spec.get("doors") or [], "furniture": p.get("furniture", True), "furnish": p.get("furnish"),
+            **({"stairs": p["stairs"]} if p.get("stairs") else {})})
+        if self.first and self.first.cellar:
+            c.first, c.maps = self.first.cellar, self.maps
+            c._doors_as_first()
+        elif spec.get("lightwells", True) is not False:
+            c._light_wells(self, spec.get("lightwells"))
+        self.door_notes += c.door_notes
+        self.notes += c.notes
+        if not self.stairs:
+            self.notes.append("Bodruma inen merdiven yok.")
+        if any(outside_by(self.polys[0], [q]) > 0.05 for q in poly):
+            self.notes.append("Bodrum zemin katın dışına taşıyor: üstü toprak altında kalan döşeme ve su yalıtımı ayrıca çözülmeli.")
+
+    def _light_wells(self, above, names):
+        """A high window with a well before it for every basement room one stays in (or the rooms named), clear of the doors above it."""
+        asked = [_plain(n) for n in names] if isinstance(names, (list, tuple)) else None
+        for r in (_Room(r) for r in self.rooms_of(0) if isinstance(r, dict) and r.get("rect")):
+            if _plain(r.name) not in asked if asked is not None else r.kind not in ("room", "living", "bed", "office", "kitchen", "dining"):
+                continue
+            best = None
+            for w in self.levels[0].walls:
+                if w.side not in SIDES:
+                    continue
+                k = 0 if w.side in ("front", "back") else 1
+                edge = {"front": r.box[1], "back": r.box[3], "left": r.box[0], "right": r.box[2]}[w.side]
+                if abs(edge - w.a[1 - k]) > 0.3:
+                    continue
+                lo, hi = max(r.box[k], min(w.a[k], w.b[k]) + self.t) + 0.35, min(r.box[k + 2], max(w.a[k], w.b[k]) - self.t) - 0.35
+                width = min(1.6, hi - lo)
+                if width < 0.8:
+                    continue
+                doors = [(q.point(o.u)[k], o.width / 2) for q in above.levels[0].walls if q.side == w.side and abs(q.a[1 - k] - w.a[1 - k]) < 0.3 for o in q.openings if o.bottom < 0.2 and o.kind != "window"]
+                for i in range(13):
+                    at = lo + width / 2 + (hi - lo - width) * i / 12
+                    u = w.u_of((at, w.a[1]) if k == 0 else (w.a[0], at))
+                    out = [(w.point(u + s * width / 2)[0] + w.outward[0] * 0.7, w.point(u + s * width / 2)[1] + w.outward[1] * 0.7) for s in (-1, 1)]
+                    if any(inside(above.polys[0], q) for q in out) or any(abs(at - d) < half + width / 2 + 0.35 for d, half in doors):
+                        continue
+                    cost = abs(at - (lo + hi) / 2) - 0.2 * (hi - lo)
+                    if best is None or cost < best[0] - 1e-9:
+                        best = (cost, w, u, width)
+            if best is None:
+                self.notes.append(f"Bodrum kat: {r.name} odasına ışıklık (kuranglez) sığmadı; mekanik havalandırma ve yapay ışık gerekir.")
+                continue
+            _c, w, u, width = best
+            high = 0.7
+            if w.add(u, width, round(self.wall_h - 0.2 - high, 3), high, "window", self.wall_h) is not None:
+                w.openings[-1].given = True
+
+    def wells(self):
+        """[(box of the well inside its walls, its wall, its window)] — the light wells of the basement."""
+        out = []
+        low = self if self.below else self.cellar
+        for w in low.levels[0].walls if low else ():
+            for o in w.openings:
+                if w.side and o.kind == "window":
+                    pts = [w.point(o.u + s * (o.width / 2 + 0.1)) for s in (-1, 1)]
+                    n = w.outward
+                    pts = [(x + n[0] * d, y + n[1] * d) for x, y in pts for d in (w.t / 2, w.t / 2 + 0.8)]
+                    out.append(((min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)), w, o))
+        return out
+
+    def all_levels(self):
+        """[(building, floor)] from the lowest up: the basement is a building of its own."""
+        return ([(self.cellar, self.cellar.levels[0])] if self.cellar else []) + [(self, f) for f in self.levels]
+
+    def goes_up(self, level):
+        return bool(self.stairs) and (level < self.floors - 1 or self.below)
+
+    def goes_down(self, level):
+        return bool(self.stairs) and (level > 0 or self.has_cellar)
+
+    def label(self, level):
+        return "Bodrum kat" if self.below else "Zemin kat" if level == 0 else f"{level}. kat"
+
+    def rooms_like(self, level, kind):
+        """The boxes of the lift shafts ("lift") or the galleries ("void") of a floor."""
+        return [r.box for r in (_Room(q) for q in self.rooms_of(level) if isinstance(q, dict) and q.get("rect")) if r.kind == kind]
+
+    def slab_holes(self, level):
+        """[(x0, y0, x1, y1, what)]: where slab `level` is open — the stair, the lift, the gallery. One answer for every model and sheet."""
+        out = []
+        if not (0 < level < self.floors or level == 0 and self.has_cellar):
+            return out
+        if self.stairs:
+            x0, y0, x1, y1 = (float(v) for v in self.stairs)
+            out.append((min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1), "Merdiven boşluğu"))
+        h = self.ti / 2
+        under = _boxes(basement_of(self.plan)["rooms"], "lift") if level == 0 else self.rooms_like(level - 1, "lift")
+        for q in self.rooms_like(level, "lift"):
+            if any(min(q[2], u[2]) - max(q[0], u[0]) > 0.6 and min(q[3], u[3]) - max(q[1], u[1]) > 0.6 for u in under):
+                out.append((q[0] + h, q[1] + h, q[2] - h, q[3] - h, "Asansör kuyusu"))
+        for q in self.rooms_like(level, "void") if level else ():
+            out.append((q[0] + h, q[1] + h, q[2] - h, q[3] - h, "Galeri boşluğu"))
+        return out
+
+    def slab_pieces(self, level):
+        """Slab `level` as outlines that leave its holes open, for the models that cannot cut one solid out of another. A slab with
+        a curved or slanted edge stays whole (its IFC and Blender models have the real holes)."""
+        poly, holes = self.slab_poly(level), [h[:4] for h in self.slab_holes(level)]
+        return [[(a, c), (e, c), (e, d), (a, d)] for a, c, e, d in split_rects(poly, holes)] if holes and rectilinear(poly) else [poly]
+
+    def guards(self, level):
+        """[(p, q)]: the open edges of the stair's hole in this floor — not where a wall stands, not where one steps on or off the flights."""
+        if not self.goes_down(level):
+            return []
+        x0, x1 = sorted((float(self.stairs[0]), float(self.stairs[2])))
+        y0, y1 = sorted((float(self.stairs[1]), float(self.stairs[3])))
+        st = self.stair(down=level == 0)
+        flat = not st["along_y"]
+        s, way, l0, l1, _z, count, going = st["flights"][-1]
+        gates = [(s + way * count * going, l0, l1)]
+        if self.goes_up(level):
+            s, _way, l0, l1, *_ = self.stair()["flights"][0]
+            gates.append((s, l0, l1))
+        out = []
+        for p, q in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x0, y1), (x1, y1)), ((x0, y0), (x0, y1))):
+            k = 0 if abs(p[1] - q[1]) < 1e-9 else 1               # the axis it runs along
+            spans = [(p[k], q[k])]
+            if (k == 0) != flat:                                    # across the flights: one end of the stair
+                end = p[1 - k]
+                for at, lo, hi in gates:
+                    if abs(at - end) < abs(at - (x0 + x1 - end if flat else y0 + y1 - end)):
+                        spans = [g for a, e in spans for g in ((a, min(e, lo)), (max(a, hi), e)) if g[1] - g[0] > 0.3]
+            for a, e in spans:
+                m = ((a + e) / 2, p[1]) if k == 0 else (p[0], (a + e) / 2)
+                if any(math.dist(w.point(min(max(w.u_of(m), 0.0), w.length)), m) < w.t / 2 + 0.25 for w in self.levels[level].walls):
+                    continue
+                out.append(((a, p[1]), (e, p[1])) if k == 0 else ((p[0], a), (p[0], e)))
+        return out
+
+    def void_area(self, level):
+        return sum((q[2] - q[0]) * (q[3] - q[1]) for q in self.rooms_like(level, "void")) if level else 0.0
+
+    def gross(self, level):
+        """The built area of a floor: its outline without the galleries."""
+        return abs(area2(self.polys[level])) / 2 - self.void_area(level)
+
+    def lift(self):
+        """{"box", "low", "high", "pit", "head"}: the shaft inside its walls, the lowest and the highest floor it stops at (z), the pit under
+        and the headroom over them; None without one. The sizes are a home lift's to three floors, a passenger lift's above."""
+        stops = [(f, q) for b, f in self.all_levels() for q in b.rooms_like(f.level, "lift")]
+        if not stops:
+            return None
+        h, big = self.ti / 2, len(stops) > 3
+        q = stops[0][1]
+        return {"box": (q[0] + h, q[1] + h, q[2] - h, q[3] - h), "low": stops[0][0].z, "high": stops[-1][0].z, "pit": 1.4 if big else 0.3, "head": 3.6 if big else 2.6, "stops": len(stops), "home": not big}
 
     def back(self, x, y):
         """A point of the building as first drawn, where it stands now."""
@@ -789,7 +959,7 @@ class Building:
             return []
         parcel = abs(area2(st["boundary"])) / 2
         base = abs(area2(self.polys[0])) / 2
-        gross = sum(abs(area2(p)) / 2 for p in self.polys)
+        gross = sum(self.gross(k) for k in range(self.floors))
         out = [(True, f"Parsel alanı {parcel:.2f} m²")]
         taks, kaks = base / parcel if parcel else 0, gross / parcel if parcel else 0
         lim = st.get("taks")
@@ -797,7 +967,7 @@ class Building:
                     f"TAKS {taks:.2f} (taban {base:.2f} m²)" + (f" — sınır {float(lim):.2f}" if lim is not None else "")))
         lim = st.get("kaks")
         out.append((lim is None or kaks <= float(lim) + 1e-6,
-                    f"KAKS / emsal {kaks:.2f} (toplam inşaat {gross:.2f} m²)" + (f" — sınır {float(lim):.2f}" if lim is not None else "")))
+                    f"KAKS / emsal {kaks:.2f} (toplam inşaat {gross:.2f} m²{', bodrum hariç' if self.cellar else ''})" + (f" — sınır {float(lim):.2f}" if lim is not None else "")))
         height = self.ridge_height()
         lim = st.get("max_height")
         out.append((lim is None or height <= float(lim) + 1e-6,
@@ -853,7 +1023,7 @@ class Building:
         poly = self.polys[level]
         walls = self.facade_walls(poly)
         ent, bal, win = self.ent, self.bal, self.win
-        if level == 0:
+        if level == 0 and not self.below:
             w, u = self._place(walls, ent.get("side", "front"), float(ent.get("x", 0.0)))
             if w is not None:
                 w.add(u, float(ent["width"]), 0.0, min(float(ent["height"]), self.wall_h - 0.3), "entrance", self.wall_h)
@@ -877,8 +1047,11 @@ class Building:
         for w in walls:
             w.openings = [o for o in w.openings if o not in blanks]
         rooms = self.rooms_of(level)
+        for q in self.rooms_like(level, "lift"):               # a shaft has no window
+            for w in walls:
+                w.openings = [o for o in w.openings if o.kind != "window" or o.given or all(math.dist((min(max(x, q[0]), q[2]), min(max(y, q[1]), q[3])), (x, y)) > w.t for x, y in (w.point(o.u + s * o.width / 2) for s in (-1, -0.5, 0, 0.5, 1)))]
         planned, inner = self.plan.get("door_rule") == 2, []
-        for a, b, _names in interior_segments(rooms, inset(poly, self.t)):
+        for a, b, _names in self._with_rails(level, rooms, interior_segments(rooms, inset(poly, self.t))):
             w = WallLine(a, b, self.ti, "")
             if w.length > 1.4 and not planned:                # drawn before doors were planned: they stay where the user saw them
                 w.add(w.length / 2, 0.9, 0.0, 2.1, "door", self.wall_h)
@@ -891,8 +1064,36 @@ class Building:
         if self.plan.get("window_rule") == 2:
             self._windows_by_room(walls, rooms)
         if planned:
-            self.door_notes += [f"{'Zemin kat' if level == 0 else f'{level}. kat'} · {n}" for n in DoorPlan(self, level, walls, inner, rooms).place()]
-        return Floor(level, level * self.fh + self.ts, poly, walls, rooms, bool(self.stairs) and level < self.floors - 1)
+            self.door_notes += [f"{self.label(level)} · {n}" for n in DoorPlan(self, level, walls, inner, rooms).place()]
+        return Floor(level, self.base + level * self.fh + self.ts, poly, walls, rooms, self.goes_up(level))
+
+    def _with_rails(self, level, rooms, segments):
+        """Between a gallery and the hall or the living room beside it stands a railing, not a wall."""
+        kinds = [_Room(r) for r in rooms if isinstance(r, dict) and r.get("rect")]
+        voids = [r for r in kinds if r.kind == "void"]
+        if not voids or not level:
+            return segments
+        cuts = []
+        for v in voids:
+            for r in kinds:
+                if r.kind not in ("hub", "living", "stair", "void") or r is v:
+                    continue
+                for k in (0, 1):                              # k: the axis across the shared edge
+                    for at, other in ((v.box[k], r.box[k + 2]), (v.box[k + 2], r.box[k])):
+                        lo, hi = max(v.box[1 - k], r.box[1 - k]), min(v.box[3 - k], r.box[3 - k])
+                        if abs(at - other) < 0.05 and hi - lo > 0.3:
+                            cuts.append((k, at, lo, hi))
+                            if r.kind != "void":
+                                self.rails.append((level, *(((at, lo), (at, hi)) if k == 0 else ((lo, at), (hi, at)))))
+        out = []
+        for a, b, names in segments:
+            k = 0 if abs(a[0] - b[0]) < 1e-6 else 1
+            spans = [tuple(sorted((a[1 - k], b[1 - k])))]
+            for c, at, lo, hi in cuts:
+                if c == k and abs(at - a[k]) < 0.05:
+                    spans = [q for s, e in spans for q in ((s, min(e, lo)), (max(s, hi), e)) if q[1] - q[0] > 0.05]
+            out += [((a[0], s), (a[0], e), names) if k == 0 else ((s, a[1]), (e, a[1]), names) for s, e in spans]
+        return out
 
     def _asked_openings(self, level, walls):
         """plan["openings"]: a window, a glazed door or a garage door exactly where it was asked for, before FRIDAY spaces out its own.
@@ -1018,8 +1219,15 @@ class Building:
                     k = w.openings.index(o)
                     w.openings[k:k + 1] = [Opening((a + b) / 2, b - a, o.bottom, o.height, "window") for a, b in parts]
 
-    def stair(self):
+    def stair(self, down=False):
+        """The flights from a floor to the next one up; `down`: the ones that come up from the basement."""
+        if self.cellar and (down or self.floors == 1):
+            return self.cellar.stair()
         return stair_flights(self.stairs, self.fh, self.stair_spec) if self.stairs else None
+
+    def stair_here(self, level):
+        """The stair one sees on this floor's plan: the one going up, or on the last floor the one that arrives; None without one."""
+        return self.stair() if self.goes_up(level) else self.stair(down=level == 0) if self.goes_down(level) else None
 
     # ── slabs and terraces ──
     def slab_poly(self, level):
@@ -1223,13 +1431,13 @@ def _plain(name):
     return str(name or "").replace("İ", "i").replace("I", "ı").lower().translate(str.maketrans("çğıöşüâî", "cgiosuai")).strip()
 
 
-_ROOM_KINDS = (("stair", r"^(?:ic )?merdiven(?:ler)?(?: \d+)?$|^merdiven (?:evi|kovasi|boslugu)$"), ("hub", r"\bhol\b|\bholu\b|koridor|antre|\bgiris\b|sirkulasyon|lobi|fuaye|sofa\b|gecis|\bcekirdek|corridor|hall\b"),
+_ROOM_KINDS = (("void", r"galeri bos|asma kat bos|\batrium\b|\bvoid\b"), ("lift", r"^asansor(?: kuyusu)?(?: \d+)?$|\blift\b|\belevator\b"), ("stair", r"^(?:ic )?merdiven(?:ler)?(?: \d+)?$|^merdiven (?:evi|kovasi|boslugu)$"), ("hub", r"\bhol\b|\bholu\b|koridor|antre|\bgiris\b|sirkulasyon|lobi|fuaye|sofa\b|gecis|\bcekirdek|corridor|hall\b"),
                ("bath", r"banyo|\bwc\b|tuvalet|dus\b|lavabo|hela|bath|toilet"), ("dress", r"giyinme|dressing"), ("store", r"depo|kiler|camasir|teknik|garaj|vestiyer|arsiv|store|laundry|tesisat|siginak|komurluk"),
                ("living", r"salon|oturma|yasam|living|\baile\b|\bstudyo|satis|kafe\b|dukkan|magaza|sergi|acik ofis"), ("dining", r"yemek|dining"),
                ("kitchen", r"mutfak|mutfag|kitchen|\bbar\b"),
                ("office", r"ofis|calisma|toplanti|kutuphane|mudur|office|study|atolye|derslik|sinif"), ("bed", r"yatak|cocuk|ebeveyn|misafir|bebek|bed|\boda(?:si)?\b"))
 _UNIT = re.compile(r"\b(?:daire|konut|blok|no)\s*:?\s*([a-z]?\d+|[a-z])\b|\b([a-z]|\d+)\s*(?:nolu|numarali)?\s*(?:daire|blok)\b")
-_THROUGH = {"hub": 0.0, "stair": 0.2, "living": 0.8, "dining": 1.0, "kitchen": 3.0, "office": 5.0, "dress": 5.0, "bed": 7.0, "store": 15.0, "bath": 25.0, "room": 3.0}
+_THROUGH = {"hub": 0.0, "stair": 0.2, "living": 0.8, "dining": 1.0, "kitchen": 3.0, "office": 5.0, "dress": 5.0, "bed": 7.0, "store": 15.0, "bath": 25.0, "room": 3.0, "lift": 90.0, "void": 90.0}
 _BETWEEN = {("hub", "hub"): 0.5, ("hub", "stair"): 0.5, ("dining", "kitchen"): 1.1, ("dining", "living"): 1.0, ("kitchen", "living"): 1.3, ("living", "stair"): 1.5, ("bed", "dress"): 1.2, ("bath", "dress"): 2.4,
             ("bath", "bed"): 3.5, ("bed", "living"): 3.0, ("bath", "living"): 4.0, ("kitchen", "store"): 1.2, ("bed", "bed"): 9.0, ("bed", "kitchen"): 9.0, ("bath", "kitchen"): 9.0, ("bath", "bath"): 9.0,
             ("bed", "stair"): 2.0, ("bath", "stair"): 2.0, ("kitchen", "stair"): 2.5, ("living", "living"): 1.2, ("office", "office"): 4.0}
@@ -1271,11 +1479,13 @@ class DoorPlan:
                 if o.kind in ("entrance", "balcony"):
                     self.swings.append(self._zone(w, o.u, o.width, -1, min(o.width, 1.0)))
         self.stair_box, self.steps_at = None, []
-        if b.stairs and (level < b.floors - 1 or level > 0):
+        up, down = b.goes_up(level), b.goes_down(level)
+        if up or down:
             x0, y0, x1, y1 = (float(v) for v in b.stairs)
             self.stair_box = (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
             st = b.stair()
-            ends = ([(st["flights"][0], 0)] if level < b.floors - 1 else []) + ([(st["flights"][-1], 1)] if level > 0 else [])
+            under = st if level else stair_flights(b.stairs, min(4.5, max(2.3, _number(basement_of(b.plan).get("height"), 2.8))), b.stair_spec) if down else None
+            ends = ([(st["flights"][0], 0)] if up else []) + ([(under["flights"][-1], 1)] if down else [])
             for (start, way, l0, l1, _z, count, going), last in ends:      # where one stands before the first step, or after the last
                 run, lane = (start + way * (count * going + 0.45), (l0 + l1) / 2) if last else (start - way * 0.45, (l0 + l1) / 2)
                 self.steps_at.append((lane, run) if st["along_y"] else (run, lane))
@@ -1324,7 +1534,7 @@ class DoorPlan:
         found = None
         for w, u0, u1 in self.shared(p, q):
             here = min(width, u1 - u0 - 0.12) if leaf == "none" else width
-            if here < 0.7 or u1 - u0 < here + 0.12:
+            if here < 0.7 or u1 - u0 < here + 0.12 - 1e-6:
                 here = 0.8 if u1 - u0 >= 0.92 and leaf != "none" else 0
                 if not here:
                     continue
@@ -1366,7 +1576,7 @@ class DoorPlan:
     @staticmethod
     def into(p, q):
         """The room a leaf opens into: the one that is entered, never the hall."""
-        order = {"hub": 0, "stair": 0, "living": 1, "dining": 2, "kitchen": 3, "office": 4, "room": 4, "bed": 5, "store": 6, "dress": 6, "bath": 7}
+        order = {"hub": 0, "stair": 0, "living": 1, "dining": 2, "kitchen": 3, "office": 4, "room": 4, "bed": 5, "store": 6, "dress": 6, "bath": 7, "lift": 8, "void": 9}
         if bool(p.unit) != bool(q.unit):
             return p if p.unit else q
         return p if order[p.kind] > order[q.kind] else q
@@ -1375,6 +1585,8 @@ class DoorPlan:
     def leaf(p, q, wish):
         kind = {"opening": "none", "open": "none", "sliding": "slide", "slide": "slide", "double": "double", "door": "swing"}.get(str(wish.get("kind", "")).lower())
         pair = {p.kind, q.kind}
+        if "lift" in pair:
+            return "lift", 0.9
         if kind is None:
             open_ = bool(p.unit) == bool(q.unit) and (pair <= {"hub", "stair"} or pair in ({"living", "stair"}, {"dining", "living"}, {"dining", "kitchen"}))
             kind = "none" if open_ else "swing"
@@ -1387,6 +1599,11 @@ class DoorPlan:
     @staticmethod
     def price(p, q):
         """How much it disturbs to go from one of these rooms to the other."""
+        if "void" in (p.kind, q.kind):
+            return None                                       # one looks into a gallery, one does not walk into it
+        if "lift" in (p.kind, q.kind):
+            r = q if p.kind == "lift" else p
+            return {"hub": 1.0, "stair": 1.5, "living": 4.0}.get(r.kind) if not r.unit else None
         if p.unit and q.unit and p.unit != q.unit:
             return None                                       # two flats
         if bool(p.unit) != bool(q.unit):                      # the door of a flat: into its hall, else its living room
@@ -1485,6 +1702,8 @@ class DoorPlan:
             reached |= more
             todo += more
         for j, r in enumerate(rooms):
+            if r.kind == "void":
+                continue
             if j not in reached and not any(j in k for k in joined):
                 notes.append(f"{r.name}: kapısız kaldı" + ("." if j in came else "; girilebilecek bir odaya komşu değil ya da arasına kapı sığmıyor."))
             elif j not in reached:
@@ -1512,6 +1731,23 @@ class DoorPlan:
             if got:
                 return rooms.index(max(got, key=lambda r: (r.box[2] - r.box[0]) * (r.box[3] - r.box[1])))
         return 0
+
+
+def _number(v, default):
+    try:
+        return float(str(v).replace(",", ".")) if v is not None else default
+    except ValueError:
+        return default
+
+
+def basement_of(plan) -> dict:
+    """plan["basement"] when it has rooms: {"rooms", "height", "footprint", "lightwells": true | false | [room names]}, else {}."""
+    spec = (plan or {}).get("basement")
+    return spec if isinstance(spec, dict) and isinstance(spec.get("rooms"), list) and any(isinstance(r, dict) and r.get("rect") for r in spec["rooms"]) else {}
+
+
+def _boxes(rooms, kind):
+    return [r.box for r in (_Room(q) for q in rooms if isinstance(q, dict) and q.get("rect")) if r.kind == kind]
 
 
 def stair_flights(rect, rise, spec=None):
@@ -1550,6 +1786,31 @@ def stair_flights(rect, rise, spec=None):
     if spec.get("swap_lanes"):                            # goes up on the other side first
         flights = [(s, d, l0 + l1 - q, l0 + l1 - p, z, c, g) for s, d, p, q, z, c, g in flights]
     return {"along_y": along_y, "flights": flights, "landings": landings, "riser": h, "steps": n}
+
+
+def split_rects(poly, holes=()):
+    """A right-angled outline without its holes as rectangles that touch and do not overlap."""
+    xs = sorted({round(v, 4) for v in [p[0] for p in poly] + [h[i] for h in holes for i in (0, 2)]})
+    ys = sorted({round(v, 4) for v in [p[1] for p in poly] + [h[i] for h in holes for i in (1, 3)]})
+    out = []
+    for y0, y1 in zip(ys, ys[1:]):
+        row, y = [], (y0 + y1) / 2
+        if y1 - y0 < 1e-3:
+            continue
+        for x0, x1 in zip(xs, xs[1:]):
+            x = (x0 + x1) / 2
+            if x1 - x0 > 1e-3 and inside(poly, (x, y)) and not any(h[0] < x < h[2] and h[1] < y < h[3] for h in holes):
+                if row and abs(row[-1][1] - x0) < 2e-3:
+                    row[-1] = (row[-1][0], x1)
+                else:
+                    row.append((x0, x1))
+        for a, e in row:
+            same = next((q for q in out if q[0] == a and q[2] == e and abs(q[3] - y0) < 2e-3), None)
+            if same:
+                same[3] = y1
+            else:
+                out.append([a, y0, e, y1])
+    return [tuple(q) for q in out]
 
 
 def interior_segments(rooms, inner):

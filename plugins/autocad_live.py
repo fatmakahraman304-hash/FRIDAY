@@ -210,11 +210,12 @@ def solids(plan: dict) -> list:
     from core import arch_drawings as ad
     b = ad.Building(plan)
     out = []
+    if b.cellar:
+        out.append(("prism", "DOSEME", (_ccw(b.cellar.polys[0]), b.cellar.base, b.ts)))
     for level in range(b.floors + 1):
-        z = level * b.fh
-        poly = b.slab_poly(level)
-        out.append(("prism", "DOSEME", (_ccw(poly), z, b.ts)))
-    for f in b.levels:
+        out += [("prism", "DOSEME", (_ccw(poly), level * b.fh, b.ts)) for poly in b.slab_pieces(level)]
+    whole = b
+    for b, f in whole.all_levels():
         for w in f.walls:
             pieces = [(u0, u1, 0.0, b.wall_h) for u0, u1 in ad._solid_spans(w, None)]
             for o in w.openings:
@@ -229,6 +230,7 @@ def solids(plan: dict) -> list:
                 out.append(("prism", "DUVAR", (_piece(w, u0, u1), f.z + za, zb - za)))
         for rect in ad._balcony_rects(b, f.level):
             out.append(("prism", "BALKON", (_ccw(rect), f.level * b.fh, b.ts)))
+    b = whole
     for k, p, q in b.terrace_edges():                     # terrace parapets
         from plugins._arch_layout import WallLine
         w, thick = WallLine(p, q, 0.2), 0.02 if b.glass_rail else 0.2

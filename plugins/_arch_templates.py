@@ -243,7 +243,7 @@ def _narrow(w, x0, y0, x1, y1):
     return ground, up, {"rect": [round(v, 2) for v in (x1 - 2.4, y1 - run - 0.05, x1 - 0.06, y1 - 0.05)]}, x0 + (wet - x0) * 0.45
 
 
-def apartment(floors: int, beds: int = 1, size: tuple | None = None) -> dict:
+def apartment(floors: int, beds: int = 1, size: tuple | None = None, lift: bool = False, cellar: bool = False) -> dict:
     """Two flats on a floor, one on each side of the stair hall; inside a flat every room opens to the flat's own hall."""
     W, D = size if size and size[0] >= 14 and size[1] >= 9 else {1: (16.0, 11.0), 2: (21.0, 11.5)}.get(beds, (26.0, 12.0))
     x1, y1 = W / 2 - T, D / 2 - T
@@ -265,12 +265,22 @@ def apartment(floors: int, beds: int = 1, size: tuple | None = None) -> dict:
         step = (flat - bath) / 3
         return [("mutfak", 0, flat * 0.4, -y1, ya), ("salon", flat * 0.4, flat, -y1, ya), ("hol", 0, flat, ya, yb), ("banyo", 0, bath, yb, y1)] + \
             [(f"yatak {i + 1}", bath + i * step, bath + (i + 1) * step, yb, y1) for i in range(3)]
-    out = [_r("Merdiven holü", -1.5, -y1, 1.5, y1)]
+    hall = [_r("Merdiven holü", -1.5, -y1, 1.5, y1)]
+    if lift:                                                   # the shaft in the hall, across from the stair: a way of 1.3 m past it
+        a = -y1 + 2.0
+        hall = [_r("Giriş holü", -1.5, -y1, 1.5, a), _r("Geçiş", -1.5, a, -0.2, a + 1.75), _r("Asansör", -0.2, a, 1.5, a + 1.75), _r("Merdiven holü", -1.5, a + 1.75, 1.5, y1)]
+    out = copy.deepcopy(hall)
     for name, s in (("A", -1), ("B", 1)):
         out += [_r(f"Daire {name} {what}", *sorted((s * (1.5 + a), s * (1.5 + b)))[:1], lo, sorted((s * (1.5 + a), s * (1.5 + b)))[1], hi) for what, a, b, lo, hi in rooms(beds)]
     living = next(r["rect"] for r in out if r["name"] == "Daire B salon")
     at = round((living[0] + living[2]) / 2, 2)
-    return {"name": "Apartman", "width": W, "depth": D, "floors": floors, "floor_height": 3.0, "door_rule": 2, "rooms": out,
+    low = {}
+    if cellar:                                                 # stores and the plant on both sides of the hall
+        first, last = -y1 + (3.75 if lift else 0.0), y1 - 4.25        # where the hall is free of the shaft and the stair: every store has its door there
+        cut = (-y1, (first + last) / 2, y1)
+        names = ("Teknik oda", "Depo 1", "Bisiklet odası", "Depo 2")
+        low["basement"] = {"height": 2.8, "rooms": copy.deepcopy(hall) + [_r(names[i + 2 * s], *((-x1, cut[i], -1.5) if s == 0 else (1.5, cut[i], x1)), cut[i + 1]) for s in (0, 1) for i in range(2)]}
+    return {**low, "name": "Apartman", "width": W, "depth": D, "floors": floors, "floor_height": 3.0, "door_rule": 2, "rooms": out,
             "windows": {"width": 1.4, "height": 1.5, "sill": 0.9, "spacing": 3.2}, "entrance": {"side": "front", "x": 0.0, "width": 1.6, "height": 2.5},
             "balconies": {"side": "front", "width": 3.4, "depth": 1.4, "from_floor": 1, "positions": [-at, at], "rail": "glass"},
             "stairs": {"rect": [-1.2, round(y1 - 4.25, 2), 1.2, round(y1 - 0.25, 2)]}, "roof": {"type": "gable", "pitch": 30, "overhang": 0.5},
@@ -288,6 +298,7 @@ def _outside(plan, W, D):
 def fallback_plan(request: str) -> dict:
     """A plan from the request's own words — only what it names (no pool or trees unless asked)."""
     text = str(request or "")
+    from plugins import _arch_levels as levels
     from plugins import _arch_modern as modern                             # L, U, courtyard, garage, a named style …
     try:
         if plan := modern.design(text):
@@ -297,14 +308,20 @@ def fallback_plan(request: str) -> dict:
     size, beds, floors = size_in(text), beds_in(text), floors_in(text)
     use = "ofis" if _has(text, "ofis", "büro", "buro", "office", "plaza") else "dükkan" if _has(text, "kafe", "cafe", "dükkan", "dukkan", "mağaza", "magaza", "restoran", "lokanta") else "ev"
     if _has(text, "apartman", "apartment", "daire", "blok"):
-        plan = apartment(max(2, min(12, floors)) if floors else 4, beds or 1, size)
+        want = levels.wanted(text)
+        plan = apartment(max(2, min(12, floors)) if floors else 4, beds or 1, size, lift=want["lift"], cellar=want["basement"])
         if not _has(text, "balkon"):
             plan.pop("balconies", None)
     elif size or beds or use != "ev" or (floors or 2) == 1:
         n = max(1, min(6 if use == "ofis" else 4, floors or (2 if (beds or 0) > 3 and not (size and size[0] * size[1] > 140) else 1)))
         k = beds or (3 if use == "ofis" else max(1, min(4, round(n * (size[0] * size[1] if size else 110) / 55))))
         W, D = size or ((8.5 + 1.6 * min(k, 4), 10.5) if n == 1 else (12.5, 10.0))
-        plan = compose(W, D, n, k, use)
+        grown = levels.SHAFT_W if size and n > 1 and W >= 11.3 and levels.wanted(text)["lift"] else 0.0      # the lift's strip is let in afterwards
+        plan = compose(round(W - grown, 2), D, n, k, use)
+        plan, short = modern._levels(plan, levels.wanted(text))
+        if short:
+            plan["unmet"] = [*(plan.get("unmet") or []), *short]
+        W, D = plan["width"], plan["depth"]
         plan["windows"] = {"width": 1.4, "height": 1.5, "sill": 0.9, "spacing": 2.9, "sides": ["front", "back", "left", "right"]}
         plan["roof"] = {"type": "gable" if use == "ev" else "flat", **({"pitch": 28, "overhang": 0.5} if use == "ev" else {})}
         plan["style"] = {"facade": "plaster"}
@@ -349,4 +366,4 @@ def said_of(plan: dict) -> str:
     from plugins import _arch_modern as modern
     missing = modern.unmet(plan.get("brief") or "", plan) if plan.get("fallback") else []
     kind = f"{modern.FORMS[plan['form']]}, {plan.get('house_style')} üslup, " if plan.get("form") in modern.FORMS else ""
-    return f"{kind}{W:g}×{D:g} m, {plan['floors']} kat" + (f", {beds} yatak odası" if beds else "") + short + (f"; sözünle uyuşmayan: {', '.join(missing)}" if missing else "")
+    return f"{kind}{W:g}×{D:g} m, {'bodrum + ' if plan.get('basement') else ''}{plan['floors']} kat" + (f", {beds} yatak odası" if beds else "") + short + (f"; sözünle uyuşmayan: {', '.join(missing)}" if missing else "")

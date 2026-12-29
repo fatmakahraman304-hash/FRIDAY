@@ -174,9 +174,33 @@ def _modern(_tmp):
         need(not wrong, f"“{text}”: {'; '.join(wrong[:2])}")
         need("garaj" not in text or any(r["name"] == "Garaj" for r in p["rooms"]), "garaj konmadı")
     need(any("konsol" in n for n in Building(ready.fallback_plan("konsollu iki katlı villa")).notes), "üst kat konsol çıkmıyor")
-    p = ready.fallback_plan("L şeklinde ev, asansörlü")
-    need("asansör çizilmedi" in ready.said_of(p), "çizilemeyen asansör söylenmedi")
-    return True, "L, avlulu ve konsollu ev istenen biçimde kuruldu, planları tuttu; çizilemeyen asansör söylendi"
+    p = ready.fallback_plan("L şeklinde ev, çatı katı da olsun")
+    need("çatı katı çizilmedi" in ready.said_of(p), "çizilemeyen çatı katı söylenmedi")
+    return True, "L, avlulu ve konsollu ev istenen biçimde kuruldu, planları tuttu; çizilemeyen çatı katı söylendi"
+
+
+@trial("arch_levels")
+def _levels(tmp):
+    """A basement, a lift and a gallery on the sheets, in the areas and in the IFC — and added to a house already drawn."""
+    from core import arch_details, arch_exchange as ax, arch_office as ao
+    from plugins import _arch_modern as modern, _arch_templates as ready, _blender_brain as brain
+    from plugins._arch_layout import Building
+    p = ready.fallback_plan("bodrumlu iki katlı modern villa asansörlü galeri boşluklu 4+1")
+    b = Building(p)
+    wrong = brain.check_plan(p) + b.door_notes
+    need(not wrong, "; ".join(wrong[:2]))
+    need(b.cellar and b.lift() and b.lift()["stops"] == 3 and b.void_area(1) > 10, "bodrum, üç duraklı asansör ya da galeri yok")
+    titles = [d.title for d in ao.drawing_set(p)]
+    need("BODRUM KAT PLANI" in titles, "bodrum kat planı çizilmedi")
+    need(any(d.title == "ASANSÖR KUYUSU DETAYI" for d in arch_details.details(p)), "kuyu detayı yok")
+    text = ax.write_ifc(p, tmp / "m.ifc").read_text(encoding="utf-8")
+    need("IFCTRANSPORTELEMENT" in text and "Bodrum kat" in text and "Galeri bo" in text, "IFC'de asansör, bodrum ya da galeri boşluğu yok")
+    house = ready.fallback_plan("iki katlı 4+1 modern villa 16x11")
+    for word in ("asansör ekle", "bodrum kat ekle"):
+        house = modern.part_wish(word, house)
+        need(house is not None, f"“{word}” yapılmadı")
+    need(Building(house).lift()["stops"] == 3, "sonradan eklenen asansör bodruma inmiyor")
+    return True, f"bodrum, {b.lift()['stops']} duraklı asansör ve {b.void_area(1):.0f} m² galeri paftalarda, alanda ve IFC'de; çizili eve sonradan da eklendi"
 
 
 @trial("arch_parts")
