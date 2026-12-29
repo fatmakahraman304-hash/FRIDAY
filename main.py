@@ -4777,11 +4777,19 @@ def main():
     # A busy worker thread keeps the interpreter for 5 ms at a time, and drawing one picture asks for it hundreds of times:
     # three busy ones left the window at one picture a second. A millisecond keeps it, and the voice, going.
     sys.setswitchinterval(0.001)
+    if sys.platform == "win32":            # Windows counts such a wait in steps of 15.6 ms unless somebody asks for finer ones
+        try:
+            import ctypes
+            ctypes.windll.winmm.timeBeginPeriod(1)
+        except Exception as exc:
+            _swallowed(exc)
     ui = FridayUI("face.png")
     # Observe very short-lived Qt dialogs and native console windows. This
     # never opens its own window, and makes otherwise invisible flickers
     # identifiable in FRIDAY's activity log and the local window_flash.log.
     from gui import collector
+    from gui import pulse
+    pulse.start(ui._app)                   # what makes the window stand still is written down (Sistem Denetimi · Akıcılık)
     collector.start(ui._app)               # before the workers begin: see there why a way could end FRIDAY
     try:
         from core.window_flash import start as start_flash_diagnostics
