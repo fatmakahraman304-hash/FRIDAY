@@ -122,6 +122,13 @@ def main() -> int:
             v = screenview.look()
             print("SONUÇ:", s.played, "| yeniden okunan:", getattr(s, "put_right", "-"), "| önde:", v.title, [(e.role, e.name[:40]) for e in v.elements if e.name][:70])
             dump()
+            if "mat ettim" not in str(s.played):          # what stood on the screen, for whoever reads the log
+                import base64
+                import cv2
+                from core import reflex
+                r = screenview.monitor_rect()
+                print([(e.name, e.rect, e.eid) for e in v.elements if "lay against" in e.name or "PLAY" in e.name])
+                print("RESIM an0 " + base64.b64encode(cv2.imencode(".jpg", reflex.Eyes((r["left"], r["top"], r["width"], r["height"]))(), [1, 55])[1]).decode())
             s.close()
             proc.terminate()
             won += "mat ettim" in str(s.played)
