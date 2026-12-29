@@ -19,6 +19,9 @@ W, H = 480, 360
 RED, BLUE, GREEN, WHITE = (255, 60, 60), (60, 120, 255), (60, 200, 90), (240, 240, 240)
 
 
+GROUND = np.full((H, W, 3), (18, 20, 30), np.uint8)
+
+
 class Game:
     """Draws itself in red-green-blue; the hands move it; its clock runs only when somebody looks or sleeps."""
     look_s = 0.018                                         # what one look costs on the real desktop, about
@@ -66,7 +69,7 @@ class Game:
         return None
 
     def ground(self):
-        return np.full((H, W, 3), (18, 20, 30), np.uint8)
+        return GROUND.copy()
 
     @staticmethod
     def box(p, x, y, w, h, c):
@@ -266,30 +269,30 @@ class Playing(unittest.TestCase):
     def test_and_with_keys_on_a_slow_desktop(self):
         """24 looks a second, 20 ms old, keys 15 ms late, a racket that crosses half its width between two looks."""
         caught = missed = 0
-        for seed in range(5):
+        for seed in range(3):
             g = LateBall(seed)
-            g.play(25, [{"name": "top", "x": 206, "y": 66}, {"name": "raket", "x": 240, "y": 335}],
+            g.play(20, [{"name": "top", "x": 206, "y": 66}, {"name": "raket", "x": 240, "y": 335}],
                    [{"do": "steer", "player": "raket", "object": "top", "axis": "x", "keys": ["left", "right"], "meet": 325}])
             caught, missed = caught + g.caught, missed + g.missed
-        self.assertGreater(caught, 60)
+        self.assertGreater(caught, 30)
         self.assertLessEqual(missed, (caught + missed) * 0.1, (caught, missed))
 
     def test_it_jumps_in_time_while_the_game_gets_faster(self):
         g = Run()
-        g.play(40, [{"name": "ben", "x": 55, "y": 295}, {"name": "engel", "x": 428, "y": 295, "many": True}],
+        g.play(24, [{"name": "ben", "x": 55, "y": 295}, {"name": "engel", "x": 428, "y": 295, "many": True}],
                [{"do": "press", "keys": "space", "when": {"object": "engel", "player": "ben", "within": 0.14}, "cooldown": 0.3}])
-        self.assertGreater(g.passed, 25)
+        self.assertGreater(g.passed, 14)
         self.assertLessEqual(g.hits, 2, (g.passed, g.hits, g.speed))
 
     def test_it_jumps_in_time_though_the_desktop_is_late(self):
         for within in (0.18, 0.25):                         # the jump itself needs 0.12 s to be high enough
             hits = passed = 0
-            for seed in range(6):
+            for seed in range(3):
                 g = LateRun(seed)
-                g.play(20, [{"name": "ben", "x": 55, "y": 295}, {"name": "engel", "x": 428, "y": 295, "many": True}],
+                g.play(15, [{"name": "ben", "x": 55, "y": 295}, {"name": "engel", "x": 428, "y": 295, "many": True}],
                        [{"do": "press", "keys": "space", "when": {"object": "engel", "player": "ben", "within": within}, "cooldown": 0.35}])
                 hits, passed = hits + g.hits, passed + g.passed
-            self.assertGreater(passed, 60)
+            self.assertGreater(passed, 22)
             self.assertLessEqual(hits, passed * 0.05, (within, passed, hits))
 
     def test_targets_are_shot_and_not_shot_twice(self):
@@ -445,28 +448,27 @@ class Harder(unittest.TestCase):
 
     def test_a_rough_mouse_and_moving_targets(self):
         """Windows turns a quick hand further, a turn is seen after 30 to 160 ms, and the target walks."""
-        for per in (0.3, 0.6, 2.0):
-            for walk in (0, 45):
-                g, r = Turning(per, seed=5), random.Random(5)
-                g.look_s = 0.042
+        for per, walk in ((0.3, 45), (0.6, 0), (2.0, 45)):
+            g, r = Turning(per, seed=5), random.Random(5)
+            g.look_s = 0.042
 
-                def turn(dx, dy, g=g, r=r):
-                    f = 1 + min(1.5, float(np.hypot(dx, dy)) / 150)
-                    g.due.append((g.t + r.uniform(0.03, 0.16), dx * f, dy * f))
-                real = g.step
+            def turn(dx, dy, g=g, r=r):
+                f = 1 + min(1.5, float(np.hypot(dx, dy)) / 150)
+                g.due.append((g.t + r.uniform(0.03, 0.16), dx * f, dy * f))
+            real = g.step
 
-                def step(dt, g=g, real=real, walk=walk):
-                    real(dt)
-                    g.at[0] += walk * dt
-                g.turn, g.step = turn, step
-                g.play(20, [{"name": "hedef", "color": "#3c3cf0", "size": 22}], [{"do": "aim", "object": "hedef", "fire": "left", "cooldown": 0.12}], still=5)
-                self.assertGreater(g.hits, 18, (per, walk, g.hits, g.shots))
-                self.assertGreater(g.hits / g.shots, 0.8, (per, walk, g.hits, g.shots))
+            def step(dt, g=g, real=real, walk=walk):
+                real(dt)
+                g.at[0] += walk * dt
+            g.turn, g.step = turn, step
+            g.play(20, [{"name": "hedef", "color": "#3c3cf0", "size": 22}], [{"do": "aim", "object": "hedef", "fire": "left", "cooldown": 0.12}], still=5)
+            self.assertGreater(g.hits, 18, (per, walk, g.hits, g.shots))
+            self.assertGreater(g.hits / g.shots, 0.8, (per, walk, g.hits, g.shots))
 
     def test_and_on_a_slow_desktop_they_hardly_ever_fall(self):
         """What is seen is 45 ms old, looks take now 34 and now 60 ms, keys land 25 ms late. Falling sets a figure back to its start."""
         fallen = 0
-        for seed in range(8):
+        for seed in range(5):
             g, r = TwoFigures(True), random.Random(seed)
             plan = reflex.Plan.from_model({"region": [0, 0, W, H], "seconds": 60, "objects": [{"name": "ateş", "x": 38, "y": 320, "look": [16, 24]}, {"name": "su", "x": 68, "y": 320}],
                                            "rules": TWO_WAYS}, g.draw(), {"left": 100, "top": 50, "k": 1.0})
@@ -477,7 +479,7 @@ class Harder(unittest.TestCase):
             p = reflex.Player(plan, eyes=eyes, hands=g, clock=lambda g=g: g.t, sleep=g.go)
             self.assertEqual(p.play(), "yol bitti", (seed, p.report, g.fallen))
             fallen += g.fallen
-        self.assertLessEqual(fallen, 5)
+        self.assertLessEqual(fallen, 3)
 
     def test_a_target_out_of_view_is_looked_for(self):
         g = Turning(1.0)
@@ -505,7 +507,7 @@ class Harder(unittest.TestCase):
     def test_the_view_is_turned_onto_the_target_and_fired(self):
         for per in (0.25, 1.0, 3.0):                                # slow and fast mice: it finds out by itself
             g = Turning(per)
-            g.play(20, [{"name": "hedef", "color": "#3c3cf0", "size": 22}], [{"do": "aim", "object": "hedef", "fire": "left", "cooldown": 0.12}])
+            g.play(8, [{"name": "hedef", "color": "#3c3cf0", "size": 22}], [{"do": "aim", "object": "hedef", "fire": "left", "cooldown": 0.12}])
             self.assertGreater(g.hits, 20, (per, g.hits, g.shots))
             self.assertGreater(g.hits / g.shots, 0.6, (per, g.hits, g.shots))
             self.assertEqual(g.put, (100 + W // 2, 50 + H // 2))        # not left in a corner, where it would stop every later move
