@@ -650,6 +650,42 @@ def _moved_piece(p: Piece, m) -> Piece:
                  m.wall(p.front))
 
 
+def _towards(p, q):
+    """The side of p that looks at q."""
+    (x0, y0, x1, y1), (cx, cy) = q.rect, _centre(p.rect)
+    dx, dy = min(max(cx, x0), x1) - cx, min(max(cy, y0), y1) - cy
+    if abs(dx) < 1e-6 and abs(dy) < 1e-6:                     # pushed under the table: the nearest edge decides
+        gaps = {"E": cx - x0, "W": x1 - cx, "N": cy - y0, "S": y1 - cy}
+        return min(gaps, key=gaps.get)
+    return ("E" if dx > 0 else "W") if abs(dx) > abs(dy) else ("N" if dy > 0 else "S")
+
+
+_OPPOSITE = {"S": "N", "N": "S", "W": "E", "E": "W"}
+SEAT_AT = {"chair": (("table", "desk", "meeting", "counter"),), "armchair": (("coffee",), ("tv", "screen"), ("sofa",)), "sofa": (("coffee",), ("tv", "screen"))}
+
+
+def _gap(p, q):
+    return math.hypot(max(p.rect[0] - q.rect[2], q.rect[0] - p.rect[2], 0.0), max(p.rect[1] - q.rect[3], q.rect[1] - p.rect[3], 0.0))
+
+
+def looks_at(p, pieces):
+    """What a seat is for: the table a chair is drawn up to, the coffee table or the screen of an armchair; None for a chair on its own."""
+    for kinds in SEAT_AT.get(p.kind, ()):
+        near = [q for q in pieces if q.kind in kinds and q.room == p.room and _gap(p, q) <= (0.9 if p.kind == "chair" else 6.0)]
+        if near:
+            return min(near, key=lambda q: _gap(p, q))
+    return None
+
+
+def _seated(pieces):
+    """Every seat turned to what it is for. `side` is the wall behind a piece, `front` the side its back is on when no wall is there."""
+    for p in pieces:
+        at = looks_at(p, pieces)
+        if at is not None and (p.kind == "chair" or not p.side):
+            p.side, p.front = "", _OPPOSITE[_towards(p, at)]
+    return pieces
+
+
 def furniture(b, level) -> list[Piece]:
     if b.first is not None:                               # a turned / mirrored building: its furniture came along
         out = furniture(b.first, level)
@@ -665,6 +701,7 @@ def furniture(b, level) -> list[Piece]:
         given = (own or {}).get(name) if isinstance(own, dict) else None
         if isinstance(given, list):
             box = _norm(room["rect"])
+            mine = []
             for g in given:
                 if not isinstance(g, dict) or not g.get("rect"):
                     continue
@@ -674,8 +711,9 @@ def furniture(b, level) -> list[Piece]:
                     continue
                 kind = item_kind(g.get("item") or g.get("kind") or g.get("name") or "table")
                 side = wall_side(g.get("side"), rect, box)
-                out.append(Piece(kind, str(g.get("name") or NAMES.get(kind, kind)), rect, side,
+                mine.append(Piece(kind, str(g.get("name") or NAMES.get(kind, kind)), rect, side,
                                  float(g.get("height", HEIGHT.get(kind, 0.75))), name))
+            out += _seated(mine)
             continue
         f = RoomFit(b, level, room)
         layout = (lambda fit: _kitchen(fit, beside_living=True)) if open_plan(name) else (b.plan.get("furnish") == 2 and FULLER.get(room_type(name))) or LAYOUTS.get(room_type(name))
@@ -684,7 +722,7 @@ def furniture(b, level) -> list[Piece]:
                 layout(f)
             except Exception as exc:                          # one room never stops the drawing set
                 print(f"[Mimari] room could not be furnished: {exc!r}")
-        out += f.pieces
+        out += _seated(f.pieces)
     return out
 
 
@@ -1155,8 +1193,12 @@ def draw_piece(d, p: Piece, layer="MOBILYA"):
         d.circle((cx, cy), min(w, h) / 2, layer)
         d.text((cx, cy), "SU", 0.14, "YAZI")
         return
-    if k in ("chair",):
+    if k in ("chair",):                                       # the seat, and its back away from the table
         d.circle((cx, cy), min(w, h) / 2 * 0.9, layer)
+        n = _BACK.get(p.side or p.front, (0, -1))
+        e, s = min(w, h) / 2 * 0.95, min(w, h) / 2 * 0.75
+        for off in (e, e - 0.05):
+            d.line((cx + n[0] * off - n[1] * s, cy + n[1] * off + n[0] * s), (cx + n[0] * off + n[1] * s, cy + n[1] * off - n[0] * s), layer)
         return
     _rect(d, p.rect, layer)
     head = {"S": (0, -1), "N": (0, 1), "W": (-1, 0), "E": (1, 0)}.get(p.side, (0, -1))
