@@ -585,8 +585,8 @@ def _holo_engines(tmp):
         try:
             he.photos([photo], "Koltuk", quiet, engine="hunyuan")
             need(False, "izin verilmeden Tencent'e gidildi")
-        except ValueError:
-            pass
+        except ValueError as exc:
+            need("Tencent" in str(exc), "neden kullanılamadığı söylenmedi")
 
     class W(Screen):
         def holo_desk_command(self, c):
