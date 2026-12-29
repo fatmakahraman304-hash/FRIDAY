@@ -104,7 +104,7 @@ class Screen(unittest.TestCase):
                 mock.patch.object(yc, "state", lambda _v: {"privacy": "unlisted", "upload": "uploaded", "why": ""}), mock.patch.object(yc, "cover"):
             p.make_btn.click()
             self.assertTrue(self.wait(lambda: not p.result.isHidden()))
-            self.assertEqual((made[0]["voice"], made[0]["tone"], made[0]["drawn"], made[0]["captions"], made[0]["kids"], made[0]["shorts"]), ("jarvis", "dramatik", True, "big", True, True))
+            self.assertEqual((made[0]["voice"], made[0]["tone"], made[0]["drawn"], made[0]["captions"], made[0]["kids"], made[0]["shorts"]), ("Charon", "dramatik", True, "big", True, True))
             self.assertIn("Pofi: Merhaba dünya", p.script.toPlainText())
             self.assertEqual(sent, [])                                   # nothing goes out by itself
             p.privacy.setCurrentIndex(1)

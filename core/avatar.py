@@ -350,8 +350,9 @@ class HoloAvatar:
         The chosen core gives her her light (core/look.py), so the theme colours
         in the signature are not used.
         """
-        self._face.paint(p, cx, cy, 2 * r, kind=kind,
-                         nod=self._pitch, mouth=self._mouth, wide=self._wide,
-                         open_=(1.0 - self._blink) * self._lids,
-                         gaze=tuple(self._gaze), t=self._t,
-                         glow=self._glow, muted=self._muted)
+        self._face.paint(p, cx, cy, 2 * r, kind=kind, **self.looks())
+
+    def looks(self) -> dict:
+        """All that her picture depends on (gui/draw_page.py draws it from this)."""
+        return {"nod": self._pitch, "mouth": self._mouth, "wide": self._wide, "open_": (1.0 - self._blink) * self._lids,
+                "gaze": tuple(self._gaze), "t": self._t, "glow": self._glow, "muted": self._muted}

@@ -1,6 +1,7 @@
 """The globe's page, in a process of its own.
 
     python -m gui.globe_page          words in on stdin, words out on stdout: one JSON object a line
+    python -m gui.globe_page pictures the same, but with no window: what it draws goes out as pictures (gui/globe_view.py, WAYS)
 
 QtWebEngine draws with the graphics card from inside the program that shows it: one fault of the driver ended the whole of
 FRIDAY, most often when a way was drawn (27.12.2026, tried with chrome://gpucrash). Here it ends only this process;
@@ -16,8 +17,8 @@ from pathlib import Path
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PyQt6.QtCore import QEvent, QObject, QRect, Qt, QTimer, QUrl, pyqtSignal
-from PyQt6.QtGui import QRegion
+from PyQt6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QObject, QPoint, QPointF, QRect, Qt, QTimer, QUrl, pyqtSignal
+from PyQt6.QtGui import QImage, QMouseEvent, QRegion, QWheelEvent
 
 EARTH_ROOT = Path(__file__).resolve().parent.parent / "web" / "earth"
 REMOTE_HOSTS = frozenset({"cesium.com", "services.arcgisonline.com"})
@@ -71,6 +72,51 @@ def make_view(parent=None):
     return view
 
 
+class _Pictures(QObject):
+    """The page without a window: its picture goes to FRIDAY, her mouse comes here. A picture is sent when the last one has
+    been drawn and something has changed, so a slow computer gets fewer and nothing piles up."""
+    WIDEST = 1500                                               # drawn without the card: more points than this and it stutters
+
+    def __init__(self, view, tell):
+        super().__init__(view)
+        self._view, self._tell, self._last, self._wanted, self._scale = view, tell, None, False, 1.0
+        self._clock = QTimer(self)
+        self._clock.setInterval(40)
+        self._clock.timeout.connect(self._look)
+        self._clock.start()
+
+    def want(self):
+        self._wanted = True
+
+    def size(self, width, height, ratio):
+        self._scale = max(.3, min(float(ratio), self.WIDEST / max(1, width)))
+        self._view.resize(max(50, round(width * self._scale)), max(50, round(height * self._scale)))
+        self._view.setZoomFactor(max(.25, min(5.0, self._scale)))
+
+    def _look(self):
+        if not self._wanted:
+            return
+        now = self._view.grab().toImage()
+        if now == self._last:
+            return
+        self._last, self._wanted = now, False
+        box = QBuffer()
+        box.open(QIODevice.OpenModeFlag.WriteOnly)
+        now.convertToFormat(QImage.Format.Format_RGB32).save(box, "JPG", 86)
+        self._tell(picture=bytes(box.data().toBase64()).decode("ascii"))
+
+    def mouse(self, kind, x, y, button, buttons, turn):
+        to = self._view.focusProxy() or self._view
+        at, none = QPointF(x * self._scale, y * self._scale), Qt.KeyboardModifier.NoModifier
+        held = Qt.MouseButton(int(buttons))
+        if kind == "wheel":
+            event = QWheelEvent(at, at, QPoint(), QPoint(0, int(turn)), held, none, Qt.ScrollPhase.NoScrollPhase, False)
+        else:
+            what = {"down": QEvent.Type.MouseButtonPress, "up": QEvent.Type.MouseButtonRelease}.get(kind, QEvent.Type.MouseMove)
+            event = QMouseEvent(what, at, at, Qt.MouseButton(int(button)), held, none)
+        QCoreApplication.sendEvent(to, event)
+
+
 class _Ears(QObject):
     heard = pyqtSignal(dict)
 
@@ -100,7 +146,7 @@ class _Handle(QObject):
 
 
 def main() -> int:
-    from PyQt6.QtCore import QCoreApplication
+    pictures_only = sys.argv[1:] == ["pictures"]
     from PyQt6.QtWidgets import QApplication
     out, lock = sys.stdout.buffer, threading.Lock()
 
@@ -120,7 +166,7 @@ def main() -> int:
     view.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowDoesNotAcceptFocus)
     view.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
     view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-    view.setGeometry(-32000, -32000, 900, 600)
+    view.setGeometry(*((0, 0) if pictures_only else (-32000, -32000)), 900, 600)
     page = view.page()
     page.renderProcessTerminated.connect(lambda how, code: os._exit(70))
     view.loadFinished.connect(lambda ok: tell(loaded=bool(ok)))
@@ -142,6 +188,15 @@ def main() -> int:
                 view.clearMask()
         elif "ping" in said:
             tell(pong=said["ping"])
+        elif pictures is None:
+            return
+        elif "want" in said:
+            pictures.want()
+        elif "size" in said:
+            pictures.size(*said["size"])
+        elif "mouse" in said:
+            pictures.mouse(*said["mouse"])
+    pictures = _Pictures(view, tell) if pictures_only else None
     ears = _Ears()
     ears.heard.connect(hear)
 
@@ -149,7 +204,8 @@ def main() -> int:
         for line in sys.stdin.buffer:
             ears.heard.emit(json.loads(line))
         os._exit(0)                                            # FRIDAY closed, or ended
-    view.handle_apart = _Handle(view, tell)
+    if not pictures_only:
+        view.handle_apart = _Handle(view, tell)
     view.show()
     view.load(QUrl.fromLocalFile(str(EARTH_ROOT / "index.html")))
     threading.Thread(target=listen, daemon=True).start()

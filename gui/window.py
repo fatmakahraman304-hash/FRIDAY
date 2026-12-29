@@ -2575,7 +2575,7 @@ class MainWindow(QMainWindow):
                                lambda: self._show_world_map(not self._page_open("_earth_explorer", "_city_explorer")))
         self._holo_btn = icon("cube", "Holo masa — el hareketleri, yüzen paneller ve 3D nesneler  [Ctrl+Shift+H]",
                               lambda: self._holo_desk_command({"params": {"mode": "close" if self._page_open("_holo_desk") else "open"}}))
-        self._skydive_btn = icon("pointer", "Skydive — sen konuş, FRIDAY bilgisayarı kullansın  [Ctrl+Shift+Boşluk]", self._open_skydive)
+        self._skydive_btn = icon("pointer", "Skydive — sen konuş, FRIDAY bilgisayarı kullansın  [kısayolu Skydive ayarlarında]", self._open_skydive)
         self._cc_btn = icon("grid", "Bağlantılar — uygulamalar, cihazlar ve canlı etkinlik",
                             lambda: self._set_control_center(not self._page_open("_control_center")))
 
@@ -2639,23 +2639,10 @@ class MainWindow(QMainWindow):
         self._hud_cam_stack.setCurrentWidget(self._settings_page)
 
     def _show_route(self, result):
-        """A way found by voice: on the globe, or on the flat map where the globe cannot be drawn."""
+        """A way found by voice: on the globe, or on the flat map that stands in its place."""
         self._show_world_map(True)
         self._log.append_log(f"YOL: {result['start']} → {result['end']} · {result['words']}")
-        if self._earth_explorer.view is not None:
-            self._earth_explorer.show_route(result)
-            return
-        self._flat_route(result)
-
-    def _flat_instead(self, route):
-        """The globe gave up on this graphics card: the way that was on it goes on on the flat map."""
-        if route and self._hud_cam_stack.currentWidget() is self._earth_explorer:
-            self._flat_route(route)
-
-    def _flat_route(self, result):
-        self._explore_city_map()
-        self._large_city_map.set_route(result['points'])
-        self._map_place_label.setText(f"{result['start']} → {result['end']}\n{result['words']}, canlı trafik hesaba katılmadan")
+        self._earth_explorer.show_route(result)
 
     def _show_map_places(self, places):
         if not places:
@@ -2663,18 +2650,7 @@ class MainWindow(QMainWindow):
         chosen = places[0]
         self._log.append_log('HARİTA: ' + chosen['name'])
         self._show_world_map(True)
-        if self._earth_explorer.view is not None:
-            self._earth_explorer.show_place(chosen)
-            return
-        self._flat_place(chosen)
-
-    def _flat_place(self, chosen):
-        self._explore_city_map()
-        self._large_city_map.route_points = []
-        self._large_city_map.show_center_marker = True
-        self._large_city_map.zoom = chosen['zoom']
-        self._large_city_map.set_location(chosen['lat'], chosen['lon'])
-        self._map_place_label.setText(chosen['name'])
+        self._earth_explorer.show_place(chosen)
 
     def _show_world_layer(self, name, spot):
         """Earthquakes, aircraft or events by voice; "clear" takes everything off."""
@@ -2766,7 +2742,6 @@ class MainWindow(QMainWindow):
                 from gui.earth_panel import EarthPanel
                 self._earth_explorer = EarthPanel(self)
                 self._earth_explorer.back_requested.connect(lambda: self._show_world_map(False))
-                self._earth_explorer.globe_gone.connect(self._flat_instead)
                 self._earth_explorer.normal_map_requested.connect(lambda: self._explore_city_map(world=True))
                 self._hud_cam_stack.addWidget(self._earth_explorer)
             self._hud_cam_stack.setCurrentWidget(self._earth_explorer)
@@ -3035,6 +3010,7 @@ class MainWindow(QMainWindow):
                 desk.panel.on_close = lambda: later(session, lambda s: s.close())
                 desk.panel.on_speed = lambda: later(session, lambda s: s.next_speed())
                 desk.panel.on_mic = self._toggle_mute
+                desk.panel.on_settings = self._open_skydive_settings
                 desk.card.on_put = lambda: later(session, lambda s: s.put_card())
                 desk.card.on_shut = lambda: later(session, lambda s: s.card_gone())
             if command == "open":
@@ -3054,6 +3030,21 @@ class MainWindow(QMainWindow):
         """The dock button and Ctrl+Shift+Space: open it, or close it."""
         if callable(self.skydive_toggle):
             threading.Thread(target=self.skydive_toggle, daemon=True, name="skydive-toggle").start()
+
+    def _open_skydive_settings(self):
+        """From Skydive's panel and from the settings page."""
+        from core import skydive
+        from gui.skydive import SkySettings
+        old = getattr(self, "_skydive_settings", None)
+        if old is not None:
+            old.close()
+            old.deleteLater()
+        box = self._skydive_settings = SkySettings(skydive.settings())
+        box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+        box.on_apply = lambda values: threading.Thread(target=skydive.apply, args=(values,), daemon=True, name="skydive-settings").start()
+        box.show()
+        box.raise_()
+        box.activateWindow()
 
     def _step_aside(self, working: bool):
         """Slot — the screen agent is using the computer: minimise so FRIDAY's

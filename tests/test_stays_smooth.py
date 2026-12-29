@@ -71,6 +71,11 @@ class GlobeApart(unittest.TestCase):
         patch = mock.patch.dict(os.environ, env)
         patch.start()
         self.addCleanup(patch.stop)
+        self.kept = [0]
+        for name, stand in (("get_globe_way", lambda: self.kept[-1]), ("save_globe_way", self.kept.append)):
+            patch = mock.patch("memory.config_manager." + name, stand)
+            patch.start()
+            self.addCleanup(patch.stop)
         from gui.earth_panel import EarthPanel
         panel = EarthPanel()
         self.addCleanup(lambda: (panel.view and panel.view.stop(), panel.close()))
@@ -83,26 +88,86 @@ class GlobeApart(unittest.TestCase):
             return bool(check())
         return panel, wait
 
-    def test_the_page_dies_and_friday_goes_on(self):
+    def test_the_page_dies_and_the_globe_is_drawn_in_the_next_way(self):
+        """28.12.2026: on the owner's computer it ended three times and nothing was left of Dünya."""
         panel, wait = self._panel()
-        gone = []
-        panel.globe_gone.connect(gone.append)
         self.assertTrue(wait(lambda: panel._loaded))
         way = {"points": [[33.9, 35.1], [33.3, 35.2]], "start": "Mağusa", "end": "Lefkoşa", "distance": 69023, "duration": 4141, "way": "car", "words": "69 km"}
         panel.show_route(way)
-        first = panel.view._proc
-        first.proc.kill()
-        self.assertTrue(wait(lambda: panel._loaded and panel.view._proc is not first))
-        self.assertIsNotNone(panel._drawn_route)                      # it is drawn again on the new globe
-        for _ in range(2):
+        seen = [panel.view.way]
+        for _ in range(3):
             now = panel.view._proc
             now.proc.kill()
-            self.assertTrue(wait(lambda: panel.view is None or (panel._loaded and panel.view._proc is not now)))
-        self.assertIsNone(panel.view)
-        self.assertEqual(gone, [way])                                 # the flat map takes it over
-        self.assertIn("Düz harita", panel.status.text())
-        panel.set_layer("quakes", True)
+            self.assertTrue(wait(lambda: panel._loaded and panel.view._proc not in (None, now)))
+            self.assertIsNotNone(panel._drawn_route)                  # it is drawn again on the new globe
+            seen.append(panel.view.way)
+        self.assertEqual(seen, ["card", "software", "pictures", "pictures"])
+        self.assertEqual(self.kept[-1], 2)                            # the next opening begins with what held
+        panel.resize(900, 600)
+        panel.show()
+        self.assertTrue(wait(lambda: panel.view._picture is not None and not panel.view._picture.isNull()))
+        panel.view._proc.proc.kill()
+        self.assertTrue(wait(lambda: panel.flat is not None))
+        quake = {"id": "d1", "lat": 35.1, "lon": 33.6, "size": 5.0, "when": time.time(), "title": "Kıbrıs", "lines": ["Büyüklük 5,0"]}
+        with mock.patch("core.world_live.quakes", return_value=[quake]):
+            panel.set_layer("quakes", True)
+            self.assertTrue(wait(lambda: panel.flat.rows.get("quakes")))
+        self.assertEqual(panel.flat.route_points, way["points"])
+        self.assertIn("1 deprem", panel.status.text())
         panel.go_to(35, 33)
+        middle = panel.flat.centre()
+        self.assertAlmostEqual(middle["lat"], 35, places=4)
+        self.assertAlmostEqual(middle["lon"], 33, places=4)
+        panel.flat.grab()
+        self.assertFalse(panel.again_button.isHidden())
+        panel.try_globe()
+        self.assertTrue(wait(lambda: panel._loaded))
+        self.assertEqual((panel.view.way, panel.flat), ("card", None))
+
+    def test_a_click_on_the_flat_world_tells_what_is_there(self):
+        app = _app()
+        from PyQt6.QtCore import QPoint, Qt
+        from PyQt6.QtTest import QTest
+
+        from gui.flat_world import FlatWorld
+        world = FlatWorld()
+        self.addCleanup(world.close)
+        world.resize(600, 400)
+        with mock.patch.object(world, "load_tiles"):
+            world.show()
+            row = {"id": "p1", "lat": 35.0, "lon": 33.0, "heading": 90, "title": "THY 1", "lines": ["9.000 m"]}
+            world.call("draw", "show", "planes", [row])
+            QTest.mouseClick(world, Qt.MouseButton.LeftButton, pos=world.rect().center())
+            self.assertIs(world.chosen, row)
+            world.grab()
+            QTest.mouseClick(world, Qt.MouseButton.LeftButton, pos=QPoint(20, 20))
+            self.assertIsNone(world.chosen)
+            world.call("draw", "hide", "planes")
+            self.assertEqual(world.rows, {})
+        app.processEvents()
+
+    def test_without_the_card_means_without_it(self):
+        from gui import globe_view
+        asked = {}
+        for way in globe_view.WAYS:
+            with mock.patch.object(globe_view.subprocess, "Popen", side_effect=lambda cmd, env, **kw: asked.update({way: (cmd, env)}) or (_ for _ in ()).throw(OSError())), \
+                    mock.patch.dict(os.environ, {"QTWEBENGINE_CHROMIUM_FLAGS": "", "QT_QUICK_BACKEND": ""}):
+                self.assertRaises(OSError, globe_view._Process, print, way)
+        self.assertEqual(asked["card"][1]["QTWEBENGINE_CHROMIUM_FLAGS"], "")
+        for way in ("software", "pictures"):
+            _cmd, env = asked[way]
+            self.assertIn("--use-angle=" + ("d3d11-warp" if os.name == "nt" else "swiftshader"), env["QTWEBENGINE_CHROMIUM_FLAGS"])
+            self.assertEqual(env["QT_QUICK_BACKEND"], "software")         # the window it is shown in, too
+        self.assertEqual((asked["pictures"][0][-1], asked["pictures"][1]["QT_QPA_PLATFORM"]), ("pictures", "offscreen"))
+
+    def test_a_page_that_cannot_draw_goes_to_the_next_way(self):
+        panel, wait = self._panel()
+        self.assertTrue(wait(lambda: panel._loaded))
+        panel._page_says("")
+        panel._page_says("Harita görüntüleri alınamadı.")             # the internet, not the drawing
+        self.assertEqual(panel._way, 0)
+        panel._page_says("3D dünya başlatılamadı: WebGL")
+        self.assertEqual(panel._way, 1)
 
     def test_a_page_that_hangs_is_ended(self):
         import psutil
@@ -117,7 +182,7 @@ class GlobeApart(unittest.TestCase):
             for one in [page, *page.children(recursive=True)]:
                 one.suspend()
             self.assertTrue(wait(lambda: panel.view._proc is not None and panel.view._proc is not first and panel._loaded, 60))
-        self.assertEqual(panel._deaths, 1)
+        self.assertEqual(panel._way, 1)
 
     def test_the_end_is_heard_though_a_helper_keeps_the_pipe(self):
         """A helper that outlives the hanging page held its pipe open, and FRIDAY went on waiting for it (27.12.2026, the release's tests)."""
@@ -131,7 +196,7 @@ class GlobeApart(unittest.TestCase):
         def popen(_cmd, **kw):
             return real([sys.executable, "-c", page], **kw)
         with mock.patch.object(globe_view.subprocess, "Popen", popen):
-            process = globe_view._Process(lambda _p, kind, value: heard.append(value) if kind == "died" else None, False)
+            process = globe_view._Process(lambda _p, kind, value: heard.append(value) if kind == "died" else None)
         parent, end = psutil.Process(process.proc.pid), time.monotonic() + 20
         while not (kids := parent.children(recursive=True)) and time.monotonic() < end:
             time.sleep(.05)

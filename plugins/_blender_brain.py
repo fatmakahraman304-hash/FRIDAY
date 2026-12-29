@@ -306,6 +306,13 @@ Parts of the house with their own fields (never write a script for these; the dr
  "skylights": [{"rect": [...]}] (flat roof), "garden_wall": {"path": [[x, y], ...], "height": 1.2, "material": "stone", "gate": [x0,y0,x1,y1]},
  "terrace_rail": "glass" (glass railing on roof terraces). A garage is a room named "Garaj" (one car ≥ 3.5 × 5.5 m, two ≥ 5.6 × 5.5 m) on the
  road side with a "garage" opening.
+Under and through the floors (only when asked for; the drawings and every 3D model show them):
+ "basement": {"height": 2.8, "rooms": [{"name": "Bodrum holü", "rect": [...]}, ...], "footprint": [[x, y], ...] (only when smaller than the
+   ground floor), "lightwells": true}: its rooms tile it like a floor's, the hall holds the same "stairs" (required, even in a one-floor house),
+   every room touches that hall; its walls stand under the ground floor's walls. Rooms: "Teknik oda", "Depo", "Hobi odası", "Sinema odası" …
+ A lift is a room named "Asansör" (1.7 × 1.75 m) with the SAME rect on every floor and in the basement, one side on the hall.
+ A gallery (double-height living room) is a room named "Galeri boşluğu" on the first floor, exactly over part of the living room and beside the
+   hall: the slab is open there, a glass railing stands on the hall's side; no room above it is reached through it.
 The site (from an assignment, a survey or the user's words) when a parcel is known:
  "site": {"name": "Ada 112 Parsel 7", "boundary": [[x, y], ...] (the parcel, same metres and origin as the building;
           the road on the front (-y) side), "setbacks": {"front": 5, "side": 3, "back": 3} (çekme mesafeleri) or
@@ -536,12 +543,14 @@ def check_plan(plan) -> list[str]:
         except (TypeError, ValueError):
             out.append("Balkon konumları sayı olmalı.")
     out += _check_modern(plan, layout, W, D)
-    if any(plan.get(k) for k in ("pergola", "carport", "chimney", "solar", "skylights", "openings")):
+    if any(plan.get(k) for k in ("pergola", "carport", "chimney", "solar", "skylights", "openings", "basement")) or re.search(r"[Aa]sans|[Gg]aleri", json.dumps([plan.get("rooms"), plan.get("floor_rooms")], ensure_ascii=False)):
         try:
             from plugins import _arch_parts
             from plugins._arch_layout import Building as _B
             built = _B(plan)
-            out += _arch_parts.problems(built) + [n for n in built.notes if "sığmadı" in n]
+            out += _arch_parts.problems(built) + [n for n in built.notes if "sığmadı" in n and "kuranglez" not in n]
+            if built.cellar:
+                out += _basement_problems(built)
         except Exception as exc:
             out.append(f"Yapı öğeleri (pergola, baca, açıklık …) okunamadı: {exc}")
     win = plan.get("windows") or {}
@@ -552,6 +561,18 @@ def check_plan(plan) -> list[str]:
             out.append("Pencere aralığı pencere genişliğine göre çok dar.")
     except (TypeError, ValueError) as _swallowed_exc:
         _swallowed(_swallowed_exc)
+    return out
+
+
+def _basement_problems(b) -> list[str]:
+    """Basement rooms that overlap or cannot be reached, and a stair no room of it holds."""
+    out, rooms = [], [(str(r.get("name", "?")), [*sorted((float(r["rect"][0]), float(r["rect"][2]))), *sorted((float(r["rect"][1]), float(r["rect"][3])))]) for r in b.cellar.rooms_of(0) if r.get("rect")]
+    for i, (na, p) in enumerate(rooms):
+        for nb, q in rooms[i + 1:]:
+            if min(p[1], q[1]) - max(p[0], q[0]) > 0.3 and min(p[3], q[3]) - max(p[2], q[2]) > 0.3:
+                out.append(f"Bodrum: '{na}' ile '{nb}' üst üste biniyor.")
+    if not b.stairs:
+        out.append("Bodrum var ama merdiven yok; tek katlı evde de \"stairs\" gerekir.")
     return out
 
 
@@ -620,11 +641,12 @@ def door_rule(plan, request, keep):
         if keep is None or keep.get("door_rule") == 2 or (INNER_DOOR.search(request or "") and not OTHER_DOOR.search(request or "")):
             plan["door_rule"] = 2
             if keep is None:                                   # small high windows in bathrooms and garages: new plans only
-                plan["window_rule"] = 2
+                plan["window_rule"] = plan["furnish"] = 2
         else:
             plan.pop("door_rule", None)
-        if keep is not None and keep.get("window_rule"):
-            plan["window_rule"] = keep["window_rule"]
+        for key in ("window_rule", "furnish"):
+            if keep is not None and keep.get(key):
+                plan[key] = keep[key]
     return plan
 
 

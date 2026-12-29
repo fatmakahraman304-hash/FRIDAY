@@ -175,9 +175,10 @@ def system_section(b) -> ao.Drawing:
 
 def stair_detail(b):
     """The first flight, step by step, with its waist, finishes and handrail."""
-    if not b.stairs or b.floors < 2:
+    if not b.stairs or b.floors < 2 and not b.cellar:
         return None
-    s = b.stair()
+    rise = b.fh if b.floors > 1 else b.cellar.fh
+    s = b.stair(down=b.floors < 2)
     _start, _way, l0, l1, _z, count, going = s["flights"][0]
     r = s["riser"]
     d = _drawing("MERDİVEN DETAYI")
@@ -216,10 +217,65 @@ def stair_detail(b):
     at = end + land + 0.25
     _notes(d, count * r + h * 0.75, at, [((end - going, (count - 1) * r + h + r * 0.5), f"Korkuluk: alüminyum küpeşte 50x50, h: {st.cm(h)} cm"), ((end - going * 0.4, count * r + fin / 2), "Mozaik basamak 3 cm, 2 cm burunlu"),
                                              ((end - going, (count - 1) * r - 0.05), f"B/A plak {st.cm(waist)} cm"), ((end - going * 1.4, (count - 1.4) * r - drop + 0.01), "Sıva (3 el) + plastik boya")])
-    d.text((at, count * r * 0.35), f"{s['steps']} rıht x {r * 100:.2f} cm = {b.fh * 100:.0f} cm", NOTE * 1.2, "yazı", "left")
+    d.text((at, count * r * 0.35), f"{s['steps']} rıht x {r * 100:.2f} cm = {rise * 100:.0f} cm", NOTE * 1.2, "yazı", "left")
     d.text((at, count * r * 0.35 - 0.09), f"Basamak {going * 100:.1f} cm; 2r + b = {(2 * r + going) * 100:.1f} cm", NOTE * 1.2, "yazı", "left")
     d.text((at, count * r * 0.35 - 0.18), f"Kol genişliği {abs(l1 - l0) * 100:.0f} cm", NOTE * 1.2, "yazı", "left")
     ao.title(d, (end + land) / 2, -0.8, "MERDİVEN DETAYI", SCALE)
+    return d
+
+
+def lift_detail(b):
+    """The shaft from its pit to its head: every stop, the cabin at the lowest, what the lift firm must find."""
+    lift = b.lift()
+    if not lift:
+        return None
+    x0, y0, x1, y1 = lift["box"]
+    W, D = x1 - x0, y1 - y0
+    d = _drawing("ASANSÖR KUYUSU DETAYI")
+    t = 0.2
+    # the plan
+    _hatched(d, (-t, -t, W + t, 0.0))
+    _hatched(d, (-t, D, W + t, D + t))
+    _hatched(d, (-t, 0.0, 0.0, D))
+    for a, e in ((0.0, (D - 0.9) / 2), ((D + 0.9) / 2, D)):
+        _hatched(d, (W, a, W + t, e))
+    for a, e, off in (((D - 0.9) / 2, D / 2 + 0.03, 0.05), (D / 2 - 0.03, (D + 0.9) / 2, 0.10)):
+        d.rect((W + off, a, W + off + 0.03, e), "0.20")
+    cabin = (0.2, 0.2, W - 0.2, D - 0.2)
+    d.rect(cabin, "0.20")
+    d.line((cabin[0], cabin[1]), (cabin[2], cabin[3]), "0.20")
+    d.line((cabin[0], cabin[3]), (cabin[2], cabin[1]), "0.20")
+    d.text((W / 2, D / 2 + 0.18), "KABİN", NOTE * 1.4, "kap-penc")
+    d.text((W / 2, D / 2 - 0.18), f"{st.cm(W - 0.4)}/{st.cm(D - 0.4)}", NOTE * 1.2, "kap-penc")
+    _measure(d, {0.0, W}, -t, -t - 0.15, True)
+    _measure(d, {0.0, D}, -t, -t - 0.15, False)
+    # the shaft
+    ox = W + 1.8
+    floors = [(bb, f) for bb, f in b.all_levels() if bb.rooms_like(f.level, "lift")]
+    low = lift["low"] - b.ts
+    top = lift["high"] - b.ts + lift["head"]
+    bottom = low - lift["pit"]
+    _hatched(d, (ox - t, bottom - 0.3, ox + W + t, bottom))
+    _hatched(d, (ox - t, bottom, ox, top))
+    _hatched(d, (ox - t, top, ox + W + t, top + b.ts))
+    cuts = [bottom]
+    for bb, f in floors:
+        z = f.z - b.ts
+        cuts += [z, z + 2.1]
+        d.line((ox + W + t, z), (ox + W + 1.1, z), "duvar")
+        d.rect((ox + W + 0.05, z, ox + W + 0.11, z + 2.1), "0.20")
+        ao.kot(d, ox + W + 1.1, z, st.level(z), right=True)
+        d.text((ox + W + 0.65, z + 1.0), ao.floor_name(bb, f.level), NOTE * 1.6, "kap-penc")
+    cuts.append(top)
+    for a, e in zip(cuts[::2], cuts[1::2]):
+        _hatched(d, (ox + W, a, ox + W + t, e))
+    d.rect((ox + 0.2, low, ox + W - 0.2, low + 2.2), "0.20")
+    d.text((ox + W / 2, low + 1.1), "KABİN", NOTE * 1.4, "kap-penc")
+    _measure(d, {bottom, low, lift["high"] - b.ts, top}, ox - t, ox - t - 0.2, False)
+    d.text((0.0, D + 0.75), f"{'Ev tipi asansör' if lift['home'] else 'İnsan asansörü'}, {lift['stops']} durak", NOTE * 1.4, "yazı", "left")
+    d.text((0.0, D + 0.6), f"Kuyu dibi en az {st.cm(lift['pit'])} cm, son kat yüksekliği en az {st.cm(lift['head'])} cm (öneri)", NOTE * 1.2, "yazı", "left")
+    d.text((0.0, D + 0.47), "Ölçüleri asansör firması, kuyu perdelerini statik proje kesinleştirir", NOTE * 1.2, "yazı", "left")
+    ao.title(d, (ox + W) / 2, bottom - 0.9, d.title, SCALE)
     return d
 
 
@@ -332,14 +388,16 @@ def details(plan: dict) -> list:
     out = [system_section(b)]
     if stair := stair_detail(b):
         out.append(stair)
+    if shaft := lift_detail(b):
+        out.append(shaft)
     rooms, seen = [], set()
-    for f in b.levels:
+    for bb, f in b.all_levels():
         for r in f.rooms:
             if ao.WET.search(str(r.get("name", ""))):
                 key = (str(r.get("name")), tuple(round(float(v), 2) for v in r["rect"]))
                 if key not in seen:                                            # the same bathroom over itself is drawn once
                     seen.add(key)
-                    rooms.append((f.level, r))
-    for level, r in rooms[:6]:
-        out.append(wet_room(b, level, r))
+                    rooms.append((bb, f.level, r))
+    for bb, level, r in rooms[:6]:
+        out.append(wet_room(bb, level, r))
     return out

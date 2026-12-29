@@ -73,8 +73,9 @@ _ROOF_TR = {"shed": "tek eğimli", "hip": "kırma", "gable": "beşik", "flat": "
 def _rooms(plan: dict) -> dict:
     """{(floor, name, n): (x0, y0, x1, y1)} — the n-th room of that name on the floor."""
     out = {}
-    for level in range(max(1, int(plan.get("floors") or 1))):
-        rooms = (plan.get("floor_rooms") or {}).get(str(level)) or plan.get("rooms") or []
+    low = plan.get("basement") if isinstance(plan.get("basement"), dict) else {}
+    for level in range(-1 if low.get("rooms") else 0, max(1, int(plan.get("floors") or 1))):
+        rooms = low["rooms"] if level < 0 else (plan.get("floor_rooms") or {}).get(str(level)) or plan.get("rooms") or []
         seen: dict = {}
         for r in rooms:
             try:
@@ -96,7 +97,7 @@ def _roof(plan: dict) -> str:
 
 
 def _floor_name(level: int) -> str:
-    return "zemin kat" if level == 0 else f"{level}. kat"
+    return "bodrum kat" if level < 0 else "zemin kat" if level == 0 else f"{level}. kat"
 
 
 def changes(before: dict, after_: dict) -> list[str]:
@@ -113,6 +114,8 @@ def changes(before: dict, after_: dict) -> list[str]:
         out.append("balkon eklendi" if after_.get("balconies") else "balkon kaldırıldı")
     elif before.get("balconies") != after_.get("balconies"):
         out.append("balkon değişti")
+    if bool(before.get("basement")) != bool(after_.get("basement")):
+        out.append("bodrum kat eklendi" if after_.get("basement") else "bodrum kat kaldırıldı")
     a, b = _rooms(before), _rooms(after_)
     out += [f"{n} ({_floor_name(k)}) kaldırıldı" for k, n, i in a if (k, n, i) not in b]
     out += [f"{n} ({_floor_name(k)}) eklendi" for k, n, i in b if (k, n, i) not in a]
@@ -196,8 +199,10 @@ def request_problems(request: str, plan: dict) -> list[str]:
             out.append(f"{label} istenmedi ama planda duruyor")
         elif not gone and not there and re.search(r"\bekle|\bkoy|\byap|\bolsun|l[iu]\b|\bciz|\btasarla|\bistiyorum", t):
             out.append(f"{label} istendi ama planda yok")
-    for words, label in ((r"bodrum(?! ev| tarz)", "bodrum kat"), (r"asansor", "asansör"), (r"asma kat", "asma kat")):
-        if re.search(rf"\b{words}", t) and not re.search(rf"\b{words}\w*(?: \w+){{0,2}} " + _REMOVE, t) and words[:5] not in rooms and words[:5] not in extras:
+    from plugins import _arch_levels as levels
+    want = levels.wanted(request)                                      # "Bodrum'da bir ev" is the town, "bodrumlu ev" a basement
+    for key, label, there in (("basement", "bodrum kat", bool(levels.basement_of(plan))), ("lift", "asansör", "asansor" in rooms), ("gallery", "galeri boşluğu", "galeri" in rooms)):
+        if want[key] and not there and not re.search(r"\b" + _REMOVE, t):
             out.append(f"{label} istendi ama planda yok")
     if form := re.search(r"\b([lu])\s*(?:seklinde|plan|tip|form|bicim)|\bavlulu", t):
         corners = len(plan.get("footprint") or [0] * 4)
@@ -251,7 +256,7 @@ def edit_problems(request: str, before: dict, after_: dict) -> list[str]:
                         out.append(f"{key[1]} için {want:g} {sign} istendi, değişen {max(got):.2f} {sign}")
     # what nobody asked for
     lost = [k for k in a if k not in b and k not in named]
-    if lost and "kat" not in t and not re.search(r"birlestir|kaldir|sil|cikar", t):
+    if lost and "kat" not in t and not re.search(r"galeri|asma|birlestir|kaldir|sil|cikar", t):
         out.append("istenmediği halde kaldırılmış: " + ", ".join(k[1] for k in lost[:4]))
     if before.get("floors") != after_.get("floors") and "kat" not in t:
         out.append(f"istenmediği halde kat sayısı değişmiş ({before.get('floors')} → {after_.get('floors')})")

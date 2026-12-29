@@ -91,7 +91,22 @@ def spaces() -> list[str]:
         own = str(get_plugin_setting(NAMESPACE, "space", "") or "").strip()
     except Exception:
         own = ""
-    return ([own] if own else []) + [s for s in SPACES if s != own]
+    # Tencent's licence does not hold everywhere: its Space is asked only when the user said so (or put it first)
+    return ([own] if own else []) + [s for s in SPACES if s != own and (not s.startswith("tencent/") or tencent_allowed())]
+
+
+def tencent_allowed() -> bool:
+    try:
+        from memory.config_manager import get_plugin_setting
+        return get_plugin_setting(NAMESPACE, "tencent_terms", False) is True
+    except Exception as exc:
+        _swallowed(exc)
+        return False
+
+
+def allow_tencent(yes: bool) -> None:
+    from memory.config_manager import save_plugin_config
+    save_plugin_config(NAMESPACE, {"tencent_terms": bool(yes)})
 
 
 def models_dir() -> Path:

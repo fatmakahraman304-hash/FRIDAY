@@ -849,6 +849,7 @@ WET = ("banyo", "wc", "tuvalet", "duş", "dus", "lavabo", "ıslak", "islak", "ba
 def floor_finish(b, m):
     """Wood floors in the rooms (stone in wet rooms), a centimetre over the slab — what the interior views show."""
     kind = str(m.get("floor", "wood")).lower()
+    tag = " bodrum" if b.below else ""
     if kind in ("none", "yok", "false"):
         return []
     wood_ = _mat(("parquet", kind), lambda: parquet("Parke", (0.55, 0.36, 0.2) if kind != "dark" else (0.25, 0.15, 0.08)))
@@ -861,15 +862,22 @@ def floor_finish(b, m):
             except (KeyError, TypeError, ValueError):
                 continue
             name = str(r.get("name", ""))
-            pieces = _around((x0, y0, x1, y1), _rect(b.stairs) if fl.level > 0 and b.stairs else None)      # never over the stair opening
+            pieces = _around_all((x0, y0, x1, y1), b.slab_holes(fl.level))      # never over the stair, the lift or a gallery
             if not pieces:
                 continue
-            fin = _boxes_mesh(f"Zemin kaplaması {name} {fl.level}", [(((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, fl.z + 0.005), (q[2] - q[0], q[3] - q[1], 0.01), 0)
+            fin = _boxes_mesh(f"Zemin kaplaması {name} {fl.level}{tag}", [(((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, fl.z + 0.005), (q[2] - q[0], q[3] - q[1], 0.01), 0)
                                                                      for q in pieces])
             assign(fin, wet if any(w in name.lower() for w in WET) else wood_)
             fin["friday_modern"] = True
             made.append(fin)
     return made
+
+
+def _around_all(r, holes):
+    left = [r]
+    for h in holes:
+        left = [q for p in left for q in _around(p, h)]
+    return left
 
 
 def _around(r, hole):
@@ -892,7 +900,7 @@ def ceilings(b, material):
             except (KeyError, TypeError, ValueError):
                 continue
             boxes += [(((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, z - 0.004), (q[2] - q[0], q[3] - q[1], 0.008), 0)
-                      for q in _around(rect, _rect(b.stairs) if fl.stairs_up and b.stairs else None)]
+                      for q in _around_all(rect, b.slab_holes(fl.level + 1) if not b.below else [_rect(b.stairs)] if fl.stairs_up else [])]
         if boxes:
             obj = assign(_boxes_mesh(f"Tavan sıvası {fl.level}", boxes), material)
             obj["friday_hangs"] = True
@@ -974,7 +982,8 @@ def room_lights(b, warmth=(1.0, 0.8, 0.6), watts_m2=6.0):
     """Ceiling light in every room: warm at dusk, when it makes the glass glow; by day a weak, nearly white one that lifts the corners
     the sky does not reach."""
     made = []
-    for fl in b.levels:
+    whole = b
+    for b, fl in whole.all_levels():
         for k, r in enumerate(b.rooms_of(fl.level)):
             try:
                 x0, y0, x1, y1 = _rect(r["rect"])
@@ -1042,11 +1051,13 @@ def interior_camera(b, room=None, floor=0, lens=16.0):
         floor = int(floor or 0)
     except (TypeError, ValueError):
         floor = 0
+    if b.cellar and (floor < 0 or room and not ai.has_room(b, room) and ai.has_room(b.cellar, room)):
+        b, floor = b.cellar, 0
     level, pick = ai.named_room(b, room, floor)
     if pick is None:
         return None
     if room:
-        print(f"[Mimari] iç görünüş: {pick.get('name')} ({level}. kat)")
+        print(f"[Mimari] iç görünüş: {pick.get('name')} ({b.label(level)})")
     z = next(f.z for f in b.levels if f.level == level)
     cam = scene.camera
     if cam is None:

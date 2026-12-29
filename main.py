@@ -713,6 +713,7 @@ class FridayLive:
         self._ptt_held             = False
         self._ptt                  = None    # core.hotkey.PushToTalk
         self._sky_key              = None    # Skydive's shortcut, heard in every program
+        self._sky_type             = None    # ...and the one between talking and typing
         self._sky_turn             = False   # what is being said began while Skydive was open: it is for Skydive
         self._sky_back             = False   # Skydive has just been shut: she may say that she is back
         self._out_level            = 0.0     # level of the audio being played right now
@@ -898,10 +899,8 @@ class FridayLive:
         self.ui.skydive_opened, self.ui.skydive_closed = self._sky_opened, self._sky_closed
         self.ui.skydive_toggle = self._sky_toggle
         try:
-            from core.hotkey import PushToTalk
-            self._sky_key = PushToTalk(lambda held: held and self._sky_toggle(), chord=("ctrl", "shift", "space"))
-            if self._sky_key.start() != "global":
-                self._sky_key = None                         # the window's own shortcut carries it (gui/window.py)
+            self._sky_keys()
+            skydive.keys_changed = self._sky_keys
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
         # UI control surface for the Wake Word settings section.
@@ -1633,6 +1632,19 @@ class FridayLive:
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
         return scope
+
+    def _sky_keys(self) -> None:
+        """Skydive's two shortcuts, heard in every program: open or close, and talking or typing. Again whenever they are changed."""
+        from core.hotkey import PushToTalk
+        for old in (self._sky_key, self._sky_type):
+            if old is not None:
+                old.stop()
+        self._sky_key = PushToTalk(lambda held: held and self._sky_toggle(), chord=skydive.shortcut().split("+"))
+        self._sky_type = PushToTalk(lambda held: held and skydive.on() and skydive.current().show("typing", {}), chord=skydive.TYPE_KEY.split("+"))
+        if self._sky_key.start() != "global":
+            self._sky_key = self._sky_type = None            # the window's own shortcut carries it (gui/window.py)
+        else:
+            self._sky_type.start()
 
     def _sky_toggle(self, only_open: bool = False) -> None:
         """The shortcut or the dock button: Skydive on or off, from any thread."""
@@ -4765,11 +4777,19 @@ def main():
     # A busy worker thread keeps the interpreter for 5 ms at a time, and drawing one picture asks for it hundreds of times:
     # three busy ones left the window at one picture a second. A millisecond keeps it, and the voice, going.
     sys.setswitchinterval(0.001)
+    if sys.platform == "win32":            # Windows counts such a wait in steps of 15.6 ms unless somebody asks for finer ones
+        try:
+            import ctypes
+            ctypes.windll.winmm.timeBeginPeriod(1)
+        except Exception as exc:
+            _swallowed(exc)
     ui = FridayUI("face.png")
     # Observe very short-lived Qt dialogs and native console windows. This
     # never opens its own window, and makes otherwise invisible flickers
     # identifiable in FRIDAY's activity log and the local window_flash.log.
     from gui import collector
+    from gui import pulse
+    pulse.start(ui._app)                   # what makes the window stand still is written down (Sistem Denetimi · Akıcılık)
     collector.start(ui._app)               # before the workers begin: see there why a way could end FRIDAY
     try:
         from core.window_flash import start as start_flash_diagnostics

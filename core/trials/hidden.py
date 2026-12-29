@@ -201,6 +201,16 @@ def _side(tmp):
         said = tool_approval.text({"name": "kur_bak", "agent": "FRIDAY kod modeli", "request": "doların kuru", "description": "Kur okur", "risks": ["ağ"], "flags": ["ağ"], "problems": [], "problem": "", "summary": "", "version": 1,
                                    "permissions": {}, "sha256": "ab" * 32, "learned": True, "hosts": []})
         need("kur_bak" in said, "araç onayında aracın adı yok")
+        from unittest import mock
+
+        from gui.flat_world import FlatWorld
+        world = FlatWorld()
+        world.resize(400, 300)
+        with mock.patch.object(world, "load_tiles"):
+            world.call("goTo", {"lat": 35.1, "lon": 33.6, "height": 1e6})
+            world.call("draw", "show", "quakes", [{"id": "d", "lat": 35.1, "lon": 33.6, "size": 5.0, "when": 0.0, "title": "Deneme", "lines": []}])
+            need(not world.grab().isNull() and len(list(world._places())) == 1 and abs(world.centre()["lat"] - 35.1) < .01, "düz dünyada deprem yerinde değil")
+        world.deleteLater()
         from gui import collector
         need(collector.look() in (-1, 0, 1, 2) and not (collector._timer and gc.isenabled()), "çöp toplayıcı pencerenin işinde değil")
         for w in (scan, book, ring, host):

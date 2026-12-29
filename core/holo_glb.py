@@ -104,6 +104,10 @@ def settle(path, out) -> Path:
             views.append({"buffer": 0, "byteOffset": put(data), "byteLength": len(data)})
             img["bufferView"] = len(views) - 1
     _materials(doc)
+    return write(doc, whole, out)
+
+
+def write(doc: dict, whole: bytearray, out: Path) -> Path:
     while len(whole) % 4:
         whole.append(0)
     if whole:
