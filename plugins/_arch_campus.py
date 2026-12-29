@@ -8,6 +8,7 @@ Every program takes the site from here: placed() for the blocks, solids() for wh
 
 Pure Python (no bpy, no Qt); Blender loads it as the module `_arch_campus`."""
 import copy
+import json
 import math
 import re
 
@@ -15,6 +16,19 @@ try:
     import _arch_layout as L                                  # inside Blender
 except ImportError:
     from plugins import _arch_layout as L
+
+_KEPT: dict = {}
+
+
+def _built(plan):
+    """The building of a plan, for looking only: a site asks for the same few again and again."""
+    key = json.dumps(plan, sort_keys=True, ensure_ascii=False, default=str)
+    if key not in _KEPT:
+        while len(_KEPT) >= 12:
+            _KEPT.pop(next(iter(_KEPT)), None)
+        _KEPT[key] = L.Building(plan)
+    return _KEPT[key]
+
 
 LETTERS = "ABCDEFGHIJKLMNOPRSTUVYZ"
 NUM = {"bir": 1, "iki": 2, "uc": 3, "dort": 4, "bes": 5, "alti": 6, "yedi": 7, "sekiz": 8, "dokuz": 9, "on": 10, "oniki": 12}
@@ -160,7 +174,7 @@ def with_floors(plan: dict, n: int) -> dict:
 
 def flats(plan: dict) -> int:
     """Dwellings in one block."""
-    b = L.Building(base(plan))
+    b = _built(base(plan))
     n = 0
     for f in b.levels:
         n += len({m[1] for r in f.rooms if (m := re.match(r"Daire\s+(\w+)\s", str(r.get("name", ""))))})
@@ -207,7 +221,7 @@ def arrange(plan: dict, want: dict | None = None) -> dict:
             camp["types"][name] = with_floors(camp["types"].get(name) or new, floors)
     camp["types"] = {k: v for k, v in camp["types"].items() if k in names and v != new}
     camp["parcel"] = want.get("parcel") or old.get("parcel")
-    built = {name: L.Building(camp["types"].get(name) or new) for name in names}
+    built = {name: _built(camp["types"].get(name) or new) for name in names}
     boxes = {k: _reach(b) for k, b in built.items()}
     tallest = max(b.floors for b in built.values())
     said = want.get("gap") or old.get("said_gap")
@@ -309,7 +323,7 @@ def _hit(x, y, box, room=0.0):
 
 
 def outline(block, room=0.0):
-    b = L.Building(block["plan"])
+    b = _built(block["plan"])
     pts = [spot(block, *p) for poly in b.polys for p in poly]
     return [min(p[0] for p in pts) - room, min(p[1] for p in pts) - room, max(p[0] for p in pts) + room, max(p[1] for p in pts) + room]
 
@@ -350,7 +364,7 @@ def _round(x, y, r, n=10):
 def ground(plan) -> list:
     """The lawn's pieces: open where a basement stands."""
     edge = [tuple(p) for p in plan["campus"]["site"]["boundary"]]
-    holes = [outline(b, -0.01) for b in placed(plan) if L.Building(b["plan"]).cellar and abs(b["turn"] % 90) < 0.01]
+    holes = [outline(b, -0.01) for b in placed(plan) if _built(b["plan"]).cellar and abs(b["turn"] % 90) < 0.01]
     return [_box(r) for r in L.split_rects(edge, holes)] if holes and L.rectilinear(edge) else [edge]
 
 
@@ -390,7 +404,7 @@ def figures(plan) -> dict:
     foot = gross = homes = 0.0
     rows, tall = [], 0.0
     for own, group in kinds(plan):
-        b = L.Building(own)
+        b = _built(own)
         _r, _t, g, _bal = ad.area_rows(b)
         f = abs(L.area2(b.polys[0])) / 2
         d = flats(own)

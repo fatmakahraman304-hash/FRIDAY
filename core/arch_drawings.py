@@ -26,6 +26,7 @@ model show the same building. Pure Python: no Blender, no AutoCAD needed.
 """
 from __future__ import annotations
 
+import codecs
 import math
 import re
 from pathlib import Path
@@ -1056,19 +1057,18 @@ def layout(drawings, gap=6.0, per_row=4):
     return places
 
 
+def _by_number(err):
+    """A letter Windows Turkish has not, by its number, as AutoCAD writes it."""
+    units = err.object[err.start:err.end].encode("utf-16-be")
+    return "".join(f"\\U+{units[i]:02X}{units[i + 1]:02X}" for i in range(0, len(units), 2)), err.end
+
+
+codecs.register_error("friday_autocad", _by_number)
+
+
 def _ansi(body: str) -> bytes:
     """In the letters of Windows Turkish; what they do not have (→, ≤) by its number, as AutoCAD writes it, instead of a "?"."""
-    try:
-        return body.encode("cp1254")
-    except UnicodeEncodeError:
-        out = bytearray()
-        for c in body:
-            try:
-                out += c.encode("cp1254")
-            except UnicodeEncodeError:
-                units = c.encode("utf-16-be")
-                out += "".join(f"\\U+{units[i]:02X}{units[i + 1]:02X}" for i in range(0, len(units), 2)).encode("ascii")
-        return bytes(out)
+    return body.encode("cp1254", "friday_autocad")
 
 
 def write_dxf(drawings, path: Path) -> Path:

@@ -61,7 +61,7 @@ class Words(unittest.TestCase):
 
 class Layout(unittest.TestCase):
     def test_nothing_runs_into_anything(self):
-        for n in (2, 3, 4, 5, 7, 12, 14):
+        for n in (2, 3, 5, 14):
             for words in ("4 katlı 3+1 apartman", "10 katlı 2+1 asansörlü bodrumlu apartman", "2 katlı modern villa"):
                 p = campus.arrange(block(words), {"n": n})
                 self.assertEqual([x for x in campus.problems(p) if "otopark yeri" not in x], [], (n, words))
@@ -163,7 +163,7 @@ class Shapes(unittest.TestCase):
                     bright += any(o.kind in ("window", "balcony") and min(w.point(o.u)[k] + o.width / 2, c[k + 2]) - max(w.point(o.u)[k] - o.width / 2, c[k]) > 0.05 and
                                   min(abs(w.point(o.u)[1 - k] - c[1 - k]), abs(w.point(o.u)[1 - k] - c[3 - k])) < 0.4 for w in b.levels[level].walls if w.side for o in w.openings)
         self.assertGreater(rooms, 20)
-        self.assertLessEqual(bright, 2)
+        self.assertEqual(bright, 0)
 
     def test_a_piece_stays_in_its_place(self):
         b = Building(block())

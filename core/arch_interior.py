@@ -447,7 +447,7 @@ def _living(f: RoomFit):
             if sofa is None:
                 continue
             quiet = _sofa_and_screen(f, sofa)
-            table = area >= 24 and (_dining(f, 1.6, 0.9, 6) or _dining(f, 1.3, 0.85, 4))
+            table = area >= 24 and (_dining(f, 1.6, 0.9, 6) or _dining(f, 1.3, 0.85, 4) or _dining(f, 1.1, 0.75, 4))
             score = (3 if quiet == 2 else quiet) + (2 if table else 0) - 0.05 * order - (0.02 if where == "corner" else 0)
             if best is None or score > best[0]:
                 best = (score, list(f.pieces), list(f.zones))

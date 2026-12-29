@@ -2,6 +2,7 @@
 
 A depth picture of the model says what hides what; the edges of the solids that are really seen come out as plain lines, so AutoCAD gets
 a line drawing it can edit, and the PDF and PNG carry the same lines over the shaded colours. numpy only: no 3D program is needed."""
+import json
 import math
 
 import numpy as np
@@ -185,40 +186,63 @@ class Picture:
         return Image.fromarray((tone[self.face][::-1] * 255).astype(np.uint8), "RGB")
 
     def lines(self):
-        """[(kind, (x, y), (x, y))] in dots, y up: every edge or part of an edge that is seen."""
-        out, done = [], set()
-        S, Z = self.surface, self.depth
+        """[(kind, (x, y), (x, y))] in dots, y up: every edge or part of an edge that is seen. All edges are looked up in the picture at once."""
+        if not self.polys:
+            return []
+        first, last, a3, b3, who = [], [], [], [], []
+        there = set(np.unique(self.face).tolist())
+        for i, ((_k, q, _n), (x, y, z)) in enumerate(zip(self.polys, self.proj)):
+            if i not in there:                                                     # a face with no dot in the picture has no edge in it
+                continue
+            at = np.column_stack((x, y, -z if self.cam.flat else 1 / z))
+            first.append(at)
+            last.append(np.roll(at, -1, axis=0))
+            a3.append(q)
+            b3.append(np.roll(q, -1, axis=0))
+            who.append(np.full(len(q), i))
+        first, last, who = np.concatenate(first), np.concatenate(last), np.concatenate(who)
+        a3, b3 = np.round(np.concatenate(a3), 3) + 0.0, np.round(np.concatenate(b3), 3) + 0.0
+        turn = (a3[:, 0] > b3[:, 0]) | (a3[:, 0] == b3[:, 0]) & ((a3[:, 1] > b3[:, 1]) | (a3[:, 1] == b3[:, 1]) & (a3[:, 2] > b3[:, 2]))      # an edge of two faces is there once
+        _u, once = np.unique(np.where(turn[:, None], np.hstack((b3, a3)), np.hstack((a3, b3))), axis=0, return_index=True)
         W, H = self.W, self.H
-        for (kind, q, _n), (x, y, z) in zip(self.polys, self.proj):
-            d = -z if self.cam.flat else 1 / z
-            m = len(q)
-            for i in range(m):
-                j = (i + 1) % m
-                key = tuple(sorted((tuple(np.round(q[i], 3)), tuple(np.round(q[j], 3)))))
-                if key in done:
-                    continue
-                done.add(key)
-                L = math.hypot(x[j] - x[i], y[j] - y[i])
-                if L < 0.7:
-                    continue
-                k = max(2, int(L / 1.0) + 1)
-                t = (np.arange(k) + 0.5) / k
-                px, py, pd = x[i] + (x[j] - x[i]) * t, y[i] + (y[j] - y[i]) * t, d[i] + (d[j] - d[i]) * t
-                nx, ny = -(y[j] - y[i]) / L, (x[j] - x[i]) / L
-                ok = (px > 1) & (px < W - 2) & (py > 1) & (py < H - 2)
-                if not ok.any():
-                    continue
+        once = np.sort(once)
+        first, last, who = first[once], last[once], who[once]
+        go = last - first                                                          # only the stretch inside the picture is looked at
+        low, high = np.zeros(len(go)), np.ones(len(go))
+        for c, edge in ((0, W), (1, H)):
+            still = np.abs(go[:, c]) < 1e-9
+            by = np.where(still, 1.0, go[:, c])
+            t0, t1 = -first[:, c] / by, (edge - first[:, c]) / by
+            low = np.maximum(low, np.where(still, np.where((first[:, c] < 0) | (first[:, c] > edge), 2.0, 0.0), np.minimum(t0, t1)))
+            high = np.minimum(high, np.where(still, 1.0, np.maximum(t0, t1)))
+        first, last = first + go * low[:, None], first + go * high[:, None]
+        length = np.where(high > low, np.hypot(last[:, 0] - first[:, 0], last[:, 1] - first[:, 1]), 0.0)
+        keep = np.flatnonzero(length >= 0.7)
+        first, last, who, length = first[keep], last[keep], who[keep], length[keep]
+        out = []
+        for part in np.array_split(np.arange(len(first)), max(1, int(length.sum() // 2_000_000) + 1)):
+            if not len(part):
+                continue
+            f, e, L = first[part], last[part], length[part]
+            k = np.maximum(2, L.astype(int) + 1)
+            row = np.repeat(np.arange(len(part)), k)
+            start = np.concatenate(([0], np.cumsum(k)[:-1]))
+            t = (np.arange(len(row)) - start[row] + 0.5) / k[row]
+            px, py, pd = (f[row, c] + (e[row, c] - f[row, c]) * t for c in range(3))
+            nx, ny = (-(e[:, 1] - f[:, 1]) / L)[row], ((e[:, 0] - f[:, 0]) / L)[row]
+            ok = (px > 1) & (px < W - 2) & (py > 1) & (py < H - 2)
 
-                def at(grid, off):
-                    return grid[np.clip((py + ny * off).astype(int), 0, H - 1), np.clip((px + nx * off).astype(int), 0, W - 1)]
-                a, b = at(S, 1.3), at(S, -1.3)
-                za, zb = at(Z, 1.3), at(Z, -1.3)
-                slack = 0.05 if self.cam.flat else np.maximum(0.05, 0.004 / np.maximum(pd, 1e-6)) * pd * pd + 1e-9
-                front = pd >= np.minimum(za, zb) - slack                              # nothing stands before it on at least one side
-                front &= pd >= at(Z, 0.0) - slack * 6
-                own = (np.abs(za - pd) < slack * 8) | (np.abs(zb - pd) < slack * 8)
-                good = ok & front & own & (a != b)
-                _runs(out, kind, good, x[i], y[i], x[j], y[j], k, L)
+            def spots(off):
+                return np.clip((py + ny * off).astype(int), 0, H - 1), np.clip((px + nx * off).astype(int), 0, W - 1)
+            one, two = spots(1.3), spots(-1.3)
+            za, zb = self.depth[one], self.depth[two]
+            slack = 0.05 if self.cam.flat else np.maximum(0.05, 0.004 / np.maximum(pd, 1e-6)) * pd * pd + 1e-9
+            good = ok & (self.surface[one] != self.surface[two])
+            good &= pd >= np.minimum(za, zb) - slack                                  # nothing stands before it on at least one side
+            good &= pd >= self.depth[spots(0.0)] - slack * 6
+            good &= (np.abs(za - pd) < slack * 8) | (np.abs(zb - pd) < slack * 8)
+            for i in np.unique(row[good]):
+                _runs(out, self.polys[who[part[i]]][0], good[start[i]:start[i] + k[i]], f[i, 0], f[i, 1], e[i, 0], e[i, 1], int(k[i]), float(L[i]))
         return _joined(out)
 
 
@@ -377,8 +401,20 @@ def _above(solids):
     return [(k, n, p, max(z0, -0.12), h - max(0.0, -0.12 - z0), b) for k, n, p, z0, h, b in solids if z0 + h > -0.1]
 
 
+_SEEN: dict = {}
+
+
 def _model(plan, title):
-    """(polygons, camera) of a view."""
+    """(polygons, camera) of a view; the last few are kept: the sheet and the 3D files ask for the same ones."""
+    key = (json.dumps(plan, sort_keys=True, ensure_ascii=False, default=str), title)
+    if key not in _SEEN:
+        while len(_SEEN) >= 10:
+            _SEEN.pop(next(iter(_SEEN)), None)
+        _SEEN[key] = _look(plan, title)
+    return _SEEN[key]
+
+
+def _look(plan, title):
     own = campus.base(plan)
     b = Building(own)
     if title.startswith("SİTE"):
@@ -511,7 +547,7 @@ LAYER = {CUT: "duvar", "CAM": "0.20", "KAPI": "0.20", "MOBILYA": "TEFRİŞ", "KU
 WIDE = {"3B PLANI": 13.0, "SİTE": 22.0}
 
 
-def draw(plan: dict, title: str, dots: int = 1700, colour=True):
+def draw(plan: dict, title: str, dots: int = 1400, colour=True):
     """The view as a drawing of the office's: its lines, its shaded picture under them, its name."""
     polys, cam = _model(plan, title)
     pic = Picture(polys, cam, dots, window=getattr(cam, "window", None))
@@ -531,5 +567,5 @@ def draw(plan: dict, title: str, dots: int = 1700, colour=True):
     return d
 
 
-def drawings(plan: dict, which=None, dots: int = 1700) -> list:
+def drawings(plan: dict, which=None, dots: int = 1400) -> list:
     return [draw(plan, t, dots) for t in (which or views(plan))]
