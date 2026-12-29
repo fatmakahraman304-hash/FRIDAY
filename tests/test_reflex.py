@@ -153,6 +153,33 @@ class Run(Game):
         return p
 
 
+class LateRun(Run):
+    """The same on a slow desktop: 25 looks a second, what is seen is 45 ms old, a key lands 25 ms after it is pressed."""
+    look_s = 0.04
+
+    def __init__(self, seed):
+        super().__init__()
+        self.rnd, self.shown, self.due, self.speed = random.Random(seed), [], [], 420.0
+
+    def key(self, k):
+        self.due.append((self.t + 0.025, k))
+
+    def step(self, dt):
+        for at, k in [d for d in self.due if d[0] <= self.t]:
+            self.due.remove((at, k))
+            super().key(k)
+        super().step(dt)
+        self.shown = [*self.shown[-40:], (self.t, self.y, self.things)]
+
+    def draw(self):
+        now = self.y, self.things
+        self.y, self.things = next((s[1:] for s in reversed(self.shown) if s[0] <= self.t - 0.045), now)
+        try:
+            return super().draw()
+        finally:
+            self.y, self.things = now
+
+
 class Targets(Game):
     """Round targets that stay for half a second."""
 
@@ -203,6 +230,17 @@ class Playing(unittest.TestCase):
                [{"do": "press", "keys": "space", "when": {"object": "engel", "player": "ben", "within": 0.14}, "cooldown": 0.3}])
         self.assertGreater(g.passed, 25)
         self.assertLessEqual(g.hits, 2, (g.passed, g.hits, g.speed))
+
+    def test_it_jumps_in_time_though_the_desktop_is_late(self):
+        for within in (0.18, 0.25):                         # the jump itself needs 0.12 s to be high enough
+            hits = passed = 0
+            for seed in range(6):
+                g = LateRun(seed)
+                g.play(20, [{"name": "ben", "x": 55, "y": 295}, {"name": "engel", "x": 428, "y": 295, "many": True}],
+                       [{"do": "press", "keys": "space", "when": {"object": "engel", "player": "ben", "within": within}, "cooldown": 0.35}])
+                hits, passed = hits + g.hits, passed + g.passed
+            self.assertGreater(passed, 60)
+            self.assertLessEqual(hits, passed * 0.05, (within, passed, hits))
 
     def test_targets_are_shot_and_not_shot_twice(self):
         g = Targets()

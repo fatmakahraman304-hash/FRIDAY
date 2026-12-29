@@ -410,7 +410,7 @@ PLAY_HOW = (
     '{"action":"play","region":[x,y,w,h],"seconds":60,"objects":[{"name":"top","x":..,"y":..}],"rules":[...]}. Ölçüler bu görüntünün pikseli; region yalnız oyunun alanı (skor ve düğmeler dışarıda). '
     "Nesneyi x,y ile tam üstünden göster, rengini ve boyunu oradan öğrenirim. Aynından çoksa \"many\":true; iki aynı renkli şeyi ayırmak için \"in\":[x,y,w,h]; rengi belirsiz ama hareketliyse \"moving\":true.\n"
     'Kurallar: {"do":"mouse","object","axis":"x|y|both","meet":çizgi} fare onu izler (meet: topun varacağı çizgi, raketin y\'si); {"do":"steer","player","object","axis":"x|y","keys":["left","right"],"meet"} '
-    'oyuncuyu tuşla ona götürür, "away":true kaçırır; {"do":"click","object"} çıkana tıklar; {"do":"press|hold","keys":"space","when":...}. when: {"object","player","within":0.15} (çarpmaya bu kadar saniye kala), '
+    'oyuncuyu tuşla ona götürür, "away":true kaçırır; {"do":"click","object"} çıkana tıklar; {"do":"press|hold","keys":"space","when":...}. when: {"object","player","within":0.2} (çarpmaya bu kadar saniye kala; ekranın gecikmesini hesaba katma, o eklenir), '
     '{"object","in":[x,y,w,h]} (o alana girince), {"changed":[x,y,w,h]} (orası görünüş değiştirince). Oyun başlamadıysa önce başlat; play\'i oyun ekranını görünce ver. Tur bitince sonucu görürsün: '
     "kaybedildiyse planı düzelt, yeniden başlat; istenen yapıldıysa done.")
 _HARMLESS = (*_ONTO, "point", "await_user", "wait", "wait_until", "watch", "done", "ask_user", "fail")

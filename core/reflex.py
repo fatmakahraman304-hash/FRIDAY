@@ -75,6 +75,9 @@ class Thing:
     tol: int = 42
 
 
+LATE_S = 0.045                                              # Windows and the game: from drawn to seen, and from pressed to felt (three frames)
+
+
 @dataclass
 class Plan:
     region: tuple                                          # screen: left, top, width, height
@@ -536,7 +539,7 @@ class Player:
             return not seen
         if when.get("within") is not None and when.get("player"):
             me = self.tracks[when["player"]]
-            return me.there(now) and self._soon(t, me, float(when["within"]), seen)
+            return me.there(now) and self._soon(t, me, float(when["within"]) + 1.5 * self.lag + LATE_S, seen)      # the picture is old, half a look may pass, the key lands later
         if when.get("in"):
             l, u, w, h = when["in"]
             vx, vy = (0.0, 0.0) if t.thing.many else (t.v[0] * self.lag, t.v[1] * self.lag)
