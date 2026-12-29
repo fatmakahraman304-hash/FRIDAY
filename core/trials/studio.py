@@ -1291,7 +1291,7 @@ class _ChannelPage:
             return type(self)(self[i:i + 1])
         first, last = property(lambda self: self.nth(0)), property(lambda self: type(self)(self[-1:]))
 
-        async def is_visible(self):
+        async def is_visible(self, **_k):
             return True
         is_enabled = is_editable = is_visible
 
