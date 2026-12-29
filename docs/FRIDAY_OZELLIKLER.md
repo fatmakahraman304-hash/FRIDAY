@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-378 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+400 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -75,6 +75,11 @@
 - Skydive sınavı: on altı işi gerçek bir sayfada yapar; kararı sayfa verir, süresiyle — `skydive/exam`
 - Skydive: ödeme, silme, gönderme, kurma ve sistem ayarında bir kez onay ister, söylemediğine dokunmaz; “onay sorma” deyince yalnız ödemeyi sorar — `skydive/approval`
 - Skydive: ekranı canlı izler: açılan ve kapanan pencereler, yüklemenin yüzdesi, hareket; “bitince” deyince modele sormadan bekler — `skydive/eyes`
+- Skydive: ekranın boş yerine konuşma balonu yazar, söz yazılırken görünür; “ekrana … yaz”, “balonları sarı yap”, ekran üstüne çizim
+- Skydive: “ben oynarken yorum yap” deyince izler ve ekrana yazarak eşlik eder; “söylediklerimi İngilizce altyazı yap”
+- Skydive: cümle biterken cevabı hazırdır; susan modelin yanına ikincisi girer; boştayken küçülen panel ve ayar penceresi
+- Skydive: hızlı oyun oynar: model planı yazar, yerel refleks saniyede onlarca bakışla tuşa ve fareye basar; model izleyip planı düzeltir
+- Skydive: ekranda bir şey hareket ediyorsa modele tek kare yerine son iki saniyenin film karelerini verir
 - Skydive: “yaptığını geri al”: alan, kutu, liste, yazı ve çizim eski haline döner; geri alınamayanı söyler — `skydive/undo`
 - Skydive: şifre, kart numarası ve doğrulama kodu modele gitmez: listeden çıkar, görüntüde karartılır; kart numarasını yazmaz
 - Skydive: internet kesilince işi saklar, gelince sürdürür; kapanıp açılınca “devam et” ile sürer
@@ -236,6 +241,9 @@
 - Holo Masa aç / kapat / nesne / sıfırla — `holo_desk/open, holo_desk/object, holo_desk/reset`
 - Ne istenirse masaya: açık kütüphanelerden gerçek model, yapay zekâ üretimi, parça parça çizim — `holo_desk/show, holo_desk/next`
 - Olmayan bir şeyi sözle tasarlama: tarif et, çizilsin; konuşa konuşa değiştir, geri al — `holo_desk/make, holo_desk/change, holo_desk/undo`
+- Elle ayar: sürgüyle boy, renk, malzeme, yer; resme bakıp çizme; beyaz maket ve ölçü çizgileri — `holo_desk/dims`
+- Tek parça modelin gerçek parçalarını yapay zekâyla bulma ve adlandırma; baştan parçalı üretme — `holo_desk/find_parts, holo_desk/name_parts`
+- Masadakini dosya olarak kaydetme (GLB, 3D yazıcı için STL) ve Blender'a gönderme — `holo_desk/save`
 - Masadakini inceleme: parçala / birleştir, parça seç, kesit, ölç, röntgen, çalıştır — `holo_desk/explode, holo_desk/section, holo_desk/isolate, holo_desk/explain`
 - Kendi dosyan masada: GLB, OBJ, STL, FBX, Blender, DXF plan, resim — `holo_desk/file, holo_desk/blender`
 - Kameradaki nesneden 3D model — `holo_desk/scan3d`
@@ -297,6 +305,11 @@
 - Model cevap vermezse planı sözden kurma: ölçü, kat, oda sayısı
 - Modern ev tasarımı: L, U / avlulu, konsollu; garaj, 8 üslup; yapılamayan söylenir — `architect/design`
 - Saçak, kaplama, lamel, pergola, baca, güneş paneli, ışıklık, bahçe duvarı: her paftada ve her 3B dosyada aynı
+- Bodrum kat: planı, kesitte perde ve radyesi, kuranglezi, merdiveni; tek katlı evde ve apartmanda da — `architect/design`
+- Asansör: her katta aynı kuyu, döşeme boşlukları, 1/20 kuyu detayı — `architect/details`
+- Galeri boşluğu / asma kat: salonun üstü açık döşeme, cam korkuluk, alandan düşülmüş
+- “Asansör ekle”, “bodrum kat ekle”, “galeri boşluğu ekle”: model beklemeden — `architect/edit`
+- Dolu tefriş: TV köşesi, 8 kişilik masa, sinema, spor, hobi, teknik oda, giyinme
 - “10 güneş paneli koy”, “pergolayı kaldır”, “çatıyı tek eğimli yap”: model beklemeden — `architect/edit`
 - Aynı istek için tasarım seçenekleri, seçileni projeye çevirme — `architect/options, architect/pick`
 - 1/20 detaylar: sistem kesiti, merdiven, ıslak hacim açılımı — `architect/details`
@@ -350,6 +363,14 @@
 - Kod Ajanı: proje proje kalıcı hafıza
 - Kod Ajanı: aynı anda çalışan uzman ajanlar
 - Kod Ajanı: sayfayı tıklayarak ve form doldurarak deneme
+- Kod Ajanı: / komutları, # not, ! kendi komutun, Claude Code kısayolları
+- Kod Ajanı: izin kuralları, kancalar, projenin kendi uzman ajanları
+- Kod Ajanı: eski mesaja dönme, dal açma, sohbeti özetleme, yan soru
+- Kod Ajanı: arka plan işleri, hedefe ulaşana kadar sürdürme, aralıklarla yineleme
+- Kod Ajanı: penceresiz çalışma (python -m code_chat -p)
+- Kod Ajanı: PowerShell, CMD ve bash komutu, soru soran konsol programını deneme
+- Kod Ajanı: ekrana bakma, fare ve klavyeyle uygulama ve site deneme
+- Kod Ajanı: tasarım ve oyun kodu altında canlı; bir yeri göster ve söyle
 - Kod Ajanı onayı: komut, gönderme ve bağlantıdan önce sorar
 - GitHub: hazırla, geliştir, test, yayınla, birleştir — `github_develop/develop, github_develop/test, github_develop/merge`
 - Web sitesi / oyun tasarlama (Arena) — `web_studio/create, web_studio/edit`
@@ -392,6 +413,7 @@
 
 ## AA. Medya ve eğlence
 - Tartışma odası (JARVIS + ULTRON) — `debate_room/open, debate_room/summary`
+- Akıcı ekran: çekirdek ve ışık ayrı süreçte çizilir, takılma olursa yeri yazılır
 - Tartışma masası: plan, resim, belge koyma; iddiayı kaynağıyla araştırma; eski tartışmaya dönme — `debate_room/show, debate_room/proof, debate_room/last`
 - Odak modu, gece vardiyası — `focus_mode/start, night_shift/schedule`
 - Haftanın odak süresi, işlere göre — `focus_mode/stats`

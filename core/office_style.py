@@ -46,6 +46,7 @@ SHEET_H, SHEET_TALL, EDGE, TITLE_W = 2920, 3851, 50, 1500
 FINISH = {"wet": ("Seramik", ("2 el sıva +", "Pl. Boya", "h:230 Fayans"), ("3 el sıva +", "Pl. Boya")),
           "dry": ("K.Mozaik", ("3 el sıva +", "Pl. Boya"), ("3 el sıva +", "Pl. Boya"))}
 BUILD_GROUND = ("Karamozaik + harç", "Grobeton 10 cm", "Blokaj 15 cm", "S. toprak")
+BUILD_CELLAR = ("Seramik / epoksi + şap 8 cm", "B/A radye 40 cm", "Koruma betonu 5 cm", "Bohçalama su yalıtımı", "Grobeton 10 cm", "Blokaj 15 cm")
 BUILD_FLOOR = ("Karamozaik + harç", "B/A Plak {ts} cm", "Sıva (3 el)", "Plastik boya (3 el)")
 BUILD_ROOF = ("İzolasyon", "B/A Plak {ts} cm", "Sıva + Pl. boya")
 

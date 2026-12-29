@@ -262,6 +262,15 @@ class Grid:
         p = w.point(min(max(u, 0.0), w.length))
         return math.dist(p, (x, y)) < 0.2
 
+    def within(self, b):
+        """The same axes and columns, those that go down into a smaller basement."""
+        out = object.__new__(Grid)
+        out.long_x = self.long_x
+        out.xs, out.nx = zip(*[(v, s) for v, s in zip(self.xs, self.nx) if b.x0 - EPS <= v <= b.x1 + EPS] or [(self.xs[0], self.nx[0])])
+        out.ys, out.ny = zip(*[(v, s) for v, s in zip(self.ys, self.ny) if b.y0 - EPS <= v <= b.y1 + EPS] or [(self.ys[0], self.ny[0])])
+        out.columns = [(box, floors) for box, floors in self.columns if inside(inset(b.polys[0], 0.02), ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2))]
+        return out
+
     def on(self, level):
         return [box for box, floors in self.columns if level < floors]
 
@@ -269,7 +278,7 @@ class Grid:
 def codes(b: Building) -> dict:
     """{(kind letter, width, height) in cm: code} — GK entrance, K inner door, P window and glazed door; the same on every sheet."""
     kinds = {"GK": set(), "K": set(), "P": set(), "G": set()}
-    for f in b.levels:
+    for _b, f in b.all_levels():
         for w in f.walls:
             for o in w.openings:
                 if o.leaf != "none":
@@ -366,6 +375,12 @@ def draw_opening(d, w, o, table, tag=True):
             d.line(w.point(u, -t / 2), w.point(u, t / 2), L)
             d.ltline(w.point(u, -s * t / 2), w.point(u, -s * (t / 2 + o.height - 0.2)))
         d.ltline(w.point(u0, -s * (t / 2 + o.height - 0.2)), w.point(u1, -s * (t / 2 + o.height - 0.2)))
+    elif o.leaf == "lift":                                        # the shaft's two panels, one behind the other
+        s = o.side or 1
+        for p, q, off in ((u0, o.u + 0.03, s * (t / 2 - 0.03)), (o.u - 0.03, u1, s * (t / 2 - 0.07))):
+            d.poly([w.point(p, off - 0.015), w.point(q, off - 0.015), w.point(q, off + 0.015), w.point(p, off + 0.015)], L)
+        for u in (u0, u1):
+            d.line(w.point(u, -t / 2), w.point(u, t / 2), L)
     elif o.kind in ("window", "balcony") or o.leaf == "slide" and o.width > 1.4:
         s = ad._out_sign(w) if w.outward else 1
         face, back = s * t / 2, s * (t / 2 - 0.13)               # the frame stands 13 cm deep behind the outer face
@@ -628,6 +643,49 @@ def cut_lines(d, b, reach):
                 d.text((e[0] + 0.32, e[1]), label, st.CUT_LETTER, "OLCU")
 
 
+def shafts(d, b, level, busy):
+    """The lift: its cabin crossed out, its name; the gallery: an open floor, crossed dashed, with its railing; the light wells beside the basement."""
+    for x0, y0, x1, y1 in b.rooms_like(level, "lift"):
+        c = (x0 + 0.26, y0 + 0.26, x1 - 0.26, y1 - 0.26)
+        d.rect(c, "0.20")
+        d.line((c[0], c[1]), (c[2], c[3]), "0.20")
+        d.line((c[0], c[3]), (c[2], c[1]), "0.20")
+        d.text(((x0 + x1) / 2, (y0 + y1) / 2 + 0.22), "ASANSÖR", 0.12, "kap-penc")
+        d.text(((x0 + x1) / 2, (y0 + y1) / 2 - 0.22), f"kabin {st.cm(c[2] - c[0])}/{st.cm(c[3] - c[1])}", 0.09, "kap-penc", font="style1")
+        busy.append(((x0, y0, x1, y1), 3.0))
+    for x0, y0, x1, y1 in b.rooms_like(level, "void") if level else ():
+        d.ltline((x0, y0), (x1, y1))
+        d.ltline((x0, y1), (x1, y0))
+        busy.append(((x0, y0, x1, y1), 1.0))
+        h = min(st.ROOM, (x1 - x0 - 0.3) / 14 / WIDE)
+        d.text(((x0 + x1) / 2, (y0 + y1) / 2 + h * 0.9), "GALERİ BOŞLUĞU", h, "kap-penc")
+        d.text(((x0 + x1) / 2, (y0 + y1) / 2 - h * 0.5), st.area((x1 - x0) * (y1 - y0)), st.AREA, "kap-penc")
+    for k, p, q in b.rails:
+        if k == level:
+            flat = abs(p[1] - q[1]) < 1e-6
+            for off in (-0.025, 0.025):
+                d.line((p[0] + (0 if flat else off), p[1] + (off if flat else 0)), (q[0] + (0 if flat else off), q[1] + (off if flat else 0)), "030")
+            m = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+            d.text((m[0] + (0 if flat else 0.13), m[1] + (0.13 if flat else 0)), "cam korkuluk", 0.10, "15", rot=0 if flat else 90)
+    for p, q in b.guards(level):
+        flat = abs(p[1] - q[1]) < 1e-6
+        for off in (-0.025, 0.025):
+            d.line((p[0] + (0 if flat else off), p[1] + (off if flat else 0)), (q[0] + (0 if flat else off), q[1] + (off if flat else 0)), "030")
+    for (x0, y0, x1, y1), w, _o in b.wells() if level == 0 else ():
+        t = 0.15
+        over = not b.below                                           # from above one sees its grating
+        d.rect((x0, y0, x1, y1), "0.20" if over else "duvar")
+        n = w.outward
+        d.rect((x0 - (0 if n[0] > 0.5 else t), y0 - (0 if n[1] > 0.5 else t), x1 + (0 if n[0] < -0.5 else t), y1 + (0 if n[1] < -0.5 else t)), "0.20" if over else "duvar")
+        if over:
+            along = abs(n[1]) > 0.5
+            a, e = (x0, x1) if along else (y0, y1)
+            for i in range(1, int((e - a) / 0.12)):
+                v = a + i * 0.12
+                d.line((v, y0) if along else (x0, v), (v, y1) if along else (x1, v), "TARAMA")
+        d.text(((x0 + x1) / 2, (y0 + y1) / 2), "kuranglez", 0.10, "15", rot=0 if x1 - x0 > y1 - y0 else 90)
+
+
 def fixtures(d, b, level, busy):
     """Only what is built in: sanitary ware, the worktop with its sink and hob, X-marked cupboards. No sofa, no bed."""
     from core import arch_interior as ai
@@ -684,12 +742,12 @@ def _ware(d, p):
 
 def stairs_plan(d, b, level, busy):
     """Numbered steps, the way up, and M1 (17X17.29/30). On the lowest floor only the first steps are cut solid, the rest is above: dashed."""
-    s = b.stair()
-    if not s or not (level < b.floors - 1 or level > 0):
+    s = b.stair_here(level)
+    if not s:
         return
     x0, y0, x1, y1 = _room_box({"rect": b.stairs})
     P = (lambda r, l: (l, r)) if s["along_y"] else (lambda r, l: (r, l))
-    first = level == 0
+    first = not b.goes_down(level)
     n, walk = 0, []
     CUT = 5
     for start, way, l0, l1, _z, count, going in s["flights"]:
@@ -732,7 +790,7 @@ def stairs_plan(d, b, level, busy):
         d.line(q, (q[0] + 0.16 * math.cos(a + t), q[1] + 0.16 * math.sin(a + t)), "0.20")
     d.circle(pts[0], 0.04, "0.20")
     busy.append(((x0, y0, x1, y1), 2.5))
-    words = stair_formula(b)
+    words = stair_formula(b, s)
     rot = 90.0 if s["along_y"] else 0.0
     l0, l1, r0, r1 = (x0, x1, y0, y1) if s["along_y"] else (y0, y1, x0, x1)
     half = len(words) * 0.12 * 0.62 / 2
@@ -745,13 +803,13 @@ def stairs_plan(d, b, level, busy):
                 all(any(q[0] < e[0] < q[2] and q[1] < e[1] < q[3] for q in rooms) for e in ends):
             break
     d.text(c, words, 0.12, "yazı", rot=rot, font="style1")
-    if level and s["landings"]:
+    if not first and s["landings"]:
         r0, r1, l0, l1, z = s["landings"][0]
-        level_mark(d, P(*((r0 + r1) / 2, (l0 + l1) / 2)), b.levels[level].z - b.ts - b.fh + z)
+        level_mark(d, P(*((r0 + r1) / 2, (l0 + l1) / 2)), b.levels[level].z - b.ts - s["steps"] * s["riser"] + z)
 
 
-def stair_formula(b):
-    s = b.stair()
+def stair_formula(b, s=None):
+    s = s or b.stair()
     going = s["flights"][0][6]
     riser = f"{s['riser'] * 100:.2f}".rstrip("0").rstrip(".")
     return f"M1 ({s['steps']}X{riser}/{st.cm(going)})"
@@ -829,6 +887,8 @@ def _same_place(a, b_):
 
 
 def floor_name(b, level):
+    if b.below:
+        return "BODRUM KAT"
     if level == 0:
         return "ZEMİN KAT"
     if b.floors > 2 and level == 1 and all(ad._same_floor(b, 1, k) for k in range(1, b.floors)):
@@ -838,6 +898,8 @@ def floor_name(b, level):
 
 def floor_plan(b, level, grid=None, table=None):
     grid, table = grid or Grid(b), table or codes(b)
+    if b.below:
+        grid = grid.within(b)
     f = b.levels[level]
     name = floor_name(b, level) + " PLANI"
     d = Drawing(name)
@@ -855,6 +917,7 @@ def floor_plan(b, level, grid=None, table=None):
     fixtures(d, b, level, busy)
     if b.stairs:
         stairs_plan(d, b, level, busy)
+    shafts(d, b, level, busy)
     draw_walls(d, b, level, grid)
     for w in f.walls:
         for o in w.openings:
@@ -867,6 +930,8 @@ def floor_plan(b, level, grid=None, table=None):
     inner_chains(d, f, busy)
     for r in f.rooms:
         x0, y0, x1, y1 = _room_box(r)
+        if ad.SHAFT.search(str(r.get("name", ""))):
+            continue
         label(d, (x0 + b.ti / 2, y0 + b.ti / 2, x1 - b.ti / 2, y1 - b.ti / 2), upper(r.get("name", "")), net_area(r, b, level), z, busy)
     _open_floors(d, b, level, busy)
     seen_.plan(d, b, level)
@@ -882,9 +947,10 @@ def floor_plan(b, level, grid=None, table=None):
             level_mark(d, p, st.GROUND)
     reach = outer_chains(d, b, f, grid)
     cut_lines(d, b, reach)
-    gross = abs(area2(f.poly)) / 2
-    title(d, (b.x0 + b.x1) / 2, b.y0 - reach["front"] - 2.4, name, under=(f"İNŞAAT ALAN: {gross:.2f} M2", f"İMAR ALAN: {gross:.2f} M2"))
-    d.areas = (f"{gross:.2f}m²", f"{gross:.2f}m²")
+    gross = b.gross(level)
+    counts = "--" if b.below else f"{gross:.2f} M2"                  # whether a basement counts is the plan note's to say
+    title(d, (b.x0 + b.x1) / 2, b.y0 - reach["front"] - 2.4, name, under=(f"İNŞAAT ALAN: {gross:.2f} M2", f"İMAR ALAN: {counts}"))
+    d.areas = (f"{gross:.2f}m²", "--" if b.below else f"{gross:.2f}m²")
     d.finishes = _finish_rows(b, level)
     return d
 
@@ -893,9 +959,11 @@ def _finish_rows(b, level):
     """[(room, wet)] once per name, the stair and the balcony with them."""
     names = {}
     for r in b.levels[level].rooms:
+        if ad.SHAFT.search(str(r.get("name", ""))):
+            continue
         n = re.sub(r"\s*\d+$", "", upper(r.get("name", ""))).strip()
         names.setdefault(n, bool(WET.search(n)))
-    if b.stairs and b.floors > 1:
+    if b.stair_here(level):
         names.setdefault("MERDİVEN", False)
     if ad._balcony_rects(b, level):
         names.setdefault("BALKON", False)
@@ -977,9 +1045,9 @@ def build_up(d, x, z, rows, layer="002"):
         d.text((x + 0.22, y), s, st.NOTE * 0.92, layer, "left")
 
 
-def _top_axes(d, marks, top):
+def _top_axes(d, marks, top, low=-0.75):
     for h, s in marks:
-        d.ltline((h, -0.75), (h, top), "AXIS2", "ACAD_ISO04W100")
+        d.ltline((h, low), (h, top), "AXIS2", "ACAD_ISO04W100")
         balloon(d, (h, top + st.AXIS_R), s)
 
 
@@ -987,6 +1055,10 @@ def _joinery(d, h0, z0, h1, z1, op, layer="002", handle=True):
     """A window or a door seen from the front: casing, leaves, how it opens."""
     c = 0.05
     d.rect((h0, z0, h1, z1), layer)
+    if op.leaf == "lift":
+        d.rect((h0 + c, z0, h1 - c, z1 - c), layer)
+        d.line(((h0 + h1) / 2, z0), ((h0 + h1) / 2, z1 - c), layer)
+        return
     if op.kind == "garage":
         n = max(3, round((z1 - z0) / 0.48))
         for i in range(1, n):
@@ -1050,7 +1122,7 @@ def section(b, letter, grid=None):
     lo, hi = (min(a for a, _ in spans), max(e for _, e in spans)) if spans else ((b.x0, b.x1) if along_x else (b.y0, b.y1))
     s = b.stair()
     well = None
-    if s and b.floors > 1:
+    if s and (b.floors > 1 or b.cellar):
         q = _room_box({"rect": b.stairs})
         if q[1 - k] <= c <= q[3 - k]:
             well = (q[k], q[k + 2])
@@ -1059,12 +1131,28 @@ def section(b, letter, grid=None):
     d.line((lo - 3.4, st.GROUND), (lo, st.GROUND), "06")
     d.line((hi, st.GROUND), (hi + 3.4, st.GROUND), "06")
     walls, slabs, concrete, heads = [], [], [], set()
+    deep = Z(b.cellar.base + b.ts) if b.cellar else 0.0              # the lowest floor one stands on
+    if b.cellar:
+        for a, e in scan(b.cellar.polys[0], c, along_x):
+            d.rect((a - 0.10, deep - 0.55, e + 0.10, deep - 0.45), "duvar")                # lean concrete under the raft
+            slabs.append((a, deep - 0.45, e, deep - 0.05))
+            d.line((a, deep), (e, deep), "duvar")
+            for i in range(max(2, int((e - a) / 0.22))):
+                d.circle((a + 0.11 + i * 0.22, deep - 0.63), 0.06, "TARAMA")
+    lift = b.lift()
+    pit = lift and lift["box"][1 - k] < c < lift["box"][3 - k] and (lift["box"][k], lift["box"][k + 2])
     for level in range(b.floors + 1):
         z1 = Z(level * b.fh + b.ts)
         for a, e in scan(b.slab_poly(level), c, along_x):
             pieces = [(a, e)]
-            if well and 0 < level < b.floors:
-                pieces = [q for q in ((a, min(e, well[0])), (max(a, well[1]), e)) if q[1] - q[0] > 1e-3]
+            for hole in b.slab_holes(level):
+                if hole[1 - k] < c < hole[3 - k]:
+                    pieces = [q for p_, q_ in pieces for q in ((p_, min(q_, hole[k])), (max(p_, hole[k + 2]), q_)) if q[1] - q[0] > 1e-3]
+            if level == 0 and b.cellar:                            # a real slab over the basement, on the ground beside it
+                over = scan(b.cellar.polys[0], c, along_x)
+                slabs += [(max(p, g), z1 - b.ts, min(q, h), z1) for p, q in pieces for g, h in over if min(q, h) - max(p, g) > 1e-3]
+                for g, h in over:
+                    pieces = [q for p_, q_ in pieces for q in ((p_, min(q_, g)), (max(p_, h), q_)) if q[1] - q[0] > 1e-3]
             for p, q in pieces:
                 if level == 0:                                     # 10 cm lean concrete, 15 cm hardcore
                     d.line((p, 0.0), (q, 0.0), "duvar")
@@ -1080,8 +1168,8 @@ def section(b, letter, grid=None):
                             d.line((x + g * 0.08, -0.29), (x + g * 0.08 - 0.14, -0.43), "TARAMA")
                 else:
                     slabs.append((p, z1 - b.ts, q, z1))
-    for f in b.levels:
-        z0, z1 = Z(f.z), Z(f.z + b.wall_h)
+    for bb, f in b.all_levels():
+        z0, z1 = Z(f.z), Z(f.z + bb.wall_h)
         for w in f.walls:
             va, vb = (w.a[1], w.b[1]) if along_x else (w.a[0], w.b[0])
             if (va - c) * (vb - c) > 0 or abs(va - vb) < 1e-6:
@@ -1103,17 +1191,21 @@ def section(b, letter, grid=None):
                         d.line((x, hb), (x, head), "0.20")
                     d.line((h0, hb), (h1, hb), "0.20")
                     d.line((h0, head), (h1, head), "0.20")
-                if w.side:
+                if w.side and not bb.below:
                     heads |= {hb, head}
                 if head < z1 - EPS:
                     walls.append((h0, head, h1, z1))
             else:
                 walls.append((h0, z0, h1, z1))
+            if bb.below:                                            # a retaining wall is concrete all the way
+                if w.side:
+                    concrete += [(h0, p, h1, q) for p, q in (((z0, z0 + hole.bottom), (head, z1)) if hole else ((z0, z1),)) if q - p > EPS]
+                continue
             if w.t >= 0.2:                                          # the beam under the slab, 50 cm with it
                 low = max(head, z1 - max(0.5 - b.ts, 0.2)) if hole else z1 - max(0.5 - b.ts, 0.2)
                 if z1 - low > 0.05:
                     concrete.append((h0, low, h1, z1))
-            if f.level == 0:                                        # its foundation, down to the sheet's break
+            if f.level == 0 and not (b.cellar and inside(inset(b.cellar.polys[0], -0.05), (pos, c) if along_x else (c, pos))):                                        # its foundation, down to the sheet's break
                 walls.append((h0, -0.75, h1, z0))
                 concrete.append((h0, -0.75, h1, z0))
     if b.roof_type == "flat":
@@ -1133,6 +1225,46 @@ def section(b, letter, grid=None):
                 d.poly(run + [(x, y - 0.15) for x, y in reversed(run)], "030")
                 run = []
     more, spread = seen_.section(d, b, c, along_x, Z)
+    for (x0, y0, x1, y1), w, op in b.wells():                       # a light well the line cuts, or one it looks at
+        a, e = (x0, x1) if along_x else (y0, y1)
+        if not (y0 < c < y1 if along_x else x0 < c < x1):
+            continue
+        if abs(w.outward[k]) < 0.5:
+            continue
+        s_ = 1 if w.outward[k] > 0 else -1
+        near, far = (a, e) if s_ > 0 else (e, a)
+        bottom = deep + op.bottom - 0.3
+        d.items = seen_.hide(d.items, (min(near, far), st.GROUND - 0.1, max(near, far), st.GROUND + 0.1))
+        wall = (min(far, far + s_ * 0.15), bottom - 0.12, max(far, far + s_ * 0.15), 0.12 - b.ts + 0.05)
+        floor = (min(near, far), bottom - 0.12, max(near, far), bottom)
+        walls += [wall, floor]
+        concrete += [wall, floor]
+        d.line((min(near, far), 0.0), (max(near, far), 0.0), "0.20")
+        d.text(((near + far) / 2, 0.14), "kuranglez, ızgaralı", 0.09, "15")
+        spread = [*spread, near, far + s_ * 0.15]
+    if pit:
+        a, e, z = *pit, Z(lift["low"]) - lift["pit"]
+        d.items = seen_.hide(d.items, (a, z, e, Z(lift["low"]) + 0.02))
+        slabs = [q for x0, y0, x1, y1 in slabs for q in (((x0, y0, a, y1), (e, y0, x1, y1)) if x0 < a and x1 > e and y1 <= Z(lift["low"]) + 0.01 else ((x0, y0, x1, y1),))]
+        cup = [(a - 0.2, z - 0.3, e + 0.2, z), (a - 0.2, z, a, Z(lift["low"])), (e, z, e + 0.2, Z(lift["low"]))]
+        walls += cup
+        concrete += cup
+        car = (a + 0.2, Z(lift["low"]) + 0.02, e - 0.2, Z(lift["low"]) + 2.2)
+        d.rect(car, "0.20")
+        d.line((car[0], car[1]), (car[2], car[3]), "0.20")
+        d.line((car[0], car[3]), (car[2], car[1]), "0.20")
+        d.text(((a + e) / 2, z + lift["pit"] / 2 if lift["pit"] > 0.5 else z - 0.45), f"kuyu dibi {st.cm(lift['pit'])} cm", 0.10, "02")
+    for level, p, q in b.rails:                                      # the gallery's railing, cut or seen
+        z = Z(level * b.fh + b.ts)
+        flat = abs(p[1] - q[1]) < 1e-6
+        if flat == along_x:
+            if (p[1] if along_x else p[0]) * (1 if along_x else -1) > c * (1 if along_x else -1) - 1e-6:
+                a, e = sorted((p[0], q[0]) if along_x else (p[1], q[1]))
+                d.rect((a, z, e, z + 1.0), "0.20")
+                d.line((a, z + 0.95), (e, z + 0.95), "0.20")
+                d.text(((a + e) / 2, z + 0.6), "cam korkuluk", 0.10, "15")
+        elif min(p[1 - k], q[1 - k]) < c < max(p[1 - k], q[1 - k]):
+            d.rect((p[k] - 0.02, z, p[k] + 0.02, z + 1.0), "0.20")
     for level, below, here in b.terraces():
         z = Z(level * b.fh + b.ts)
         for a, e in scan(below, c, along_x):
@@ -1152,8 +1284,8 @@ def section(b, letter, grid=None):
         d.line((x0, y0), (x1, y0), "020")
     # the far wall of each room: its doors and windows, tiles in the wet ones, the name
     named = []
-    for f in b.levels:
-        z0, z1 = Z(f.z), Z(f.z + b.wall_h)
+    for bb, f in b.all_levels():
+        z0, z1 = Z(f.z), Z(f.z + bb.wall_h)
         for r, a, e, far in _cut_rooms(b, f, c, along_x):
             seen = []
             for w in f.walls:
@@ -1162,7 +1294,7 @@ def section(b, letter, grid=None):
                         h0, h1 = sorted(w.point(op.u + i * op.width / 2)[k] for i in (-1, 1))
                         if h0 >= a - 0.05 and h1 <= e + 0.05 and op.leaf != "none":
                             seen.append((h0, h1, op))
-            in_well = well and meets((a, 0, e, 1), (well[0], 0, well[1], 1))
+            in_well = ad.SHAFT.search(str(r.get("name", ""))) or well and meets((a, 0, e, 1), (well[0], 0, well[1], 1))
             if not in_well:
                 for h0, h1, op in seen:
                     _joinery(d, h0, z0 + op.bottom, h1, z0 + op.bottom + op.height, op, "0.20")
@@ -1173,23 +1305,23 @@ def section(b, letter, grid=None):
                     if p - cur > 0.15:
                         d.hatch([(cur, z0), (p, z0), (p, min(z1, z0 + 2.30)), (cur, min(z1, z0 + 2.30))])
                     cur = max(cur, q)
-            named.append((f, r, a, e, seen, in_well))
+            named.append((f, r, a, e, seen, in_well, bb.wall_h))
     if well:
         _stairs_cut(d, b, s, c, along_x, Z)
     # heights inside: storeys, and door / window heights, beside each other
     free = [n for n in named if not n[5] and n[3] - n[2] > 1.4]
     columns = [free[0], free[-1]] if free else []
     placed = []
-    for f, _r, a, e, seen, _w in columns:
+    for f, _r, a, e, seen, _w, _h in columns:
         x = a + min(0.55, (e - a) * 0.2)
         if any(abs(x - p) < 1.0 for p in placed):
             continue
         placed.append(x)
         rough, fine = {0.0}, {0.0}
-        for g in b.levels:
-            rough |= {Z(g.z), Z(g.z + b.wall_h)}
+        for bb, g in b.all_levels():
+            rough |= {Z(g.z), Z(g.z + bb.wall_h)}
             row = next((n for n in named if n[0] is g and n[2] < x < n[3]), None)
-            fine |= {Z(g.z), Z(g.z + b.wall_h)}
+            fine |= {Z(g.z), Z(g.z + bb.wall_h)}
             if row and row[4]:
                 op = min(row[4], key=lambda t: abs((t[0] + t[1]) / 2 - x))[2]
                 fine |= {Z(g.z) + op.bottom, Z(g.z) + op.bottom + op.height}
@@ -1197,41 +1329,45 @@ def section(b, letter, grid=None):
         fine.add(Z(b.top))
         d.chain(rough, x, x, False, "ICOLCU")
         d.chain(fine, x + st.INNER_GAP, x + st.INNER_GAP, False, "ICOLCU")
-    for f, r, a, e, seen, in_well in named:
+    for f, r, a, e, seen, in_well, wh in named:
         name = upper(r.get("name", ""))
         h = min(st.ROOM, max(0.1, (e - a - 0.2) / max(1, len(name)) / WIDE))
         x = (a + e) / 2 + (0.35 if any(a < p < e for p in placed) and e - a > 2.5 else 0)
-        d.text((x, Z(f.z) + b.wall_h * (0.88 if in_well else 0.62)), name, h, "002")
+        d.text((x, Z(f.z) + wh * (0.88 if in_well else 0.62)), name, h, "002")
     wide = [n for n in named if not n[5] and n[3] - n[2] > 2.2] or named[:1]
     said = set()
-    for f, _r, a, e, _s, _w in wide:
+    for f, _r, a, e, _s, _w, wh in wide:
         x = a + (e - a) * 0.62
         if e - x < 1.4:
             x = max(a + 0.9, e - 1.6)
-        if "ground" not in said:
-            build_up(d, x, 0.0, st.BUILD_GROUND, "002")
+        low = b.cellar is not None and f is b.cellar.levels[0]
+        if "ground" not in said and (low or not b.cellar):
+            build_up(d, x, deep - (0.75 if b.cellar else 0.0), st.BUILD_CELLAR if b.cellar else st.BUILD_GROUND, "002")
             said.add("ground")
-        if f.level not in said:                                     # the slab over this floor
-            roof = f.level == b.floors - 1
+        if id(f) not in said:                                       # the slab over this floor
+            roof = f.level == b.floors - 1 and not low
             rows = st.BUILD_ROOF if roof else st.BUILD_FLOOR
-            build_up(d, x, Z(f.z + b.wall_h), [t.format(ts=st.cm(b.ts)) for t in rows], "002")
-            said.add(f.level)
+            build_up(d, x, Z(f.z + wh), [t.format(ts=st.cm(b.ts)) for t in rows], "002")
+            said.add(id(f))
     marks = {st.GROUND, 0.0, Z(b.top), top_z} | heads | more
-    for f in b.levels:
-        marks |= {Z(f.z), Z(f.z + b.wall_h)}
+    for bb, f in b.all_levels():
+        marks |= {Z(f.z), Z(f.z + bb.wall_h)}
     kots(d, min([lo, *spread]) - 0.35, marks)
     kots(d, max([hi, *spread]) + 0.35, marks, right=True)
     names = list(zip(grid.xs, grid.nx)) if along_x else list(zip(grid.ys, grid.ny))
-    _top_axes(d, names, top_z + 0.9)
-    title(d, (lo + hi) / 2, -1.75, f"{letter}-{letter} KESİTİ")
+    _top_axes(d, names, top_z + 0.9, deep - (0.95 if b.cellar else 0.75))
+    title(d, (lo + hi) / 2, deep - (3.1 if b.cellar else 1.75) - (lift["pit"] if pit else 0), f"{letter}-{letter} KESİTİ")
     return d
 
 
 def _stairs_cut(d, b, s, c, along_x, Z):
     """The flight the section cuts hatched, the one behind it as a line; numbers, handrail 90 cm, the landing's level."""
     side_on = s["along_y"] != along_x
-    for level in range(b.floors - 1):
-        zb, n = Z(level * b.fh + b.ts), 0
+    runs = [(s, Z(level * b.fh + b.ts)) for level in range(b.floors - 1)]
+    if b.cellar:
+        runs.insert(0, (b.cellar.stair(), Z(b.cellar.levels[0].z)))
+    for s, zb in runs:
+        n = 0
         for start, way, l0, l1, zf, count, going in s["flights"]:
             z0 = zb + zf
             if not side_on:                                        # across the flight: its risers one above the other
@@ -1378,7 +1514,13 @@ def elevation(b, side, grid=None):
     names = zip(grid.xs, grid.nx) if side in ("front", "back") else zip(grid.ys, grid.ny)
     top_z = max([top_z] + [q[3] for q in boxes])
     _top_axes(d, [(H(v, 0) if side in ("front", "back") else H(0, v), s) for v, s in names], top_z + 0.9)
-    title(d, (lo + hi) / 2, -1.55, f"{name} GÖRÜNÜŞ")
+    if b.cellar:                                                    # under the ground, dashed
+        hh = [H(x, y) for x, y in b.cellar.polys[0]]
+        z = Z(b.cellar.base + b.ts)
+        for p, q in (((min(hh), st.GROUND), (min(hh), z)), ((min(hh), z), (max(hh), z)), ((max(hh), z), (max(hh), st.GROUND))):
+            d.ltline(p, q)
+        d.text(((min(hh) + max(hh)) / 2, z + 0.25), "BODRUM KAT", 0.14, "yazı")
+    title(d, (lo + hi) / 2, -1.55 + (Z(b.cellar.base + b.ts) if b.cellar else 0.0), f"{name} GÖRÜNÜŞ")
     return d
 
 
@@ -1516,6 +1658,8 @@ def site_plan(b, grid=None):
 
 
 def interior_plans(b, level, grid):
+    if b.below:
+        grid = grid.within(b)
     from core import arch_interior as ai
     name = floor_name(b, level)
     olds = ([ai.furniture_plan(b, level, name)] if b.plan.get("furniture", True) is not False else []) + \
@@ -1551,11 +1695,15 @@ def drawing_set(plan: dict) -> list:
     grid, table = Grid(b), codes(b)
     floors = drawn_floors(b)
     out = [site_plan(b, grid)] if b.site else []
+    if b.cellar:
+        out.append(floor_plan(b.cellar, 0, grid, table))
     out += [floor_plan(b, level, grid, table) for level in floors]
     out += [roof_plan(b, grid), section(b, "A", grid), section(b, "B", grid)]
     out += [elevation(b, s, grid) for s in ("front", "back", "right", "left")]
     out += pool_plans(b)
     if plan.get("services", True) is not False:
+        if b.cellar:
+            out += interior_plans(b.cellar, 0, grid)
         for level in floors:
             if b.rooms_of(level):
                 out += interior_plans(b, level, grid)
@@ -1597,6 +1745,13 @@ def assumptions(plan: dict) -> list[str]:
     out.append("İmar alanı, inşaat alanıyla aynı yazıldı; plan notundaki tanıma göre sen onaylamalısın")
     if not b.site:
         out.append("Arsa bilgisi verilmedi: MO1'de vaziyet planı yok, yalnız tablolar var")
+    if b.cellar:
+        out.append("Bodrum: perde 25 cm, radye 40 cm ve su yalıtımı ön kabuldür; zemin etüdü ve statik proje kesinleştirir. Emsale girip girmediğini plan notundan sen onayla")
+    lift = b.lift()
+    if lift:
+        out.append(f"Asansör: {'ev tipi' if lift['home'] else 'insan asansörü'} kabulüyle kuyu dibi {st.cm(lift['pit'])} cm, son kat yüksekliği en az {st.cm(lift['head'])} cm; kuyu ölçüsünü asansör firması kesinleştirir")
+    if any(b.rooms_like(k, "void") for k in range(1, b.floors)):
+        out.append("Galeri boşluğu inşaat alanından düşüldü; yerel uygulamayı belediyeden doğrula")
     if pool_box(b):
         out.append("Havuzun makine odası ve su deposu verilmedi, çizilmedi")
     if not st.firm()["office_architect_no"]:

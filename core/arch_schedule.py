@@ -14,10 +14,6 @@ LEAF = {"swing": "açılır, tek kanat", "double": "açılır, çift kanat", "sl
 BRICKS = 34            # 19 × 13,5 cm face with joints, for one square metre
 
 
-def _label(level: int) -> str:
-    return "Zemin kat" if level == 0 else f"{level}. kat"
-
-
 def _net_rect(room, b, level: int):
     """The room inside its walls, as net_area measures it."""
     from plugins._arch_layout import _intersect, inset, scan
@@ -35,9 +31,12 @@ def read(plan: dict) -> dict:
     from plugins._arch_layout import Building, area2
     b = Building(dict(plan))
     rooms, kinds, walls = [], {}, {"out": 0.0, "in": 0.0, "out_m3": 0.0, "in_m3": 0.0, "facade": 0.0}
-    for f in b.levels:
-        mine = []
+    whole = b
+    for b, f in whole.all_levels():
+        mine, _label = [], b.label
         for r in f.rooms:
+            if ad.SHAFT.search(str(r.get("name") or "")):
+                continue
             x0, y0, x1, y1 = _net_rect(r, b, f.level)
             area = ad.net_area(r, b, f.level)
             mine.append({"floor": _label(f.level), "name": str(r.get("name") or "Oda"), "area": area, "perimeter": 2 * (x1 - x0 + y1 - y0), "openings": 0.0, "skirting_off": 0.0, "height": b.wall_h,
@@ -62,8 +61,9 @@ def read(plan: dict) -> dict:
             side = "out" if w.side else "in"
             walls[side] += net
             walls[side + "_m3"] += net * w.t
-            walls["facade"] += max(0.0, (w.length + w.t) * b.fh - holes) if w.side else 0.0
+            walls["facade"] += max(0.0, (w.length + w.t) * b.fh - holes) if w.side and not b.below else 0.0
         rooms += mine
+    b = whole
     for r in rooms:
         r["walls"] = max(0.0, r["perimeter"] * r["height"] - r["openings"])
         r["skirting"] = 0.0 if r["wet"] else max(0.0, r["perimeter"] - r["skirting_off"])
@@ -73,7 +73,7 @@ def read(plan: dict) -> dict:
         for i, ((_p, kind, wide, high, sill, leaf), v) in enumerate(rows, 1):
             name = {"entrance": "Giriş kapısı", "balcony": "Teras / balkon kapısı", "garage": "Garaj kapısı", "door": "İç kapı", "window": "Pencere"}.get(kind, kind)
             openings.append({"code": f"{prefix}{i}", "name": name, "width": wide, "height": high, "sill": sill, "leaf": LEAF.get(leaf, ""), "count": v["count"], "where": ", ".join(f"{f}: {n}" for f, n in v["where"].items())})
-    gross = sum(abs(area2(p)) / 2 for p in b.polys)
+    gross = sum(bb.gross(f.level) for bb, f in b.all_levels())
     top = abs(area2(b.eave)) / 2
     return {"name": b.name, "rooms": rooms, "openings": openings, "walls": walls, "gross": gross, "slab": gross * b.ts, "roof": top / (math.cos(math.radians(b.pitch)) if b.roof_type != "flat" else 1), "flat": b.roof_type == "flat",
             "t": b.t, "ti": b.ti, "ts": b.ts}

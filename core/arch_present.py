@@ -13,15 +13,16 @@ import math
 import re
 from pathlib import Path
 
+from core.arch_drawings import SHAFT
 from core.turkish import upper
 from plugins import _arch_parts as pt
 from plugins._arch_layout import Building, area2, net_area
 
 PAPER, INK, SOFT, RULE = (250, 249, 246), (28, 30, 34), (112, 116, 122), (214, 211, 204)
 FILL = (("wet", r"wc|banyo|duş|dus|tuvalet|çamaşır|camasir|hamam|sauna", (205, 224, 230)), ("sleep", r"yatak|ebeveyn|çocuk|cocuk|misafir|bakıcı", (226, 218, 233)),
-        ("live", r"salon|oturma|yaşam|yasam|yemek|kış bahçesi", (244, 228, 201)), ("cook", r"mutfak", (240, 214, 190)), ("move", r"hol|koridor|antre|giriş|giris|merdiven", (236, 234, 229)),
+        ("live", r"salon|oturma|yaşam|yasam|yemek|kış bahçesi", (244, 228, 201)), ("cook", r"mutfak", (240, 214, 190)), ("void", r"galeri bo[sş]", (250, 249, 246)), ("move", r"asansör|asansor|hol|koridor|antre|giriş|giris|merdiven", (236, 234, 229)),
         ("car", r"garaj|depo|kiler|teknik", (216, 217, 218)), ("work", r"", (217, 228, 211)))
-SAID = {"wet": "Islak hacim", "sleep": "Yatak", "live": "Yaşama", "cook": "Mutfak", "move": "Dolaşım", "car": "Garaj / depo", "work": "Çalışma / diğer"}
+SAID = {"wet": "Islak hacim", "sleep": "Yatak", "live": "Yaşama", "cook": "Mutfak", "move": "Dolaşım", "void": "Galeri boşluğu", "car": "Garaj / depo", "work": "Çalışma / diğer"}
 MATERIAL = {"white": (238, 236, 231), "wood": (168, 116, 72), "metal": (62, 64, 68), "stone": (176, 166, 150), "concrete": (160, 160, 156), "solar": (28, 38, 66), "glass": (150, 182, 196), "water": (92, 170, 190)}
 FACADE = {"modern": (238, 236, 231), "plaster": (232, 224, 208), "brick": (164, 92, 68), "stone": (190, 182, 166), "concrete": (160, 160, 156), "wood": (150, 104, 66)}
 
@@ -74,8 +75,8 @@ def plan_picture(b, level=0, px=40.0, ground=True):
     for r in f.rooms:
         rx0, ry0, rx1, ry1 = (float(v) for v in r["rect"])
         g.rectangle([P((min(rx0, rx1), max(ry0, ry1))), P((max(rx0, rx1), min(ry0, ry1)))], fill=_use(r.get("name"))[1])
-    if b.stairs and (b.floors > 1):
-        st = b.stair()
+    st = b.stair_here(level)
+    if st:
         for start, way, l0, l1, _z, count, going in st["flights"]:
             for i in range(count + 1):
                 v = start + way * i * going
@@ -132,7 +133,7 @@ def plan_picture(b, level=0, px=40.0, ground=True):
         lines = [name] if len(words) < 2 or g.textlength(name, font=_font(px * 0.32, True)) < w * 0.86 else [" ".join(words[:-1]), words[-1]] if len(words) > 1 else [name]
         size = min(px * 0.32, h / (len(lines) + 1.6))
         fonts = [_fit_text(g, s, w * 0.88, size, True) for s in lines]
-        area = f"{net_area(r, b, level):.1f} m²"
+        area = "" if SHAFT.search(name) else f"{net_area(r, b, level):.1f} m²"
         small = _fit_text(g, area, w * 0.88, size * 0.85)
         step = size * 1.12
         top = c[1] - step * len(lines) / 2
@@ -279,22 +280,26 @@ def facade_picture(b, side="front", px=40.0):
 # ── figures and words ────────────────────────────────────────────────────────
 def figures(plan) -> dict:
     b = Building(plan)
-    gross = sum(abs(area2(p)) / 2 for p in b.polys)
+    gross = sum(bb.gross(f.level) for bb, f in b.all_levels())
     net, move, beds = 0.0, 0.0, 0
     wall = 0.0
     glass = 0.0
-    for f in b.levels:
+    whole = b
+    for b, f in whole.all_levels():
         for r in f.rooms:
+            if SHAFT.search(str(r.get("name"))):
+                continue
             a = net_area(r, b, f.level)
             net += a
             kind = _use(r.get("name"))[0]
             move += a if kind == "move" else 0.0
             beds += kind == "sleep" and not re.search(r"banyo", str(r.get("name")), re.I)
         for w in f.walls:
-            if w.side:
+            if w.side and not b.below:
                 wall += w.length * b.fh
                 glass += sum(o.width * o.height for o in w.openings if o.kind in ("window", "balcony"))
-    return {"base": abs(area2(b.polys[0])) / 2, "gross": gross, "net": net, "move": move / net if net else 0.0, "beds": beds, "floors": b.floors, "size": (b.W, b.D), "wall": wall, "glass": glass / wall if wall else 0.0,
+    b = whole
+    return {"cellar": b.cellar.gross(0) if b.cellar else 0.0, "base": abs(area2(b.polys[0])) / 2, "gross": gross, "net": net, "move": move / net if net else 0.0, "beds": beds, "floors": b.floors, "size": (b.W, b.D), "wall": wall, "glass": glass / wall if wall else 0.0,
             "compact": wall / gross if gross else 0.0, "height": b.ridge_height() - b.ts}
 
 
@@ -302,13 +307,17 @@ def told(plan) -> list[str]:
     """The design in a few plain sentences, from what is in the plan — no praise."""
     n = figures(plan)
     b = Building(plan)
-    out = [f"{n['floors']} katlı, {n['size'][0]:.2f} × {n['size'][1]:.2f} m; toplam {n['gross']:.0f} m² inşaat, {n['net']:.0f} m² net alan, {n['beds']} yatak odası."]
+    out = [f"{'Bodrum + ' if n['cellar'] else ''}{n['floors']} katlı, {n['size'][0]:.2f} × {n['size'][1]:.2f} m; toplam {n['gross']:.0f} m² inşaat, {n['net']:.0f} m² net alan, {n['beds']} yatak odası."]
     from plugins._arch_modern import why
     if why(plan):
         out.append(why(plan))
     has = [name for key, name in (("pool", "havuz"), ("pergola", "pergola"), ("carport", "araç sundurması"), ("solar", "güneş panelleri"), ("skylights", "çatı ışıklığı"), ("garden_wall", "bahçe duvarı")) if plan.get(key)]
     if any("garaj" in str(r.get("name")).lower() for r in b.rooms_of(0)):
         has.insert(0, "garaj")
+    if lift := b.lift():
+        has.insert(0, f"{lift['stops']} duraklı asansör")
+    if any(b.rooms_like(k, "void") for k in range(1, b.floors)):
+        has.insert(0, "salonun üstünde galeri boşluğu")
     if has:
         out.append("Projede " + ", ".join(has) + " var.")
     mats = sorted({{"wood": "ahşap", "stone": "doğal taş", "metal": "antrasit panel", "concrete": "brüt beton", "white": "beyaz sıva"}[m] for _k, _s, m in pt.cladding(b)})
@@ -396,7 +405,7 @@ def board(plan: dict, path: Path, renders=(), architect: str = "") -> list[Path]
         y += 76
     g.line([(x, y), (W - m, y)], fill=RULE, width=3)
     y += 40
-    kinds = list(dict.fromkeys(_use(r.get("name"))[0] for f in b.levels for r in f.rooms))
+    kinds = list(dict.fromkeys(_use(r.get("name"))[0] for _bb, f in b.all_levels() for r in f.rooms))
     cx, cy = x, y
     for k in kinds:
         w = 70 + g.textlength(SAID[k], font=_font(36)) + 40
@@ -416,19 +425,19 @@ def board(plan: dict, path: Path, renders=(), architect: str = "") -> list[Path]
     # the plans, and the facades beside them
     from core.arch_office import drawn_floors, floor_name
     top, low = m + 1500 + gap + 60, Hh - m - 60
-    floors = drawn_floors(b)[:3]
+    floors = ([(b.cellar, 0)] if b.cellar else []) + [(b, k) for k in drawn_floors(b)[:3]]
     share = left - m
     each = (share - gap * (len(floors) - 1)) / len(floors)
-    size = [plan_picture(b, k, 20) for k in floors]
+    size = [plan_picture(bb, k, 20) for bb, k in floors]
     scale = min(min(each / p.width, (low - top) / p.height) for p in size) * 20
-    for i, k in enumerate(floors):
-        p = plan_picture(b, k, scale)
+    for i, (bb, k) in enumerate(floors):
+        p = plan_picture(bb, k, scale)
         x0 = m + i * (each + gap)
         at = _paste(img, p, (x0, top, x0 + each, low)) if p.width > each or p.height > low - top else None
         if at is None:
             spot = (round(x0 + (each - p.width) / 2), round(top + (low - top - p.height) / 2))
             img.paste(p, spot)
-        g.text((x0, top - 34), upper(floor_name(b, k)) + " PLANI", font=_font(40, True), fill=INK, anchor="lm")
+        g.text((x0, top - 34), upper(floor_name(bb, k)) + " PLANI", font=_font(40, True), fill=INK, anchor="lm")
     x = left + gap
     h = (low - top - gap) / 2
     w = (W - m - x - gap) / 2

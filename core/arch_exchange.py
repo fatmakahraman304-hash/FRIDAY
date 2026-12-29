@@ -14,6 +14,7 @@ Pure Python; no IFC or 3D library needed at run time.
 from __future__ import annotations
 
 import math
+import re
 import time
 import uuid
 from pathlib import Path
@@ -77,6 +78,9 @@ _band = extra.band
 
 
 
+VOID = re.compile(r"galeri bo[sş]|asma kat bo[sş]", re.I)
+
+
 def elements(plan: dict) -> dict:
     """Everything as BIM-like elements:
     {"b": Building, "storeys": [{"level", "z", "name", "walls": [...], "slab", "spaces", "stairs", "balconies",
@@ -84,18 +88,20 @@ def elements(plan: dict) -> dict:
     from core.arch_drawings import _balcony_rects, model_faces, net_area
     b = Building(plan)
     storeys = []
+    if b.cellar:
+        storeys.append({"level": -1, "z": b.cellar.base, "name": "Bodrum kat", "slab": (_ccw(b.cellar.polys[0]), b.cellar.base, b.ts), "slab_pieces": [b.cellar.polys[0]], "walls": [], "spaces": [],
+                        "stairs": [], "balconies": [], "parapets": [], "slab_holes": [], "furniture": [], "points": []})
     for k in range(b.floors + 1):
         z = k * b.fh
         st = {"level": k, "z": z, "name": "Zemin kat" if k == 0 else (f"{k}. kat" if k < b.floors else "Çatı katı"),
               "slab": (_ccw(b.slab_poly(k)), z, b.ts), "walls": [], "spaces": [], "stairs": [], "balconies": [],
-              "parapets": [], "slab_hole": None, "furniture": [], "points": []}
-        if 0 < k < b.floors and b.stairs:
-            x0, y0, x1, y1 = (float(v) for v in b.stairs)
-            st["slab_hole"] = _ccw([(min(x0, x1), min(y0, y1)), (max(x0, x1), min(y0, y1)),
-                                    (max(x0, x1), max(y0, y1)), (min(x0, x1), max(y0, y1))])
+              "parapets": [], "slab_pieces": b.slab_pieces(k), "furniture": [], "points": [],
+              "slab_holes": [(what, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]) for x0, y0, x1, y1, what in b.slab_holes(k)]}
         storeys.append(st)
-    for f in b.levels:
-        st = storeys[f.level]
+    by = {st["level"]: st for st in storeys}
+    whole = b
+    for b, f in whole.all_levels():                                    # the basement is a building of its own
+        st = by[-1 if b.below else f.level]
         for i, w in enumerate(f.walls):
             outline = w.quad if w.quad else None
             st["walls"].append({
@@ -106,6 +112,8 @@ def elements(plan: dict) -> dict:
                               "flip": o.flip, "leaf": o.leaf, "side": o.side or (-1 if w.side else 1)}
                              for o in w.openings]})
         for r in f.rooms:
+            if VOID.search(str(r.get("name", ""))):
+                continue
             x0, y0, x1, y1 = (float(v) for v in r["rect"])
             st["spaces"].append({"name": str(r.get("name", "Mahal")), "outline": _ccw(
                 [(min(x0, x1), min(y0, y1)), (max(x0, x1), min(y0, y1)), (max(x0, x1), max(y0, y1)),
@@ -114,10 +122,11 @@ def elements(plan: dict) -> dict:
             st["stairs"] = stair_solids(b, f.z)
         for rect in _balcony_rects(b, f.level):
             st["balconies"].append((_ccw(rect), f.level * b.fh, b.ts))
+    b = whole
     if plan.get("furniture", True) is not False or plan.get("services", True) is not False:
         from core import arch_interior as ai
-        for f in b.levels:
-            st = storeys[f.level]
+        for b, f in whole.all_levels():
+            st = by[-1 if b.below else f.level]
             pieces = ai.furniture(b, f.level) if plan.get("furniture", True) is not False else []
             for p in pieces:
                 x0, y0, x1, y1 = p.rect
@@ -150,12 +159,13 @@ def elements(plan: dict) -> dict:
                       0.12 if sv["panel"].get("side", "S") in ("S", "N") else 0.5, f.z + 1.4, 0.6,
                       sv["panel"]["name"].title(), "board", "board")
             del ceiling
+        b = whole
     by_level = {}
     for k, p, q in b.terrace_edges():
         by_level.setdefault(k, []).append((p, q))
     for k, edges in by_level.items():
         for poly in _band(edges, 0.02 if b.glass_rail else 0.2):
-            storeys[k]["parapets"].append((poly, k * b.fh + b.ts, 1.0))
+            by[k]["parapets"].append((poly, k * b.fh + b.ts, 1.0))
     roof = {"faces": [], "solids": []}
     if b.roof_type == "flat":
         top = b.polys[-1]
@@ -235,7 +245,7 @@ def _solids_by_kind(e):
     """[(kind, name, outline, z0, h)] for every solid of the building."""
     out = []
     for st in e["storeys"]:
-        out.append(("DOSEME", f"Döşeme {st['level']}", *st["slab"]))
+        out += [("DOSEME", f"Döşeme {st['level']}", _ccw(q), *st["slab"][1:]) for q in st["slab_pieces"]]
         for w in st["walls"]:
             for poly, za, hh in w["pieces"]:
                 out.append((w["kind"], w["name"], poly, w["z"] + za, hh))
@@ -527,14 +537,14 @@ def write_ifc(plan: dict, path: Path, author: str = "") -> Path:
         # slab (with the stair hole as a real opening)
         poly, z0, h = st["slab"]
         slab_pl = placement(st_pl)
-        slab_type = ".BASESLAB." if st["level"] == 0 else (".ROOF." if st["level"] == b.floors else ".FLOOR.")
+        slab_type = ".BASESLAB." if st is e["storeys"][0] else (".ROOF." if st["level"] == b.floors else ".FLOOR.")
         slab = element("IFCSLAB", f"Döşeme {st['level']}", slab_pl, [extrusion(poly, local(z0), h)], "DOSEME",
                        f",{slab_type}")
         contained.append(slab)
-        if st["slab_hole"]:
+        for what, outline in st["slab_holes"]:
             op_pl = placement(slab_pl)
-            hole = x.add(f"IFCOPENINGELEMENT('{ifc_guid()}',{hist},'Merdiven boşluğu',$,$,{op_pl},"
-                         f"{shape([extrusion(st['slab_hole'], local(z0) - 0.05, h + 0.1)])},$,.OPENING.)")
+            hole = x.add(f"IFCOPENINGELEMENT('{ifc_guid()}',{hist},{_s(what)},$,$,{op_pl},"
+                         f"{shape([extrusion(_ccw(outline), local(z0) - 0.05, h + 0.1)])},$,.OPENING.)")
             x.add(f"IFCRELVOIDSELEMENT('{ifc_guid()}',{hist},$,$,{slab},{hole})")
         # walls: the whole wall body, openings cut by opening elements filled with doors/windows
         for w in st["walls"]:
@@ -574,9 +584,10 @@ def write_ifc(plan: dict, path: Path, author: str = "") -> Path:
                 contained.append(fill)
         if st["stairs"]:
             items = [extrusion(poly, local(z0), h) for poly, z0, h in st["stairs"]]
+            of = b.cellar if st["level"] < 0 else b
             stair = element("IFCSTAIR", f"Merdiven {st['level']}", placement(st_pl), items, "MERDIVEN",
-                            ",.HALF_TURN_STAIR." if len(b.stair()["flights"]) == 2 else ",.STRAIGHT_RUN_STAIR.")
-            s_ = b.stair()
+                            ",.HALF_TURN_STAIR." if len(of.stair()["flights"]) == 2 else ",.STRAIGHT_RUN_STAIR.")
+            s_ = of.stair()
             props(stair, "Pset_StairCommon", {"NumberOfRiser": s_["steps"], "RiserHeight": s_["riser"],
                                               "TreadLength": s_["flights"][0][6]})
             contained.append(stair)
@@ -638,11 +649,12 @@ def write_ifc(plan: dict, path: Path, author: str = "") -> Path:
                 roof_type = {"flat": ".FLAT_ROOF.", "gable": ".GABLE_ROOF.", "hip": ".HIP_ROOF.", "shed": ".SHED_ROOF."}.get(b.roof_type, ".NOTDEFINED.")
                 contained.append(x.add(f"IFCROOF('{ifc_guid()}',{hist},'Çatı',$,$,{placement(st_pl)},{pds},$,{roof_type})"))
         for p in e["parts"]:                                               # each on the storey it starts from
-            if min(b.floors, max(0, math.floor(p.z0 / b.fh + 1e-6))) != st["level"]:
+            if (-1 if p.z0 < -1e-6 and b.cellar else min(b.floors, max(0, math.floor(p.z0 / b.fh + 1e-6)))) != st["level"]:
                 continue
             kind = MADE_OF[p.mat]
             if p.level:
-                contained.append(element("IFCBUILDINGELEMENTPROXY", p.name, placement(st_pl), [extrusion(_ccw(p.poly), local(p.z0), p.z1 - p.z0)], kind, ",.ELEMENT."))
+                entity, tail = {"asansor": ("IFCTRANSPORTELEMENT", ",.ELEVATOR."), "galeri": ("IFCRAILING", ",.GUARDRAIL.")}.get(p.kind, ("IFCBUILDINGELEMENTPROXY", ",.ELEMENT."))
+                contained.append(element(entity, p.name, placement(st_pl), [extrusion(_ccw(p.poly), local(p.z0), p.z1 - p.z0)], kind, tail))
                 continue
             made = []
             for q in p.faces():

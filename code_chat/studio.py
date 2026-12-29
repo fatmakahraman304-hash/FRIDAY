@@ -174,11 +174,11 @@ class NoBrowser(RuntimeError):
     pass
 
 
-def _browser(pw):
+def _browser(pw, **more):
     why = ""
     for how in ({}, {"channel": "chrome"}):
         try:
-            return pw.chromium.launch(**how)
+            return pw.chromium.launch(**how, **more)
         except Exception as exc:                             # noqa: BLE001 - the next one is tried, then it is said
             why = str(exc).splitlines()[0][:160] if str(exc) else type(exc).__name__
     raise NoBrowser(why)
@@ -263,7 +263,7 @@ _PARTS = """() => [...document.querySelectorAll('button,a[href],input,select,tex
   return `${e.tagName.toLowerCase()}${e.type ? '[' + e.type + ']' : ''}${e.id ? '#' + e.id : ''} “${(e.innerText || l || e.placeholder || e.getAttribute('aria-label') || e.name || '').trim().slice(0, 60)}”`; })"""
 
 
-def use(url: str, steps: list[dict], room: Path, seconds: float = 90) -> tuple[list[str], list[str], Path]:
+def use(url: str, steps: list[dict], room: Path, seconds: float = 90, show: bool = False) -> tuple[list[str], list[str], Path]:
     """Do these things on the page like a person. (what happened at each step, faults, a picture of the end). It stops at the first step that fails."""
     from playwright.sync_api import Error, sync_playwright
     room.mkdir(parents=True, exist_ok=True)
@@ -274,7 +274,7 @@ def use(url: str, steps: list[dict], room: Path, seconds: float = 90) -> tuple[l
         if text not in faults and len(faults) < 12:
             faults.append(text)
     with sync_playwright() as pw:
-        b = _browser(pw)
+        b = _browser(pw, **({"headless": False, "slow_mo": 450} if show else {}))
         try:
             page = b.new_page(viewport={"width": 1280, "height": 800})
             page.set_default_timeout(5000)
@@ -435,7 +435,7 @@ TOOLS = [
     _tool("look_at_page", "Yaptığın sayfayı gizli bir tarayıcıda aç: masaüstü ve telefon görüntüsünü gör, JavaScript hatalarını, yana taşmayı, açılmayan dosyaları öğren. "
           "Kullanıcıya göstermeden önce kendi işini bununla denetle.", path="Projedeki .html ya da .svg yolu; çalışan uygulama için boş bırak"),
     _tool("try_page", "Sayfayı gizli tarayıcıda kullanarak dene: tıkla, form doldur, tuşa bas, sonuç yazısını kontrol et. Düğme ve formların gerçekten çalıştığını bununla kanıtla. steps boşsa sayfadaki düğme, bağlantı ve alanları listeler.", ["steps"],
-          path="Projedeki .html; çalışan uygulama için boş bırak",
+          path="Projedeki .html; çalışan uygulama için boş bırak", show={"type": "boolean", "description": "true: kullanıcı izlesin diye görünür pencerede, yavaşça"},
           steps={"type": "array", "items": {"type": "object", "properties": {"do": {"type": "string", "enum": ["click", "fill", "press", "see", "gone", "wait"]}, "on": {"type": "string", "description": "Üstündeki yazı, etiketi ya da CSS seçicisi"},
                                                                             "value": {"type": "string", "description": "fill için metin, press için tuş, see/gone için beklenen yazı"}}, "required": ["do"]}}),
     _tool("show_design", "Bir tasarımı (.html, .svg, .png, .jpg, .pdf) kullanıcıya sohbetin yanında göster ve beğenip beğenmediğini sor. Turun burada biter; cevabı yeni mesajla gelir. "
@@ -467,7 +467,7 @@ class Studio:
     code_kinds: set = set()
 
     def _new_turn(self) -> None:
-        self._shown = self._over = self._reviewed = False
+        self._shown = self._over = self._reviewed = self._summed = False
         self._sent_back, self._seen_at, self._pictures, self._eyes = 0, {}, None, False
 
     def _beside(self, fn):
@@ -493,6 +493,7 @@ class Studio:
         text = lambda k: str(args.get(k) or "").strip()                                   # noqa: E731
         listed = lambda k: [str(x) for x in args[k]] if isinstance(args.get(k), list) else [text(k)] if text(k) else []    # noqa: E731
         self._steps = args.get("steps") if isinstance(args.get("steps"), list) else []
+        self._show = args.get("show") is True
         target = {"deliver": ", ".join(listed("paths")), "ask_user": text("question"), "move_file": f"{text('path')} → {text('to')}",
                   "make_image": text("path"), "export_page": text("out")}.get(name) or text("query") or text("command") or text("path") or "çalışan uygulama"
         item = self._item("tool", tool=name, target=target, status="run", output="", diff="", add=0)
@@ -571,9 +572,9 @@ class Studio:
 
     def _do_try_page(self, ws, _item, text, _listed):
         url, room = self._address(ws, text("path")), self._room() / ("." + uuid.uuid4().hex)
-        steps = [s for s in self._steps if isinstance(s, dict)]
+        steps, show = [s for s in self._steps if isinstance(s, dict)], self._show
         try:
-            said, faults, shot = self._beside(lambda: use(url, steps, room))
+            said, faults, shot = self._beside(lambda: use(url, steps, room, show=show))
             got = self.attach(shot, "deneme sonrası görüntü")
             got.update(shot=True)
         finally:
@@ -656,7 +657,7 @@ class Studio:
             raise ValueError("path bir .html, out bir .pdf ya da .png olmalı.")
         ws._path(out)
         url = self._address(ws, text("path"))
-        if self.mode == "ask" and not self._allowed(item, "edit"):
+        if (self.mode == "ask" or self._ruled == "ask") and not self._allowed(item, "edit"):
             return "Kullanıcı bunu reddetti.", False
         self._update(item, status="run")
         return ws.save_bytes(out, self._beside(lambda: print_page(url, kind))), True
@@ -671,7 +672,7 @@ class Studio:
         if not kind:
             raise ValueError("path .png, .jpg ya da .webp olmalı.")
         ws._path(text("path"))
-        if self.mode == "ask" and not self._allowed(item, "edit"):
+        if (self.mode == "ask" or self._ruled == "ask") and not self._allowed(item, "edit"):
             return "Kullanıcı bunu reddetti.", False
         self._update(item, status="run")
         aspect = text("aspect") if text("aspect") in image_studio.ASPECTS else ""
@@ -696,7 +697,7 @@ class Studio:
         p = ws._path(text("path"))
         if not p.is_file():
             raise ValueError(f"{text('path')} bir dosya değil.")
-        if self.mode != "full" and not self._allowed(item, "delete"):
+        if (self.mode != "full" or self._ruled == "ask") and not self._allowed(item, "delete"):
             return "Kullanıcı silmeyi reddetti; dosya duruyor.", False
         ws._remember_original(p)
         p.unlink()
@@ -708,7 +709,7 @@ class Studio:
         p, to = ws._path(text("path")), ws._path(text("to"))
         if not p.is_file() or to.exists():
             raise ValueError("Taşınacak dosya yok." if not p.is_file() else f"{text('to')} zaten var.")
-        if self.mode == "ask" and not self._allowed(item, "edit"):
+        if (self.mode == "ask" or self._ruled == "ask") and not self._allowed(item, "edit"):
             return "Kullanıcı bunu reddetti.", False
         self._update(item, status="run")
         ws._remember_original(p)

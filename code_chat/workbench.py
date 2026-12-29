@@ -979,7 +979,7 @@ class Finder(QFrame):
     """One box for files, commands, names in the code and words in the project. ">" "#" and "?" at the beginning change what is looked for."""
     chosen = pyqtSignal(str, int)
     _got = pyqtSignal(int, object)
-    HINTS = {"files": "Dosya adı · > komut · # işlev ya da sınıf · ? metin", "commands": "Komut", "symbols": "İşlev ya da sınıf adı", "text": "Projede geçen metin", "list": "Süz"}
+    HINTS = {"files": "Dosya adı · > komut · # işlev ya da sınıf · ? metin", "commands": "Komut", "symbols": "İşlev ya da sınıf adı", "text": "Projede geçen metin", "list": "Süz", "pick": "Seç"}
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -1034,7 +1034,9 @@ class Finder(QFrame):
         self._turn += 1
         turn, (mode, words), ix = self._turn, self._what(), self.index
         low = words.lower().split()
-        if mode == "commands":
+        if mode == "pick":
+            self._fill(turn, [(name, fn, 0) for name, fn in self.given if all(w in name.lower() for w in low)])
+        elif mode == "commands":
             self._fill(turn, [(name + (f"   {key}" if key else ""), fn, 0) for name, key, fn in self.commands if all(w in name.lower() for w in low)])
         elif mode == "list":
             self._fill(turn, [(f"{r['path']}:{r['line']}   {r.get('text') or r.get('kind', '')}", r["path"], r["line"]) for r in self.given if all(w in f"{r['path']} {r.get('text', '')}".lower() for w in low)])

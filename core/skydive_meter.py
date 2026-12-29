@@ -21,6 +21,7 @@ class Meter:
     """Counted while a session is open. The last 200 of each time are kept, so that a day-long session does not grow."""
 
     def __init__(self):
+        self.ahead = 0                                    # answers that were already on their way when the sentence was over
         self.calls = self.saved = 0                       # models asked; looks answered here because nothing had changed
         self.first: deque = deque(maxlen=200)             # seconds from a question to its first word
         self.looks: deque = deque(maxlen=200)
@@ -44,7 +45,7 @@ class Meter:
             self.saved += 1
 
     def numbers(self, stream=None) -> dict:
-        out = {"calls": self.calls, "spared": self.saved, "first_word_s": round(_mid(self.first), 2), "look_ms": round(_mid(self.looks) * 1000)}
+        out = {"calls": self.calls, "spared": self.saved, "ahead": self.ahead, "first_word_s": round(_mid(self.first), 2), "look_ms": round(_mid(self.looks) * 1000)}
         if self._me is not None:
             t, up = self._me.cpu_times(), max(0.1, time.monotonic() - self.opened)
             out.update(cpu_percent=round(100 * (t.user + t.system - self._cpu0) / up, 1), ram_mb=round(self._me.memory_info().rss / 1e6),
@@ -55,7 +56,7 @@ class Meter:
 
     def text(self, stream=None) -> str:
         n = self.numbers(stream)
-        parts = [f"modele {n['calls']} kez soruldu, {n['spared']} soru gerekmedi"]
+        parts = [f"modele {n['calls']} kez soruldu, {n['spared']} soru gerekmedi, {n['ahead']} cevap cümle biterken hazırdı"]
         if n["first_word_s"]:
             parts.append(f"modelin ilk sözü ortanca {n['first_word_s']:.1f} sn")
         if n["look_ms"]:

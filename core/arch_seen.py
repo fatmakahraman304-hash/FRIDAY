@@ -16,9 +16,9 @@ from core import office_style as st
 from plugins import _arch_parts as pt
 from plugins._arch_layout import inside, inset, scan
 
-LAYER = {"sacak": "03", "cerceve": "03", "jaluzi": "002", "pergola": "002", "carport": "03", "baca": "030", "solar": "0.20", "isiklik": "0.20", "bahce_duvari": "duvar", "korkuluk": "030"}
+LAYER = {"sacak": "03", "cerceve": "03", "jaluzi": "002", "pergola": "002", "carport": "03", "baca": "030", "solar": "0.20", "isiklik": "0.20", "bahce_duvari": "duvar", "korkuluk": "030", "kule": "030"}
 SAID = {"wood": "ahşap kaplama", "stone": "doğal taş kaplama", "metal": "antrasit kompozit panel", "concrete": "brüt beton", "brick": "tuğla kaplama"}
-QUIET = ("cati_duvari",)
+QUIET = ("cati_duvari", "galeri", "kuranglez", "asansor")          # inside the house or under the ground: the plans and sections draw them
 
 
 def _parts(b):
@@ -159,6 +159,9 @@ def roof(d, b):
             d.line((x0, y0), (x1, y1), "030")
             d.line((x0, y1), (x1, y0), "030")
             d.text(((x0 + x1) / 2, y0 - 0.16), "baca", 0.10, "02")
+        elif p.kind == "kule":
+            d.poly(p.poly, "030")
+            d.text((sum(q[0] for q in p.poly) / 4, sum(q[1] for q in p.poly) / 4), "asansör kulesi", 0.10, "02")
         elif p.kind == "isiklik":
             d.poly(p.poly, "0.20")
             if p.mat == "glass":
@@ -203,7 +206,7 @@ def section(d, b, c, along_x, Z):
             d.rect((a, z0, e, z1), "duvar" if p.kind in ("sacak", "carport") else LAYER[p.kind])
             if p.kind == "sacak" or p.kind == "carport" and p.z1 - p.z0 < 0.5:
                 d.hatch([(a, z0), (e, z0), (e, z1), (a, z1)], "020", "ANSI33", 2.0)
-            if p.kind == "baca" and p.mat != "concrete":
+            if p.kind == "kule" or p.kind == "baca" and p.mat != "concrete":
                 marks.add(z1)
     return marks, wide
 
@@ -291,7 +294,7 @@ def elevation(d, b, H, view, Z):
                 continue
             d.items = hide(d.items, box)
             d.rect(box, LAYER[p.kind])
-            if p.kind in ("sacak", "cerceve", "carport") and (e - a) > 0.5 or p.kind in ("jaluzi", "pergola", "baca"):
+            if p.kind in ("sacak", "cerceve", "carport") and (e - a) > 0.5 or p.kind in ("jaluzi", "pergola", "baca", "kule"):
                 boxes.append(box)
             tall.setdefault(p.kind, []).append(box)
     for kind, name in (("pergola", "ahşap pergola"), ("baca", ""), ("jaluzi", "ahşap güneş kırıcı"), ("bahce_duvari", "")):

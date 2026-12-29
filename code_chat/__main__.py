@@ -1,5 +1,7 @@
 """Kod Ajanı as a window of its own:  python -m code_chat [project folder]
 
+Without a window, for scripts:  python -m code_chat -p "istek"  (cli.py)
+
 It may stand anywhere: FRIDAY's folder (its engine, its saved model keys) is looked for in FRIDAY_KLASORU, beside this
 package, and in the usual install folders. Nothing in that folder is changed."""
 from __future__ import annotations
@@ -18,6 +20,16 @@ def friday_folder() -> Path | None:
 
 
 def main() -> int:
+    if any(a in ("-p", "--print", "-h", "--help") for a in sys.argv[1:]):      # no window: for scripts
+        home = friday_folder()
+        if home is None:
+            print("FRIDAY'in klasörü bulunamadı. FRIDAY_KLASORU ortam değişkenine klasörün yolunu yaz.", file=sys.stderr)
+            return 2
+        for p in (str(home), str(HERE)):
+            if p not in sys.path:
+                sys.path.append(p)
+        from code_chat import cli
+        return cli.main(sys.argv[1:])
     from PyQt6.QtCore import QCoreApplication, Qt
     from PyQt6.QtWidgets import QApplication, QMessageBox
     QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)      # the preview's browser needs it, and only before the first window

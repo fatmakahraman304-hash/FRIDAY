@@ -25,9 +25,13 @@ NEEDS = {"box": ((), ("round",)), "cylinder": (("r", "h"), ("top", "hole", "roun
 _LEAST = {"r", "h", "wire", "len", "chord", "turns", "teeth"}
 _HEAVY = {"tube": 6, "coil": 10, "lathe": 3, "sphere": 3, "torus": 3, "gear": 3}         # how much one costs to draw, beside a box
 
-SCHEMA = """{"title": str, "info": one sentence, "size_m": real length of its longest side in metres, "materials": {"own_name": {"color": "#rrggbb", "metal": 0-1, "rough": 0-1, "glass": 0-1, "glow": 0-3, "clear": 0-1}},
+SURFACES = "wood concrete brick tile stone grass fabric leather plaster brushed".split()   # drawn on the material by web/holo/build.js
+MOST_CUTS = 24                                                          # copies; every one is a real cut
+
+SCHEMA = """{"title": str, "info": one sentence, "size_m": real length of its longest side in metres, "materials": {"own_name": {"color": "#rrggbb", "metal": 0-1, "rough": 0-1, "glass": 0-1, "glow": 0-3, "clear": 0-1, "tex": "wood|concrete|brick|tile|stone|grass|fabric|leather|plaster|brushed" (optional surface)}},
 "parts": [{"name": str, "info": what this part does, one sentence, "group": str, "explode": [x, y, z] how far and where it moves when the model is taken apart (optional),
   "spin": {"axis": "x|y|z", "speed": radians per second, "at": [x, y, z]} (only for a part that really turns), "move": {"axis": [x, y, z], "amount": n, "speed": times per second, "phase": degrees} (only for a part that really slides),
+  "cut": [shapes, same form, "mat" not needed: real holes. Their volume is taken out of this whole part: window and door openings, bolt holes, slots, hollow insides. Let a cutter stick out a little on both sides] (optional),
   "shapes": [{"type": ..., "mat": name of a material, "at": [x, y, z], "rot": [degrees x, y, z], "repeat": {"n": count, "around": "x|y|z", "arc": 360} or {"n": count, "step": [x, y, z]}, ...}]}]}
 Shapes (y is up, every solid is centred on "at", round ones stand along y; "rot" turns them):
 box size:[x,y,z] round | cylinder r h top(upper radius) hole(inner radius) round | sphere r scale:[x,y,z] part(0-1, 0.5 = dome) | torus r wire(thickness radius) arc | cone r h | capsule r h |
@@ -109,7 +113,7 @@ def check(raw) -> dict:
     own = {}
     for name, d in list((raw.get("materials") or {}).items())[:40] if isinstance(raw.get("materials"), dict) else ():
         if isinstance(d, dict) and re.fullmatch(r"#[0-9a-fA-F]{6}", str(d.get("color", ""))):
-            own[str(name)[:40]] = {"color": d["color"], **{k: _num(d[k], 0, 3 if k == "glow" else 1) for k in ("metal", "rough", "glass", "glow", "clear")
+            own[str(name)[:40]] = {"color": d["color"], **({"tex": d["tex"]} if d.get("tex") in SURFACES else {}), **({"base": d["base"]} if d.get("base") in LOOKS else {}), **{k: _num(d[k], 0, 3 if k == "glow" else 1) for k in ("metal", "rough", "glass", "glow", "clear")
                                                            if isinstance(d.get(k), (int, float)) and not isinstance(d.get(k), bool)}}
     looks, parts, made, dropped = {*LOOKS, *own}, [], 0, 0
     for p in raw["parts"][:MOST_PARTS]:
@@ -130,7 +134,24 @@ def check(raw) -> dict:
         if not shapes:
             continue
         part = {"name": _words(p.get("name"), 48) or f"Parça {len(parts) + 1}", "info": _words(p.get("info"), 220), "group": _words(p.get("group"), 40), "shapes": shapes}
+        cuts, holes = [], 0
+        for s in (p.get("cut") or [])[:MOST_CUTS] if isinstance(p.get("cut"), list) else ():
+            try:
+                shape, _cost = _shape(s, looks)
+                many = shape.get("repeat", {}).get("n", 1)
+                if holes + many > MOST_CUTS or shape["type"] in ("coil", "blade", "gear"):
+                    raise ValueError("çok fazla ya da uygunsuz kesici")
+                holes += many
+                cuts.append(shape)
+            except (KeyError, TypeError, ValueError, AttributeError):
+                dropped += 1
+        if cuts:
+            part["cut"] = cuts
         try:
+            if isinstance(p.get("fix"), dict):                           # what the user set by hand: size against its own middle, and place
+                fix = {"scale": [max(.05, min(20, abs(x))) for x in _vec(p["fix"].get("scale") or [1, 1, 1])], "shift": _vec(p["fix"].get("shift") or [0, 0, 0])}
+                if fix != {"scale": [1, 1, 1], "shift": [0, 0, 0]}:
+                    part["fix"] = fix
             if p.get("explode") is not None:
                 part["explode"] = _vec(p["explode"])
             if isinstance(p.get("spin"), dict):
@@ -156,21 +177,23 @@ def check(raw) -> dict:
             "size_m": _num(size, 0, 1e9) if isinstance(size, (int, float)) and not isinstance(size, bool) else 0}
 
 
-def compose(said: str, log=print) -> dict:
+def compose(said: str, log=print, picture=None) -> dict:
     """What was asked for, drawn by a language model as separate, named parts. ValueError when no usable drawing came."""
     from core import gemini
     ask = (f"You are a senior product designer and mechanical modeller. Build this for a 3D table where the user takes it apart and inspects it: {said!r}\n"
-           "It may be something that does not exist: then invent it as a designer would, so that it looks believable, and keep every detail the user gave (number, colour, size, place, material) exactly.\n\n"
+           "It may be something that does not exist: then invent it as a designer would, so that it looks believable, and keep every detail the user gave (number, colour, size, place, material) exactly.\n"
+           + ("The attached picture shows it: build THAT object. Take its proportions, parts, colours and materials from the picture; what cannot be seen (back, inside) follow from what is seen.\n" if picture is not None else "") + "\n"
            f"Answer with ONE JSON object and nothing else:\n{SCHEMA}\nMaterials you can use without defining them: {', '.join(LOOKS)}.\n\n"
            "Rules:\n- First work out the real object's dimensions and how its parts sit on each other; then write numbers that agree. Parts touch or fit into each other; nothing floats, nothing stands inside something solid by mistake.\n"
            "- 14 to 40 parts for a machine, building, body or device (fewer only when the real thing has fewer). The INSIDE too, not only the shell: whoever takes it apart must find what is really there.\n"
            "- Use the shape that fits: lathe, extrude, tube, blade, gear and coil rather than a pile of boxes. Round the edges of boxes. Small real details (bolts with repeat, seams, handles, ribs) make it look true.\n"
+           "- Order: first the silhouette, then the structure, then the systems inside, then small details. Openings and holes with \"cut\", never by leaving a part out.\n"
            "- Materials as in reality. Names and infos in Turkish, short and correct.\n- Keep the whole within about 4 units; its middle near 0,0,0.\n"
            "- \"explode\": give it when the parts come off along one axis (an engine along its shaft, a building floor by floor); leave it out otherwise.")
     why = ""
     for turn in range(2):
         log("Parçaları tek tek çiziliyor…" if not turn else "Çizim eksik geldi, düzeltiliyor…")
-        raw = gemini.as_json(ask + why, tier=gemini.SMART, timeout_ms=150_000)
+        raw = gemini.as_json([ask + why, picture] if picture is not None else ask + why, tier=gemini.SMART, timeout_ms=150_000)
         try:
             plan = check(raw)
             if len(plan["parts"]) >= 3 or turn:
@@ -254,11 +277,49 @@ def change(plan: dict, said: str, picked: str = "", before: str = "", log=print)
     raise ValueError("Bu değişikliği çizime işleyemedim; başka sözlerle bir daha söyler misin?")
 
 
-def improve(plan: dict, said: str, picture) -> dict | None:
+def adjusted(plan: dict, part: str, scale=None, shift=None, mat: str = "", color: str = "") -> dict:
+    """One part set by hand (the sliders beside the parts), without a language model."""
+    new = copy.deepcopy(plan)
+    p = next((p for p in new["parts"] if p["name"] == part), None)
+    if p is None:
+        raise ValueError(f"“{part}” adında bir parça yok.")
+    fix = p.setdefault("fix", {"scale": [1, 1, 1], "shift": [0, 0, 0]})
+    if scale is not None:
+        fix["scale"] = scale
+    if shift is not None:
+        fix["shift"] = [a + b for a, b in zip(fix["shift"], _vec(shift))]
+    if mat:
+        if mat not in LOOKS:
+            raise ValueError("Böyle bir malzeme yok.")
+        for s in p["shapes"]:
+            s["mat"] = mat
+    if color:
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            raise ValueError("Renk anlaşılmadı.")
+        many: dict[str, int] = {}                                       # the colour it mostly has; twenty blades count twenty times
+        for s in p["shapes"]:
+            many[s["mat"]] = many.get(s["mat"], 0) + s.get("repeat", {}).get("n", 1)
+        was = max(many, key=many.__getitem__)
+        base = new["materials"].get(was, {"base": was})
+        name = f"renk {part}"[:40]
+        new["materials"][name] = {**base, "color": color.lower()}
+        for s in p["shapes"]:
+            if s["mat"] == was:
+                s["mat"] = name
+    used = {s["mat"] for p in new["parts"] for s in p["shapes"]}
+    new["materials"] = {k: v for k, v in new["materials"].items() if k in used}
+    new = {**check(new), "turn": plan["turn"]}
+    if new["parts"] == plan["parts"] and new["materials"] == plan["materials"]:
+        raise ValueError("Değişen bir şey yok.")
+    return new
+
+
+def improve(plan: dict, said: str, picture, loose=()) -> dict | None:
     """One look at the finished drawing. Its faults are mended; a drawing without faults, or no answer, stays as it is."""
     from core import gemini
-    raw = gemini.as_json([f"You drew this 3D model for the wish {said!r}. The picture shows how it came out. Its blueprint:\n{_short(plan)}\n\nThe form:\n{SCHEMA}\nMaterials: {', '.join(LOOKS)}.\n\n"
-                          "Look for real faults only: parts that float, stand in the wrong place, turned wrongly, far too big or small, missing although asked for, or that make it unlike what was wished. "
+    raw = gemini.as_json([f"You drew this 3D model for the wish {said!r}. The picture shows how it came out from four sides: front corner, side, back corner, top. Its blueprint:\n{_short(plan)}\n\nThe form:\n{SCHEMA}\nMaterials: {', '.join(LOOKS)}.\n\n"
+                          + (f"Measured: these parts touch nothing else: {', '.join(loose)}. Unless they are meant to hang free (planets, a drone's halo), move them to where they belong.\n" if loose else "")
+                          + "Look for faults in this order: parts missing although asked for; parts that float or are cut off from the rest; wrong proportions; wrong place or turn; missing detail that makes it unlike what was wished. When in doubt, leave it as it is: a mend may break what is good. "
                           f'Without such faults answer {{"parts": []}}. Otherwise mend them with ONE JSON object:\n{_PATCH}', picture], tier=gemini.SMART, timeout_ms=90_000)
     if not isinstance(raw, dict) or not (raw.get("parts") or raw.get("remove") or raw.get("paint")):
         return None

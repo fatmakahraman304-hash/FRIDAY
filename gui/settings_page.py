@@ -463,6 +463,7 @@ class SettingsPage(QWidget):
                 ('Dünya', 'Depremler, uçaklar, yol tarifi, uydu ve sokak haritası.', lambda: owner._show_world_map(True)),
                 ('Holo masa', 'El hareketleriyle 3D nesneler.', lambda: owner._holo_desk_command({'params': {'mode': 'open'}})),
                 ('Skydive', 'Sen konuş, FRIDAY bilgisayarı kullansın.', lambda: owner._open_skydive()),
+                ('Skydive ayarları', 'Hız, onay, ekrandaki yazıların rengi ve boyu, kalıcı istekler.', lambda: owner._open_skydive_settings()),
                 ('YouTube stüdyosu', 'Video üret, izle, beğenirsen yükle, kanalını incele.', lambda: owner._youtube_command('open')),
                 ('Tartışma odası', 'JARVIS ve ULTRON ile sesli tartış; istediğin an sözlerini kes.', lambda: owner._debate_command('open', {})),
                 ('Kamera', 'Canlı kamera görüntüsü.', lambda: owner.start_camera_stream()),

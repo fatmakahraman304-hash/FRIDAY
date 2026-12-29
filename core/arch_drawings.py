@@ -27,6 +27,7 @@ model show the same building. Pure Python: no Blender, no AutoCAD needed.
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 
 from core.turkish import upper        # "Koridor" → "KORİDOR"; str.upper() writes "KORIDOR" on the sheet
@@ -176,14 +177,14 @@ def _in_the_way(b, level, cuts=None):
     out = []
     for w in b.levels[level].walls:
         for o in w.openings:
-            if o.kind == "window" or o.leaf in ("none", "slide"):
+            if o.kind == "window" or o.leaf in ("none", "slide", "lift") or o.given:
                 continue
             side = -1 if w.side else o.side or 1
             leaf = o.width / 2 if o.leaf == "double" or (o.kind == "entrance" and o.width > 1.2) else o.width
             pts = [w.point(o.u + s * o.width / 2, side * off) for s in (-1, 1) for off in (w.t / 2, w.t / 2 + leaf)]
             out.append(((min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)), 3.0))
-    if b.stairs and b.floors > 1:
-        st = b.stair()
+    if b.stair_here(level):
+        st = b.stair_here(level)
         for start, way, l0, l1, _z, count, going in st["flights"]:
             r0, r1 = sorted((start - way * 0.42, start + way * count * going))              # with what is written before the first step
             out.append(((l0, r0, l1, r1) if st["along_y"] else (r0, l0, r1, l1), 2.0))
@@ -242,6 +243,8 @@ def plan_shell(b: Building, level: int, d: "Drawing", doors=True, stairs=True):
             u0, u1 = o.u - o.width / 2, o.u + o.width / 2
             if o.kind == "window" and not (o.bottom <= CUT_HEIGHT <= o.bottom + o.height):
                 d.poly(_wall_strip(w, u0, u1), "DUVAR", fill=True)
+                for off in (-w.t / 2, w.t / 2):                      # over the cut: dashed
+                    _dash(d, w.point(u0, off), w.point(u1, off), "PENCERE", 0.12, 0.08)
                 continue
             for u in (u0, u1):                                       # jambs
                 d.line(w.point(u, -w.t / 2), w.point(u, w.t / 2), "DUVAR")
@@ -260,8 +263,8 @@ def plan_shell(b: Building, level: int, d: "Drawing", doors=True, stairs=True):
             if c:
                 d.text(c, "TERAS", 0.25, "YAZI")
     _balconies_plan(b, level, d)
-    if stairs and b.stairs and (level < b.floors - 1 or level > 0):
-        _stairs_plan(b, d, up=f.stairs_up)
+    if stairs and b.stair_here(level):
+        _stairs_plan(b, d, up=f.stairs_up, st=b.stair_here(level))
     return d
 
 
@@ -300,6 +303,10 @@ def _door(d, w: WallLine, o: Opening, inward=-1):
         low, high = (u0 + o.width * 0.5, u1 + o.width * 0.5) if not o.flip else (u0 - o.width * 0.5, u1 - o.width * 0.5)
         d.poly([w.point(low, side), w.point(high, side), w.point(high, far), w.point(low, far)], "KAPI")
         _dash(d, w.point(u0, 0), w.point(u1, 0), "KAPI", 0.12, 0.08)
+        return
+    if o.leaf == "lift" or o.kind == "balcony" and o.given and o.width >= 1.4:           # sliding panels, one behind the other
+        for p, q, off in ((u0, o.u + 0.04, 0.03), (o.u - 0.04, u1, -0.03)):
+            d.poly([w.point(p, off - 0.02), w.point(q, off - 0.02), w.point(q, off + 0.02), w.point(p, off + 0.02)], "KAPI" if o.leaf == "lift" else "PENCERE")
         return
     dirx, diry = w.dir
     nx, ny = (diry, -dirx)
@@ -372,9 +379,9 @@ def _shrink(pts, k):
     return [(cx + (x - cx) * (1 - k), cy + (y - cy) * (1 - k)) for x, y in pts]
 
 
-def _stairs_plan(b, d, up=True):
+def _stairs_plan(b, d, up=True, st=None):
     """Every tread line, the landing, the flight split and the walking line with its arrow (from the flights)."""
-    st = b.stair()
+    st = st or b.stair()
     x0, y0, x1, y1 = (float(v) for v in b.stairs)
     x0, x1 = sorted((x0, x1))
     y0, y1 = sorted((y0, y1))
@@ -756,17 +763,24 @@ def roof_plan(b: Building) -> Drawing:
     return d
 
 
+SHAFT = re.compile(r"^\s*asans[öo]r(?: kuyusu)?(?: \d+)?\s*$|galeri bo[sş]", re.I)
+
+
 def area_rows(b: Building):
     """[(floor label, room, net m²)], [(floor label, net total, gross)], total gross, balconies."""
     rows, totals = [], []
-    for f in b.levels:
-        label = "Zemin kat" if f.level == 0 else f"{f.level}. kat"
+    whole = b
+    for b, f in whole.all_levels():
+        label = b.label(f.level)
         net = 0.0
         for r in f.rooms:
+            if SHAFT.search(str(r.get("name", ""))):              # a gallery and a lift are no room to stand in
+                continue
             a = net_area(r, b, f.level)
             net += a
             rows.append((label, str(r.get("name", "")), a))
-        totals.append((label, net, abs(area2(f.poly)) / 2))
+        totals.append((label, net, b.gross(f.level)))
+    b = whole
     bal = 0.0
     for f in b.levels:
         for rect in _balcony_rects(b, f.level):
@@ -1135,14 +1149,18 @@ def _shed_faces(b):
 
 def model_faces(b: Building):
     faces = []
+    if b.cellar:
+        faces += [(f, "DOSEME") for f in _prism(b.cellar.polys[0], b.cellar.base, b.cellar.base + b.ts)]
     for level in range(b.floors + 1):
         z = level * b.fh
-        faces += [(f, "DOSEME") for f in _prism(b.slab_poly(level), z, z + b.ts)]
-    for f in b.levels:
+        faces += [(f, "DOSEME") for poly in b.slab_pieces(level) for f in _prism(poly, z, z + b.ts)]
+    whole = b
+    for b, f in whole.all_levels():
         for w in f.walls:
             faces += [(q, "DUVAR") for q in _wall_boxes(w, f.z, b.wall_h)]
         for rect in _balcony_rects(b, f.level):
             faces += [(q, "BALKON") for q in _prism(rect if area2(rect) > 0 else rect[::-1], f.level * b.fh, f.level * b.fh + b.ts)]
+    b = whole
     for k, p, q in b.terrace_edges():
         z = k * b.fh + b.ts
         faces.append(([(p[0], p[1], z), (q[0], q[1], z), (q[0], q[1], z + 1.0), (p[0], p[1], z + 1.0)], "DUVAR"))

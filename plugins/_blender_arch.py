@@ -242,7 +242,7 @@ def skirting(b, mats):
         strips, tiles = [], []
         for room in b.rooms_of(f.level):
             kind = ai.room_type(room.get("name"))
-            if kind == "stairs":
+            if kind in ("stairs", "shaft"):
                 continue
             try:
                 faces = _wall_faces(f, ai._norm(room["rect"]))
@@ -344,6 +344,10 @@ def door(name, wall, u, width, height, mats, outside_step=False, flip=False, lea
     double = leaf == "double" or (leaf == "swing" and width - 2 * f > 1.2)
     latch = 1 if flip else -1                                # local x runs against the wall: hinged at its start, the latch is at -x
     off = (latch * 0.5 * width, side * (wall.t / 2 + 0.03)) if leaf == "slide" else (0, 0)      # drawn half open, beside its opening
+    if leaf == "lift":                                       # two steel panels that meet in the middle
+        for s in (-1, 1):
+            assign(_part(e, box(f"{name} panel {s}", (width / 2 - f - 0.004, 0.04, height - f), (s * (width - 2 * f) / 4, 0, -f / 2), bevel=0.002)), mats["metal"])
+        return e
     panel = box(f"{name} kanat", (width - 2 * f, 0.045, height - f), (off[0], off[1], -f / 2), bevel=0.005)
     assign(_part(e, panel), mats["door"])
     if double:                                               # a centre line between the two leaves
@@ -729,7 +733,19 @@ def _piece_boxes(kind, L, D, parts_u=()):
         add("wood", L / 2, D / 2, 0.25, L, D, 0.5)
     elif kind in ("wardrobe", "shelf", "shoe"):
         h = {"wardrobe": 2.2, "shelf": 2.0, "shoe": 1.0}[kind]
-        add("wood_light" if kind != "shelf" else "wood", L / 2, D / 2, h / 2, L, D, h)
+        if kind == "shelf":                                      # open boards between uprights, books on some of them
+            n, cells = 5, max(1, round(L / 0.8))
+            add("wood", L / 2, 0.01, h / 2, L, 0.02, h)
+            for k in range(cells + 1):
+                add("wood", min(max(L * k / cells, 0.0125), L - 0.0125), D / 2, h / 2, 0.025, D, h)
+            for k in range(n + 1):
+                add("wood", L / 2, D / 2, min(max(h * k / n, 0.0125), h - 0.0125), L, D, 0.025)
+            for k in range(n):
+                for c in range(cells):
+                    if (k * 2 + c) % 3:
+                        add(("black", "fabric_light", "bedding")[(k + c) % 3], L * (c + 0.42) / cells, D * 0.45, h * k / n + 0.0125 + h / n * 0.33, L / cells * 0.55, D * 0.6, h / n * 0.6)
+        else:
+            add("wood_light", L / 2, D / 2, h / 2, L, D, h)
         if kind != "shelf":
             doors = max(2, 2 * round(L / 1.0))
             for k in range(doors):                              # leaves with a line of shadow between them, handles in pairs
@@ -751,7 +767,7 @@ def _piece_boxes(kind, L, D, parts_u=()):
         add("fabric", L / 2, D / 2, 0.21, L, D, 0.42)
         add("fabric", L / 2, 0.11, 0.66, L, 0.22, 0.48)
         for u in (0.09, L - 0.09):
-            add("fabric", u, D / 2, 0.55, 0.18, D, 0.26)
+            add("fabric", u, D / 2 + 0.1, 0.55, 0.176, D - 0.2, 0.25)
         n = 3 if kind == "sofa" and L > 1.8 else (2 if kind == "sofa" else 1)
         inner = L - 0.36
         for k in range(n):
@@ -810,6 +826,47 @@ def _piece_boxes(kind, L, D, parts_u=()):
         add("ceramic", L / 2, D / 2, 0.425, L, D, 0.85)
         add("black", L / 2, D + 0.004, 0.42, 0.34, 0.012, 0.34)
         add("black", L / 2, D + 0.002, 0.79, L - 0.06, 0.008, 0.07)
+    elif kind == "console":
+        add("wood_dark", L / 2, D / 2, 0.47, L, D, 0.62)
+        for u in (0.12, L - 0.12):
+            add("metal", u, D / 2, 0.08, 0.04, D * 0.8, 0.16)
+        for k in range(3):
+            add("wood_dark", L * (k + 0.5) / 3, D + 0.008, 0.47, L / 3 - 0.01, 0.016, 0.58)
+    elif kind == "lamp":
+        add("black", L / 2, D / 2, 0.01, 0.28, 0.28, 0.02)
+        add("metal", L / 2, D / 2, 0.75, 0.02, 0.02, 1.46)
+        add("bedding_white", L / 2, D / 2, 1.5, 0.36, 0.36, 0.28)
+    elif kind == "screen":
+        add("black", L / 2, 0.03, 1.45, L, 0.05, L * 0.56 + 0.08)
+        add("bedding_white", L / 2, 0.06, 1.45, L - 0.08, 0.012, L * 0.56)
+    elif kind == "billiard":
+        add("wood_dark", L / 2, D / 2, 0.72, L, D, 0.2)
+        add("felt", L / 2, D / 2, 0.825, L - 0.24, D - 0.24, 0.02)
+        for leg in _legs(L, D, 0.62, 0.12, 0.12):
+            add("wood_dark", *leg)
+    elif kind == "treadmill":
+        add("black", L / 2, D / 2, 0.12, L * 0.8, D, 0.16)
+        for u in (0.1, L - 0.1):
+            add("metal", u, 0.25, 0.7, 0.05, 0.06, 1.1)
+        add("black", L / 2, 0.25, 1.22, L * 0.85, 0.12, 0.2)
+    elif kind == "bike":
+        add("black", L / 2, D / 2, 0.04, 0.12, D, 0.08)
+        add("metal", L / 2, D * 0.3, 0.55, 0.06, 0.06, 0.95)
+        add("black", L / 2, D * 0.7, 0.85, 0.22, 0.26, 0.08)
+        add("metal", L / 2, D * 0.7, 0.45, 0.05, 0.05, 0.75)
+        add("black", L / 2, D * 0.25, 0.4, 0.1, 0.5, 0.5)
+    elif kind == "bench":
+        add("black", L / 2, D / 2, 0.45, 0.32, D, 0.09)
+        for v in (0.2, D - 0.2):
+            add("metal", L / 2, v, 0.2, 0.45, 0.06, 0.4)
+    elif kind == "boiler":
+        add("cabinet", L / 2, D / 2, 0.72, L, D, 1.36)
+        add("black", L / 2, D + 0.004, 1.1, 0.24, 0.01, 0.12)
+        add("metal", L * 0.3, D * 0.3, 1.9, 0.12, 0.12, 1.0)
+    elif kind == "tank":
+        add("metal", L / 2, D / 2, 0.95, L * 0.72, D * 0.72, 1.7)
+        for leg in _legs(L * 0.9, D * 0.9, 0.12, 0.06, 0.06):
+            add("black", *leg)
     else:
         add("wood", L / 2, D / 2, 0.375, L, D, 0.75)
     return b
@@ -817,7 +874,7 @@ def _piece_boxes(kind, L, D, parts_u=()):
 
 def _interior_materials():
     return {"wood": wood("Mobilya ahşap", (0.42, 0.27, 0.15), along="Damar"), "wood_light": wood("Açık ahşap", (0.7, 0.55, 0.38), along="Damar"),
-            "wood_dark": wood("Koyu ahşap", (0.18, 0.11, 0.07), along="Damar"), "rug": fabric("Halı", (0.5, 0.47, 0.42)), "metal": metal("Mobilya metal", (0.75, 0.75, 0.77), 0.3),
+            "wood_dark": wood("Koyu ahşap", (0.18, 0.11, 0.07), along="Damar"), "rug": fabric("Halı", (0.5, 0.47, 0.42)), "felt": fabric("Çuha", (0.04, 0.22, 0.12)), "metal": metal("Mobilya metal", (0.75, 0.75, 0.77), 0.3),
             "fabric": fabric("Döşemelik", (0.38, 0.40, 0.42)), "fabric_light": fabric("Minder", (0.62, 0.6, 0.55)),
             "bedding": fabric("Yatak örtüsü", (0.55, 0.6, 0.66)), "bedding_white": fabric("Yastık", (0.92, 0.92, 0.9)),
             "black": plastic("Siyah", (0.02, 0.02, 0.02), 0.3), "cabinet": plastic("Dolap kapağı", (0.9, 0.9, 0.88), 0.35),
@@ -872,8 +929,10 @@ def furnish(b, plan):
         sv = ai.services(b, f.level, pieces)
         ceiling = f.z + b.wall_h
         rooms = {c["room"]: c["box"] for c in sv["ceilings"]}
+        open_ = [] if b.below else b.rooms_like(f.level + 1, "void") if f.level + 1 < b.floors else []
         for k, l in enumerate(sv["lights"]):
             kind, at = l["kind"], l["at"]
+            ceiling = f.z + b.wall_h + (b.fh if len(at) == 2 and any(q[0] < at[0] < q[2] and q[1] < at[1] < q[3] for q in open_) else 0.0)      # under a gallery it hangs from the upper ceiling
             name = f"Armatür {f.level}-{k + 1}"
             if kind in ("cove", "linear", "fan"):
                 continue
@@ -1003,6 +1062,8 @@ def add_parts(b, mats):
     def material(kind, mat):
         if kind == "cati_duvari":
             return mats["facade"]
+        if kind == "galeri" and mat == "glass":
+            return mats["rail_glass"]
         if mat not in made:
             made[mat] = mats["glass"] if mat == "glass" else mats["sill"] if mat == "white" else \
                 metal("Güneş paneli", (0.012, 0.02, 0.06), 0.18) if mat == "solar" else concrete("Brüt beton") if mat == "concrete" else \
@@ -1169,12 +1230,13 @@ def building(plan):
     ent, bal = b.ent, b.bal
     wall_h = b.wall_h
     stairs = b.stairs
+    if b.cellar:                                             # the basement: its raft, and below its rooms like any other floor's
+        assign(_prism("Bodrum döşemesi", b.cellar.polys[0], b.cellar.base, b.cellar.base + ts), mats["base"])
     for level in range(b.floors + 1):                       # slabs: ground, each floor, top
         z = level * fh
         slab = _prism(f"Döşeme {level}" if level < b.floors else "Çatı döşemesi", b.slab_poly(level), z, z + ts)
-        if 0 < level < b.floors and stairs:
-            x0, y0, x1, y1 = stairs
-            _cut(slab, [(((x0 + x1) / 2, (y0 + y1) / 2, z + ts / 2), (abs(x1 - x0), abs(y1 - y0), ts + 0.4), 0)])
+        if b.slab_holes(level):                             # the stair, the lift, a gallery
+            _cut(slab, [(((x0 + x1) / 2, (y0 + y1) / 2, z + ts / 2), (x1 - x0, y1 - y0, ts + 0.4), 0) for x0, y0, x1, y1, _what in b.slab_holes(level)])
         assign(slab, mats["slab"] if level else mats["base"])
     rails = {}                                               # a smaller floor above: the rest is a terrace
     for k, pa, pb in b.terrace_edges():
@@ -1185,8 +1247,8 @@ def building(plan):
             assign(_band(f"Teras küpeştesi {k}", edges, k * fh + ts + 1.0, 0.04, 0.05), mats["metal"])
         else:
             assign(_band(f"Teras korkuluğu {k}", edges, k * fh + ts, 1.0, 0.2), mats["facade"])
-    for fl in b.levels:
-        level, z0 = fl.level, fl.z
+    for bb, fl in b.all_levels():
+        level, z0, wall_h = -1 if bb.below else fl.level, fl.z, bb.wall_h
         n_in = 0
         for wl in fl.walls:
             facade = bool(wl.side)
@@ -1225,7 +1287,7 @@ def building(plan):
                     o = wl.openings[idx]
                     door(f"Geçiş {tag}" if o.leaf == "none" else f"İç kapı {tag}", w, u, width, height, mats, flip=flip, leaf=o.leaf, side=o.side or 1)
         if fl.stairs_up:
-            _stairs(f"Merdiven {level}", stairs, z0, fh, mats["stairs"], p.get("stairs") or {}, mats)
+            _stairs(f"Merdiven {level}", stairs, z0, bb.fh, mats["stairs"], p.get("stairs") or {}, mats)
     roof_name = f"{name} çatısı"
     if b.roof_type == "shed":
         _shed_roof(roof_name, b, mats)
@@ -1251,12 +1313,13 @@ def building(plan):
             assign(_band("Çatı altı duvarı", eaves, b.top, lift - 0.005, t), mats["facade"])
     if p.get("furniture", True) is not False:              # the same layout the furniture plan draws
         try:
-            if globals().get("floor_finish") is not None:  # plugins/_blender_modern.py, loaded after this file
-                floor_finish(b, b.modern if isinstance(b.modern, dict) else {})
-                if not mats.get("modern"):
-                    ceilings(b, mats["inner"])
-            skirting(b, mats)
-            furnish(b, p)
+            for bb in [b] + ([b.cellar] if b.cellar else []):
+                if globals().get("floor_finish") is not None:  # plugins/_blender_modern.py, loaded after this file
+                    floor_finish(bb, b.modern if isinstance(b.modern, dict) else {})
+                    if not mats.get("modern"):
+                        ceilings(bb, mats["inner"])
+                skirting(bb, mats)
+                furnish(bb, p)
         except Exception as exc:                           # the building stands even if a piece cannot be placed
             import traceback
             traceback.print_exc()
@@ -1269,6 +1332,9 @@ def building(plan):
     modern = globals().get("modern_parts")                 # plugins/_blender_modern.py, loaded after this file
     if modern is not None and (b.modern or any(p.get(k) for k in ("pool", "terrace", "landscape"))):
         holes = modern(b, p, mats) or []
+    holes = [*holes, *(q for q, _w, _o in b.wells())]
+    if b.cellar:                                             # the grass does not run through the basement
+        holes += L.split_rects(b.cellar.polys[0]) if L.rectilinear(b.cellar.polys[0]) else []
     for ex in p.get("extras") or []:                       # the user's own additions: pool, garden, fence …
         code = str(ex.get("code") or "")
         if not code.strip():
@@ -1390,7 +1456,7 @@ def _outdoor_plan(plan, root, samples):
         print(f"[yutulan hata] _blender_arch.py: {type(_exc).__name__}: {_exc}")
     if view == "interior":
         L = _layout()
-        cam = interior_camera(L.Building(plan), r.get("room"), r.get("floor", 0), float(r.get("lens", 16.0)))
+        cam = interior_camera(L.Building(plan), r.get("room"), r.get("floor") if r.get("floor") is not None else 0, float(r.get("lens", 16.0)))
         if cam is not None:
             return cam
     if bbox is not None:

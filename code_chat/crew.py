@@ -25,9 +25,18 @@ ROLES = {
     "inceleme": ("Kod incelemesi", False, "Değişikliği eleştir: hata, bozulan mimari, kırılacak durum. Zevk meselesi yazma. Sorun yoksa bunu söyle."),
     "belge": ("Belgeleme", True, "README ve teknik belgeyi koddan doğrulayarak yaz. Koda dokunma, olmayan özelliği anlatma."),
 }
-TOOL = _tool("ask_agents", "Birbirinden bağımsız işleri uzman ajanlara aynı anda verdir. Büyük işlerde kullan; küçük iş için gereksizdir. Aynı dosyayı iki ajana verme. Sonuçları sana döner: birleştir, dene, eksikleri tamamla. "
-             "Roller: " + ", ".join(f"{k} ({v[0]}{', yazar' if v[1] else ', yalnız okur'})" for k, v in ROLES.items()), ["jobs"],
-             jobs={"type": "array", "items": {"type": "object", "properties": {"role": {"type": "string", "enum": list(ROLES)}, "task": {"type": "string", "description": "Tek başına anlaşılır görev: amaç, dosyalar, beklenen sonuç"}}, "required": ["role", "task"]}})
+
+
+def tool(roles: dict) -> dict:
+    """ask_agents with the roles there are now: the eight of this file, then the owner's and the project's own."""
+    return TOOL if roles == ROLES else _made(roles)
+
+
+def _made(roles: dict) -> dict:
+    return _tool("ask_agents", "Birbirinden bağımsız işleri uzman ajanlara aynı anda verdir. Büyük işlerde kullan; küçük iş için gereksizdir. Aynı dosyayı iki ajana verme. Sonuçları sana döner: birleştir, dene, eksikleri tamamla. "
+             "Roller: " + ", ".join(f"{k} ({v[3] if len(v) > 3 and v[3] else v[0]}{', yazar' if v[1] else ', yalnız okur'})" for k, v in roles.items()), ["jobs"],
+             jobs={"type": "array", "items": {"type": "object", "properties": {"role": {"type": "string", "enum": list(roles)}, "task": {"type": "string", "description": "Tek başına anlaşılır görev: amaç, dosyalar, beklenen sonuç"}}, "required": ["role", "task"]}})
+TOOL = _made(ROLES)
 READ, WRITE = ("list_files", "read_file", "search", "fetch_url"), ("write_file", "edit_file")
 MOST, STEPS, SECONDS = 4, 24, 900
 MOST_FILES, MOST_BYTES = 6000, 300_000_000
@@ -38,7 +47,7 @@ class Member:
 
     def __init__(self, session, role: str, task: str, tell):
         self.s, self.role, self.task, self.tell = session, role, task, tell
-        self.name, self.writes, self.duty = ROLES[role]
+        self.name, self.writes, self.duty = session.roles()[role][:3]
         self.state, self.brain, self.steps, self.said, self.failed = "bekliyor", "", 0, "", False
         self.folder, self.changed = session.folder, {}
 
@@ -132,7 +141,8 @@ class Member:
                 self._check()
                 args = c["args"] if isinstance(c["args"], dict) else {}
                 self._now({"read_file": "okuyor", "list_files": "bakıyor", "search": "arıyor", "write_file": "yazıyor", "edit_file": "düzenliyor"}.get(c["name"], "inceliyor") + " " + str(args.get("path") or args.get("pattern") or args.get("name") or "")[:60])
-                got = self._index(c["name"], args) if c["name"] in ("find_symbol", "inspect_code") else ws.call(c["name"], args) if c["name"] in names else "Bu araç sende yok."
+                shut = self.s.project is not None and self.s.project.verdict(*self.s._names(c["name"], args)) in ("deny", "ask")
+                got = "Reddedildi: izin kuralları bunu bu ajana kapatıyor." if shut else self._index(c["name"], args) if c["name"] in ("find_symbol", "inspect_code") else ws.call(c["name"], args) if c["name"] in names else "Bu araç sende yok."
                 history.append({"role": "tool", "id": c["id"], "name": c["name"], "result": got})
         else:
             self.said = (self.said + "\n(Adım sınırı doldu; iş yarım kalmış olabilir.)").strip()
@@ -158,12 +168,18 @@ def _index_tools() -> list:
 class Crew:
     """The part of a conversation that hands work out and brings it together. Mixed into engine.Session."""
 
+    def roles(self) -> dict:
+        """{role: (name, does it write, what it is told, about)}"""
+        mine = self.project.agents() if self.project is not None else {}
+        return {**ROLES, **{k: (k, v["writes"], v["duty"], v["about"]) for k, v in mine.items()}}
+
     def _ask_agents(self, ws, args: dict) -> tuple[str, bool]:
         jobs = [(str(j.get("role") or ""), str(j.get("task") or "").strip()) for j in (args.get("jobs") if isinstance(args.get("jobs"), list) else []) if isinstance(j, dict)]
-        bad = next((r for r, t in jobs if r not in ROLES or not t), None)
+        roles = self.roles()
+        bad = next((r for r, t in jobs if r not in roles or not t), None)
         if not jobs or bad is not None or len(jobs) > MOST:
-            return f"Hata: jobs içinde 1–{MOST} iş olmalı; her birinde role ({', '.join(ROLES)}) ve task bulunmalı.", True
-        if self.mode == "plan" and any(ROLES[r][1] for r, _t in jobs):
+            return f"Hata: jobs içinde 1–{MOST} iş olmalı; her birinde role ({', '.join(roles)}) ve task bulunmalı.", True
+        if self.mode == "plan" and any(roles[r][1] for r, _t in jobs):
             return "Plan kipinde yalnız okuyan ajanlar çalışabilir.", True
         item, lock = self._item("crew", members=[]), threading.Lock()
         self._state("Uzman ajanlar çalışıyor")

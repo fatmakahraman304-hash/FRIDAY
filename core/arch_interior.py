@@ -21,7 +21,9 @@ from dataclasses import dataclass, field
 
 # ── what a room is ───────────────────────────────────────────────────────────
 TYPES = [
+    ("shaft", r"^asansör(?: kuyusu)?(?: \d+)?$|^asansor(?: kuyusu)?(?: \d+)?$|galeri bo[sş]"),            # nothing stands in it, nothing hangs from it
     ("stairs", r"merdiven|stair"),
+    ("cinema", r"sinema"), ("gym", r"spor|fitness"), ("hobby", r"hobi|oyun"), ("technical", r"teknik|kazan|tesisat"), ("dressing", r"giyinme|dressing"),
     ("bath", r"banyo|duş|dus\b|bath|ebeveyn banyo"),
     ("wc", r"\bwc\b|tuvalet|lavabo|toilet"),
     ("kitchen", r"mutfak|kitchen|kitchenette"),
@@ -80,12 +82,14 @@ class Piece:
 
 HEIGHT = {"bed": 0.5, "nightstand": 0.5, "wardrobe": 2.2, "desk": 0.75, "chair": 0.9, "sofa": 0.85, "armchair": 0.85,
           "coffee": 0.4, "tv": 0.5, "table": 0.75, "counter": 0.9, "fridge": 1.85, "wc": 0.4, "basin": 0.85,
-          "shower": 0.05, "bath": 0.55, "washer": 0.85, "shoe": 1.0, "shelf": 2.0, "meeting": 0.75}
+          "shower": 0.05, "bath": 0.55, "washer": 0.85, "shoe": 1.0, "shelf": 2.0, "meeting": 0.75, "console": 0.8, "lamp": 1.6, "screen": 2.2, "billiard": 0.85, "treadmill": 1.3, "bike": 1.2,
+          "bench": 0.5, "boiler": 1.4, "tank": 1.8}
 NAMES = {"bed": "Yatak", "nightstand": "Komodin", "wardrobe": "Gardırop", "desk": "Çalışma masası", "chair": "Sandalye",
          "sofa": "Kanepe", "armchair": "Berjer", "coffee": "Orta sehpa", "tv": "TV ünitesi", "table": "Yemek masası",
          "counter": "Tezgah", "fridge": "Buzdolabı", "wc": "Klozet", "basin": "Lavabo", "shower": "Duş teknesi",
          "bath": "Küvet", "washer": "Çamaşır makinesi", "shoe": "Ayakkabılık", "shelf": "Kitaplık",
-         "meeting": "Toplantı masası"}
+         "meeting": "Toplantı masası", "console": "Konsol", "lamp": "Lambader", "screen": "Perde", "billiard": "Bilardo masası", "treadmill": "Koşu bandı",
+         "bike": "Kondisyon bisikleti", "bench": "Ağırlık sehpası", "boiler": "Kazan / ısı pompası", "tank": "Su deposu"}
 
 
 class RoomFit:
@@ -299,6 +303,137 @@ def _chair(f, desk):
         f.pieces.append(Piece("chair", "Sandalye", r, desk.side, 0.9, f.name))
 
 
+_BACK = {"S": (0, -1), "N": (0, 1), "W": (-1, 0), "E": (1, 0)}           # towards the wall of that side
+
+
+def _seat(f, kind, c, along, deep, back, name=None):
+    """A seat standing free, its back to `back`."""
+    w, h = (along, deep) if back in ("S", "N") else (deep, along)
+    p = f.free_piece(kind, (c[0] - w / 2, c[1] - h / 2, c[0] + w / 2, c[1] + h / 2), name)
+    if p:
+        p.front = back
+    return p
+
+
+def _lounge(f: RoomFit) -> bool:
+    """A large living room: the television on a quiet wall, the sofa across from it, two armchairs, a coffee table, a lamp — in the room, not along
+    its walls. False when it does not fit; then the simple layout does it."""
+    seen = lambda s: sum(b - a for a, b in f.windows[s]) + sum(d["width"] for d in f.doors if d["side"] == s)          # noqa: E731
+    for wall in sorted("SNWE", key=lambda s: (seen(s) / max(0.1, f.length(s)) > 0.45, seen(s), -f.length(s))):
+        if f.depth(wall) < 4.4 or f.length(wall) < 3.8:
+            continue
+        a, b = f.span(wall)
+        third = [a + (b - a) * k for k in (0.3, 0.7, 0.5, 0.22, 0.78)] if b - a > 6.4 else [(a + b) / 2]
+        for mid in third:
+            tv = f.place("tv", 2.2, 0.45, [wall], mid, use=0.0, window_ok=False)
+            if tv is None:
+                continue
+            r, n = tv.rect, _BACK[wall]
+            m = (r[0] + r[2]) / 2 if n[1] else (r[1] + r[3]) / 2
+            reach = min(3.0, f.depth(wall) - 0.45 - 1.0)                      # from the screen to the front of the sofa
+            at = lambda out, side=0.0: (m + side, (r[3] + out if n[1] < 0 else r[1] - out)) if n[1] else ((r[2] + out if n[0] < 0 else r[0] - out), m + side)      # noqa: E731,B023
+            left = f.depth(wall) - 0.45 - reach - 1.0
+            if left < 0.8:                                                     # no way behind it: against the wall across
+                reach += left
+            sofa = _seat(f, "sofa", at(reach + 0.48), 2.8, 0.95, f.opposite(wall))
+            if sofa is None:
+                f.pieces.remove(tv)
+                continue
+            _seat(f, "coffee", at(reach - 0.75), 1.2, 0.65, f.opposite(wall))
+            for s in (-1, 1):
+                low, high = ("W", "E") if n[1] else ("S", "N")
+                _seat(f, "armchair", at(reach - 0.75, s * 1.55), 0.8, 0.8, low if s < 0 else high)
+            for s in (-1, 1):
+                if _seat(f, "lamp", at(reach + 0.5, s * 1.68), 0.4, 0.4, "S"):
+                    break
+            ends = [at(0.0, -2.0), at(reach + 1.0, 2.0)]
+            f.zones.append((min(p[0] for p in ends), min(p[1] for p in ends), max(p[0] for p in ends), max(p[1] for p in ends)))
+            return True
+    return False
+
+
+def _living_wide(f: RoomFit):
+    x0, y0, x1, y1 = f.box
+    area = (x1 - x0) * (y1 - y0)
+    if area < 24 or not _lounge(f):
+        _living(f)
+        return
+    if area >= 28:
+        seats = 8 if area >= 40 else 6
+        _dining(f, 2.2 if seats == 8 else 1.7, 0.95, seats) or _dining(f, 1.4, 0.85, 4)
+    f.place("console", 1.6, 0.4, None, "centre", window_ok=False, use=0.5)
+    f.place("shelf", 1.6, 0.35, None, "corner", tall=True, use=0.5)
+
+
+def _cinema(f: RoomFit):
+    walls = sorted("SNWE", key=lambda s: (bool(f.windows[s]) or any(d["side"] == s for d in f.doors), -f.depth(s)))
+    for wall in walls:                                                          # the screen where no door and no window breaks it
+        wide = min(3.2, f.length(wall) - 0.6)
+        screen = f.place("screen", wide, 0.12, [wall], "centre", use=0.0, window_ok=False) if wide >= 1.6 and f.depth(wall) >= 3 else None
+        if not screen:
+            continue
+        a, b = f.span(wall)
+        n, m = _BACK[wall], (a + b) / 2
+        x0, y0, x1, y1 = f.box
+        first = max(2.4, wide * 1.0)
+        for row in range(3):
+            out = first + row * 1.5
+            if out + 1.0 > f.depth(wall):
+                break
+            c = (m, (y0 + out + 0.45) if n[1] < 0 else (y1 - out - 0.45)) if n[1] else ((x0 + out + 0.45) if n[0] < 0 else (x1 - out - 0.45), m)
+            _seat(f, "sofa", c, min(3.0, b - a - 1.6), 0.95, f.opposite(wall), "Sinema koltuğu")
+        return
+
+
+def _gym(f: RoomFit):
+    f.place("treadmill", 0.85, 1.9, None, "corner", use=0.5)
+    f.place("bike", 0.6, 1.2, None, "corner", use=0.4)
+    f.place("shelf", 1.6, 0.4, None, "corner", tall=True, use=0.6, name="Ağırlık rafı")
+    c = _centre(f.box)
+    _seat(f, "bench", c, 0.6, 1.5, "S")
+
+
+def _hobby(f: RoomFit):
+    x0, y0, x1, y1 = f.box
+    if min(x1 - x0, y1 - y0) >= 4.4 and (x1 - x0) * (y1 - y0) >= 28:             # a cue's length round the table
+        long_x = x1 - x0 >= y1 - y0
+        w, d = (2.5, 1.4) if long_x else (1.4, 2.5)
+        cx, cy = _centre(f.box)
+        for k in (0.0, 0.1, -0.1, 0.2, -0.2):
+            c = (cx + (x1 - x0) * k, cy) if long_x else (cx, cy + (y1 - y0) * k)
+            r = (c[0] - w / 2, c[1] - d / 2, c[0] + w / 2, c[1] + d / 2)
+            if f.free(_grow(r, 1.2)) and f.free_piece("billiard", r, use=1.2):
+                break
+    else:
+        _dining(f, 1.4, 0.8, 4)
+    f.place("sofa", 2.2, 0.9, None, "centre", use=0.4)
+    f.place("shelf", 2.0, 0.35, None, "corner", tall=True, use=0.6)
+
+
+def _technical(f: RoomFit):
+    f.place("boiler", 0.8, 0.8, None, "corner", use=0.7)
+    f.place("tank", 1.0, 1.0, None, "corner", use=0.5)
+    f.place("shelf", 1.2, 0.4, None, "corner", tall=True, use=0.6, name="Raf")
+
+
+def _dressing(f: RoomFit):
+    for side in f.sides_by_length():
+        for length in (3.6, 3.0, 2.4, 1.8, 1.2):
+            if length <= f.length(side) and f.depth(side) >= 1.5 and f.place("wardrobe", length, 0.6, [side], "corner", tall=True, use=0.8):
+                break
+        if sum(p.kind == "wardrobe" for p in f.pieces) == 2:
+            break
+
+
+def _utility(f: RoomFit):
+    if re.search(r"çamaşır|camasir|laundry", f.name.translate({ord("İ"): "i"}).lower()):
+        f.place("washer", 0.6, 0.6, None, "corner", use=0.6)
+        f.place("washer", 0.6, 0.6, None, "corner", use=0.6, name="Kurutma makinesi")
+        f.place("counter", 1.8, 0.6, None, "corner", use=0.8, name="Tezgah")
+    for _ in range(2):
+        f.place("shelf", 1.8, 0.4, None, "corner", tall=True, use=0.7, name="Raf") or f.place("shelf", 1.0, 0.4, None, "corner", tall=True, use=0.7, name="Raf")
+
+
 def _living(f: RoomFit):
     x0, y0, x1, y1 = f.box
     area = (x1 - x0) * (y1 - y0)
@@ -467,6 +602,7 @@ def _meeting(f: RoomFit):
 LAYOUTS = {"bedroom": _bedroom, "living": _living, "kitchen": _kitchen, "bath": _bath,
            "wc": lambda f: _bath(f, small=True), "hall": _hall, "study": _study, "meeting": _meeting,
            "dining": lambda f: _dining(f, 1.8, 0.9, 6)}
+FULLER = {"living": _living_wide, "cinema": _cinema, "gym": _gym, "hobby": _hobby, "technical": _technical, "dressing": _dressing, "laundry": _utility}      # plan["furnish"]: 2
 
 
 ALIASES = {"yatak": "bed", "çift kişilik yatak": "bed", "tek kişilik yatak": "bed", "komodin": "nightstand",
@@ -542,7 +678,7 @@ def furniture(b, level) -> list[Piece]:
                                  float(g.get("height", HEIGHT.get(kind, 0.75))), name))
             continue
         f = RoomFit(b, level, room)
-        layout = (lambda fit: _kitchen(fit, beside_living=True)) if open_plan(name) else LAYOUTS.get(room_type(name))
+        layout = (lambda fit: _kitchen(fit, beside_living=True)) if open_plan(name) else (b.plan.get("furnish") == 2 and FULLER.get(room_type(name))) or LAYOUTS.get(room_type(name))
         if layout:
             try:
                 layout(f)
@@ -554,7 +690,7 @@ def furniture(b, level) -> list[Piece]:
 
 # ── a picture from inside a room ─────────────────────────────────────────────
 _SEEN = {"bed": 3.0, "sofa": 3.0, "counter": 3.0, "meeting": 3.0, "table": 2.0, "desk": 2.0, "bath": 2.0, "basin": 2.0, "wc": 1.5, "shower": 1.5,
-         "armchair": 1.0, "coffee": 1.0, "tv": 1.0, "fridge": 1.0, "wardrobe": 1.0, "shelf": 1.0, "washer": 0.7}
+         "armchair": 1.0, "coffee": 1.0, "tv": 1.0, "fridge": 1.0, "wardrobe": 1.0, "shelf": 1.0, "washer": 0.7, "screen": 5.0, "billiard": 3.0, "treadmill": 2.0, "boiler": 1.0, "tank": 1.0}
 _NORMAL = {"S": (0, 1), "N": (0, -1), "W": (1, 0), "E": (-1, 0)}
 
 
@@ -590,6 +726,13 @@ def named_room(b, name, level=0):
         q, kind = _norm(r["rect"]), room_type(r.get("name"))
         return (q[2] - q[0]) * (q[3] - q[1]) * (0.1 if kind in ("stairs", "hall", "bath", "wc", "laundry") else 1.0)
     return (levels[0], max(rooms, key=worth)) if rooms else (levels[0], None)
+
+
+def has_room(b, name) -> bool:
+    """Does a room of this building go by that name?"""
+    plain = lambda text: str(text or "").translate({ord("İ"): "i", ord("I"): "ı"}).lower().strip()          # noqa: E731
+    want = plain(name)
+    return bool(want) and any(plain(r.get("name")) and (want in plain(r.get("name")) or plain(r.get("name")) in want) for f in b.levels for r in f.rooms)
 
 
 def best_view(b, level, room, hfov=96.0, inset=0.35):
@@ -676,7 +819,7 @@ CEILING = {
 
 def _beside_stair(b, level, box):
     """The largest part of a hall with no stair in it: a ceiling light over the open stairwell cannot be reached or hung."""
-    if not b.stairs or b.floors < 2 or not _hit(_norm(b.stairs), box, 0.05):
+    if b.stair_here(level) is None or not _hit(_norm(b.stairs), box, 0.05):
         return tuple(box)
     x0, y0, x1, y1 = box
     sx0, sy0, sx1, sy1 = _norm(b.stairs)
@@ -687,9 +830,9 @@ def _beside_stair(b, level, box):
 
 def _stair_lamp(b, level, fit):
     """(point on a wall at the turn of the stair, its height above the floor) with no window behind it, or None."""
-    st = b.stair()
+    st = b.stair_here(level)
     x0, y0, x1, y1 = fit.box
-    up = level < b.floors - 1
+    up = b.goes_up(level)
     if st["landings"]:
         r0, r1, l0, l1, z = st["landings"][0]
     else:                                                      # one flight: beside its middle
@@ -724,7 +867,7 @@ def services(b, level, pieces=None) -> dict:
     pieces = furniture(b, level) if pieces is None else pieces
     f = b.levels[level]
     lights, switches, outlets, ceilings = [], [], [], []
-    rooms = b.rooms_of(level)
+    rooms = [r for r in b.rooms_of(level) if room_type(r.get("name")) != "shaft"]
     for room in rooms:
         name = str(room.get("name", ""))
         kind = room_type(name)
@@ -813,7 +956,7 @@ def services(b, level, pieces=None) -> dict:
             elif p.kind == "tv":
                 outlets.append({"room": name, "at": _wall_point(p, -0.4), "kind": "priz", "h": 0.4})
                 outlets.append({"room": name, "at": _wall_point(p, 0.4), "kind": "tv", "h": 0.4})
-            elif p.kind == "sofa":
+            elif p.kind == "sofa" and p.side:
                 outlets.append({"room": name, "at": _wall_point(p, None), "kind": "priz", "h": 0.4})
             elif p.kind == "counter":
                 a, e = (p.rect[0], p.rect[2]) if p.side in ("S", "N") else (p.rect[1], p.rect[3])
@@ -857,8 +1000,8 @@ def services(b, level, pieces=None) -> dict:
                 continue
             spot = _wall_spot(fit, sc, taken)
             if spot:
-                panel = {"at": spot[0], "side": spot[1], "name": "DAĞITIM PANOSU" if level == 0 else f"{level}. KAT PANOSU",
-                         "short": "DP" if level == 0 else "KP", "room": nm}
+                panel = {"at": spot[0], "side": spot[1], "name": "BODRUM KAT PANOSU" if b.below else "DAĞITIM PANOSU" if level == 0 else f"{level}. KAT PANOSU",
+                         "short": "DP" if level == 0 and not b.below else "KP", "room": nm}
                 break
     circuits = _circuits(level, lights, outlets)
     return {"lights": lights, "switches": switches, "outlets": outlets, "panel": panel, "circuits": circuits,
@@ -1002,6 +1145,16 @@ def draw_piece(d, p: Piece, layer="MOBILYA"):
     cx, cy = _centre(p.rect)
     w, h = x1 - x0, y1 - y0
     k = p.kind
+    if k == "sofa" and not p.side:                            # standing free: its back is where `front` says
+        p = Piece(p.kind, p.name, p.rect, p.front, p.height, p.room)
+    if k == "lamp":
+        d.circle((cx, cy), w / 2, layer)
+        d.circle((cx, cy), 0.04, layer)
+        return
+    if k == "tank":
+        d.circle((cx, cy), min(w, h) / 2, layer)
+        d.text((cx, cy), "SU", 0.14, "YAZI")
+        return
     if k in ("chair",):
         d.circle((cx, cy), min(w, h) / 2 * 0.9, layer)
         return
@@ -1046,6 +1199,13 @@ def draw_piece(d, p: Piece, layer="MOBILYA"):
             d.line((x0, y1 - inset_), (x1, y1 - inset_), layer)
     elif k == "armchair":
         _rect(d, (x0 + 0.12, y0 + 0.12, x1 - 0.12, y1 - 0.12), layer)
+    elif k == "billiard":
+        _rect(d, (x0 + 0.12, y0 + 0.12, x1 - 0.12, y1 - 0.12), layer)
+    elif k in ("treadmill", "bench", "bike"):
+        _rect(d, (x0 + 0.1, y0 + 0.1, x1 - 0.1, y1 - 0.1), layer)
+        d.line((x0, (y0 + y1) / 2), (x1, (y0 + y1) / 2), layer)
+    elif k == "boiler":
+        d.text((cx, cy), "KAZAN", 0.12, "YAZI")
     elif k in ("table", "meeting", "coffee"):
         _rect(d, (x0 + 0.03, y0 + 0.03, x1 - 0.03, y1 - 0.03), layer)
     elif k == "wardrobe":
