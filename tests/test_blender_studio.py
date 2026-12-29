@@ -64,8 +64,8 @@ class BlenderWorkflow(unittest.TestCase):
             fixed = {"steps": [{"op": "duplicate", "name": "Kopya", "source": "Gövde"}]}
             with patch.object(gemini, "as_json", side_effect=[invalid, fixed]):
                 studio.process("edit", "Bir kopya ekle", str(original))
-            self.assertNotEqual(original, studio.project_path(None))
-            self.assertEqual(original.read_bytes(), original_bytes)
+            self.assertEqual(original, studio.project_path(None))                                 # the change is in the same project …
+            self.assertIn(original_bytes, [p.read_bytes() for p in original.parent.glob("onceki/*/scene.blend")])     # … and how it was is kept
             self.assertIn("5 nesne", studio.process("inspect", "", None))
             studio.process("glb", "", None)
             self.assertEqual(next(Path(tmp).rglob("*.glb")).read_bytes()[:4], b"glTF")

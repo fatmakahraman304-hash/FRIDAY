@@ -64,7 +64,7 @@ class WorldWorkflow(unittest.TestCase):
                     {"op": "transform", "name": "Liman Bina 1-2", "location": [-10, -20, 2]}]}):
                 studio.process("edit", "Binayı yükselt", None)
                 self.assertIn("On bir bina, park ve çevresi", gemini.as_json.call_args.args[0])
-            self.assertNotEqual(original, studio.project_path(None))
+            self.assertEqual(original, studio.project_path(None))
             studio.process("animation", "", None)
             frames = sorted(Path(tmp).glob("*/frames/*.png"))
             self.assertEqual([p.name for p in frames], ["frame_0001.png", "frame_0002.png"])

@@ -141,6 +141,30 @@ class Shapes(unittest.TestCase):
                     to = near if math.dist(near, own) > 0.05 else table
                     self.assertGreater(math.dist(far, to), math.dist(own, to), (words, level, p.name, p.room))
 
+    def test_nobody_dines_before_the_screen(self):
+        """No table or chair between a sofa and its television, and the television not in front of a window when a quiet wall is there."""
+        rooms = bright = 0
+        for words in ("5 katlı 2+1 asansörlü balkonlu apartman", "4 katlı 3+1 apartman", "3 katlı 1+1 apartman", "tek katlı 3+1 ev", "iki katlı 4+1 modern villa 16x11", "iki katlı 3+1 ev"):
+            b = Building(block(words))
+            for level in range(b.floors):
+                pieces = ai.furniture(b, level)
+                for sofa in [p for p in pieces if p.kind == "sofa"]:
+                    room = [p for p in pieces if p.room == sofa.room]
+                    tv = next((p for p in room if p.kind == "tv"), None)
+                    if tv is None:
+                        continue
+                    a, c = sofa.rect, tv.rect
+                    over = min(a[2], c[2]) - max(a[0], c[0]) > min(a[3], c[3]) - max(a[1], c[1])
+                    look = (max(a[0], c[0]), min(a[3], c[3]), min(a[2], c[2]), max(a[1], c[1])) if over else (min(a[2], c[2]), max(a[1], c[1]), max(a[0], c[0]), min(a[3], c[3]))
+                    self.assertFalse([p.name for p in room if p.kind in ("table", "chair") and min(p.rect[2], look[2]) - max(p.rect[0], look[0]) > 0.05 and
+                                      min(p.rect[3], look[3]) - max(p.rect[1], look[1]) > 0.05], (words, level, sofa.room))
+                    rooms += 1
+                    k = 0 if over else 1
+                    bright += any(o.kind in ("window", "balcony") and min(w.point(o.u)[k] + o.width / 2, c[k + 2]) - max(w.point(o.u)[k] - o.width / 2, c[k]) > 0.05 and
+                                  min(abs(w.point(o.u)[1 - k] - c[1 - k]), abs(w.point(o.u)[1 - k] - c[3 - k])) < 0.4 for w in b.levels[level].walls if w.side for o in w.openings)
+        self.assertGreater(rooms, 20)
+        self.assertLessEqual(bright, 2)
+
     def test_a_piece_stays_in_its_place(self):
         b = Building(block())
         for p in ai.furniture(b, 0):

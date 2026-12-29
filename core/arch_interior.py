@@ -435,44 +435,67 @@ def _utility(f: RoomFit):
 
 
 def _living(f: RoomFit):
+    """A sofa, the television it looks at, a coffee table, an armchair, a dining table: of the ways they fit, the one where the screen is not in
+    front of a window and nobody dines between the sofa and the screen."""
     x0, y0, x1, y1 = f.box
     area = (x1 - x0) * (y1 - y0)
-    sofa = None
-    for side in f.sides_by_length(window_free_first=True):
-        if f.depth(side) < 3.0:
-            continue
-        sofa = f.place("sofa", min(2.4, f.length(side) - 0.8), 0.9, [side], "centre", use=0.0)
-        if sofa:
-            break
-    if sofa is None:
-        sofa = f.place("sofa", 2.0, 0.9, None, "centre", use=0.0)
-    if sofa:
-        s = sofa.side
-        a, b = (sofa.rect[0], sofa.rect[2]) if s in ("S", "N") else (sofa.rect[1], sofa.rect[3])
-        mid = (a + b) / 2
-        opp = f.opposite(s)
-        f.place("tv", 1.8, 0.45, [opp], mid, use=0.0)
-        # coffee table in front of the sofa
-        if s == "S":
-            r = (mid - 0.55, sofa.rect[3] + 0.4, mid + 0.55, sofa.rect[3] + 1.0)
-        elif s == "N":
-            r = (mid - 0.55, sofa.rect[1] - 1.0, mid + 0.55, sofa.rect[1] - 0.4)
-        elif s == "W":
-            r = (sofa.rect[2] + 0.4, mid - 0.55, sofa.rect[2] + 1.0, mid + 0.55)
-        else:
-            r = (sofa.rect[0] - 1.0, mid - 0.55, sofa.rect[0] - 0.4, mid + 0.55)
-        f.free_piece("coffee", r)
-        f.zones.append(_grow(sofa.rect, 0.5))
-        # an armchair at the side of the coffee table
-        c = ((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)
-        for dx, dy in ((1.0, 0), (-1.0, 0), (0, 1.0), (0, -1.0)):
-            if (s in ("S", "N") and dy) or (s in ("W", "E") and dx):
+    best, before = None, (list(f.pieces), list(f.zones))
+    for order, side in enumerate(f.sides_by_length(window_free_first=True)):
+        for where in ("centre", "corner"):
+            f.pieces[:], f.zones[:] = before
+            sofa = f.place("sofa", min(2.4, f.length(side) - 0.8), 0.9, [side], where, use=0.0) if f.depth(side) >= 3.0 else None
+            if sofa is None:
                 continue
-            ar = (c[0] + dx * 1.05 - 0.4, c[1] + dy * 1.05 - 0.4, c[0] + dx * 1.05 + 0.4, c[1] + dy * 1.05 + 0.4)
-            if f.free_piece("armchair", ar):
-                break
-    if area >= 24:
-        _dining(f, 1.6, 0.9, 6)
+            quiet = _sofa_and_screen(f, sofa)
+            table = area >= 24 and (_dining(f, 1.6, 0.9, 6) or _dining(f, 1.3, 0.85, 4))
+            score = (3 if quiet == 2 else quiet) + (2 if table else 0) - 0.05 * order - (0.02 if where == "corner" else 0)
+            if best is None or score > best[0]:
+                best = (score, list(f.pieces), list(f.zones))
+    f.pieces[:], f.zones[:] = best[1:] if best else before
+    if best is None and (sofa := f.place("sofa", 2.0, 0.9, None, "centre", use=0.0)):
+        _sofa_and_screen(f, sofa)
+        if area >= 24:
+            _dining(f, 1.6, 0.9, 6)
+
+
+def _sofa_and_screen(f, sofa) -> int:
+    """What stands before a sofa. 2: the screen on a quiet wall, 1: before a window, 0: no screen."""
+    s = sofa.side
+    a, b = (sofa.rect[0], sofa.rect[2]) if s in ("S", "N") else (sofa.rect[1], sofa.rect[3])
+    mid = (a + b) / 2
+    opp = f.opposite(s)
+    tv = f.place("tv", 1.8, 0.45, [opp], mid, use=0.0, window_ok=False)
+    quiet = 2
+    if tv is not None and abs((tv.rect[0] + tv.rect[2]) / 2 - mid if s in "SN" else (tv.rect[1] + tv.rect[3]) / 2 - mid) > 1.2:      # too far to the side to be watched
+        f.pieces.remove(tv)
+        tv = None
+    if tv is None:
+        quiet, tv = 1, f.place("tv", 1.8, 0.45, [opp], mid, use=0.0)
+    # coffee table in front of the sofa
+    if s == "S":
+        r = (mid - 0.55, sofa.rect[3] + 0.4, mid + 0.55, sofa.rect[3] + 1.0)
+    elif s == "N":
+        r = (mid - 0.55, sofa.rect[1] - 1.0, mid + 0.55, sofa.rect[1] - 0.4)
+    elif s == "W":
+        r = (sofa.rect[2] + 0.4, mid - 0.55, sofa.rect[2] + 1.0, mid + 0.55)
+    else:
+        r = (sofa.rect[0] - 1.0, mid - 0.55, sofa.rect[0] - 0.4, mid + 0.55)
+    f.free_piece("coffee", r)
+    f.zones.append(_grow(sofa.rect, 0.5))
+    # an armchair at the side of the coffee table
+    c = ((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)
+    for dx, dy in ((1.0, 0), (-1.0, 0), (0, 1.0), (0, -1.0)):
+        if (s in ("S", "N") and dy) or (s in ("W", "E") and dx):
+            continue
+        ar = (c[0] + dx * 1.05 - 0.4, c[1] + dy * 1.05 - 0.4, c[0] + dx * 1.05 + 0.4, c[1] + dy * 1.05 + 0.4)
+        if f.free_piece("armchair", ar):
+            break
+    if tv is None:
+        return 0
+    p, q = sofa.rect, tv.rect                                             # the look from the sofa to the screen stays free
+    f.zones.append((min(max(p[0], q[0]), min(p[2], q[2])), min(p[1], q[1]), max(max(p[0], q[0]), min(p[2], q[2])), max(p[3], q[3])) if s in "SN" else
+                   (min(p[0], q[0]), min(max(p[1], q[1]), min(p[3], q[3])), max(p[2], q[2]), max(max(p[1], q[1]), min(p[3], q[3]))))
+    return quiet
 
 
 def _grow(r, k):

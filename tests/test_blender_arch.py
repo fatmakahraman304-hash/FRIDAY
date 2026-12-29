@@ -245,7 +245,7 @@ class ShapedBuildings(unittest.TestCase):
         plan["furniture"] = {"Mutfak": [{"item": "counter", "rect": [1.56, -4.69, 6.69, -4.09]},
                                         {"item": "table", "rect": [3.0, -2.0, 4.2, -1.2]}]}
         report = self.build(plan, "verilen-mobilya")
-        self.assertTrue(any(o[0].startswith("Tezgah 0-") for o in report["objects"]))
+        self.assertTrue(any(o[0].startswith("Tezgah Mutfak 0-") for o in report["objects"]))
         self.assertEqual(report["issues"], [])
 
     def test_site_with_parcel_kerb_and_road(self):
