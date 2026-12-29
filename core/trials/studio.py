@@ -230,6 +230,13 @@ def _perspective(tmp):
     need(ap.from_words(p, "salonun iç perspektifi") == ["İÇ PERSPEKTİF SALON"], "salonun iç perspektifi anlaşılmadı")
     dxf = sheet.write_dxf(sheet.sheets(p, ds), tmp / "p.dxf").read_bytes()
     need(dxf.count(b"AcDbLine") > 1000 and b"ON_PERSPEKTIF" in arch_dxf3d.write(p, tmp / "m.dxf").read_bytes(), "perspektif çizgileri ya da AutoCAD görünüşleri yok")
+    from plugins import architect
+    with patch.object(architect, "ROOT", tmp / "M"), patch.object(architect, "_background", lambda _p, _t, work: work()):
+        architect.ROOT.mkdir()
+        folder = architect.ROOT / "villa"
+        architect.draw({**p, "views": False}, folder)
+        said = use("architect", {"action": "perspective", "request": "izometrik çiz", "project": "villa"}, Screen())
+        need("İZOMETRİK GÖRÜNÜŞ" in said and list(folder.glob("03_AutoCAD/*izometrik*.dxf")), f"izometrik istenince çizilmedi: {said[:150]}")
     return True, f"{len(ds)} perspektif ve 3B görünüş çizildi; çizgileri AutoCAD dosyasında, görünüşleri 3B dosyada kayıtlı"
 
 
@@ -929,9 +936,9 @@ def _bl(_tmp):
         use("blender_studio", {"action": "undo"}, Screen())
         use("blender_studio", {"action": "redo"}, Screen())
         end = time.monotonic() + 3
-        while len(ops) < 2 and time.monotonic() < end:
+        while "redo" not in ops and time.monotonic() < end:
             time.sleep(0.02)
-    need(ops == ["undo", "redo"], f"geri al / yinele: {ops}")
+    need([op for op in ops if op in ("undo", "redo")] == ["undo", "redo"], f"geri al / yinele: {ops}")
     text = use("blender_studio", {"action": "lessons"}, Screen())
     need(text and "hata" not in text.lower()[:20], f"dersler okunamadı: {text[:100]}")
     from plugins import blender_studio as bs

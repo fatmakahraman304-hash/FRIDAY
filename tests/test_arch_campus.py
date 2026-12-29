@@ -110,7 +110,7 @@ class Views(unittest.TestCase):
         self.assertAlmostEqual(x0 / z0, x1 / z1, 6)
 
     def test_every_view_draws(self):
-        for p in (block("2 katlı modern villa, bodrumlu, havuzlu"), site(3)):
+        for p in (block("2 katlı modern villa, bodrumlu, havuzlu"), block("tek katlı 3+1 ev, beşik çatı"), site(3)):
             for d in ap.drawings(p, dots=500):
                 self.assertGreater(sum(i[0] == "line" for i in d.items), 20, d.title)
 

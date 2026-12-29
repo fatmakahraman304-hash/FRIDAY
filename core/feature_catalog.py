@@ -771,6 +771,7 @@ TRIED_BY = {
     "Perspektif çizimi: ön, arka, kuşbakışı, izometrik, mobilyalı 3B kat planı, kesit ve oda içi; AutoCAD'de düzenlenen çizgi": ["try:arch_perspective"],
     "AutoCAD 3B modeli: her malzeme kendi katmanında, aynı bloklar tek AutoCAD bloğu, kayıtlı perspektif görünüşler": ["try:arch_perspective"],
     "Mobilya her 3B dosyada gerçek biçiminde; sandalye ve koltuk hep masaya, sehpaya bakar": ["try:arch_perspective"],
+    "Blender'da sonradan söylenen aynı projenin üstüne yapılır; elle değiştirdiğin durur": ["try:blender_make"],
     "Bodrum kat: planı, kesitte perde ve radyesi, kuranglezi, merdiveni; tek katlı evde ve apartmanda da": ["try:arch_levels"],
     "Asansör: her katta aynı kuyu, döşeme boşlukları, 1/20 kuyu detayı": ["try:arch_levels"],
     "Galeri boşluğu / asma kat: salonun üstü açık döşeme, cam korkuluk, alandan düşülmüş": ["try:arch_levels"],

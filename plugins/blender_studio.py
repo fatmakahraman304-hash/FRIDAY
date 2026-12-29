@@ -798,6 +798,26 @@ def install():
 _live_ready = False
 
 
+def _has_project() -> bool:
+    try:
+        return project_path(None).is_file()
+    except (ValueError, OSError):
+        return False
+
+
+def _from_scratch(request) -> bool:
+    from core.turkish import fold
+    return bool(re.search(r"\b(?:yeni (?:bir )?(?:proje|sahne|dosya|bina|ev|model)|sifirdan|bastan yap|bos sahne)", fold(request)))
+
+
+def _of_this_one(request) -> bool:
+    """"Bu binaya pergola ekle", "aynı projede çatıyı değiştir": said of what is already there."""
+    from core.turkish import fold
+    said = fold(request)
+    return not _from_scratch(request) and bool(re.search(r"\b(?:bu|su|ayni|onceki|son|yaptigin|mevcut) (?:bina|ev|villa|proje|sahne|model|site|apartman|blok)|\b(?:buna|bunu|bunun|suna|sunu|sunun|ona|onu|onun|ustune|uzerine)\b", said)
+                                               and re.search(r"ekle|degistir|kaldir|sil\b|buyut|kucult|tasi|kaydir|dondur|yap\b|olsun|koy\b|boya|cevir", said))
+
+
 def _means_selected(request) -> bool:
     """"Bunu kırmızı yap", "seçtiğimi sil": what they picked in the window, not the plan."""
     from core.turkish import fold
@@ -882,6 +902,12 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
         if action == "preview":
             return "Açık bir Blender penceresine bağlı değilim. Blender'ı aç (FRIDAY bağlantısı kuruluysa kendiliğinden bağlanır)."
     from plugins import _blender_same as same
+    if action in ("new", "script") and not project:                # a later wish belongs to the project that is there, whatever the job was called
+        there = _has_project()
+        if action == "new" and there and _of_this_one(request):
+            action = "edit"
+        elif action == "script" and (_from_scratch(request) or not there):
+            action = "new"
     if action in ("edit", "script") and project:
         try:                                                # the project they named is the one on their screen: change it there
             if same.same(same.opened(), project_path(project)):
@@ -933,7 +959,7 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
                   f"yanıtla. Bir işlem yaptığını söyleme. Yerel API eşleşmeleri: "
                   f"{json.dumps(report['operators'])}. Soru: {request}")
         return gemini.text(prompt, tier=gemini.SMART) or "Blender açıklaması alınamadı."
-    source = None if action == "new" or (action == "script" and not project) else project_path(project)
+    source = None if action == "new" else project_path(project)
     if action == "open":
         return f"{same.show(binary, source)} {source}"
     ROOT.mkdir(parents=True, exist_ok=True)

@@ -133,7 +133,7 @@ def _transcripts(tmp):
 
 @trial("blender_make", "sahte Blender programı ve model")
 def _blender(tmp):
-    """New scene, a change to it, a written script: each a new version, the last one is the current one, a failed one leaves nothing behind."""
+    """New scene, a change to it, a written script: all in the same project, how it was is kept, a failed one leaves nothing behind."""
     from plugins import _blender_brain as brain, _blender_live as live, blender_studio as bs
     asked, screen, broken = [], Screen(), []
 
@@ -158,12 +158,14 @@ def _blender(tmp):
             return bs._status
         need("hazır" in go("new", "ahşap masa modelle"), f"yeni sahne: {bs._status}")
         first = (bs.ROOT / "latest.txt").read_text(encoding="utf-8")
-        need("hazır" in go("edit", "masayı büyüt") and "Change ONLY" in asked[-1], f"değişiklik: {bs._status}")
+        was = (bs.ROOT / first / "scene.blend").read_bytes()
+        need("Aynı projenin" in go("edit", "masayı büyüt") and "Change ONLY" in asked[-1], f"değişiklik: {bs._status}")
         second = (bs.ROOT / "latest.txt").read_text(encoding="utf-8")
-        need(first != second and (bs.ROOT / first / "scene.blend").is_file(), "değişiklik eski hâlin üstüne yazdı")
-        need("hazır" in go("script", "masaya kamera ekle"), f"betik: {bs._status}")
+        need(first == second and len(list(bs.ROOT.glob("proje-*"))) == 1, "değişiklik aynı projeye değil yeni bir projeye yapıldı")
+        need(was in [p.read_bytes() for p in (bs.ROOT / first).glob("onceki/*/scene.blend")], "değişiklikten önceki hâl saklanmadı")
+        need("Aynı projenin" in go("script", "masaya kamera ekle"), f"betik: {bs._status}")
         now, before = (bs.ROOT / "latest.txt").read_text(encoding="utf-8"), len(list(bs.ROOT.glob("proje-*")))
         broken.append(1)
         told = go("new", "sandalye modelle")
         need("hazır" not in bs._status and (bs.ROOT / "latest.txt").read_text(encoding="utf-8") == now and len(list(bs.ROOT.glob("proje-*"))) == before, f"olmayan iş 'hazır' dendi ya da yarım kaldı: {told[:150]} {broken} {asked[-1][:80]} {before}→{len(list(bs.ROOT.glob('proje-*')))}")
-    return True, "yeni sahne, değişiklik ve betik ayrı sürümler; olmayan iş iz bırakmadı"
+    return True, "yeni sahne, değişiklik ve betik aynı projede, önceki hâli saklı; olmayan iş iz bırakmadı"

@@ -456,7 +456,7 @@ def _inside(plan, b, title):
     cam = Camera((*eye, z + 1.55), (*aim, z + 1.35), 78, upright=True)
     t = math.tan(math.radians(78) / 2) * cam.k
     cam.window = (-t, -t * 0.62, t, t * 0.62)
-    return polygons(out + _ground((b.x0, b.y0, 0, b.x1, b.y1, 0), 60), faces if level == b.floors - 1 else [], b), cam
+    return polygons(out + _ground((b.x0, b.y0, 0, b.x1, b.y1, 0), 60), [(*q, "") for q in faces] if level == b.floors - 1 else [], b), cam
 
 
 def _section(plan, b):

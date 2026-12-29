@@ -32,6 +32,12 @@ class Words(unittest.TestCase):
             self.assertEqual(studio._means_selected(text), want, text)
 
 
+    def test_a_later_wish_is_not_a_new_project(self):
+        for text, want in (("bu binaya pergola ekle", True), ("çatısını değiştir, onu kırma yap", True), ("aynı projede bir havuz yap", True), ("yeni bir ev yap", False), ("3 katlı villa yap", False),
+                           ("bu binanın yanına değil, sıfırdan yap", False), ("ahşap masa modelle", False)):
+            self.assertEqual(studio._of_this_one(text), want, text)
+
+
 @unittest.skipUnless(BLENDER, "Blender binary required")
 class SameProject(unittest.TestCase):
     def setUp(self):
