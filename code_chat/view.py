@@ -49,6 +49,7 @@ STEPS = {"read_file": ("okuyor", "Okudu", "{} dosya okudu", "file"), "list_files
          "start_app": ("uygulamayı başlatıyor", "Uygulamayı başlattı", "uygulamayı başlattı", "terminal"), "stop_app": ("uygulamayı kapatıyor", "Uygulamayı kapattı", "uygulamayı kapattı", "terminal"),
          "deliver": ("dosyayı veriyor", "Dosyayı verdi", "{} kez dosya verdi", "download"), "export_page": ("dosyayı hazırlıyor", "Dosyayı hazırladı", "{} dosya hazırladı", "file"),
          "make_image": ("resim çiziyor", "Resim çizdi", "{} resim çizdi", "write"), "ask_user": ("soruyor", "Sordu", "sana sordu", "check"),
+         "publish_site": ("siteyi yayınlıyor", "Siteyi yayınladı", "siteyi yayınladı", "link"),
          "delete_file": ("siliyor", "Sildi", "{} dosya sildi", "close"), "move_file": ("taşıyor", "Taşıdı", "{} dosya taşıdı", "file"),
          "job_output": ("arka plan işine bakıyor", "Arka plan işine baktı", "{} kez arka plan işine baktı", "terminal"), "stop_job": ("arka plan işini durduruyor", "Arka plan işini durdurdu", "arka plan işini durdurdu", "terminal"),
          "arena_design": ("Arena'ya yaptırıyor", "Arena'ya yaptırdı", "Arena'yı {} kez çalıştırdı", "eye"),
@@ -477,12 +478,13 @@ class Row(CardRows, QWidget):
             if item.get("planned") and not self.view.answered(item["id"]) and said and not item.get("stopped") and not files:
                 self._approve()
         note = "Geri alındı" if item.get("undone") else item["untried"] if item.get("untried") and not item.get("stopped") else "Çalıştırılıp denenmedi" if item.get("unproven") else "Durduruldu" if item.get("stopped") else ""
-        if note and not files:
+        below = files or item.get("untried")                 # a sentence gets a line of its own
+        if note and not below:
             line.addWidget(label(note, 13, P.DIM))
         line.addStretch(1)
         if item.get("tried"):
             self.lay.addWidget(label("Denendi: " + " · ".join(item["tried"]), 13, P.DIM, wrap=True))
-        if note and files:                                   # beside the names of the files it was cut off in a narrow talk
+        if note and below:                                   # beside the names of the files it was cut off in a narrow talk
             self.lay.addWidget(label(note, 13, P.NUMBER if item.get("untried") and not item.get("undone") else P.DIM, wrap=True))
         if line.count() > 1:
             holder = QWidget()
@@ -599,7 +601,7 @@ def question(view, item: dict) -> QWidget:
     title = (f"{item['target']} silinsin mi?" if item["tool"] == "delete_file" else "Bu uygulamayı başlatayım mı?" if item["tool"] == "start_app"
              else "Programı başlatayım mı?" if item["tool"] == "console" and item.get("ask") != "try" else "Ekranına bakayım mı?" if item["tool"] == "look_at_screen"
              else "Ekranda bunu yapayım mı?" if item["tool"] == "use_computer" and item.get("ask") == "send" else "Bilgisayarını fare ve klavyeyle kullanayım mı?" if item["tool"] == "use_computer"
-             else "Bu projede yaptıklarımı çalıştırıp kendim deneyeyim mi?" if item.get("ask") == "try" else "Bu komut dikkat ister. Çalıştırayım mı?" if run and risky else "GitHub'a göndereyim mi?" if run and item.get("ask") == "send" else "Bu komutu çalıştırayım mı?" if run
+             else "Bu siteyi internette yayınlayayım mı?" if item["tool"] == "publish_site" else "Bu projede yaptıklarımı çalıştırıp kendim deneyeyim mi?" if item.get("ask") == "try" else "Bu komut dikkat ister. Çalıştırayım mı?" if run and risky else "GitHub'a göndereyim mi?" if run and item.get("ask") == "send" else "Bu komutu çalıştırayım mı?" if run
              else "Bu adıma izin veriyor musun?" if item.get("ask") == "look" else "Bu aracı kullanayım mı?" if item["tool"] == "use_connected_tool" else f"{item['target']} dosyasını değiştireyim mi?")
     card = QFrame()
     card.setObjectName("ask")
@@ -782,6 +784,7 @@ class CodeChatView(Steer, QWidget):
         self.saved_sig.connect(self._saved)
         self.later_sig.connect(self._call)
         self._steer_start()
+        self._remarks: dict[str, list] = {}           # words about places of a change, not sent yet
         self.hint_sig.connect(lambda path, at, text: self.bench.editor.run("ide.suggestion", path, at, text))
         self.setAcceptDrops(True)
         self._clock = QTimer(self)
@@ -1016,8 +1019,9 @@ class CodeChatView(Steer, QWidget):
         low = QHBoxLayout()
         low.setContentsMargins(20, 0, 20, 0)
         low.addStretch(1)
-        dock = QWidget()
+        dock = self.dock = QWidget()
         dock.setMaximumWidth(READ_WIDTH + 32)
+        dock.installEventFilter(self)
         low.addWidget(dock, 1000)
         low.addStretch(1)
         dl = QVBoxLayout(dock)
@@ -1086,6 +1090,12 @@ class CodeChatView(Steer, QWidget):
         row.addWidget(self.mode_btn)
         row.addStretch(1)
         row.addWidget(self.model_btn)
+        self.spark = glyph_button("spark", "İsteğimi açık yaz: kısa yazdığını anlaşılır bir işe çevirir, göndermeden önce okursun", 34)
+        self.spark.clicked.connect(lambda: self._do_improve(""))
+        row.addWidget(self.spark)
+        self.mic = glyph_button("mic", "Konuşarak yaz: basınca dinler, yeniden basınca kutuya yazar", 34)
+        self.mic.clicked.connect(self.speak)
+        row.addWidget(self.mic)
         row.addSpacing(6)
         self.stop_btn = QPushButton()
         self.stop_btn.setToolTip("Durdur (Esc)")
@@ -1435,6 +1445,8 @@ class CodeChatView(Steer, QWidget):
         if e.type() == QEvent.Type.Resize and thing is self.area.viewport():
             side = max(24, (e.size().width() - READ_WIDTH) // 2)
             self.talk.setContentsMargins(side, 4, side, 26)
+        elif e.type() == QEvent.Type.Resize and thing is self.dock and getattr(self, "_narrow", None) not in (None, e.size().width() < 600):
+            QTimer.singleShot(0, self._draw_choices)
         return super().eventFilter(thing, e)
 
     # ── folder, permission, model ─────────────────────────────────────────
@@ -1498,10 +1510,11 @@ class CodeChatView(Steer, QWidget):
     def _draw_choices(self):
         s = self.session
         folder = s.folder.name if s and s.folder != self._made else "Yeni proje"
-        self.folder_btn.setText(" " + shorten(folder, self.folder_btn.font(), 170))
+        narrow = self._narrow = self.dock.width() < 600              # beside an open panel: whole short words instead of cut long ones
+        self.folder_btn.setText("" if narrow else " " + shorten(folder, self.folder_btn.font(), 170))
         self.folder_btn.setToolTip(str(s.folder) if s else "Klasör seçmezsen Masaüstü'ndeki proje klasöründe yeni bir proje açılır")
-        self.mode_btn.setText(engine.MODES[self._mode] + " ")
-        self.mode_btn.setToolTip("Shift+Tab ile değişir")
+        self.mode_btn.setText(({"ask": "Sorar", "edits": "Düzenler", "full": "Tam yetki", "plan": "Plan"}[self._mode] if narrow else engine.MODES[self._mode]) + " ")
+        self.mode_btn.setToolTip(engine.MODES[self._mode] + ". Shift+Tab ile değişir")
         self._draw_facts()
         self.model_btn.setText((model_name(self._model)[0] if self._model else "Otomatik") + " ")
 
@@ -2161,6 +2174,27 @@ class CodeChatView(Steer, QWidget):
             self._fill_changes(item)
             self._show_changes()
 
+    def open_rival(self, item_id: str, n: int, page: str) -> None:
+        """One solution of a race, still outside the project, in the owner's own browser."""
+        folder = self.session.race_folder(item_id, n)
+        if folder.is_dir():
+            QDesktopServices.openUrl(QUrl(studio.shelf(folder).url(page)))
+        else:
+            self.tell("Bu çözüm artık durmuyor.")
+
+    def _remark(self, item, path: str, part: str) -> None:
+        """A word about one place of a change; they are gathered and sent together."""
+        text, ok = QInputDialog.getMultiLineText(self, "Yorum", f"{path} için ne değişsin ya da ne soruyorsun?")
+        if ok and text.strip():
+            self._remarks.setdefault(item["id"], []).append((path, part, text.strip()[:2000]))
+            self._fill_changes(item)
+
+    def _send_remarks(self, item) -> None:
+        rows = self._remarks.pop(item["id"], [])
+        if rows:
+            self.say("Değişikliklere şu yorumları yazdım; her birini yerine getir ya da cevapla:\n\n" + "\n\n".join(f"{n}. {path}: {text}\n```diff\n{part[:1500]}\n```" for n, (path, part, text) in enumerate(rows, 1)))
+        self._fill_changes(item)
+
     def _judge(self, item_id: str, fn) -> None:
         said = fn()
         item = next(i for i in self.session.items if i["id"] == item_id)
@@ -2186,6 +2220,12 @@ class CodeChatView(Steer, QWidget):
         files = item.get("files") or []
         self.changes_btn.setText(f"{len(files)} değişiklik")
         self.changes_btn.show()
+        waiting = self._remarks.get(item["id"]) or []
+        if waiting:
+            send = button(f"{len(waiting)} yorumu gönder", "main", 13, 30)
+            send.setToolTip("\n".join(f"{p}: {t}" for p, _d, t in waiting))
+            send.clicked.connect(lambda: QTimer.singleShot(0, lambda: self._send_remarks(item)))
+            self.files.addWidget(send, 0, Qt.AlignmentFlag.AlignLeft)
         for f in files:
             row = QHBoxLayout()
             row.setSpacing(8)
@@ -2231,13 +2271,26 @@ class CodeChatView(Steer, QWidget):
                 parts = re.split(r"(?m)^(?=@@ )", f["diff"])[1:]
                 if len(parts) < 2 or len(parts) > 30 or not mine or f.get("new"):
                     self.files.addWidget(CodeBox(None, diff_html(f["diff"]), f["diff"], 460))
+                    self.files.addWidget(self._remark_btn(item, f["path"], f["diff"]), 0, Qt.AlignmentFlag.AlignRight)
                     continue
                 for n, part in enumerate(parts):      # each place on its own, to be refused on its own
                     self.files.addWidget(CodeBox(None, diff_html(part), part, 300))
                     no = button("Bu parçayı reddet", "quiet", 12, 26)
                     no.clicked.connect(lambda _c, p=f["path"], k=n: self._judge(item["id"], lambda: self.session.reject_part(item["id"], p, k)))
-                    self.files.addWidget(no, 0, Qt.AlignmentFlag.AlignRight)
+                    line = QWidget()
+                    side = QHBoxLayout(line)
+                    side.setContentsMargins(0, 0, 0, 0)
+                    side.setSpacing(2)
+                    side.addWidget(self._remark_btn(item, f["path"], part))
+                    side.addWidget(no)
+                    self.files.addWidget(line, 0, Qt.AlignmentFlag.AlignRight)
         self.files.addStretch(1)
+
+    def _remark_btn(self, item, path: str, part: str) -> QPushButton:
+        b = button("Yorum yaz", "quiet", 12, 26)
+        b.setToolTip("Bu yer için ajana söyleyeceğini yaz; birkaç yorum birikince birlikte gönderilir")
+        b.clicked.connect(lambda: self._remark(item, path, part))
+        return b
 
     def shutdown(self) -> None:
         if self.session and not self.session.items and not self.session.busy:
@@ -2254,6 +2307,12 @@ class CodeChatView(Steer, QWidget):
         studio.stop_apps()
         control.stop_jobs()
         self._loop_clock.stop()
+        self._watch_clock.stop()
+        self._mic_clock.stop()
+        if self._recorder is not None:
+            self._recorder.stop()
+            self._recorder = None
+            self._unhush()
         if self._strip is not None:
             self._strip.close()
         hub.unlisten(self._listener)

@@ -657,6 +657,71 @@ def _code_proof(tmp):
     return True, ("bu bilgisayarda tarayıcı açılamadı, bunu sonuçta açıkça yazdı" if blind else "sayfayı kendiliğinden gerçek tarayıcıda açıp düğmeye bastı, çıkan hatayı düzeltip yeniden denedi") + "; zamanlanmış iş bir kez başladı, ücretli model listeye girmedi"
 
 
+@trial("code_beyond", "sahte kodlama modelleri, GitHub ve ses")
+def _code_beyond(tmp):
+    """The same page by two models in copies of their own, one taken and taken back; a copy of the project and its way home; a fault told as it is written; a note in the code; what a page takes to the internet; a wish made clear, a voice written down."""
+    from types import SimpleNamespace
+
+    from code_chat import dictation, engine, github, marks, publish, tidy
+    proj, store = tmp / "kafe", tmp / "kod" / "sohbetler"
+    proj.mkdir()
+    (proj / "not.txt").write_text("eski", encoding="utf-8")
+    (proj / ".env").write_text("K=gizli", encoding="utf-8")
+    page = "<!doctype html><html lang='tr'><head><meta charset='utf-8'><title>Kafe</title></head><body><h1>%s</h1><script>%s</script></body></html>"
+    end = ("Sayfa hazır; kafenin adı üstte büyük yazıyor ve altında kısa bir tanıtımı var. Açıp baktım.", [], None)
+
+    def maker(name, text, script):
+        turns = [("", [{"id": "w1", "name": "write_file", "args": {"path": "index.html", "content": page % (text, script)}}], None), end]
+        b = Mock(turn=lambda _h: turns.pop(0) if turns else end)
+        b.name = name
+        return b
+    ended = []
+    s = engine.Session(proj, None, store, lambda: [maker_a, maker_b])
+    maker_a, maker_b = maker("bir", "Liman", "let a = ;"), maker("iki", "Sabah", "let a = 1;")
+
+    def go(words):
+        ended.clear()
+        s.done.append(ended.append)
+        s.send(words, typed=True)
+        need(_until(lambda: ended, 120), f"bitmedi: {words[:20]}")
+    go("/race kafe sayfası")
+    race = next(i for i in s.items if i["kind"] == "race")
+    need(len(race["rows"]) == 2 and not any(r["failed"] for r in race["rows"]), "iki model de yapamadı")
+    need(not (proj / "index.html").exists(), "seçilmeden projeye yazıldı")
+    good = next(n for n, r in enumerate(race["rows"]) if r["brain"] == "iki")
+    seen = any(r["shot"] for r in race["rows"])
+    need(race["best"] == good or not seen and not tidy.shutil.which("node"), f"hatalı sayfa öne geçti: {[r['faults'] for r in race['rows']]}")
+    go(f"/race-al {race['id']}:{good}")
+    need("Sabah" in (proj / "index.html").read_text(encoding="utf-8"), "seçilen çözüm alınmadı")
+    s.undo(next(i for i in s.items if i["kind"] == "end" and i["files"])["id"])
+    need(not (proj / "index.html").exists(), "alınan çözüm geri alınmadı")
+    twin = s.copy_off()
+    need(not (twin.folder / ".env").exists(), "gizli dosya kopyalandı")
+    (twin.folder / "not.txt").write_text("yeni", encoding="utf-8")
+    go(f"/kopyadan-al {twin.folder}")
+    need((proj / "not.txt").read_text(encoding="utf-8") == "yeni", "kopyadaki iş alınmadı")
+    twin.delete()
+    (proj / "a.py").write_text("def f(:\n", encoding="utf-8")
+    need(tidy.problems(proj, "a.py"), "bozuk dosya anında görülmedi")
+    watch = marks.Watch(proj)
+    (proj / "b.py").write_text("# AI! topla\n", encoding="utf-8")
+    need([r["text"] for r in watch.fresh()] == ["topla"] and not watch.fresh(), "koddaki not görülmedi")
+    (proj / "index.html").write_text("<h1>x</h1>", encoding="utf-8")
+    need([rel for _f, rel in publish.gathered(proj, "")] == ["index.html"], "yayına fazladan dosya girdi")
+    with patch.object(github, "state", lambda: {"user": "deniz"}), patch.object(github, "_gh", lambda *_a, **_k: json.dumps({"description": "başka iş", "isPrivate": False})):
+        try:
+            publish.publish(publish.gathered(proj, ""), "kafe")
+            stopped = False
+        except github.GitHubError as exc:
+            stopped = "dokunulmaz" in str(exc) or "git kurulu değil" in str(exc)
+    need(stopped, "başka bir depoya yazacaktı")
+    from core import gemini
+    with patch.object(gemini, "call", lambda *_a, **_k: SimpleNamespace(text="merhaba")):
+        need(dictation.written(dictation.wav(b"\0\0")) == "merhaba", "ses yazıya dökülmedi")
+    s.delete()
+    return True, "iki model aynı sayfayı ayrı yaptı, temiz olan öne çıktı, seçilen alındı ve geri alındı; kopyadaki iş geldi, gizli dosya gitmedi; hata anında görüldü, koddaki not okundu, başka depoya dokunulmadı"
+
+
 @trial("code_arena", "sahte Arena, GitHub ve model")
 def _code_arena(tmp):
     """A site asked for in Kod Ajanı: Arena makes two, both open there, the code comes down where it can; a change goes to the same talk but not over work

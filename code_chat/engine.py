@@ -24,7 +24,7 @@ import time
 import uuid
 from pathlib import Path
 
-from code_chat import arena, control, crew, extras, insight, laptop, proof, studio, wire
+from code_chat import arena, control, crew, extras, insight, laptop, proof, publish, rivals, studio, tidy, wire
 from code_chat.settings import Settings, Usage
 from core.swallowed import note as _swallowed
 
@@ -280,7 +280,7 @@ def wake_freellmapi(wait: float = 0.0) -> str:
         return "açılamadı"
 
 
-class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, arena.Arena, insight.Insight, crew.Crew):
+class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, rivals.Rivals, publish.Publish, arena.Arena, insight.Insight, crew.Crew):
     """One conversation about one folder."""
     code_kinds = CODE
 
@@ -316,6 +316,7 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, arena.
         self.project = None                                  # what its .claude folder and the owner's rules say; read anew with each message
         self._told_trust, self._greeted, self._ruled, self._why = False, False, "", ""
         self.goal, self._rounds = "", 0
+        self._landed: set[str] = set()                       # files that came into the project just before this turn
         self.dirs: dict[str, str] = {}                       # other folders it may read: {name: path}
         self.jobs: dict[int, control.Job] = {}
         self._news: list[str] = []
@@ -610,13 +611,20 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, arena.
 
     @staticmethod
     def _special(message: dict) -> bool:
-        return bool(message.get("typed") and re.match(r"!\s*\S|/compact\b", message["text"]))
+        return bool(message.get("typed") and re.match(r"!\s*\S|/compact\b|/race(?:\s|$)|/race-al\s|/kopyadan-al\s", message["text"]))
 
     def _begin(self, message: dict) -> None:
         if not self._special(message):
             self._turn(message)
         elif message["text"].startswith("!"):
             self._bang(message["text"][1:])
+        elif message["text"].startswith("/race-al "):
+            which, _colon, n = message["text"].split(None, 1)[1].partition(":")
+            self._race_take(which, int(n) if n.isdigit() else -1)
+        elif message["text"].startswith("/race"):
+            self._race_now(message["text"].removeprefix("/race").strip())
+        elif message["text"].startswith("/kopyadan-al "):
+            self._home_take(message["text"].split(None, 1)[1])
         else:
             self._item("user", text=message["text"], files=[])
             self._compact_now(message["text"].removeprefix("/compact").strip())
@@ -863,6 +871,11 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, arena.
         except (OSError, ValueError) as exc:
             _swallowed(exc)
         ws = _workspace(agent, self.folder)
+        if self._landed:                                     # taken from a race: this turn answers for it, as if it had written it
+            ws.changed |= self._landed
+            ws.dirty_since_test = self._changed_now = True
+            self._stamp = self._mark_now(ws)
+            self._landed = set()
         self._wish = message["text"]
         self._know()
         brain, stopped = None, False
@@ -893,7 +906,7 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, arena.
                 raise RuntimeError(f"Bugün için koyduğun {limit} istek sınırı doldu. Yarın sürer ya da Ayarlar → Kullanım ve limitler'den sınırı değiştirirsin.")
             agent.CONTEXT_BUDGET = max(50_000, self.settings["context"])
             agent.SYSTEM = self._prompt()
-            agent.TOOLS = [t for t in _ALL_TOOLS(agent) + self._more() + studio.TOOLS + laptop.TOOLS + ([arena.TOOL] if self.settings["designer"] == "arena" else []) + insight.TOOLS + (control.TOOLS if self.jobs else []) + [crew.tool(self.roles())] if t["name"] != "finish"
+            agent.TOOLS = [t for t in _ALL_TOOLS(agent) + self._more() + studio.TOOLS + laptop.TOOLS + ([arena.TOOL] if self.settings["designer"] == "arena" else []) + [publish.TOOL] + insight.TOOLS + (control.TOOLS if self.jobs else []) + [crew.tool(self.roles())] if t["name"] != "finish"
                            and (self.mode != PLAN or t["name"] in READ_TOOLS)]
             if brain.name != self._last_brain:
                 self._forget_raw()
@@ -1077,7 +1090,7 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, arena.
             undo[rel] = {"before": name, "after": _digest(now)}
         unproven = bool(files) and bool(self._unproven(ws))
         item = {"id": room_id, "kind": "end", "planned": self.mode == PLAN, "at": time.time(), "secs": round(time.time() - began, 1), "brain": brain or "",
-                "files": files, "undo": undo, "stopped": stopped, "unproven": unproven, "tried": self._tried(), "untried": self._untried(ws) if files else ""}
+                "files": files, "undo": undo, "stopped": stopped, "unproven": unproven, "tried": self._tried(), "untried": self._untried(ws)}
         with self._lock:
             self.items.append(item)
         self.on_event("item", dict(item))
@@ -1172,6 +1185,8 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, arena.
             return self._insight(ws, name, args)
         if name == "ask_agents":
             return self._ask_agents(ws, args)
+        if name == publish.NAME:
+            return self._publish(args)
         if name == arena.NAME:
             return self._arena(ws, args)
         if name in laptop.NAMES:
@@ -1244,6 +1259,8 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, arena.
         if name == "run" and re.search(r"^exit code (?!0\b)", result, re.M):
             spot = insight.where(result, self.folder)
             result += "\n" + spot if spot else ""
+        if name in ("write_file", "edit_file") and before is not None or name == "write_file":
+            result += self._look_over(ws, path)
         ok = not result.startswith(("Hata:", "Reddedildi", "Dosya bulunamadı", "Eski metin", "`old`", "Bilinmeyen", f"{name} için"))
         if name == "run":
             ok = ok and not re.search(r"^exit code (?!0\b)", result, re.M)
@@ -1251,6 +1268,19 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, arena.
                      "" if name in ("write_file", "edit_file") else result[:6000])
         self._check()
         return result, True
+
+    def _look_over(self, ws, path: str) -> str:
+        """What is wrong with the file that was just written, for the model, while it still has it in mind; and the project's own form for it."""
+        try:
+            rel = ws._path(path).relative_to(self.folder).as_posix()
+            if rel not in ws.changed:
+                return ""
+            shaped = self.settings["format"] and self._beside(lambda: tidy.shape(self.folder, rel, self._is_own()))
+            found = self._beside(lambda: tidy.problems(self.folder, rel)) if self.settings["instant_check"] else []
+        except (OSError, ValueError) as exc:
+            _swallowed(exc)
+            return ""
+        return ("\n[Projenin biçimlendiricisi dosyayı düzenledi; yeniden düzenlemeden önce oku.]" if shaped else "") + ("\n[Anında denetim] Bu dosyada düzeltilmesi gereken:\n- " + "\n- ".join(found) if found else "")
 
     def _connected(self, name: str, args: dict) -> tuple[str, bool]:
         """Another program's or site's tool. Looking for one is free; using one is asked unless it only reads."""
@@ -1341,6 +1371,27 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, arena.
                 f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S"), "project": str(self.folder), "asked": what, "tool": item["tool"], "target": str(clean(item.get("target", "")))[:500], "answer": choice}, ensure_ascii=False) + "\n")
         except OSError as exc:
             _swallowed(exc)
+
+
+def improved(brains: list, wish: str, folder: Path | None = None) -> str:
+    """A short wish as a clear order, in the owner's words, to be read and changed before it is sent. Raises RuntimeError when no model answers."""
+    agent = load_agent()
+    agent.TOOLS = []
+    agent.SYSTEM = ("Araç çağırma, yalnız metin yaz. Kullanıcı kod bilmeyebilir ve bir kod ajanına iş verecek. Yazdığını, onun ağzından ve Türkçe, açık bir isteğe çevir: ne istiyor, nasıl görünecek ya da davranacak, "
+                    "neyi görünce bitmiş sayılacak. Söylemediği bir özelliği, rengi, adı ya da teknolojiyi uydurma; kararı ona kalan önemli bir şey varsa sonda ‘Kararım:’ diye tek satırda boş bırak. "
+                    "En çok 10 kısa satır; başlık ve giriş cümlesi yok. İsteği yerine getirme, yalnız yeniden yaz.")
+    names = {b.name for b in brains}
+    pool = sorted([b for b in agent.brains() if b.name in names] or brains, key=lambda b: not wire.quick(b.name))
+    about = f"\n\nProje klasörü: {folder.name}; içindekiler: {', '.join(sorted(p.name for p in folder.iterdir() if not p.name.startswith('.'))[:40])}" if folder and folder.is_dir() else ""
+    for b in pool[:4]:
+        try:
+            said = str(b.turn([{"role": "user", "text": f"<istek>{wish[:6000]}</istek>{about}"}])[0] or "").strip()
+        except Exception as exc:                             # noqa: BLE001 - whatever stopped this one, the next is asked
+            _swallowed(exc)
+            continue
+        if said:
+            return re.sub(r"^```\w*\n|\n?```$", "", said)[:4000]
+    raise RuntimeError("Hiçbir model yanıt vermedi; isteğin olduğu gibi duruyor.")
 
 
 def _parts(old: list, new: list) -> list[list]:

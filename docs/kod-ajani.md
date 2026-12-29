@@ -87,6 +87,26 @@ Kendiliğinden denerken:
 
 Kapanış mesajı çok kısa ya da teknikse gerçek adımlara bakılarak gündelik Türkçeyle yeniden yazılır (Ayarlar → Kişiselleştirme).
 
+## Yarış ve ayrı kopya
+
+- `/race istek`: iki üç farklı model aynı işi projenin ayrı kopyalarında yapar. Her çözümün ekran görüntüsü, bulunan sorunları ve (kendi projende) test sonucu gösterilir. **Bunu al** dediğin projeye yazılır, sonra ajan onu gerçekten dener; "Geri al" ile döner. En temiz çıkan işaretlenir, güzelliğe sen karar verirsin. Her model kendi ücretsiz hakkını harcar.
+- `/worktree`: projenin kopyasında yeni bir sohbet açar. `/worktree al` değişenleri asıl projeye alır, `/worktree sil` kopyayı atar. Kopyada silinen dosya asıl projede silinmez.
+- İkisinde de gizli dosyalar ve kurulu paketler kopyalanmaz; asıl projede bu arada değişen dosyanın üstüne yazılmaz, adı söylenir. En çok 6000 dosya, 300 MB.
+
+## Siteyi yayınlama
+
+"Bunu internete koy" de. Ajan sayfanın dosyalarını GitHub hesabında o iş için açtığı depoya koyar ve GitHub Pages adresini verir. **Adres herkese açıktır**, o yüzden her kipte sorulur. Yalnız sayfa dosyaları gider; `.env`, anahtar ve sunucu kodu gitmez, not, tablo, PDF ve JSON dosyası ancak sayfada adı geçiyorsa gider. Kendi açmadığı bir depoya yazmaz. Önce Ayarlar → GitHub'dan bağlanman gerekir.
+
+## İsteği yazmak
+
+- **Yıldız**: kısa yazdığını açık bir işe çevirir. **Mikrofon**: konuştuğunu kutuya yazar; ses Gemini'ye gider, saklanmaz, FRIDAY o sırada dinlemez. İkisi de göndermez, önce okursun.
+- Değişiklikler panelinde **Yorum yaz** ile yer yer not düş, hepsini birlikte gönder.
+- `/watch` açıkken koda `# AI! şunu düzelt` yazıp kaydedersen yapar, `# neden böyle AI?` yazarsan cevaplar.
+
+## Yazarken denetim
+
+Dosya yazıldığı anda çalışmasını engelleyecek hatalara bakılır (Python: ruff ya da Python'un kendisi; JavaScript ve sayfa içi betik: `node --check`; JSON, TOML) ve ajana satırıyla söylenir. Dil sunucusu (LSP) bunun yerine kullanılmadı: her dil için yüzlerce MB bellek ister. Projede ruff, black, prettier, gofmt ya da rustfmt ayarlıysa dosya onun biçimine sokulur. İkisi de Ayarlar → İzinler'den kapanır.
+
 ## Zamanlanmış işler
 
 `/schedule hafta içi 09:00 testleri çalıştır, bozulanı düzelt`, `/schedule pzt cum 18:30 …`, `/schedule 3 saatte bir …`. Liste: `/schedule` ya da Ayarlar → Zamanlanmış işler. FRIDAY açık olmalı; o saatte kapalıysa aynı gün açılınca bir kez yapılır. İzin isteyen adım seni bekler.
@@ -131,8 +151,8 @@ Ayarlar → Zekâ → Beyinler'e anahtarı yapıştırman yeter; en iyisi önce 
 Claude Code'daki adlarla. `/` yazınca liste açılır, `/help` hepsini gösterir.
 
 - **Sohbet:** `/clear` `/resume` `/rename` `/branch` `/rewind` `/compact` `/context` `/copy` `/export` `/btw` `/recap`
-- **İş:** `/plan` `/goal` `/loop 10m …` `/schedule` `/tasks` `/diff` `/stop` ve hazır akışlar: `/init` `/review` `/security-review` `/simplify` `/verify` `/debug` `/commit` `/ship` `/fix-ci` `/batch` `/deep-research`
-- **Ayar:** `/model` `/effort` `/permissions` `/hooks` `/agents` `/skills` `/mcp` `/memory` `/config` `/usage` `/status` `/doctor` `/theme` `/output-style` `/statusline` `/keybindings` `/changelog` `/add-dir`
+- **İş:** `/race` `/worktree` `/fork` `/improve` `/plan` `/goal` `/loop 10m …` `/schedule` `/watch` `/autofix-pr` `/tasks` `/diff` `/stop` ve hazır akışlar: `/init` `/review` `/security-review` `/simplify` `/verify` `/debug` `/commit` `/ship` `/fix-ci` `/batch` `/deep-research` `/spec` `/veri` `/guncelle` `/hizlandir` `/erisim` `/pr-incele`
+- **Ayar:** `/model` `/effort` `/permissions` `/hooks` `/agents` `/skills` `/mcp` `/memory` `/config` `/usage` `/insights` `/status` `/doctor` `/theme` `/output-style` `/statusline` `/keybindings` `/changelog` `/add-dir`
 - Kısayolları Ayarlar → Kısayollar'dan değiştirirsin. `/add-dir` başka bir klasörü yalnız okumaya açar.
 - `!komut` komutu senin adına çalıştırır, ajan çıktısını görür. `# not` proje hafızasına yazar. `@` dosya gösterir.
 - **Shift+Tab** izin kipi (Tam yetki bu sırada yoktur), **Esc Esc** eski mesaja dön, **↑ ↓** ve **Ctrl+R** eski mesajlar, **Ctrl+O** ayrıntı, **Ctrl+T** yapılacaklar, kutu boşken **Shift+↑ ↓** çaba, **1 2 3** izin sorusuna cevap.

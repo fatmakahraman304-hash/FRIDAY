@@ -291,7 +291,7 @@ class Window(Desk):
         view, s = self.open(("Selam.", [], None), *[("Yan.", [], None)] * 3)
         view.say("selam")
         self.assertTrue(self.until(lambda: not s.busy and s.items))
-        leaves = {"cd", "add", "add-dir", "rename", "export", "clear", "branch", "plan", "terminal", "editor", "theme"}       # these open a dialog of the system or another place
+        leaves = {"cd", "add", "add-dir", "worktree", "watch", "rename", "export", "clear", "branch", "plan", "terminal", "editor", "theme"}       # these open a dialog of the system or another place
         for name, _h, _a in commands.COMMANDS:
             self.assertTrue(callable(getattr(view, "_do_" + name.replace("-", "_"), None)), name)
             if name in leaves:

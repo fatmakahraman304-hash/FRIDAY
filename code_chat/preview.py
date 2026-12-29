@@ -365,7 +365,7 @@ class Preview(QWidget):
 def verdicts(answer) -> list:
     """The three answers to a design, as buttons."""
     out = []
-    for text, what, kind, tip in (("Beğendim, devam et", "yes", "main", "Bu tasarımla sürdürür"), ("Değiştir…", "change", "plain", "Neyi değiştireceğini yaz"),
+    for text, what, kind, tip in (("Beğendim", "yes", "main", "Bu tasarımla sürdürür"), ("Değiştir…", "change", "plain", "Neyi değiştireceğini yaz"),
                                   ("Baştan yap", "again", "plain", "Bunu bırakır, başka bir tasarım yapar")):
         b = button(text, kind, 14, 34)
         b.setToolTip(tip)

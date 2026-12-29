@@ -157,6 +157,24 @@ BUILT_IN = {
     "deep-research": ("Bir soruyu birçok kaynaktan araştırıp kaynaklı rapor yazar",
                       "Soru: $ARGUMENTS\nSoruyu alt sorulara böl, her biri için farklı sözlerle web_search yap, en iyi kaynakları fetch_url ile oku. Asıl kaynağı tercih et; önemli her bilgiyi iki kaynaktan doğrula, çelişkiyi yaz. "
                       "Raporu arastirma.md olarak yaz: kısa cevap, bulgular, belirsiz kalanlar, kaynaklar (adresleriyle). deliver ile ver."),
+    "spec": ("Büyük bir işi önce yazıya döker: istekler, tasarım, iş listesi; onayınla yapar",
+             "İş: $ARGUMENTS\nKod yazma. Önce projeyi tanı, sonra belgeler/ad klasörüne üç kısa dosya yaz: istekler.md (kim, ne yapabilecek, her biri için ‘bitti sayılması için’ ölçüsü, kapsam dışı olanlar), "
+             "tasarim.md (parçalar, veri, ekranlar, seçilen yol ve nedeni, riskler), isler.md (her biri tek başına denenebilen küçük işler, sırayla, [ ] ile). Bilinmeyen önemli kararı uydurma; ask_user ile tek tek sor. "
+             "Üçünü gündelik dille özetle ve onay iste. Onaylanınca isler.md sırasıyla yap; her işi gerçekten dene, sonra [x] koy."),
+    "veri": ("Excel, CSV ya da JSON verisini inceler, hesaplar, grafiğini çizer",
+             "İstek: $ARGUMENTS\nVeriyi okuyup göz kararı sayı söyleme: her sayıyı Python ile hesapla. Önce satır, sütun, tür, eksik ve yinelenen değerlere bak ve bozuk olanı söyle. Hesap betiğini projeye yaz ve run ile çalıştır; toplamı ikinci bir yoldan doğrula. "
+             "Grafik gerekiyorsa matplotlib ile .png çiz: başlık sonucu söylesin, eksenlerde birim olsun, Türkçe harfler düzgün çıksın, en çok bir vurgu rengi; look_at_page yerine show_design ile göster. "
+             "Sonucu önce tek cümleyle yaz, sonra dayandığı sayıları kısa bir tabloyla ver. Asıl dosyayı değiştirme; sonuç dosyası istenirse deliver ile ver."),
+    "guncelle": ("Eskiyen ve açığı bulunan paketleri tek tek yükseltir",
+                 "$ARGUMENTS\nProjenin paket listesini ve kilit dosyasını oku. Eskiyenleri (pip list --outdated, npm outdated) ve bilinen açıkları (npm audit, varsa pip-audit) bul. Önce denetimleri çalıştırıp bugünkü durumu gör. "
+                 "Küçük sürümleri birlikte, büyük sürümleri tek tek yükselt; büyük sürüm için değişiklik notunu web_search ile oku. Her adımdan sonra check_project; bozulanı düzelt ya da geri al. Ne yükseldi, ne neden kaldı, yaz."),
+    "hizlandir": ("Yavaş yeri ölçerek bulur ve hızlandırır",
+                  "$ARGUMENTS\nTahminle değiştirme. Önce ölç: Python'da cProfile, web'de yükleme süresi ve dosya boyu, komutta süre. En çok zamanı alan bir iki yeri düzelt, aynı ölçümü yinele. Davranış değişmesin; testleri çalıştır. Önceki ve sonraki sayıyı yaz; kazanç yoksa geri al ve söyle."),
+    "erisim": ("Sayfayı herkesin kullanabileceği hâle getirir (klavye, ekran okuyucu, karşıtlık)",
+               "$ARGUMENTS\nSayfayı look_at_page ve try_page ile dene: yalnız klavyeyle bütün düğmelere ulaşılıyor mu, odak görünüyor mu, resimlerin ve alanların adı var mı, yazı karşıtlığı 4.5:1 mi, 200% büyütmede taşma var mı, hareket azaltılabiliyor mu. "
+               "Bulduğunu düzelt, yeniden dene; kalanı söyle."),
+    "pr-incele": ("GitHub'daki bir pull request'i okuyup hatalarını yazar",
+                  "$ARGUMENTS\ngh pr view ve gh pr diff ile isteği ve farkı oku; değişen yerlerin çevresini projede aç. Yalnız gerçek hatayı yaz: dosya, satır, hangi durumda ne bozulur, nasıl düzelir. Zevk meselesi yazma. GitHub'a yorum gönderme; kullanıcı isterse gönderirsin."),
     "kaydet": ("Değişiklikleri git'e kaydeder", "git status ve git diff ile neyin değiştiğine bak. Yalnız bu işe ait dosyaları git add ile ekle; anahtar, şifre, .env ve çıktı "
                "dosyalarını ekleme. Ne yapıldığını anlatan kısa bir mesajla git commit yap. Kullanıcı istemedikçe push yapma."),
 }

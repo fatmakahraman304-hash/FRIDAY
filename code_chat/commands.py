@@ -13,19 +13,20 @@ from pathlib import Path
 
 COMMANDS = [                                                 # name, what follows it, what it does
     ("help", "", "Bütün komutları ve tuşları gösterir"), ("clear", "", "Yeni, boş bir sohbet açar; eskisi listede kalır"), ("compact", "[neyi koru]", "Sohbeti özetler, yer açar"),
-    ("context", "", "Belleğin neyle ne kadar dolu olduğunu gösterir"), ("rewind", "", "Eski bir mesaja döner: sohbeti, kodu ya da ikisini"), ("branch", "[ad]", "Sohbetin kopyasında başka bir yol dener"),
+    ("context", "", "Belleğin neyle ne kadar dolu olduğunu gösterir"), ("rewind", "", "Eski bir mesaja döner: sohbeti, kodu ya da ikisini"), ("branch", "[ad]", "Sohbetin kopyasında başka bir yol dener"), ("fork", "istek", "Sohbetin kopyasına bu işi arka planda yaptırır; burada sürersin"),
+    ("race", "istek", "Aynı işi birkaç modele ayrı ayrı yaptırır; en iyisini sen seçersin"), ("worktree", "[al | sil]", "Projenin ayrı bir kopyasında çalışır; beğenirsen asıl projeye alırsın"), ("improve", "[istek]", "Kısa isteğini açık bir işe çevirir; göndermeden önce düzeltirsin"),
     ("btw", "soru", "İşi bölmeden yan soru sorar"), ("goal", "[hedef | clear]", "Hedefe ulaşana kadar kendi kendine sürdürür"), ("loop", "10m istek | stop", "Bir isteği aralıklarla yineler"),
-    ("plan", "[iş]", "Önce plan yazar, onaylarsan yapar"), ("model", "[ad]", "Modeli değiştirir"), ("effort", "[low | medium | high | max]", "Ne kadar uğraşacağını seçer"), ("tasks", "", "Arka plan işleri; durdurma"), ("schedule", "[saat iş | liste]", "Bir işi belli saatlerde kendiliğinden başlatır"),
+    ("plan", "[iş]", "Önce plan yazar, onaylarsan yapar"), ("model", "[ad]", "Modeli değiştirir"), ("effort", "[low | medium | high | max]", "Ne kadar uğraşacağını seçer"), ("tasks", "", "Arka plan işleri; durdurma"), ("watch", "", "Koda yazdığın AI! notlarını görünce kendiliğinden yapar"), ("autofix-pr", "", "GitHub denetimleri yeşil olana kadar düzeltir"), ("schedule", "[saat iş | liste]", "Bir işi belli saatlerde kendiliğinden başlatır"),
     ("diff", "", "Klasördeki bütün kaydedilmemiş değişiklikler (git)"), ("git", "", "Git ekranı: dal, kaydet, getir, gönder"), ("resume", "[ad]", "Eski bir sohbeti açar"), ("rename", "[ad]", "Sohbetin adını değiştirir"), ("recap", "", "Bu sohbette ne yapıldığını kısaca söyler"),
     ("copy", "[n]", "Son yanıtı kopyalar"), ("export", "", "Sohbeti dosyaya yazar"), ("permissions", "", "Neyin sorulacağı, neyin yasak olduğu"), ("hooks", "", "Adımlardan önce ve sonra çalışan kancalar"),
     ("agents", "", "Uzman ajanlar; kendi ajanını ekleme"), ("skills", "[add sahip/depo]", "Eklentiler; GitHub'dan ekleme"), ("mcp", "", "Bağlantılar ve MCP sunucuları"), ("memory", "", "CLAUDE.md, proje hafızası ve notlar"), ("add", "", "Resim ya da dosya ekler"),
-    ("cd", "", "Başka bir klasörde çalışır"), ("add-dir", "[klasör]", "Başka bir klasörü okumaya açar; oraya yazmaz"), ("changelog", "[kelime]", "Kod Ajanı'nda neler yeni"), ("config", "", "Ayarlar"), ("keybindings", "", "Kısayolları değiştirir"), ("usage", "", "Kullanım ve limitler"), ("status", "", "Sürüm, model, klasör, dal, kurallar"), ("doctor", "", "Eksik program ve ayarları bulur"),
+    ("cd", "", "Başka bir klasörde çalışır"), ("add-dir", "[klasör]", "Başka bir klasörü okumaya açar; oraya yazmaz"), ("changelog", "[kelime]", "Kod Ajanı'nda neler yeni"), ("config", "", "Ayarlar"), ("keybindings", "", "Kısayolları değiştirir"), ("usage", "", "Kullanım ve limitler"), ("insights", "", "Son 30 günde neler yapıldı, nerede takıldı"), ("status", "", "Sürüm, model, klasör, dal, kurallar"), ("doctor", "", "Eksik program ve ayarları bulur"),
     ("output-style", "[ad]", "Yanıtların biçimi"), ("theme", "", "Koyu ya da açık görünüm"), ("statusline", "", "Alt bilgi satırını açar, kapatır"), ("terminal", "", "Gerçek terminali açar"), ("editor", "", "Editörü açar"),
     ("stop", "", "Çalışan işi durdurur"),
 ]
-ALIASES = {"new": "clear", "reset": "clear", "checkpoint": "rewind", "undo": "rewind", "continue": "resume", "settings": "config", "cost": "usage", "stats": "usage", "allowed-tools": "permissions", "bashes": "tasks", "fork": "branch",
+ALIASES = {"new": "clear", "reset": "clear", "checkpoint": "rewind", "undo": "rewind", "continue": "resume", "settings": "config", "cost": "usage", "stats": "usage", "allowed-tools": "permissions", "bashes": "tasks", "attempts": "race", "best-of-n": "race",
            "attach": "add", "release-notes": "changelog", "routines": "schedule"}
-WORK = {"review": "incele", "code-review": "incele", "debug": "hata-bul", "test": "test-yaz", "explain": "acikla", "design": "tasarla", "run": "verify"}      # names of Claude Code for skills that are here under a Turkish one
+WORK = {"review": "incele", "code-review": "incele", "debug": "hata-bul", "test": "test-yaz", "explain": "acikla", "design": "tasarla", "run": "verify", "dataviz": "veri", "review-pr": "pr-incele"}      # names of Claude Code for skills that are here under a Turkish one
 NAMES = {c[0] for c in COMMANDS}
 KEYS = [("Enter", "gönder"), ("Shift+Enter", "yeni satır"), ("/", "komutlar"), ("@", "projeden dosya göster"), ("!", "komutu kendin çalıştır; ajan çıktısını görür"), ("# not", "projenin hafızasına yaz"), ("Shift+Tab", "izin kipini değiştir"),
         ("↑ ↓", "eski mesajların"), ("Ctrl+R", "eski mesajlarda ara"), ("Esc", "durdur"), ("Esc Esc", "eski bir mesaja dön"), ("Ctrl+O", "adımların ayrıntısını aç, kapat"), ("Ctrl+T", "yapılacaklar"), ("Shift+↑ ↓", "kutu boşken: ne kadar uğraşsın"), ("1 2 3", "sorulan izne cevap"),
@@ -66,6 +67,51 @@ def news(want: str = "") -> str:
         hits = [r for r in part.split("\n")[1:] if want.casefold() in r.casefold()]
         if hits:
             out += [part.split("\n", 1)[0], *hits, ""]
+    return "\n".join(out)
+
+
+def insights(store: Path, usage, days: int = 30) -> str:
+    """What was done in these days, counted from the conversations on this computer. Nothing of it leaves."""
+    import json
+    import time
+    from collections import Counter
+    since, talks, projects, tools, bad, files = time.time() - days * 86400, 0, Counter(), Counter(), Counter(), set()
+    ends = untried = stopped = refused = 0
+    for f in Path(store).glob("*.json"):
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+            if float(d.get("updated") or 0) < since or not d.get("items"):
+                continue
+        except (OSError, ValueError, TypeError, AttributeError):
+            continue
+        talks += 1
+        for i in d["items"]:
+            if float(i.get("at") or 0) < since:
+                continue
+            if i["kind"] == "user":
+                projects[Path(d["folder"]).name] += 1
+            elif i["kind"] == "tool":
+                tools[i["tool"]] += 1
+                bad[i["tool"]] += i.get("status") == "fail"
+                refused += i.get("status") == "no"
+            elif i["kind"] == "end" and i.get("files"):
+                ends += 1
+                untried += bool(i.get("untried") or i.get("unproven"))
+                stopped += bool(i.get("stopped"))
+                files |= {(d["folder"], x["path"]) for x in i["files"]}
+    if not talks:
+        return ""
+    out = [f"Son {days} günde **{talks} sohbette {sum(projects.values())} istek** yazdın; {ends} işte {len(files)} dosya değişti.", "", "**Projeler:** " + ", ".join(f"{n} ({c})" for n, c in projects.most_common(5))]
+    if ends:
+        out.append(f"**Sonuç:** {ends - untried} iş denenerek bitti" + (f", {untried} iş tam denenemedi" if untried else "") + (f", {stopped} işi durdurdun" if stopped else "") + ".")
+    worst = [(t, bad[t], n) for t, n in tools.items() if n >= 5 and bad[t] / n > 0.3]
+    if worst:
+        out.append("**En çok takıldığı adımlar:** " + ", ".join(f"{t} ({n} denemenin {b} tanesi olmadı)" for t, b, n in sorted(worst, key=lambda r: -r[1])[:4]))
+    did = sorted(((n, r) for n, r in usage.did().items() if r["ok"] + r["bad"] >= 5), key=lambda r: -r[1]["ok"])
+    if did:
+        out.append("**Modeller:** " + ", ".join(f"{n} %{round(100 * r['ok'] / (r['ok'] + r['bad']))} yanıt verdi, ortalama {r['secs']:.0f} sn" for n, r in did[:4]))
+    if refused:
+        out.append(f"**İzinler:** {refused} adıma hayır dedin. Hep aynı şeye hayır diyorsan Ayarlar → İzinler'de yasakla.")
     return "\n".join(out)
 
 

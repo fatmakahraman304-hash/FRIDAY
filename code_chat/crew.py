@@ -38,12 +38,13 @@ def _made(roles: dict) -> dict:
              jobs={"type": "array", "items": {"type": "object", "properties": {"role": {"type": "string", "enum": list(roles)}, "task": {"type": "string", "description": "Tek başına anlaşılır görev: amaç, dosyalar, beklenen sonuç"}}, "required": ["role", "task"]}})
 TOOL = _made(ROLES)
 READ, WRITE = ("list_files", "read_file", "search", "fetch_url"), ("write_file", "edit_file")
-MOST, STEPS, SECONDS = 4, 24, 900
+MOST, SECONDS = 4, 900
 MOST_FILES, MOST_BYTES = 6000, 300_000_000
 
 
 class Member:
     """One specialist. tell() is called whenever what it does changes."""
+    most = 24                                                # steps
 
     def __init__(self, session, role: str, task: str, tell):
         self.s, self.role, self.task, self.tell = session, role, task, tell
@@ -104,7 +105,7 @@ class Member:
         pool = pool[k:] + pool[:k]
         brain, end = pool.pop(0), time.monotonic() + SECONDS
         history = [{"role": "user", "text": self.task}]
-        while self.steps < STEPS:
+        while self.steps < self.most:
             self._check()
             if time.monotonic() > end:
                 raise RuntimeError("Süresi doldu." + (f" Son yazdığı: {self.said}" if self.said else ""))

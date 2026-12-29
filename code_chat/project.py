@@ -188,7 +188,8 @@ class Project:
                 out.append(f"### {rel}\n{text.strip()}")
             for m in re.finditer(r"(?m)(?:^|\s)@([\w./~-]+\.\w+)", re.sub(r"```.*?```|`[^`\n]*`", "", text, flags=re.S)):
                 add(p.parent / m[1], depth + 1, True)
-        for name in ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"):
+        others = sorted(p.relative_to(self.folder).as_posix() for p in (self.folder / ".cursor" / "rules").glob("*.md*"))[:20]      # what was written for another agent counts here too
+        for name in ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "GEMINI.md", ".windsurfrules", ".clinerules", *others):
             try:
                 add(self.folder / name, 0, False)
             except OSError as exc:

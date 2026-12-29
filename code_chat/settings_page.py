@@ -422,6 +422,8 @@ class SettingsPage(QWidget):
         from code_chat import proof
         self.choice("own_test", "Kendi işini denesin", "Kod yazınca bitti demeden önce gerçekten dener: sayfada düğmelere basar, pencereli programı ekranda fareyle kullanır, konsolda konuşur; hata varsa düzeltir. Fareyi almadan 5 saniye önce haber verir, "
                     "sen bilgisayarı kullanıyorsan bekler. Ekran görüntüsü, ekranı yorumlayan modele gider. Başka yerden gelen projede ilk seferde sorar; kurma, gönderme, silme ve satın alma hep sorulur.", proof.MODES)
+        self.switch("instant_check", "Yazarken denetle", "Her dosya yazıldığı anda çalışmasını engelleyecek hatalara bakılır ve ajana söylenir (Python, JavaScript, sayfa içindeki betikler, JSON).")
+        self.switch("format", "Projenin biçimlendiricisini kullan", "Projede ruff, black, prettier, gofmt ya da rustfmt ayarlıysa yazılan dosya onun biçimine sokulur. Ayarlı değilse dokunulmaz.")
         self.head("Sormadan çalışsın")
         self.say("Buradaki programlar hiçbir sohbette sorulmaz. Örn. python, npm test, git commit.")
         for a in self.settings["allowed"]:
