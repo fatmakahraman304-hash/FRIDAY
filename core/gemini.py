@@ -983,27 +983,84 @@ def _pieces(cl, model, contents, config, first_s: float):
         gone.set()
 
 
+def _raced(cl, models, contents, config, first_s: float, hedge_s: float):
+    """models[0]'s words; when it has said nothing after hedge_s, models[1] is asked as well and the first of the two to speak is heard to the
+    end. An error of models[0] is raised at once when the other one has not been asked; what goes wrong with models[1] is only waited out."""
+    import queue
+    box: queue.Queue = queue.Queue()
+    gone = [threading.Event(), threading.Event()]
+
+    def ask(i):
+        try:
+            for piece in _pieces(cl, models[i], contents, config, first_s + 5):
+                if gone[i].is_set():
+                    return
+                box.put((i, piece))
+            box.put((i, None))
+        except Exception as exc:                          # noqa: BLE001 - handed over below
+            box.put((i, exc))
+
+    def begin(i):
+        threading.Thread(target=ask, args=(i,), name="gemini-race", daemon=True).start()
+    begin(0)
+    asked, silent, wrong, end = 1, set(), None, time.monotonic() + first_s
+    try:
+        while True:
+            left = end - time.monotonic()
+            if left <= 0:
+                raise SlowStart(models[0])
+            try:
+                i, got = box.get(timeout=min(left, hedge_s) if asked == 1 and len(models) > 1 else left)
+            except queue.Empty:
+                if asked == 1 and len(models) > 1:
+                    begin(1)
+                    asked = 2
+                continue
+            if got is None or isinstance(got, Exception):
+                silent.add(i)
+                wrong = got if i == 0 else wrong
+                if len(silent) < asked:
+                    continue
+                if wrong is not None:
+                    raise wrong
+                return
+            gone[1 - i].set()
+            break
+        while True:
+            yield got
+            who = None
+            while who != i:
+                who, got = box.get(timeout=25.0)
+            if got is None:
+                return
+            if isinstance(got, Exception):
+                raise got
+    finally:
+        gone[0].set()
+        gone[1].set()
+
+
 class SlowStart(Exception):
     """The model may be fine and only busy: the next one is asked, and this one is not put aside for half an hour."""
 
 
-def stream(contents, tier: str = FAST, config=None, timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", first_s: float = 6.0):
+def stream(contents, tier: str = FAST, config=None, timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", first_s: float = 6.0, hedge_s: float = 0.0):
     """The reply piece by piece, for a caller that starts on its first words (core/skydive.py).
 
     Google's REST models are asked in ladder order; a model that fails before its first word hands over to the next one. Once
     words are out no other model is asked: two halves of two answers would be read as one. When none can stream, `text` answers
-    in one piece. Yields nothing when nobody answered; never raises for a model's failure."""
+    in one piece. hedge_s: a model silent for this long gets the next one beside it. Yields nothing when nobody answered; never raises for a model's failure."""
     contents = normalize_media(contents)
     secret = key or api_key()
     from core import model_watch
     row = _LADDERS.get(tier)
     names = [m for m in (model_watch.ladder(tier, tuple(row)) if row else (tier,)) if m != LIVE and not _cooling(m)][:4] if secret else []
     cl = None
-    for model in names:
+    for at, model in enumerate(names):
         said, reason = False, ""
         try:
             cl = cl or _open_line(secret, timeout_ms)
-            for words in _pieces(cl, model, contents, config, first_s):
+            for words in _raced(cl, names[at:at + 2], contents, config, first_s, hedge_s) if hedge_s else _pieces(cl, model, contents, config, first_s):
                 said = True
                 yield words
             if said:

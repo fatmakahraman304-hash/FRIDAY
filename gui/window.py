@@ -3032,6 +3032,7 @@ class MainWindow(QMainWindow):
                 desk.panel.on_close = lambda: later(session, lambda s: s.close())
                 desk.panel.on_speed = lambda: later(session, lambda s: s.next_speed())
                 desk.panel.on_mic = self._toggle_mute
+                desk.panel.on_settings = self._open_skydive_settings
                 desk.card.on_put = lambda: later(session, lambda s: s.put_card())
                 desk.card.on_shut = lambda: later(session, lambda s: s.card_gone())
             if command == "open":
@@ -3051,6 +3052,21 @@ class MainWindow(QMainWindow):
         """The dock button and Ctrl+Shift+Space: open it, or close it."""
         if callable(self.skydive_toggle):
             threading.Thread(target=self.skydive_toggle, daemon=True, name="skydive-toggle").start()
+
+    def _open_skydive_settings(self):
+        """From Skydive's panel and from the settings page."""
+        from core import skydive
+        from gui.skydive import SkySettings
+        old = getattr(self, "_skydive_settings", None)
+        if old is not None:
+            old.close()
+            old.deleteLater()
+        box = self._skydive_settings = SkySettings(skydive.settings())
+        box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+        box.on_apply = lambda values: threading.Thread(target=skydive.apply, args=(values,), daemon=True, name="skydive-settings").start()
+        box.show()
+        box.raise_()
+        box.activateWindow()
 
     def _step_aside(self, working: bool):
         """Slot — the screen agent is using the computer: minimise so FRIDAY's

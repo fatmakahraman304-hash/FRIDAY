@@ -348,6 +348,75 @@ def _window(_tmp):
     return True, "panel, işaretler, yazma, onay ve kenara çekilme çalıştı"
 
 
+@trial("skydive_text", "sahte ekran ve model, ekransız pencere")
+def _text(_tmp):
+    """Her words on the screen, growing while they are written; comments on what he does; captions; the answer that is there early."""
+    from PyQt6.QtWidgets import QApplication
+
+    from core import gemini, skydive, skydive_text
+    from gui import ui_tour
+    from gui.skydive import SkyDesk, SkySettings
+    d = Desk(["Oyun"], {"say": "Güzel başladın, devam et!", "actions": [{"action": "sketch", "shapes": [{"kind": "circle", "x": 300, "y": 300, "r": 40}]}, {"action": "done"}]},
+             {"say": "Bu yakındı 😅", "actions": [{"action": "done"}]}, {"actions": [{"action": "click", "element": 1}, {"action": "done"}]})
+    d.s.follow_s, d.s.translate = 0.1, lambda _ask: iter(["Hello"])
+    d.s.open()
+
+    def bubbles():
+        return [x for n, x in d.shown if n == "bubble"]
+    try:
+        d.s.tell("ben oynarken yorum yap")
+        need(d.until(lambda: any(b["text"] == "Güzel başladın, devam et!" and not b["busy"] for b in bubbles())), f"balon yazmadı: {bubbles()[:2]}")
+        need(bubbles()[0]["busy"] and len(bubbles()) > 1, "yazılırken görünmedi")
+        need(any(n == "sketch" for n, _x in d.shown), "ekranın üstüne çizmedi")
+        d.hands.did.append(("oyun", "sahne"))
+        need(d.until(lambda: any("yakındı" in b["text"] for b in bubbles())), "ekran değişince yeniden yazmadı")
+        d.s.tell("dur")
+        d.idle()
+        with patch.object(skydive, "_save", lambda **_v: None):
+            d.s.tell("balonları sarı yap")
+        need(d.s.look["background"] == skydive_text.COLOURS["sari"], f"renk değişmedi: {d.s.look}")
+        d.s.tell("ekrana Merhaba patron yaz")
+        need(bubbles()[-1]["text"] == "Merhaba patron" and bubbles()[-1]["stay"], "istenen yazıyı ekrana yazmadı")
+        d.s.tell("söylediklerimi İngilizce altyazı yap")
+        d.s.tell("Merhaba")
+        need(d.until(lambda: bubbles()[-1]["text"] == "Hello"), "altyazı yazmadı")
+        d.s.tell("altyazıyı kapat")
+        d.idle()
+        d.s.ahead_too = True
+        d.s.ear.hear("şu düğmeye bir basar mısın")
+        need(d.until(lambda: ("click", "Oyun") in d.hands.did) and d.s.meter.ahead == 1, "cevap cümle biterken hazır değildi")
+        d.idle()
+    finally:
+        d.s.close()
+
+    def slow(_cl, model, *_a):
+        time.sleep(0.5 if model == "a" else 0)
+        yield model
+    with patch.object(gemini, "_pieces", slow):
+        need(list(gemini._raced(None, ["a", "b"], [], None, 2.0, 0.05)) == ["b"], "susan modelin yerine öbürü konuşmadı")
+    app = QApplication.instance() or QApplication(["friday-deneme"])
+    with ui_tour._Errors() as caught:
+        desk = SkyDesk()
+        desk.command("open", {"speed": "hızlı"})
+        desk.command("look", d.s.look)
+        for b in bubbles()[-3:]:
+            desk.command("bubble", b)
+        ui_tour.pump(0.4)
+        need(desk.layer.isVisible() and desk.layer.bubbles, "balon pencerede görünmedi")
+        desk.panel.grow(False)
+        need(desk.panel.width() < 320 and desk.panel.halt.isVisible(), "panel küçülmedi")
+        desk.command("answer", {"text": "Hangi dosya?"})
+        need(desk.panel.width() == 620, "soru gelince panel büyümedi")
+        desk.command("close", {})
+        box, got = SkySettings(skydive.settings()), []
+        box.on_apply = got.append
+        box.picks["speed", "fast"].click()
+        box.save.click()
+        need(got and got[0]["speed"] == "fast", "ayar penceresi kaydetmedi")
+    need(app and not caught.items, "; ".join(caught.items)[:300])
+    return True, "balon yazılırken göründü, oyuna eşlik etti, altyazı çevirdi, rengi değişti; cevap cümle biterken hazırdı"
+
+
 @trial("skydive_guard", "sahte ekran, model ve onay")
 def _guard(_tmp):
     """Asked once before a deletion; nothing secret in what a model gets; and the way back from what was done."""

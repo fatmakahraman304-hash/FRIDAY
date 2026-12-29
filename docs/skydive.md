@@ -13,7 +13,13 @@ Sen konuşurken (ya da yazarken) FRIDAY fareyi ve klavyeyi kullanır. "Skydive a
 | `core/screen_watch.py` | Açılan ve kapanan pencereler, yüklemenin yüzdesi, "bitince" beklemesi. Model sorulmaz |
 | `core/screen_secrets.py` | Şifre, kart numarası, doğrulama kodu: listeden çıkar, resimde karartılır |
 | `core/pdf_ocr.py` | Kontrol göstermeyen pencerede yazıyı Windows'un kendi yazı tanımasıyla, yerleriyle okur |
-| `core/skydive_undo.py` | "Yaptığını geri al" |
+| `core/skydive_text.py` | Ekrandaki konuşma balonları: boş yeri bulur, görünüşlerini, canlı yorumu ve altyazıyı bilir |
+| `core/skydive_undo.py` | "Sence bu hangi yıl?", "bir laf at" | Cevap ekranda, sözünü ettiği yerin yanında, hiçbir şeyi örtmeyen bir balonda; yazılırken görünür |
+| "Ekrana Merhaba yaz" | Tam o yazı ekranda durur; "ekrandaki yazıları sil" deyince gider |
+| "Balonları sarı yap", "ekrandaki yazıları büyüt" | Balonların rengi ve boyu; hatırlar |
+| "Ben oynarken yorum yap", "ekranı izle ve yorumla" | Ekran değiştikçe, en sık 5 saniyede bir, bakar ve kısa yazar; hiçbir yere basmaz. "Dur" ya da yeni söz bitirir; 20 dakikada kendisi durur |
+| "Söylediklerimi İngilizce altyazı yap" | Her cümlen altta çevrilmiş yazılır; dil söylemezsen sözün olduğu gibi. "Altyazıyı kapat" |
+| "Yaptığını geri al" |
 | `core/skydive_meter.py` | Ölçümler ve yarım kalan iş |
 | `core/skydive_card.py`, `core/skydive_draw.py` | Özet, açıklama, çeviri kartı; çizim |
 | `gui/skydive.py` | Panel, işaretler, kart |
@@ -34,6 +40,13 @@ durulunca yeniden bakılır. Ekran değişmediyse model yeniden çağrılmaz.
 | "Skydive ekranı saniyede 10 kare izlesin" | 2 ile 30 arası; varsayılan 20 |
 | "Skydive bu bilgisayardaki modelle çalışsın" | Yalnız Ollama; ekran resmi ve yazılar dışarı çıkmaz. Ayarlar → Zekâ'da Ollama bağlı olmalı. "Eski haline dönsün" için: bulut |
 | Esc iki kez, "dur", paneldeki Dur | İş hemen durur |
+
+Ayarların hepsi paneldeki "Ayarlar"da ve FRIDAY'in Ayarlar → Paneller → Skydive ayarları satırında. Panel boştayken küçülür; fareyi üstüne getirince büyür.
+
+## Hız
+
+Sen duraksayınca (0,35 sn) model sorulur; cümle orada bittiyse cevap hazırdır, sürdüyse o cevap atılır. Bu, bazı cümlelerde bir fazla model çağrısı demektir. Model 1,6 saniye susarsa ikincisi
+de sorulur, ilk konuşan dinlenir.
 
 ## Onay
 
