@@ -304,7 +304,9 @@ class Proof:
         try:
             new = str(self._think(other, [{"role": "user", "text": ask}], quiet=True)[0] or "").strip()
             self._count(other, new, [])
-        except self._agent.BrainError as exc:
+        except Exception as exc:                             # noqa: BLE001 - the work is done: only Durdur may still end the turn here
+            if type(exc).__name__ in ("Stopped", "AgentCancelled"):
+                raise
             _swallowed(exc)
             return
         if len(new) < 80 or re.match(r"\s*[{\[]", new):
