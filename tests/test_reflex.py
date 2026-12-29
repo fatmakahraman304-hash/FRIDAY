@@ -509,6 +509,7 @@ class InSkydive(Case):
     def test_the_coach_mends_the_plan_while_it_plays(self):
         with mock.patch.object(sky.Session, "coach_s", 0.5):
             d, g = self.game(self.plan(9, axis="y"), self.plan(9))
+            d.s.coach_s = 0.5
             self.logs(d)
             self.assertTrue(d.until(lambda: g.t > 0.1))
         self.assertTrue(d.until(lambda: any("oyun planı düzeltildi" in str(x) for x in self.logs(d)), 6))
@@ -528,13 +529,14 @@ class InSkydive(Case):
     def test_what_moves_goes_to_the_model_as_film(self):
         class Stream:
             def recent(self, n, _over):
-                return [(1.8 - 0.6 * i, np.zeros((90, 160, 3), np.uint8)) for i in range(n)]
+                return [(1.8 - 1.8 * i / (n - 1), np.zeros((90, 160, 3), np.uint8)) for i in range(n)]
         d = self.desk([])
         p, view = d.s.pilot, SimpleNamespace(secret_rects=[])
         with mock.patch.object(p, "_stream_ok", lambda: True), mock.patch.object(p, "stream", Stream()):
             film = d.s._recent(view)
-            self.assertEqual((len(film), film[0][0]), (4, -1.8))
-            self.assertTrue(film[0][1].startswith(b"\xff\xd8"))
+            self.assertEqual(len(film), 1)                  # many moments, one picture
+            self.assertRegex(film[0][0], r"son 1\.8 saniyenin (9|16) karesi")
+            self.assertEqual(Image.open(io.BytesIO(film[0][1])).width, 1280)
             view.secret_rects = [(0, 0, 10, 10)]            # a password on the screen: no film
             self.assertEqual(d.s._recent(view), [])
 

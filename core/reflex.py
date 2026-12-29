@@ -68,6 +68,17 @@ def key(name) -> str:
     return k
 
 
+def keys_of(names) -> list[str]:
+    """The keys that are to go down together; "all": every one that writes or moves."""
+    rows = names if isinstance(names, list) else re.split(r"[+\s]+", str(names or ""))
+    out: list[str] = []
+    for n in rows:
+        out += sorted(KEYS) if str(n).strip().lower() in ("all", "hepsi") else [key(n)] if str(n).strip() or n == " " else []
+    if not out:
+        raise ValueError("tuş yok")
+    return list(dict.fromkeys(out))
+
+
 # ── the plan ───────────────────────────────────────────────────────────────
 @dataclass
 class Thing:
