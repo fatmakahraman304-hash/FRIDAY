@@ -143,6 +143,7 @@ class MainWindow(QMainWindow):
     _cam_frame_sig  = pyqtSignal(bytes)      # live camera frame → HUD area
     _video_open_sig  = pyqtSignal(str, str, bool, str)  # video, title, muted, audio
     _image_open_sig  = pyqtSignal(str, str)   # still picture on the HUD: path, title
+    _drawing_sig     = pyqtSignal(object, str, str)   # plan sheets drawn line by line, the finished picture, its title
     _web_open_sig    = pyqtSignal(str, str)   # live web page on the HUD: url, title
     _wake_btns_sig   = pyqtSignal()          # wake state resolved off-thread
     _video_close_sig = pyqtSignal()
@@ -476,6 +477,7 @@ class MainWindow(QMainWindow):
         self._video_open_sig.connect(self._on_video_open)
         self._image_open_sig.connect(self._on_image_open)
         self._web_open_sig.connect(self._open_web)
+        self._drawing_sig.connect(self._draw_live)
         self._video_close_sig.connect(self._on_video_close)
         self._video_mute_sig.connect(self._on_video_mute)
         self._video_seek_sig.connect(self._on_video_seek)
@@ -879,6 +881,13 @@ class MainWindow(QMainWindow):
         if self._video_split:
             self._video_sound.play()
             self._video_sync.start()
+
+    def _draw_live(self, plans, picture: str, title: str) -> None:
+        from gui.live_plan import LivePlan
+        if getattr(self, "_live_plan", None) is None:
+            self._live_plan = LivePlan()
+        self._live_plan.on_done = lambda: self._on_image_open(picture, title) if picture else None
+        self._live_plan.play(plans)
 
     def _on_image_open(self, path: str, title: str) -> None:
         """Put a still picture where the avatar sits.
