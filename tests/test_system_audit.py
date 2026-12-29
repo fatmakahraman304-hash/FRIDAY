@@ -84,20 +84,6 @@ def _glb(v, f):
 
 
 class HoloModel(unittest.TestCase):
-    def test_glb_round_trip_and_simplify_for_holo_desk(self):
-        n = 160
-        th, ph = np.meshgrid(np.linspace(0, np.pi, n), np.linspace(0, 2 * np.pi, n))
-        v = np.stack([np.sin(th) * np.cos(ph), np.sin(th) * np.sin(ph), np.cos(th)], -1).reshape(-1, 3)
-        f = [[i * n + j, i * n + j + 1, i * n + j + n] for i in range(n - 1) for j in range(n - 1)]
-        with tempfile.TemporaryDirectory() as d:
-            path = Path(d) / "m.glb"; path.write_bytes(_glb(v, f))
-            V, F = holo_model.load_glb(path)
-            self.assertEqual(V.shape, (n * n, 3)); self.assertEqual(F.shape, (len(f), 3))
-            sv, sf = holo_model.simplify(V, F)
-            self.assertLessEqual(len(sf), holo_model.PREVIEW_FACES)
-            from core.holo_desk import obj_text, parse_obj
-            parse_obj(obj_text(sv, sf))          # the Holo Masa accepts the preview
-
     def test_token_found_under_an_older_name(self):
         tok = "hf_" + "a" * 34
         with mock.patch("memory.config_manager.get_plugin_setting", return_value=""), \
@@ -107,7 +93,7 @@ class HoloModel(unittest.TestCase):
     def test_no_token_is_a_clear_failure(self):
         with mock.patch.object(holo_model, "token", return_value=""):
             with self.assertRaisesRegex(RuntimeError, "Hugging Face anahtarı"):
-                holo_model.generate("x.png", log=lambda m: None)
+                holo_model.build(["x.png"], log=lambda m: None)
             self.assertEqual(holo_model.check()[0], "fail")
 
     def test_spaces_are_tried_in_order_and_reasons_reported(self):
@@ -118,7 +104,7 @@ class HoloModel(unittest.TestCase):
              mock.patch.object(holo_model, "spaces", return_value=["a/one", "b/two"]), \
              mock.patch.object(holo_model, "_client", side_effect=boom):
             with self.assertRaisesRegex(RuntimeError, "a/one: kuyruk dolu.*b/two: kuyruk dolu"):
-                holo_model.generate("x.png", log=lambda m: None)
+                holo_model.build(["x.png"], log=lambda m: None)
         self.assertEqual(calls, ["a/one", "b/two"])
 
 

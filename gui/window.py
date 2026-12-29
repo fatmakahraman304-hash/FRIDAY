@@ -2137,6 +2137,8 @@ class MainWindow(QMainWindow):
             return
         if hasattr(self, "_earth_explorer"):
             self._earth_explorer.rest()
+        if hasattr(self, "_holo_desk") and self._holo_desk.stage is not None:
+            self._holo_desk.stage.rest()
         try:
             from PyQt6.QtWebEngineCore import QWebEnginePage
             from PyQt6.QtWebEngineWidgets import QWebEngineView
@@ -2704,7 +2706,7 @@ class MainWindow(QMainWindow):
                     return
                 from core import holo_model
                 if not holo_model.token():
-                    request["result"]={"status":"failed","error":"Hugging Face anahtarı kayıtlı değil; Holo Masa'daki 'Hugging Face anahtarı' düğmesiyle ekle."}
+                    request["result"]={"status":"failed","error":"Hugging Face anahtarı kayıtlı değil; Holo Masa'da Anahtarlar → Hugging Face anahtarı'ndan ekle."}
                     return
                 desk.model_from_camera()
                 request["result"]={"status":"done","mode":mode}
@@ -2716,7 +2718,7 @@ class MainWindow(QMainWindow):
                     "camera_thread_alive":bool(desk and desk._thread and desk._thread.is_alive()),
                     "hand_control_paused":bool(desk and desk._control_paused),
                     "awaiting_hand_release":bool(desk and desk._await_release),
-                    "hands":len(desk.canvas.hands) if desk else 0,
+                    "hands":len(desk.hands) if desk else 0,
                     "table":dict(desk.stage.state) if desk and desk.stage else {},"bringing":(desk._bringing or "") if desk else ""}
                 return
             if mode=="close":
@@ -2727,7 +2729,7 @@ class MainWindow(QMainWindow):
             else:
                 if not hasattr(self,"_holo_desk"):
                     from gui.holo_desk import HoloDesk
-                    self._holo_desk=HoloDesk(self,web=True)
+                    self._holo_desk=HoloDesk(self)
                     self._holo_desk.back_requested.connect(lambda:self._holo_desk_command({"params":{"mode":"close"}}))
                     self._hud_cam_stack.addWidget(self._holo_desk)
                     self._wide_pages.append(self._holo_desk)

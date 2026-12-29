@@ -781,9 +781,9 @@ def t_blender():
 
 def t_holo():
     import numpy as np
-    from core.holo_desk import mesh, obj_text, parse_obj
-    v, f = mesh("Küp")
-    v1, f1 = parse_obj(obj_text(v, f))
+    from core.holo_desk import obj_text, parse_obj
+    f = [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]]
+    v1, f1 = parse_obj(obj_text(np.array([[0, 0, 0], [2, 0, 0], [0, 1, 0], [0, 0, 1]], float), np.array(f)))
     v2, f2 = parse_obj(obj_text(v1, f1))
     if not np.allclose(v1, v2, atol=1e-5) or len(f1) != len(f) or len(f2) != len(f1):
         return _r(FAIL, "Holo Masa modeli dışa/içe aktarımda bozuldu")

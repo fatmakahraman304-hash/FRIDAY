@@ -21,6 +21,7 @@
   ray.firstHitOnly = true;
 
   // ── the room ──────────────────────────────────────────────────────────────
+  let lost;
   function room() {
     R = new T.WebGLRenderer({ canvas: $('stage'), antialias: true, stencil: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = .95;
@@ -55,8 +56,8 @@
     bloom = new T.UnrealBloomPass(new T.Vector2(4, 4), .17, .4, 3); composer.addPass(bloom);
     composer.addPass(new T.OutputPass());
     paint(col); size(); addEventListener('resize', size);
-    R.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); tell('error', { text: 'Ekran kartı 3D görüntüyü bıraktı; masa birazdan geri gelir.' }); });
-    R.domElement.addEventListener('webglcontextrestored', () => say('Görüntü geri geldi.'));
+    R.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); tell('error', { text: 'Ekran kartı 3D görüntüyü bıraktı; masa birazdan geri gelir.' }); lost = setTimeout(() => tell('broken', { text: 'ekran kartı görüntüyü geri vermedi' }), 6000); });
+    R.domElement.addEventListener('webglcontextrestored', () => { clearTimeout(lost); say('Görüntü geri geldi.'); });
   }
   function engrave() {
     const c = document.createElement('canvas'); c.width = c.height = 2048;
@@ -707,6 +708,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     pack(kind, token) { work('Dosya hazırlanıyor…'); pack(kind).then(n => { work(''); tell('packed', { token, n }); }).catch(e => { work(''); tell('packed', { token, error: MSG(e) }); }); },
     piece(from, n) { const s = parcel.slice(from, from + n); if (from + n >= parcel.length) parcel = ''; return s; },
     note(t, locked) { $('note').value = t; $('note').readOnly = !!locked; },
+    light() { lighter(0); },                         // drawn without the graphics card
     active(on) { if (active === on) return; active = on; if (on) { last = 0; slow = 0; requestAnimationFrame(loop); } },
     still(t) { active = false; const now = performance.now() + (t || 0); for (const i of items) i.born -= 1e5; for (let k = 0; k < 160; k++) tick(now + k * 50, .05); composer.render(); drawLabels(); lists(); },   // the state a second later, drawn once (tests)
     get debug() { return { items, cur, cam, scene, R, orbit, quality }; }
@@ -721,9 +723,10 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     beam.material.uniforms.k.value = .05 + (rise ? .1 : 0); ring.rotation.z = now / 22000; for (const g of ghosts) g.uniforms.time.value = now / 1000 % 1000;
     orbit.update();
   }
+  function lighter(q) { quality = q; slow = 0; bloom.enabled = q > 0; sun.shadow.mapSize.setScalar(q ? 1024 : 512); sun.shadow.map?.dispose(); sun.shadow.map = null; size(); }
   function loop(now) {
     if (!active) return; requestAnimationFrame(loop); const raw = last ? (now - last) / 1000 : .016, dt = Math.min(raw, .05); last = now; tick(now, dt); composer.render(); drawLabels(); drawHands(); if (dirtyList) lists();
-    if (raw < 1) slow = slow * .96 + (raw > .042 ? 1 : 0) * .04; if (slow > .75 && quality > 0) { quality--; slow = 0; bloom.enabled = quality > 0; sun.shadow.mapSize.setScalar(quality ? 1024 : 512); sun.shadow.map?.dispose(); sun.shadow.map = null; size(); }     // a weak graphics card gets a lighter picture instead of a slow one
+    if (raw < 1) slow = slow * .96 + (raw > .042 ? 1 : 0) * .04; if (slow > .75 && quality > 0) lighter(quality - 1);     // a weak graphics card gets a lighter picture instead of a slow one
   }
   try { room(); mouse(); buttons(); requestAnimationFrame(loop); tell('ready', { looks: window.HOLO_LOOKS }); }
   catch (e) { tell('broken', { text: String(e?.message || e) }); }

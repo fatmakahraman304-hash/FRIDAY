@@ -1,5 +1,6 @@
 """The place of the globe in FRIDAY's window. What stands there is another process's window (gui/globe_page.py): when the
-graphics card brings that down, FRIDAY hears `died` and nothing else of her happens."""
+graphics card brings that down, FRIDAY hears `died` and nothing else of her happens. The Holo Masa (gui/holo_stage.py) stands
+on the same ground with a page of its own (`PAGE`)."""
 from __future__ import annotations
 
 import base64
@@ -42,7 +43,7 @@ def available() -> bool:
 class _Process:
     """One life of the page's process. The threads only pass words on; `say(kind, value)` is a signal of the widget."""
 
-    def __init__(self, say, way: str = "card"):
+    def __init__(self, say, way: str = "card", page: str = "gui.globe_page"):
         from core.self_tests import _HIDE, console_python
         env = dict(os.environ)
         if way != "card":
@@ -50,7 +51,7 @@ class _Process:
             env["QTWEBENGINE_CHROMIUM_FLAGS"] = (env.get("QTWEBENGINE_CHROMIUM_FLAGS", "") + " " + WITHOUT_THE_CARD).strip()
         if way == "pictures":
             env["QT_QPA_PLATFORM"] = "offscreen"
-        self.proc = subprocess.Popen([console_python(), "-X", "utf8", "-m", "gui.globe_page", *(["pictures"] if way == "pictures" else [])], cwd=str(ROOT), env=env,
+        self.proc = subprocess.Popen([console_python(), "-X", "utf8", "-m", page, *(["pictures"] if way == "pictures" else [])], cwd=str(ROOT), env=env,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_HIDE)
         self._say, self._out, self._ended = say, queue.Queue(), False
         self._last, self._hung, self._heard_once = time.monotonic(), False, False
@@ -145,6 +146,7 @@ def _end_all(held):
 
 
 class GlobeView(QWidget):
+    PAGE = "gui.globe_page"
     loadFinished = pyqtSignal(bool)
     died = pyqtSignal(str)
     missing = pyqtSignal()
@@ -188,7 +190,7 @@ class GlobeView(QWidget):
     def start(self, way="card"):
         self.stop()
         self.way = way
-        self._proc = _Process(self._word.emit, way)
+        self._proc = _Process(self._word.emit, way, self.PAGE)
         self._held[:] = [self._proc]
         self._sized()
 
@@ -232,6 +234,11 @@ class GlobeView(QWidget):
             then = self._asked.pop(value["id"], None)
             if then is not None:
                 then(value.get("got"))
+        else:
+            self._own_word(value)
+
+    def _own_word(self, value: dict) -> None:
+        """What only one kind of page says (gui/holo_stage.py)."""
 
     # ── the way "pictures": painted here, and the mouse is told ──
     def _sized(self):

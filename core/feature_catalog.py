@@ -326,8 +326,8 @@ CATALOG = [
         ("Masadakini dosya olarak kaydetme (GLB, 3D yazıcı için STL) ve Blender'a gönderme", ["tool:holo_desk/save", "code:core/holo_engine.py:save"]),
         ("Masadakini inceleme: parçala / birleştir, parça seç, kesit, ölç, röntgen, çalıştır", ["tool:holo_desk/explode", "tool:holo_desk/section", "tool:holo_desk/isolate", "tool:holo_desk/explain", "code:gui/holo_stage.py:HoloStage"]),
         ("Kendi dosyan masada: GLB, OBJ, STL, FBX, Blender, DXF plan, resim", ["tool:holo_desk/file", "tool:holo_desk/blender", "code:core/holo_engine.py:open_file"]),
-        ("Kameradaki nesneden 3D model", ["tool:holo_desk/scan3d", "code:core/holo_model.py:generate"]),
-        ("OBJ aç / kaydet", ["code:core/holo_desk.py:parse_obj", "run:obj"]),
+        ("Kameradaki nesneden 3D model", ["tool:holo_desk/scan3d", "code:core/holo_model.py:build"]),
+        ("OBJ aç", ["code:core/holo_desk.py:parse_obj", "run:obj"]),
         ("El hareketleri (MediaPipe)", ["code:core/holo_desk.py:Hands", "pkg:mediapipe"]),
     ]),
     ("Q", "Dünya ve harita", [

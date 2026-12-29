@@ -526,18 +526,31 @@ def update_config(**fields) -> None:
     _patch_config(**fields)
 
 
-def get_globe_way() -> int:
-    """Which way of drawing the globe held on this computer (gui/globe_view.py, WAYS). After a week the first one is tried
-    again: a driver may have been renewed."""
-    kept = load_api_keys().get("globe_way")
+def _way(name: str) -> int:
+    """Which way of drawing held on this computer (gui/globe_view.py, WAYS). After a week the first one is tried again: a
+    driver may have been renewed."""
+    kept = load_api_keys().get(name)
     try:
         return max(0, int(kept["way"])) if 0 <= time.time() - float(kept["at"]) < 7 * 86400 else 0
     except (TypeError, KeyError, ValueError):
         return 0
 
 
+def get_globe_way() -> int:
+    return _way("globe_way")
+
+
 def save_globe_way(way: int) -> None:
     _patch_config(globe_way={"way": int(way), "at": time.time()})
+
+
+def get_holo_way() -> int:
+    """The Holo Masa's; where the card has let the globe down, it is not asked for the table either."""
+    return max(_way("holo_way"), _way("globe_way"))
+
+
+def save_holo_way(way: int) -> None:
+    _patch_config(holo_way={"way": int(way), "at": time.time()})
 
 
 def get_hardware_model_sharing() -> bool:
