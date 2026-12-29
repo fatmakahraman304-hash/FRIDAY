@@ -121,6 +121,35 @@ class Playing(unittest.TestCase):
             self.assertEqual((why, m.mine_white), ("mat ettim", not black), (m.moves, "".join(t.board.at)))
             self.assertEqual(m.board.at, t.board.at)
 
+    def test_pieces_that_glide_do_not_confuse_it(self):
+        """For three tenths of a second a piece is seen on squares it only passes, and the other side may answer meanwhile."""
+        import cv2
+
+        class Glide(Table):
+            gone = None
+
+            def go(self, m):
+                self.gone = (self.t, m, self.board)
+                super().go(m)
+
+            def look(self):
+                self.sleep(0.03)
+                if not self.gone or self.t - self.gone[0] >= 0.3:
+                    return painted(self.board, turned=self.black, last=self.last)
+                at, m, b = self.gone
+                rest, part = cb.Board(list(b.at)), (self.t - at) / 0.3
+                piece, rest.at[m[0]] = rest.at[m[0]], "."
+                p = painted(rest, turned=self.black)
+                a, z = (((63 - i if self.black else i) % 8 * 60 + 100, (63 - i if self.black else i) // 8 * 60 + 70) for i in m[:2])
+                spot = tuple(int(u + (v - u) * part) for u, v in zip(a, z))
+                cv2.circle(p, spot, 18, (248, 248, 248) if piece.isupper() else (30, 30, 30), -1)
+                cv2.circle(p, spot, 18, (20, 20, 20), 2)
+                return p
+        for black in (False, True):
+            t = Glide(black)
+            m = t.match()
+            self.assertEqual((m.play(), m.board.at == t.board.at), ("mat ettim", True), m.moves)
+
     def test_one_move_a_deaf_board_and_no_board(self):
         t = Table()
         self.assertIn("hamlem:", t.match(one=True).play())

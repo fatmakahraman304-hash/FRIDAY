@@ -193,7 +193,14 @@ def squares(picture, seen: Seen) -> list[tuple[float, float]]:
         if big:
             cv2.drawContours(whole, big, -1, 1, cv2.FILLED)
         share = float(whole.mean())
-        light = 255.0 * float((part[whole > 0].mean(axis=1) > 165).mean()) if share > 0.02 else 0.0      # how much of it is bright: a white queen is half outline
+        light = 0.0
+        if share > 0.02:                                   # bright against dark in it: a white queen is half outline, a black king has holes that show the square
+            tone = part[whole > 0].astype(np.int16)
+            if (250 - own).max() > 30:
+                tone = tone[np.abs(tone - own).max(axis=1) > 26]
+            grey = tone.mean(axis=1)
+            bright, dark = float((grey > 165).sum()), float((grey < 95).sum())
+            light = 255.0 * bright / max(1.0, bright + dark)
         out.append((share, light))
     return out
 
