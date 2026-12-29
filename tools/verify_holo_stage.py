@@ -162,6 +162,94 @@ def main() -> int:
             assert state["items"] == ["Koltuk", "Koltuk"] and len(dressed) == 1, state
             assert ask(do="engines")["ok"]
             shot("9-motorlar")
+        # how it is made: a wish is drawn, its guide is written and walked, a part is opened and closed again (the language model is played here)
+        from core import holo_guide
+
+        def solid(name, info, **s):
+            return {"name": name, "info": info, "shapes": [s]}
+        lamp = {"title": "Masa lambası", "size_m": .45, "parts": [
+            solid("Taban", "Lambayı ayakta tutan ağır disk.", type="cylinder", r=1, h=.18, round=.05, at=[0, 0, 0], mat="wood"), solid("Gövde borusu", "Kablonun içinden geçtiği taşıyıcı.", type="cylinder", r=.08, h=2.2, hole=.05, at=[0, 1.19, 0], mat="brass"),
+            solid("Kablo", "Fişten duya giden kablo.", type="tube", points=[[-1.9, 0, .4], [-1, .04, .1], [0, .12, 0], [0, 2.2, 0]], r=.03, mat="black"), solid("Duy", "Ampulün vidalandığı yuva.", type="cylinder", r=.17, h=.3, at=[0, 2.4, 0], mat="black"),
+            solid("Ampul", "LED ampul.", type="sphere", r=.26, at=[0, 2.75, 0], mat="glow_white"), solid("Abajur", "Işığı aşağı yayan gölgelik.", type="cylinder", r=1, top=.55, h=.95, hole=.96, at=[0, 2.75, 0], mat="fabric")]}
+        inner = {"title": "x", "parts": [solid("Porselen gövde", "Isıya dayanır.", type="cylinder", r=.8, h=1, hole=.6, at=[0, 0, 0], mat="white"), solid("Vidalı yuva", "Ampul buraya döner.", type="cylinder", r=.55, h=.8, hole=.5, at=[0, .1, 0], mat="brass"),
+                                         solid("Orta kontak", "Fazı ampule iletir.", type="cylinder", r=.15, h=.1, at=[0, -.35, 0], mat="copper")]}
+        stuff = [("Kontrplak", "1 levha", "18 mm, 20 × 20 cm", "Taban"), ("Pirinç boru", "1 adet", "10 mm çap, 35 cm", "Gövde borusu"), ("Duy", "1 adet", "E27, porselen, vidalı bağlantı", "Ampul yuvası"), ("Kablo", "2 m", "2 × 0,75 mm², fişi takılı", "Besleme"), ("LED ampul", "1 adet", "E27, 7 W, 2700 K", "Işık"), ("Kumaş", "1 parça", "30 × 90 cm", "Abajur")]
+        outline = {"result": "Çalışan bir masa lambası.", "truth": "", "way": "Ahşap taban, pirinç boru; elle yapılabilir.", "skill": "başlangıç", "time": "1 hafta sonu", "care": ["Fişe takmadan önce bağlantıyı bir elektrikçiye göster."],
+                   "materials": [{"name": n, "qty": q, "spec": s, "for": f, "search": n} for n, q, s, f in stuff], "tools": [{"name": "Matkap", "for": "Boru deliği", "instead": "El matkabı"}, {"name": "Zımpara", "for": "Kenar", "instead": ""}],
+                   "stages": [{"title": "Tabanı hazırla", "goal": "Taban bitmiş olur.", "time": "2 saat", "parts": ["Taban"]}, {"title": "Gövde ve kablo", "goal": "Boru diktir, kablo içinden geçer.", "time": "1 saat", "parts": ["Gövde borusu", "Kablo", "Duy"]}, {"title": "Abajur ve deneme", "goal": "Lamba yanar.", "time": "3 saat", "parts": ["Ampul", "Abajur"]}]}
+
+        def job(title, parts, uses, *do):
+            return {"title": title, "do": list(do), "parts": parts, "uses": uses, "tools": ["Matkap"] if "Taban" in parts else [], "time": "30 dk", "check": "Elle ittiğinde oynamaz.", "care": "Parçayı masaya sabitle, elinle tutma.", "watch": "ahşap taban delme"}
+        stages = {"Tabanı": [job("Diski kes", ["Taban"], ["Kontrplak"], "Kontrplağa 20 cm çapında daire çiz.", "Dekupajla çizginin 1 mm dışından kes.", "Kenarı 120, sonra 240 kum zımparayla düzelt."), job("Boru deliğini aç", ["Taban"], ["Kontrplak"], "Merkeze 10 mm ahşap ucuyla dik delik aç.", "Alttan 8 mm genişliğinde kablo kanalı aç.")],
+                  "Gövde": [job("Boruyu dik", ["Gövde borusu"], ["Pirinç boru"], "Boruyu deliğe 15 mm sok.", "Epoksiyle sabitle, 24 saat bekle."), job("Kabloyu geçir, duyu bağla", ["Kablo", "Duy"], ["Kablo", "Duy"], "Kabloyu alttan yukarı geçir.", "İki damarı duyun vidalarına bağla.")],
+                  "Abajur": [job("Abajuru kapla", ["Abajur"], ["Kumaş", "Tel halka"], "Kumaşı halkalara sar.", "Kenarı 1 cm içe katla.")]}
+        asked = []
+
+        def speaks(what, **_k):
+            text = what[0] if isinstance(what, list) else what
+            asked.append(text[:60])
+            if "Write ONLY stage" in text:
+                got = next(v for k, v in stages.items() if f", “{k}" in text)
+                return {"steps": got, "materials": [{"name": "Tel halka", "qty": "2 adet", "spec": "20 ve 11 cm", "for": "Abajur iskeleti", "search": "abajur halkası"}] if "Abajuru kapla" == got[0]["title"] else []}
+            if "Plan how one person" in text:
+                return outline
+            if "Divide it into" in text:
+                return {"moves": ["Merkezi işaretle.", "Matkabı dik tut.", "Yavaş yavaş in.", "Talaşı temizle."]}
+            return {"parts": []} if "You drew this" in text else inner if "a part of" in text else lamp
+        with patch("core.gemini.as_json", speaks):
+            ask(do="clear")
+            told.clear()
+            assert not desk.bring({"mode": "howto", "query": "masa lambası", "wish": "elektrikli testerem yok"}, told.append)
+            until(lambda: told, "guide")
+            assert "3 aşama, 5 adım, 7 malzeme" in told[0].get("guide", ""), told
+            assert "elektrikli testerem yok" in holo_guide.find(desk.stage.state["ref"])["wishes"][0]
+            shot("10-yol-haritasi", 3)
+            assert "Diski kes" in ask(do="step")["text"]
+            for _ in range(3):
+                assert ask(do="step", to="done")["ok"]
+            assert desk._guide["now"] == 4 and desk._guide["done"] == [1, 2, 3]
+            shot("11-adim-4", 3)
+            desk._stage_said("guide", {"do": "have", "item": "Kumaş", "on": True})
+            needs = ask(do="plan")["needs"]
+            assert not any(n.startswith("Kumaş") for n in needs) and any(n.startswith("Tel halka") for n in needs), needs
+            told.clear()
+            assert not desk.bring({"mode": "detail"}, told.append)
+            until(lambda: told, "small moves")
+            assert "Matkabı dik tut." in told[0]["guide"], told
+            whole = desk.stage.state["ref"]
+            told.clear()
+            assert not desk.bring({"mode": "inside", "part": "Duy"}, told.append)
+            until(lambda: told, "inside of a part")
+            state = ask(do="state")["state"]
+            assert state["items"] == ["Duy"] and state["of"]["title"] == "Masa lambası" and desk._guide is None, state
+            shot("12-parcanin-ici", 3)
+            told.clear()
+            assert not desk.bring({"mode": "outside"}, told.append)
+            until(lambda: told, "back to the whole")
+            until(lambda: desk._guide is not None, "the guide comes back with its model")
+            assert ask(do="state")["state"]["ref"] == whole and desk._guide["done"] == [1, 2, 3]
+            page = holo_guide.page(desk._guide)
+            assert "Tel halka" in page and page.count("<section>") == 5
+            # a downloaded model has nothing inside: it is drawn from its picture first, and stays beside the drawing
+            with patch.object(holo_model, "build", build), patch.object(holo_model, "token", lambda: "hf_x"):
+                told.clear()
+                assert not desk.bring({"mode": "photos", "paths": [str(photo)], "query": "Lamba"}, told.append)
+                until(lambda: told, "a model of skins")
+            until(lambda: desk.stage.state.get("current") == "Lamba" and not desk.stage.state.get("ref"), "it stands in front")
+            desk.stage.state["parts"] = ["Parça 1"]
+            told.clear()
+            assert not desk.bring({"mode": "howto"}, told.append)
+            until(lambda: told, "guide of a downloaded model")
+            assert told[0].get("guide") and desk.stage.state["ref"] and "Lamba" in ask(do="state")["state"]["items"], told
+            ask(do="clear")
+            until(lambda: not desk.stage.state.get("items"), "an empty table")
+        assert not ask(do="step")["ok"], "a step of nothing"
+        for order in ({"mode": "photos", "paths": [str(photo)], "query": "Koltuk"}, {"mode": "photos", "paths": [str(photo)], "query": "Koltuk"}):
+            with patch.object(holo_model, "build", build), patch.object(holo_model, "token", lambda: "hf_x"):
+                told.clear()
+                time.sleep(1.1)
+                assert not desk.bring(order, told.append)
+                until(lambda: told, "two chairs again")
         bad = Path(tmp) / "bozuk.stl"
         bad.write_bytes(b"solid nothing")
         told.clear()
@@ -176,7 +264,7 @@ def main() -> int:
         desk.close()
         desk.deleteLater()
         app.processEvents()
-    print("PASS: 3D table in Qt: ready model, parts, section, look, size, own file, broken file, empty table; camera off")
+    print("PASS: 3D table in Qt: ready model, parts, section, look, size, own file, broken file, empty table, how it is made, inside of a part; camera off")
     return 0
 
 

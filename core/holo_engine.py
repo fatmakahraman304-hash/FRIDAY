@@ -111,7 +111,7 @@ def _keep(thing: dict, path: Path, asked: str = "") -> dict:
     with _lock:
         rows = [r for r in _rows() if r["file"] != path.name]
         rows.insert(0, {"key": key, "file": path.name, "title": thing["title"], "credit": thing.get("credit", ""), "info": thing.get("info", ""), "size_m": thing.get("size_m", 0), "asked": asked[:120], "at": int(time.time()),
-                        **{k: thing[k] for k in ("bare", "names", "src", "space") if thing.get(k)}})
+                        **{k: thing[k] for k in ("bare", "names", "src", "space", "of") if thing.get(k)}})
         for r in rows[KEEP:]:
             for old in (folder() / r["file"], folder() / f"{r['key']}.thumb.jpg"):
                 old.unlink(missing_ok=True)
@@ -132,11 +132,15 @@ def shelf() -> list[dict]:
 def from_shelf(key: str) -> dict:
     row = next((r for r in _rows() if r["key"] == key), None)
     if row is None:
+        from core import holo_ready                         # one of FRIDAY's own drawings is known by its name
+        own = next((k for k in holo_ready.READY if _own_ref(holo_ready.plan(k)["title"]) == key), None)
+        if own:
+            return ready(own)
         raise Nothing("Bu model artık rafta değil.")
     path = folder() / row["file"]
-    more = {"key": key, "credit": row.get("credit", ""), "info": row.get("info", ""), "size_m": row.get("size_m", 0), **{k: row[k] for k in ("bare", "names", "src") if row.get(k)}, "thumb": not (folder() / f"{key}.thumb.jpg").is_file()}
+    more = {"key": key, "credit": row.get("credit", ""), "info": row.get("info", ""), "size_m": row.get("size_m", 0), **{k: row[k] for k in ("bare", "names", "src", "of") if row.get(k)}, "thumb": not (folder() / f"{key}.thumb.jpg").is_file()}
     if path.suffix == ".json":
-        return _drawn(json.loads(path.read_text(encoding="utf-8")), **{k: v for k, v in more.items() if k in ("key", "credit", "thumb")})
+        return _drawn(json.loads(path.read_text(encoding="utf-8")), **{k: v for k, v in more.items() if k in ("key", "credit", "thumb", "of")})
     return _thing(path, row["title"], **more)
 
 
@@ -145,10 +149,14 @@ def save_thumb(key: str, jpeg: bytes) -> None:
         (folder() / f"{key}.thumb.jpg").write_bytes(jpeg)
 
 
+def _own_ref(title: str) -> str:
+    return "hazir-" + hashlib.sha256(title.encode()).hexdigest()[:10]
+
+
 def _drawn(plan: dict, **more) -> dict:
     from core.holo_blueprint import check
     plan = check(plan)
-    ref = more.get("key") or "hazir-" + hashlib.sha256(plan["title"].encode()).hexdigest()[:10]
+    ref = more.get("key") or _own_ref(plan["title"])
     if _drawings.get(ref, {}).get("plan") != plan:
         _drawings[ref] = {"plan": plan, "past": [], "last": ""}
     return {"kind": "plan", "plan": plan, "title": plan["title"], "info": plan["info"], "size_m": plan["size_m"], "turn": plan["turn"], "ref": ref, "undo": bool(_drawings[ref]["past"]), **more}
@@ -526,8 +534,8 @@ def name_parts(key: str, title: str, picture: bytes, count: int, bare: bool = Fa
     return found
 
 
-def draw(said: str, log=print, picture: str = "") -> dict:
-    """A drawing from words, or from a picture and words."""
+def draw(said: str, log=print, picture: str = "", of: dict | None = None) -> dict:
+    """A drawing from words, or from a picture and words. of: the bigger thing this is a part of."""
     from core import holo_blueprint
     from core import statefile
     seen = None
@@ -540,9 +548,35 @@ def draw(said: str, log=print, picture: str = "") -> dict:
             raise ValueError("Bakacağım resmi açamadım.") from None
         said = said or "Resimdeki nesne"
     plan = holo_blueprint.compose(said, log, seen)
+    if of:
+        plan["title"] = of["part"]
     out = folder() / f"cizim-{time.strftime('%Y%m%d-%H%M%S')}.json"
     statefile.write(out, plan)
-    return {**_keep(_drawn(plan, key=out.stem, credit=DRAWN), out, said), "look_again": said}
+    return {**_keep(_drawn(plan, key=out.stem, credit=DRAWN, **({"of": of} if of else {})), out, "" if of else said), "look_again": said}
+
+
+def inside(key: str, title: str, part: str, info: str = "", log=print) -> dict:
+    """A part of the thing on the table, alone and opened to its smallest pieces; it can be opened further in the same way."""
+    if not key:
+        raise Nothing("Bu model rafta durmuyor; önce parça parça çizdir, sonra parçaların içini açarım.")
+    if not part.strip():
+        raise ValueError("Hangi parçanın içini açayım? Üstüne tıkla ya da adını söyle.")
+    if re.fullmatch(r"(Parça|Bölüm) \d+", part.strip()):
+        raise Nothing("Bu parçanın ne olduğu belli değil. Önce ‘parçaların adını bul’ de.")
+    old = next((r for r in _rows() if (r.get("of") or {}).get("key") == key and r["of"].get("part") == part), None)
+    if old:
+        return {**from_shelf(old["key"]), "replace": True, "open": True}
+    log(f"{part} en küçük parçalarına kadar açılıyor…")
+    said = (f"{part}: a part of “{title}”. {info} Show ONLY this part, alone and enlarged, opened down to its smallest real pieces, as a repair technician lays them out: every layer, housing, screw, spring, contact, seal, wire, chip, bearing and connector that is really in it. "
+            "15 to 40 pieces, each with its own name, what it does and what it is made of.")
+    return {**draw(said, log, of={"key": key, "title": title, "part": part}), "replace": True, "open": True}
+
+
+def outside(of: dict) -> dict:
+    """Back to the thing this part belongs to."""
+    if not of.get("key"):
+        raise Nothing("Masadaki zaten bütün hali.")
+    return {**from_shelf(str(of["key"])), "replace": True}
 
 
 DRAWN = "FRIDAY parça parça çizdi; ölçüler yaklaşıktır"
@@ -551,14 +585,15 @@ STANDS = ("Masadaki hazır bir model; şekli sözle değişmez. Parçalarını g
 
 def _redrawn(ref: str, plan: dict, past: list[dict], last: str) -> dict:
     """The changed drawing takes the place of the old one; one of FRIDAY's own ready models is left as it was and a copy is changed."""
-    from core import statefile
+    from core import holo_guide, statefile
     key = ref if any(r["key"] == ref for r in _rows()) else f"cizim-{time.strftime('%Y%m%d-%H%M%S')}"
     out = folder() / f"{key}.json"
     if not statefile.write(out, plan):
         raise OSError("Değişiklik kaydedilemedi; masadaki eski hali duruyor.")
     _drawings[key] = {"plan": plan, "past": past[-30:], "last": last}
-    asked = next((r.get("asked", "") for r in _rows() if r["key"] == key), "")
-    return {**_keep(_drawn(plan, key=key, credit=DRAWN), out, asked), "replaces": ref}
+    row = next((r for r in _rows() if r["key"] == key), {})
+    holo_guide.follow(ref, key)
+    return {**_keep(_drawn(plan, key=key, credit=DRAWN, **({"of": row["of"]} if row.get("of") else {})), out, row.get("asked", "")), "replaces": ref}
 
 
 def change(ref: str, said: str, picked: str = "", log=print) -> dict:
@@ -645,7 +680,7 @@ def bring(said: str, wish: str = "", how: str = "auto", log=print, engine: str =
         key = holo_ready.match(said) or wish and holo_ready.match(wish)
         if key:
             return ready(key)
-        old = next((r for r in _rows() if fold(said) in (fold(r.get("asked", "")), fold(r["title"]))), None)
+        old = next((r for r in _rows() if not r.get("of") and fold(said) in (fold(r.get("asked", "")), fold(r["title"]))), None)
         if old:
             return from_shelf(old["key"])
     want = "library generate parts".split() if how == "auto" else [how]

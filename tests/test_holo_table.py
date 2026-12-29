@@ -341,6 +341,84 @@ class Engines(unittest.TestCase):
                     he.again("yok")
 
 
+class Guide(unittest.TestCase):
+    OUT = {"result": "R", "way": "W", "materials": [{"name": "Vida M3", "qty": "8"}, {"name": "vida m3"}, "x"], "tools": [{"name": "Tornavida"}], "stages": [{"title": "Bir", "parts": ["gövde", "Yok"]}, {"title": "İki"}, {"goal": "adsız"}]}
+
+    def ask(self, answers, *a, **k):
+        from core import holo_guide as hg
+        with patch("core.gemini.as_json", answers):
+            return hg.write(*a, log=lambda *_: None, **k)
+
+    def answers(self, bad=()):
+        def model(what, **_k):
+            if "Write ONLY stage" not in what:
+                return self.OUT
+            n = 1 if "stage 1," in what else 2
+            return None if n in bad else {"steps": [{"title": f"Adım {n}{x}", "do": ["<b>Yap</b>"], "parts": ["Gövde"], "uses": ["vida m3", "Uydurma"], "tools": ["tornavida"]} for x in "ab"] + [{"title": "boş"}]}
+        return model
+
+    def test_only_what_is_there_is_named(self):
+        g = self.ask(self.answers(), "Kutu", ["Gövde", "Kapak"], key="k")
+        self.assertEqual([m["name"] for m in g["materials"]], ["Vida M3"])
+        self.assertEqual([s["parts"] for s in g["stages"]], [["Gövde"], []])
+        from core import holo_guide as hg
+        self.assertEqual(len(hg.steps(g)), 4)
+        self.assertEqual((hg.steps(g)[0]["uses"], hg.steps(g)[0]["tools"]), (["Vida M3"], ["Tornavida"]))
+        self.assertNotIn("<b>", hg.page(g).split("<h2>1.")[1].split("</ol>")[0])
+
+    def test_a_lost_stage_is_said_and_filled_and_ticks_go_with_their_step(self):
+        from core import holo_guide as hg
+        g = self.ask(self.answers(bad=(1,)), "Kutu", ["Gövde"], key="k")
+        self.assertIn("gelmedi", hg.short(g))
+        hg.go(g, 1, "done")
+        self.assertEqual((g["done"], g["now"]), ([1], 2))
+        with patch("core.gemini.as_json", self.answers()):
+            hg.fill(g, lambda *_: None)
+        self.assertEqual([hg.steps(g)[n - 1]["title"] for n in g["done"]], ["Adım 2a"])
+        with self.assertRaisesRegex(ValueError, "yeniden dene"):
+            self.ask(self.answers(bad=(1, 2)), "Kutu", [], key="k")
+
+    def test_refused_and_broken(self):
+        with self.assertRaisesRegex(PermissionError, "olmaz"):
+            self.ask(lambda *_a, **_k: {"refuse": "Bu olmaz."}, "x", [])
+        with self.assertRaisesRegex(ValueError, "yeniden dene"):
+            self.ask(lambda *_a, **_k: None, "x", [])
+
+    def test_steps_are_walked_within_their_number(self):
+        from core import holo_guide as hg
+        g = self.ask(self.answers(), "Kutu", ["Gövde"], key="k")
+        self.assertEqual([hg.go(g, *a)["now"] for a in ((0, "back"), (0, "next"), (99, ""), (0, "next"), (2, ""), (0, "done"))], [1, 2, 4, 4, 2, 1])
+        with self.assertRaises(ValueError):
+            hg.mark(g, 9)
+        with self.assertRaises(ValueError):
+            hg.mark(g, item="Uydurma")
+
+    def test_kept_only_under_a_plain_name_and_followed(self):
+        from core import holo_engine as he, holo_guide as hg
+        with tempfile.TemporaryDirectory() as tmp, patch.object(he, "folder", lambda: Path(tmp)):
+            g = hg.keep(self.ask(self.answers(), "Kutu", ["Gövde"], key="hazir-1"))
+            hg.follow("hazir-1", "cizim-2")
+            self.assertEqual({r["key"] for r in hg.all_()}, {"hazir-1", "cizim-2"})
+            for bad in ("", "../x", "a/b"):
+                self.assertIsNone(hg.find(bad))
+                with self.assertRaises(ValueError):
+                    hg.keep({**g, "key": bad})
+
+    def test_an_opened_part_is_not_brought_for_a_wish(self):
+        from core import holo_engine as he, holo_ready
+        box = {"name": "A", "shapes": [{"type": "box", "size": [1, 1, 1]}]}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(he, "folder", lambda: Path(tmp)), patch("core.gemini.as_json", lambda *_a, **_k: {"title": "x", "parts": [box, {**box, "name": "B"}, {**box, "name": "C"}]}) as _m:
+            whole = he.ready("saat")
+            part = he.inside(whole["ref"], whole["title"], "Zemberek", log=lambda *_: None)
+            self.assertEqual((part["title"], part["open"]), ("Zemberek", True))
+            self.assertEqual(he.inside(whole["ref"], whole["title"], "Zemberek", log=lambda *_: None)["key"], part["key"])
+            self.assertEqual(he.outside(part["of"])["title"], holo_ready.READY["saat"][0])
+            with patch.object(he, "_from_library", lambda *_a: {"title": "başka"}):
+                self.assertEqual(he.bring("zemberek", "mainspring")["title"], "başka")
+            with self.assertRaises(he.Nothing):
+                he.inside(whole["ref"], "x", "Parça 3")
+
+
 class Key(unittest.TestCase):
     KEY = "hf_" + "a1B2" * 8
 

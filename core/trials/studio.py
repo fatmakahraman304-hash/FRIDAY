@@ -595,6 +595,46 @@ def _holo_engines(tmp):
     return True, "en iyi motor ilk soruldu, kapanınca sıradaki devraldı; yüzey yenilendi; izinsiz motora gidilmedi"
 
 
+@trial("holo_guide", "sahte model")
+def _holo_guide(tmp):
+    """How a thing is made: every stage has its steps, what a step uses is in the list, ticks stay; a part is opened and the whole comes back."""
+    from core import holo_engine as he, holo_guide as hg
+    box = lambda n: {"name": n, "shapes": [{"type": "box", "size": [1, 1, 1]}]}                 # noqa: E731
+    outline = {"result": "Dik duran raf.", "way": "Elle.", "materials": [{"name": "Çam tahta", "qty": "2 adet"}], "tools": [{"name": "Testere"}], "stages": [{"title": "Kesim", "parts": ["Raf"]}, {"title": "Montaj", "parts": ["Yan"]}]}
+
+    def model(what, **_k):
+        if "Plan how one person" in what:
+            return outline
+        if "Write ONLY stage" in what:
+            first = "“Kesim”" in what
+            return {"steps": [{"title": "Tahtayı kes" if first else "Vidala", "do": ["Yap."], "parts": ["Raf" if first else "yan", "Olmayan"], "uses": ["Çam tahta"] if first else ["Vida"]}], "materials": [] if first else [{"name": "Vida", "qty": "8 adet"}]}
+        return {"title": "x", "parts": [box("Kaplama"), box("Dolgu"), box("Kenar bandı")]} if "a part of" in what else {"title": "Raf", "parts": [box("Raf"), box("Yan"), box("Arka")]}
+    quiet = lambda *_: None                                                                                  # noqa: E731
+    with patch("core.gemini.as_json", model), patch.object(he, "folder", lambda: tmp):
+        thing = he.draw("raf", quiet)
+        guide = hg.keep(hg.write("Raf", ["Raf", "Yan", "Arka"], "testerem var", key=thing["ref"], log=quiet))
+        need([s["parts"] for s in hg.steps(guide)] == [["Raf"], ["Yan"]] and [m["name"] for m in guide["materials"]] == ["Çam tahta", "Vida"], "adım, parça ya da malzeme listesi tutmuyor")
+        hg.keep(hg.go(guide, 0, "done"))
+        need(hg.find(thing["ref"])["done"] == [1] and "Vidala" in hg.tell(hg.find(thing["ref"])), "nerede kalındığı saklanmadı")
+        need(hg.work(thing["ref"], "change", "ucuz olsun", log=quiet)["done"] == [1], "yeniden planlayınca biten iş unutuldu")
+        part = he.inside(thing["ref"], "Raf", "Yan", log=quiet)
+        need([p["name"] for p in part["plan"]["parts"]][0] == "Kaplama" and he.outside(part["of"])["ref"] == thing["ref"], "parçanın içi açılmadı ya da bütüne dönülmedi")
+        with patch("core.gemini.as_json", lambda *_a, **_k: {"refuse": "Bu bir silah."}):
+            try:
+                hg.write("x", [], log=quiet)
+                need(False, "reddedilen şey anlatıldı")
+            except PermissionError as exc:
+                need("silah" in str(exc), "ret nedeni söylenmedi")
+
+    class W(Screen):
+        def holo_desk_command(self, c):
+            return {"status": "done", "text": "Adım 2/2: Vidala.", "left": 1, "needs": ["Vida"], "tools": [], "path": "x.html"} if c["mode"] in ("step", "plan", "print") else {"status": "started"}
+    for mode, extra in (("howto", {}), ("replan", {"query": "ucuz"}), ("detail", {}), ("inside", {"part": "yan"}), ("outside", {})):
+        need(use("holo_desk", {"mode": mode, **extra}, W()).startswith("[started]"), f"{mode} bitmeden bitti dedi")
+    need("Vidala" in use("holo_desk", {"mode": "step", "to": "next"}, W()) and "Vida" in use("holo_desk", {"mode": "plan"}, W()) and "x.html" in use("holo_desk", {"mode": "print"}, W()), "sesli adımlar")
+    return True, "aşamalar, adımlar ve alışveriş listesi birbirini tuttu; biten iş saklandı; parçanın içi açıldı, bütüne dönüldü"
+
+
 @trial("holo_files", "sahte pencere")
 def _holo_files(tmp):
     """The user's own files go to the table, the page may read them and nothing else, and what cannot be opened is said."""

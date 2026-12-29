@@ -37,6 +37,25 @@ mı, dolan günlük süre mi, kapalı Space mi.
 Tencent'in **Hunyuan3D** motorları yalnız Anahtarlar menüsünden izin verirsen kullanılır: lisansı AB, Birleşik Krallık
 ve Güney Kore'de geçerli değildir. Kemikli (yürüyen, dans eden) karakterler bölünmez.
 
+## Yol haritası: bunu nasıl yaparım?
+
+Masada bir şey varken “bunu nasıl yaparız?” de ya da sağdaki **Bunu nasıl yaparım?** düğmesine bas. Masa boşken
+“masa lambası nasıl yapılır” da diyebilirsin; önce çizilir, sonra yol haritası çıkar. İndirilen modelin içi olmadığı için
+o da önce parça parça çizilir. Birkaç dakika sürer.
+
+- **Adımlar:** aşama aşama ne yapılacağı, ölçüsü, süresi, dikkat edilecek şey ve doğru olduğunun nasıl anlaşılacağı.
+  Masada biten parçalar gerçek, şu ankiler ışıklı, sonrakiler hayalet görünür. “Sonraki adım”, “bitti”, “5. adımı anlat”.
+- **Malzeme ve Alet:** eksiksiz alışveriş listesi. Elindekini işaretlersin, “Ara” o parçayı webde arar. Fiyat yazmaz.
+- **Daha ayrıntılı anlat:** adımı çok küçük hareketlere böler. **Videosunu ara** YouTube'da o işi arar.
+- **Yeniden planla:** “3D yazıcım yok, daha ucuz olsun” yaz ya da söyle. Biten işler işaretli kalır.
+- **Yazdırılacak sayfa yap:** hepsini tek sayfa olarak kaydeder. Kaldığın yer kapatınca da saklanır.
+
+Bir parçaya tıklayıp **İçini aç** dersen (ya da “klavyenin içini aç”) o parça tek başına, en küçük parçalarına kadar
+çizilir. Onun parçasını da açabilirsin; **Bütününe dön** geri getirir.
+
+Yol haritasını yapay zekâ yazar: kesmeden, bağlamadan ve satın almadan önce ölçü ve değerleri kontrol et. Gerçekte
+yapılamayan şeyi (uçan zırh gibi) “Genel” sayfasında açıkça söyler. Silah ve patlayıcı yapımını anlatmaz.
+
 ## Motorlar
 
 Sol üstteki **Motorlar** düğmesi ücretsiz 3D araçlarını gösterir: ne işe yarar, lisansı ne, ne kadar süre harcar, şu an

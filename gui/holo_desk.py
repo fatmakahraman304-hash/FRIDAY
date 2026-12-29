@@ -249,7 +249,7 @@ class HoloDesk(QWidget):
     def __init__(self,parent=None,*,notes_path=None,web=False):
         """web: the full 3D table (gui/holo_stage.py) stands where the light drawing is; without PyQt6-WebEngine the light one stays."""
         super().__init__(parent)
-        self.stage=None;self._bringing=None;self._report=None;self._other=0;self._line=[];self._first=None
+        self.stage=None;self._bringing=None;self._report=None;self._other=0;self._line=[];self._first=None;self._guide=None;self._guide_key=""
         self.setFont(px_font(12))
         self.setStyleSheet(f"""
             QWidget {{background:{C.BG};color:{C.TEXT};}}
@@ -353,17 +353,19 @@ class HoloDesk(QWidget):
         if params.get("mode")=="save":return self._save(params,report)
         if params.get("mode")=="name_parts":return self._name_now(report)
         if params.get("mode") in ("find_parts","dress") and not params.get("path"):return self._with_file(params,report)
+        if params.get("mode") in ("howto","replan","detail"):return self._guide_bring(params,report)
         if params.get("mode")=="again" and not params.get("key"):params={**params,"key":str(self.stage.state.get("key") or "")}
         if self._bringing and params.get("mode") in ("change","undo","adjust"):      # said one after another: done one after another
             if len(self._line)>=12:return "Sırada çok değişiklik var; bunlar bitince yenisini söyle."
             self._line.append((dict(params),report));return ""
         if self._bringing:return f"Şu an “{self._bringing}” hazırlanıyor; bitince yenisini getiririm."
         mode=params.get("mode","show");said=str(params.get("query") or "").strip();now=self._other
-        self._bringing=said or {"next":"başka model","blender":"Blender projesi","undo":"önceki hali","adjust":"ayar","make":"resimdeki nesne","find_parts":"gerçek parçaları","photos":"fotoğraftaki nesne","again":"başka motorla aynısı"}.get(mode,"dosya")
+        self._bringing=said or {"next":"başka model","blender":"Blender projesi","undo":"önceki hali","adjust":"ayar","make":"resimdeki nesne","find_parts":"gerçek parçaları","photos":"fotoğraftaki nesne","again":"başka motorla aynısı","inside":"parçanın içi","outside":"bütün hali"}.get(mode,"dosya")
         self._report=report;self.stage.work(f"{self._bringing} hazırlanıyor…")
         size=params.get("size_m") or 0
         ref,picked=str(self.stage.state.get("ref") or ""),str(params.get("part") or self.stage.state.get("picked") or "")
         seen=str(params.get("path") or (self.stage.state.get("picture") if not said or params.get("picture") else "") or "")
+        state=dict(self.stage.state)
         made={"engine":str(params.get("engine") or ""),"quality":str(params.get("quality") or "")}
         def work():
             from core import holo_engine as engine
@@ -380,6 +382,8 @@ class HoloDesk(QWidget):
                 elif mode=="photos":thing=engine.photos(params["paths"],said,self._status.emit,**made)
                 elif mode=="again":thing=engine.again(params["key"],log=self._status.emit,**made)
                 elif mode=="dress":thing=engine.dress(params["path"],params["title"],said,params["photo"],params.get("key",""),self._status.emit,made["quality"])
+                elif mode=="inside":thing=engine.inside(ref or str(state.get("key") or ""),str(state.get("current") or ""),picked,str(state.get("picked_info") or "") if picked==state.get("picked") else "",self._status.emit)
+                elif mode=="outside":thing=engine.outside(state.get("of") or {})
                 elif mode=="ready":thing=engine.ready(said)
                 elif mode=="own":thing=engine.from_shelf(said)
                 else:thing=engine.bring(said,str(params.get("english") or ""),params.get("how") or "auto",self._status.emit,**made)
@@ -404,6 +408,7 @@ class HoloDesk(QWidget):
             if self.stage is not None:
                 self.stage.work("")
                 if result.get("error"):self.stage.say(result["error"])
+                elif thing and thing.get("open"):self.stage.command({"do":"explode"},lambda _r:None)      # opened to be seen in pieces
             if report:report({"asked":asked,**result})
             if self._line and self.stage is not None:
                 params,following=self._line.pop(0)
@@ -564,7 +569,141 @@ class HoloDesk(QWidget):
         if self.stage is None:
             done({"ok":False,"error":"Bunun için PyQt6-WebEngine gerekiyor (pip install PyQt6-WebEngine)."});return
         if params.get("do")=="engines":self._engines()
+        if params.get("do") in ("plan","step","print"):done(self._guide_order(params));return
         self.stage.command(params,done)
+
+    # ── how it is made (core/holo_guide.py) ─────────────────────────────────
+    def _guide_show(self,guide,show=False):
+        from core import holo_guide
+        self._guide,self._guide_key=guide,guide["key"] if guide else self._guide_key
+        self.stage.guide(guide,holo_guide.all_(),show)
+
+    def _guide_follow(self):
+        """Another thing came to the front: its own guide, or none, is what the panel shows."""
+        from core import holo_guide
+        key=str(self.stage.state.get("ref") or self.stage.state.get("key") or "")
+        if key==self._guide_key:return
+        self._guide_key=key;self._guide_show(holo_guide.find(key) if key else None)
+
+    def _guide_bring(self,params,report=None):
+        """“Bunu nasıl yaparız?”: a guide for what stands on the table. What is not drawn in parts, or not there yet, is drawn first."""
+        if self._bringing:return f"Şu an “{self._bringing}” hazırlanıyor; bitince yol haritasına başlarım."
+        from core import holo_guide
+        from core.turkish import fold
+        mode,state,said=params["mode"],dict(self.stage.state),str(params.get("query") or "").strip()
+        key,title=str(state.get("ref") or state.get("key") or ""),str(state.get("current") or "")
+        if mode!="howto":
+            if not holo_guide.find(key):return "Masadakinin yol haritası yok; önce ‘bunu nasıl yaparız’ de."
+            if mode=="replan" and not said:return "Yol haritasında neyi değiştireyim? Örneğin: 3D yazıcım yok, daha ucuz olsun."
+            job="change" if mode=="replan" else "fill" if params.get("fill") else "detail"
+            return self._guide_work(title,lambda log:holo_guide.work(key,job,said,int(params.get("n") or 0),log),report,(lambda g:holo_guide.tell(g,int(params.get("n") or 0))) if job=="detail" else holo_guide.short)
+        wish=str(params.get("wish") or "").strip()
+        a,b=set(fold(said).split()),set(fold(title).split())
+        here=bool(title) and (a<=b or b<=a)
+        if not here and not said:return "Neyin nasıl yapılacağını söyle ya da önce masaya bir şey getir."
+        def drawn(result):
+            if result.get("error"):
+                if report:report(result)
+                return
+            now=dict(self.stage.state) if self.stage is not None else {}
+            why=self._guide_write(now,wish,report)
+            if why:
+                self._tell(why)
+                if report:report({"asked":said or title,"error":why})
+        if not here:return self.bring({"mode":"make","query":said},drawn)
+        named=[p for p in state.get("parts",[]) if not p.startswith(("Parça ","Bölüm "))]
+        if state.get("ref") or key and len(named)>=3:
+            old=holo_guide.find(key)
+            if old and not wish:
+                self._guide_show(old,True)
+                if report:report({"asked":title,"guide":holo_guide.short(old)})
+                return ""
+            if old:return self._guide_work(title,lambda log:holo_guide.work(key,"change",wish,0,log),report,holo_guide.short)
+            return self._guide_write(state,wish,report)
+        if state.get("picture"):return self.bring({"mode":"make","query":title,"path":state["picture"]},drawn)
+        self._bringing=title                                # a model of skins: its picture shows what to draw, its inside is added
+        def seen(got):
+            import base64
+            from core import holo_engine as engine
+            self._bringing=None
+            body,why=str(got.get("data","")).partition(",")[2],got.get("error") or "Modelin resmini çekemedim."
+            if body:
+                path=engine.folder()/"yapilacak.jpg"
+                try:self._atomic(path,base64.b64decode(body));why=self.bring({"mode":"make","query":f"{title}, içindeki gerçek parçalarıyla (resimde aynı nesne dört yandan görünüyor)","path":str(path)},drawn)
+                except OSError as exc:why=str(exc)
+            if why:drawn({"asked":title,"error":why});self._tell(why)
+        self.stage.command({"do":"views"},seen);return ""
+
+    def _guide_write(self,state,wish,report):
+        from core import holo_guide
+        key,title=str(state.get("ref") or state.get("key") or ""),str(state.get("current") or "")
+        if not key:return "Masada yol haritası çıkarılacak bir model yok."
+        return self._guide_work(title,lambda log:holo_guide.keep(holo_guide.write(title,state.get("parts",[]),wish,str(state.get("info") or ""),float(state.get("size_m") or 0),key,log)),report,holo_guide.short)
+
+    def _guide_work(self,title,job,report,words):
+        self._bringing=f"{title} yol haritası";self.stage.work("Yol haritası hazırlanıyor…")
+        def work():
+            from core.swallowed import note
+            try:guide,error=job(self._status.emit),""
+            except Exception as exc:guide,error=None,str(exc) or type(exc).__name__
+            try:self._named.emit(lambda:ready(guide,error))
+            except RuntimeError as exc:note(exc)            # the window was closed for good meanwhile
+        def ready(guide,error):
+            self._bringing=None
+            if self.stage is not None:
+                self.stage.work("")
+                if guide and guide["key"] in (self.stage.state.get("ref"),self.stage.state.get("key")):self._guide_show(guide,True)
+                self.stage.say(error or f"{title}: yol haritası hazır.")
+            if report:report({"asked":title,"error":error} if error else {"asked":title,"guide":words(guide)})
+        threading.Thread(target=work,daemon=True,name="friday-holo-rehber").start();return ""
+
+    def _guide_order(self,params):
+        """plan: the list of what is needed; step: where the user stands; print: the whole guide as a page."""
+        from core import holo_guide
+        guide=self._guide
+        if guide is None or guide["key"] not in (self.stage.state.get("ref"),self.stage.state.get("key")):return {"ok":False,"error":"Masadakinin yol haritası yok; ‘bunu nasıl yaparız’ dersen çıkarırım."}
+        try:
+            if params["do"]=="print":
+                from core import holo_engine as engine
+                from PyQt6.QtCore import QUrl
+                from PyQt6.QtGui import QDesktopServices
+                path=engine.save(holo_guide.page(guide).encode("utf-8"),f"{guide['title']} yol haritası","html")
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)));self.stage.say(f"Yol haritası kaydedildi: {path}");return {"ok":True,"path":str(path)}
+            if params["do"]=="step":
+                holo_guide.keep(holo_guide.go(guide,int(params.get("n") or 0),str(params.get("to") or "")));self._guide_show(guide,True)
+                return {"ok":True,"text":holo_guide.tell(guide),"left":len(holo_guide.steps(guide))-len(guide["done"])}
+        except (OSError,ValueError) as exc:return {"ok":False,"error":str(exc)}
+        self._guide_show(guide,True)
+        return {"ok":True,"text":holo_guide.short(guide),"needs":[f"{m['name']} ({m['qty']})" if m["qty"] else m["name"] for m in guide["materials"] if m["name"] not in guide["have"]],"tools":[t["name"] for t in guide["tools"] if t["name"] not in guide["have"]]}
+
+    def _guide_said(self,said):
+        """A button of the guide on the page."""
+        from core import holo_guide
+        do,n=str(said.get("do","")),int(said.get("n") or 0)
+        if do=="howto":self._start({"mode":"howto","wish":str(said.get("q",""))[:400]})
+        elif do=="make":self._start({"mode":"howto","query":str(said.get("q",""))[:400]})
+        elif do=="change":self._start({"mode":"replan","query":str(said.get("q",""))[:400]})
+        elif do in ("detail","fill"):self._start({"mode":"detail","n":n,"fill":do=="fill"})
+        elif do=="open":self._start({"mode":"own","query":str(said.get("key",""))})
+        elif do=="print":
+            got=self._guide_order({"do":"print"})
+            if got.get("error"):self.stage.say(got["error"])
+        elif self._guide is None:return
+        elif do in ("search","watch"):
+            from PyQt6.QtCore import QUrl,QUrlQuery
+            from PyQt6.QtGui import QDesktopServices
+            try:words=holo_guide.step(self._guide,n)["watch"] if do=="watch" else next((m["search"] for m in self._guide["materials"] if m["name"]==said.get("item")),"")
+            except ValueError:return
+            if not words:return
+            url,query=QUrl("https://www.youtube.com/results" if do=="watch" else "https://www.google.com/search"),QUrlQuery()
+            query.addQueryItem("search_query" if do=="watch" else "q",words.replace("+","%2B"));url.setQuery(query);QDesktopServices.openUrl(url)
+        else:
+            try:
+                if do in ("go","done"):holo_guide.go(self._guide,n,"done" if do=="done" else "")
+                elif do=="undo":holo_guide.mark(self._guide,n,on=False)
+                elif do=="have":holo_guide.mark(self._guide,item=str(said.get("item","")),on=bool(said.get("on")))
+                holo_guide.keep(self._guide);self._guide_show(self._guide)
+            except (OSError,ValueError) as exc:self.stage.say(str(exc))
 
     def _engines(self):
         """The list of makers on the page: at once from here, and once more when Hugging Face has said which are open."""
@@ -597,6 +736,9 @@ class HoloDesk(QWidget):
         elif name=="dress":self._start({"mode":"dress","query":str(said.get("q",""))[:400]})
         elif name=="engines":self._engines()
         elif name in ("engine","page"):self._engine_said(name,said)
+        elif name=="state":self._guide_follow()
+        elif name=="guide":self._guide_said(said)
+        elif name in ("inside","outside"):self._start({"mode":name,"part":str(said.get("part",""))[:80]})
         elif name=="adjust" and said.get("ref")==self.stage.state.get("ref"):self._start({"mode":"adjust","part":str(said.get("part","")),**{k:said[k] for k in ("scale","shift","mat","color") if k in said}})
         elif name in ("ready","own") and "key" in said:self._start({"mode":name,"query":str(said["key"])})
         elif name=="other":self._start({"mode":"next","n":int(said.get("n",0))})
