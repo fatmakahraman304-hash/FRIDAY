@@ -79,7 +79,7 @@ class Control:
             which = str(args.get("name") or "")
             server, _, tool = which.removeprefix("mcp:").partition("/")
             return ("mcp__" + re.sub(r"[^\w-]", "_", server) + "__" + re.sub(r"[^\w-]", "_", tool) if which.startswith("mcp:") else "mcp__uygulama__" + re.sub(r"[^\w-]", "_", which.removeprefix("app:"))), which
-        target = str(args.get("command") or args.get("path") or args.get("url") or args.get("pattern") or args.get("query") or args.get("out") or "")
+        target = str(args.get("command") or args.get("goal") or args.get("path") or args.get("url") or args.get("pattern") or args.get("query") or args.get("out") or "")
         tool = project.CLAUDE.get(name, name)
         return tool, self._plain(target) if tool in ("Read", "Write", "Edit") else target
 
@@ -112,6 +112,8 @@ class Control:
             return self._step(ws, name, args)
         tool, target = self._names(name, args)
         says = p.verdict(tool, target)
+        if name == "shell" and says == "allow" and re.search(r"[`$(){}<>]", target):
+            says = ""                                        # a rule speaks of whole commands; what is hidden inside one is asked
         if name == "move_file" and says != "deny":
             to = p.verdict(tool, self._plain(str(args.get("to") or "")))
             says = "deny" if to == "deny" else "ask" if "ask" in (to, says) else says if to == says else ""
@@ -220,8 +222,11 @@ class Control:
         self._item("user", text="!" + command, files=[])
         item = self._item("tool", tool="run", target=command, status="run", output="", diff="", add=0)
         self._state("Komutun çalışıyor")
+        from code_chat import laptop
         from core.friday_agent import Workspace
-        shell = [shutil.which("pwsh") or shutil.which("powershell") or "powershell", "-NoLogo", "-NoProfile", "-Command", command] if os.name == "nt" else [os.environ.get("SHELL") or "/bin/sh", "-c", command]
+        have = laptop.shells()
+        kind = next(iter(have), "")
+        shell = laptop.argv(kind, have[kind], command) if kind else [os.environ.get("SHELL") or "/bin/sh", "-c", command]
         job = studio.App(self.folder, shell, Workspace.child_env())
         end, stopped, shown = time.monotonic() + 1800, False, ""
         while job.running():
@@ -431,10 +436,10 @@ class Control:
     def context_parts(self) -> list[tuple[str, int]]:
         """[(what, characters)] of a request as it would go out now; the last row is the room that is left."""
         size = lambda x: len(json.dumps(x, ensure_ascii=False, default=str))                                  # noqa: E731
-        from code_chat import crew, engine, insight
+        from code_chat import crew, engine, insight, laptop
         agent = self._agent or engine.load_agent()
         skills = "\n".join(f"- {s['name']}: {s['about'][:200]}" for s in self.skills.all(self.folder) if s["on"])
-        tools = size([t for t in engine._ALL_TOOLS(agent) + self._more() + studio.TOOLS + insight.TOOLS + [crew.TOOL]])
+        tools = size([t for t in engine._ALL_TOOLS(agent) + self._more() + studio.TOOLS + laptop.TOOLS + insight.TOOLS + [crew.TOOL]])
         talk = sum(size({k: v for k, v in h.items() if not k.startswith("raw_") and k != "result"}) for h in self.history)
         got = sum(size(h["result"]) for h in self.history if h["role"] == "tool")
         rows = [("Temel yönergeler", len(engine.SYSTEM)), ("Araçlar", tools), ("Proje kuralları", len(self._guide)), ("Harita ve hafıza", len(self._room_map)), ("Eklentiler", len(skills)), ("Konuşma", talk), ("Araç sonuçları", got)]

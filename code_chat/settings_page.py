@@ -459,7 +459,9 @@ class SettingsPage(QWidget):
         self.lay.addWidget(said)
         self.head("Hiç değişmeyenler")
         for a, b in (("GitHub'a gönderme ve bağlantılar", "Tam yetkide de her seferinde sorulur."), ("Gizli dosyalar", ".env, anahtar ve şifre dosyaları okunmaz, modele gitmez."),
-                     ("Klasörün dışı", "Yalnız seçtiğin proje klasöründe çalışır."), ("Geri dönüşü olmayan git komutları", "Zorla gönderme, reset, dal silme kapalıdır.")):
+                     ("Klasörün dışı", "Dosyaları yalnız seçtiğin proje klasöründe yazar. Kabuk komutu dışarı uzanıyorsa Tam yetkide de sorulur."),
+                     ("Dikkat isteyen kabuk komutları", "Silen, gönderen, program kuran, ayar değiştiren ya da program kapatan komut her seferinde sorulur. Disk biçimlendirme, korumayı kapatma ve kayıtlı şifrelere bakma kapalıdır."),
+                     ("Ekran, fare ve klavye", "Her sohbette ilk kullanımda sorulur. Şifre ve kart numarası yazılmaz; fareyi oynatınca bırakır."), ("Geri dönüşü olmayan git komutları", "Zorla gönderme, reset, dal silme kapalıdır.")):
             self.row(a, b, None)
 
     # ── Kancalar ──────────────────────────────────────────────────────────

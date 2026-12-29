@@ -9,7 +9,8 @@ Sesle istenen kod işi de aynı ekrandaki sohbete yazılır.
 | `code_chat/wire.py` | Modelle konuşma: yazılırken gelen yanıt, resimler |
 | `code_chat/extras.py` | Ekler, eklentiler (`SKILL.md`), bağlantılar (MCP ve uygulamalar) |
 | `code_chat/studio.py` | Sayfaya bakma ve gösterme, dosya verme, uygulamayı açık tutma, web araması, resim, seçenekli soru |
-| `code_chat/preview.py` | Sohbetin yanındaki canlı önizleme |
+| `code_chat/preview.py`, `beside.py` | Sohbetin yanındaki canlı önizleme; altındaki kod; göster ve söyle |
+| `code_chat/laptop.py` | Laptopta deneme: kabuk, konsol, ekran, fare ve klavye |
 | `code_chat/workbench.py` | Dosya ağacı, editör, terminal sekmeleri, bulucu |
 | `code_chat/web/` | Editör ve terminal sayfaları. `tools/kod_editoru` içinde `npm install && npm run build` ile üretilir; FRIDAY'in çalışması için gerekmez |
 | `code_chat/pty.py` | Gerçek terminal: Windows'ta ConPTY, öbürlerinde pty |
@@ -35,6 +36,25 @@ Sesle istenen kod işi de aynı ekrandaki sohbete yazılır.
 - **İndir** dosyayı, birden çok dosyada bütün projeyi `.zip` olarak İndirilenler'e koyar. Anahtar dosyaları, gizli dosyalar ve `node_modules` pakete girmez.
 - Word, Excel, sunum ve PDF için `belge`, görünen işler için `tasarla`, oyunlar için `oyun` eklentisi hazırdır.
 - Sayfalar yalnız bu bilgisayardan açılır (127.0.0.1); kaynak kod ve gizli dosyalar sunulmaz.
+
+- Ajan bir sayfa ya da oyun yazınca hemen yanda açılır; altında dosyaları durur. Kodu değiştirirsen kaydolur ve sayfa yenilenir. **Kod** düğmesi gizler.
+- **Göster ve söyle:** sayfada bir yere tıkla, neyin değişeceğini yaz. Ajana o yerin adı ve resmi gider. Oyun çiziminde (canvas) tıkladığın nokta gider.
+- Kullanırken çıkan JavaScript hatası altta görünür; **Düzelt** onu ajana verir.
+
+## Laptopta deneme
+
+| Araç | Ne yapar |
+|---|---|
+| `run`, `check_project` | Derleme, test, program çalıştırma |
+| `shell` | Gerçek PowerShell, CMD ya da bash komutu |
+| `console` | Soru soran ya da menülü konsol programına cevap yazar |
+| `try_page` | Sayfayı tıklar, form doldurur; istenirse görünür pencerede yavaşça |
+| `look_at_screen` | Açılan pencereye bakar |
+| `use_computer` | FRIDAY'in ekran ajanıyla (`core/screen_agent.py`) fare ve klavyeyi kullanır |
+
+- Ekran ve fare her sohbette ilk kullanımda sorulur, Tam yetkide de. Kod Ajanı'nın penceresi kenara çekilir, altta **Durdur** düğmeli bir çubuk kalır. Fareyi oynatınca bırakır.
+- Görüntü ekranı yorumlayan modele gider. Şifre ve kart alanları karartılır; öndeki pencerenin dışı kod modeline gönderilmez. Fareyi kullanırken bütün ekran FRIDAY'in Gemini modeline gider.
+- Silen, gönderen, kuran, ayar değiştiren ve klasör dışına uzanan kabuk komutu her kipte sorulur. Bu, komutun sözlerine bakan bir denetimdir, yalıtılmış ortam değildir: izin verdiğin program senin yetkinle çalışır.
 
 ## Editör (Ctrl+E)
 
@@ -86,6 +106,6 @@ Verdiğin her evet ve hayır `onaylar.jsonl` dosyasına yazılır. Bir komut bil
 - **Her adımda sor / Tam yetki / Yalnız plan**: seçilebilir. Tam yetki sohbet kapanınca kalkar.
 - Dosya silmek ve uygulama başlatmak Tam yetki dışında sorulur. Silinen dosya "Geri al" ile döner.
 - `git push` ve veri gönderen ya da değiştiren bağlantılar Tam yetkide de her seferinde sorulur.
-- Geçmişi ya da değişiklikleri silen git komutları, `.env` gibi gizli dosyalar ve proje klasörünün dışı kapalıdır.
+- Geçmişi ya da değişiklikleri silen git komutları, `.env` gibi gizli dosyalar kapalıdır. Dosya araçları proje klasörünün dışına çıkmaz.
 
 Sohbetler, ekler ve geri alma kopyaları `%LOCALAPPDATA%\FRIDAY-KodAjani` içindedir; depoya girmez.

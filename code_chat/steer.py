@@ -3,21 +3,53 @@ to-do, and the cards that only the window shows (/help, /context, /status, /diff
 """
 from __future__ import annotations
 
+import os
 import re
 import threading
 import time
 import uuid
 
-from PyQt6.QtCore import QRectF, Qt, QTimer
+from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QInputDialog, QVBoxLayout, QWidget
 
-from code_chat import commands, control, engine, hub
+from code_chat import commands, control, engine, extras, hub, studio
 from code_chat.look import P, CodeBox, button, diff_html, font, glyph_button, label, plain_html, shorten
 from code_chat.settings import STYLES
 from code_chat.wire import model_name
 
 LOOP_MOST = 50
+
+
+class Strip(QWidget):
+    """Small, over everything, while the agent has the mouse: what it does, and Durdur. It never takes the keyboard, and Windows leaves it out of pictures."""
+
+    def __init__(self, stop):
+        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setObjectName("strip")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setStyleSheet(f"#strip {{ background: {P.RAISED}; border: 1px solid {P.LINE}; }}")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(14, 7, 8, 7)
+        self.words = label("", 13, P.TEXT)
+        lay.addWidget(self.words, 1)
+        b = button("Durdur", "main", 13, 28)
+        b.clicked.connect(stop)
+        lay.addWidget(b)
+        self.setFixedWidth(460)
+
+    def say(self, text: str) -> None:
+        self.words.setText(shorten(text, self.words.font(), 340))
+        self.words.setToolTip(text)
+        if not self.isVisible():
+            room = QApplication.primaryScreen().availableGeometry()
+            self.adjustSize()
+            self.move(room.center().x() - self.width() // 2, room.bottom() - self.height() - 14)
+            self.show()
+            if os.name == "nt":
+                import ctypes
+                ctypes.windll.user32.SetWindowDisplayAffinity(int(self.winId()), 0x11)      # WDA_EXCLUDEFROMCAPTURE
 
 
 class Grid(QWidget):
@@ -131,6 +163,7 @@ class Steer:
         self._sent_words: list[str] = []
         self._back_at, self._draft, self._esc_at = -1, "", 0.0
         self._todo_on, self._loop, self._cards = True, None, {}
+        self._strip, self._was, self._grown = None, None, False
         self._loop_clock = QTimer(self)
         self._loop_clock.timeout.connect(self._loop_round)
 
@@ -463,6 +496,60 @@ class Steer:
     _do_permissions, _do_hooks, _do_agents, _do_skills = _open_settings("izinler"), _open_settings("kancalar"), _open_settings("ajanlar"), _open_settings("eklentiler")
     _do_mcp, _do_memory, _do_config, _do_usage = _open_settings("baglantilar"), _open_settings("proje"), _open_settings("genel"), _open_settings("limitler")
     del _open_settings
+
+    # ── the agent has the mouse ───────────────────────────────────────────
+    def step_aside(self, on: bool) -> None:
+        top = self.window()
+        if on and self._was is None:
+            self._was = top.windowState()
+            top.showMinimized()
+        elif not on and self._was is not None:
+            top.setWindowState(self._was & ~Qt.WindowState.WindowMinimized)
+            self._was = None
+            top.show()
+            top.raise_()
+            top.activateWindow()
+
+    def show_hand(self, s, text: str) -> None:
+        if not text:
+            if self._strip is not None:
+                self._strip.close()
+                self._strip.deleteLater()
+                self._strip = None
+            return
+        if self._strip is None:
+            self._strip = Strip(s.stop)
+        self._strip.say(text)
+
+    # ── the design and its code ───────────────────────────────────────────
+    def _watch_it_grow(self, item: dict) -> None:
+        """The first page of a turn opens beside the talk as soon as it is written. Closed by the user, it stays closed until the next message."""
+        path = item.get("target", "").replace("\\", "/")
+        if self._grown or self.session is None or engine.Path(path).suffix.lower() not in studio.WEB:
+            return
+        page = studio.main_page(self.session.folder, [path])
+        if page:
+            self._grown = True
+            if not self.preview.isVisible() or self.preview.item.get("path") != page:
+                self.show_page(page)
+
+    def wish(self, text: str, picture) -> None:
+        """What the user said about a place in the page, with a picture of it."""
+        files = []
+        if self.session is None:
+            return
+        if picture is not None:
+            data = QByteArray()
+            buf = QBuffer(data)
+            buf.open(QIODevice.OpenModeFlag.WriteOnly)
+            if picture.save(buf, "PNG"):
+                try:
+                    files = [self.session.attach_picture(bytes(data))["id"]]
+                except extras.CannotRead as exc:
+                    self.tell(str(exc))
+        if self.session.send(text, files):
+            self._stick = True
+            self._busy("Hazırlanıyor")
 
     # ── keys ──────────────────────────────────────────────────────────────
     def next_mode(self) -> None:

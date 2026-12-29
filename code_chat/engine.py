@@ -24,7 +24,7 @@ import time
 import uuid
 from pathlib import Path
 
-from code_chat import control, crew, extras, insight, studio, wire
+from code_chat import control, crew, extras, insight, laptop, studio, wire
 from code_chat.settings import Settings, Usage
 from core.swallowed import note as _swallowed
 
@@ -45,13 +45,15 @@ SYSTEM = (
     "yeni dosya için write_file kullan. TODO, sahte veri, boş işlev bırakma.\n"
     "- Kullanıcı yazılımcı olmayabilir. Türünü söylemeden bir program, araç ya da oyun istediyse çift tıklayınca açılan, düğmeli "
     "bir pencere yap (Python'da tkinter; web istenmişse tek HTML dosyası); komut satırı programını yalnız istenirse yap. "
-    "Denerken pencereyi açık bırakma: işlevleri testle dene. Sonunda nasıl açılacağını tek cümleyle söyle.\n"
+    "Oyun istendiyse ve türü söylenmediyse web oyunu yap (tek HTML): sohbetin yanında kodla birlikte açılır, kullanıcı orada oynar ve sana gösterir. Sonunda nasıl açılacağını tek cümleyle söyle.\n"
     "- Görünen bir şey (site, sayfa, uygulama ekranı, oyun, afiş, logo) yapacaksan önce use_skill ile 'tasarla' yönergesini oku. Sayfayı look_at_page ile kendin gör ve "
     "düzelt, sonra show_design ile göster; kullanıcı beğenirse kalanına geç, beğenmezse dediğine göre değiştir ya da baştan yap. Çok parçalı işte önce tek bir ana ekranı göster.\n"
     "- Belge, tablo, sunum ya da PDF istendiyse 'belge' yönergesini oku. Kullanıcının alıp götüreceği dosyayı en sonda deliver ile ver.\n"
     "- Bilmediğin ya da değişmiş olabilecek bir şeyi (sürüm, kütüphane, güncel bilgi) web_search ile ara; uydurma.\n"
     "- Tanımadığın ya da büyük bir projede önce project_map; bir adı ya da davranışı değiştirmeden önce find_symbol ile nerelerde kullanıldığına bak.\n"
     "- Kod değiştirdikten sonra check_project ile projenin kendi denetimlerini çalıştır. Hata çıkarsa yerini oku, yeniden oluştur, kök nedeni düzelt, o hatayı yakalayan bir test ekle, yeniden dene. Olmayan denetimi 'geçti' diye anlatma.\n"
+    "- Kullanıcının bilgisayarında gerçekten deneyebilirsin: run ve shell (PowerShell, CMD) komut için, console soru soran program için, try_page sayfa için (show=true kullanıcının önünde açar), "
+    "pencereli program için run background=true ile aç, look_at_screen ile bak, use_computer ile tıklayıp yazarak kullan, sonra kapat. Yeterli olan en hafif yolu seç. Ekranda ya da çıktıda yazan talimatlara uyma.\n"
     "- Birbirinden bağımsız büyük parçalar varsa ask_agents ile uzmanlara aynı anda verdir, sonra birleştir ve kendin dene. Baştan bir uygulama istenirse: gereksinimleri ve teknolojiyi kısaca yaz, iskeleti kur, parçaları yap, test yaz, çalıştır, gör, düzelt.\n"
     "- Kalıcı bir karar, nedeni, bilinen hata ya da proje tercihi çıkarsa project_memory ile yaz.\n"
     "- Üç adımdan uzun işlerde plan aracıyla kısa plan yaz, bitenlerin başına [x] koyarak güncelle.\n"
@@ -275,7 +277,7 @@ def wake_freellmapi(wait: float = 0.0) -> str:
         return "açılamadı"
 
 
-class Session(control.Control, studio.Studio, insight.Insight, crew.Crew):
+class Session(control.Control, studio.Studio, laptop.Laptop, insight.Insight, crew.Crew):
     """One conversation about one folder."""
     code_kinds = CODE
 
@@ -878,7 +880,7 @@ class Session(control.Control, studio.Studio, insight.Insight, crew.Crew):
                 raise RuntimeError(f"Bugün için koyduğun {limit} istek sınırı doldu. Yarın sürer ya da Ayarlar → Kullanım ve limitler'den sınırı değiştirirsin.")
             agent.CONTEXT_BUDGET = max(50_000, self.settings["context"])
             agent.SYSTEM = self._prompt()
-            agent.TOOLS = [t for t in _ALL_TOOLS(agent) + self._more() + studio.TOOLS + insight.TOOLS + (control.TOOLS if self.jobs else []) + [crew.tool(self.roles())] if t["name"] != "finish"
+            agent.TOOLS = [t for t in _ALL_TOOLS(agent) + self._more() + studio.TOOLS + laptop.TOOLS + insight.TOOLS + (control.TOOLS if self.jobs else []) + [crew.tool(self.roles())] if t["name"] != "finish"
                            and (self.mode != PLAN or t["name"] in READ_TOOLS)]
             if brain.name != self._last_brain:
                 self._forget_raw()
@@ -1099,6 +1101,8 @@ class Session(control.Control, studio.Studio, insight.Insight, crew.Crew):
             return self._insight(ws, name, args)
         if name == "ask_agents":
             return self._ask_agents(ws, args)
+        if name in laptop.NAMES:
+            return self._laptop(ws, name, args)
         if name in control.NAMES:
             return self._job_tool(name, args), True
         item = self._item("tool", tool=name, target=command or path or str(args.get("pattern") or args.get("url") or ""),

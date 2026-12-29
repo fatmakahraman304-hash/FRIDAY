@@ -210,7 +210,7 @@ class Shown(Desk):
         app = QApplication.instance() or QApplication(["deneme"])
         self.fake()
         s = self.session(("", [call("write_file", path="index.html", content=GOOD)], None), ("Hazır.", [], None), ("Devam.", [], None))
-        with patch.object(preview, "_web", lambda _p: None):
+        with patch.object(preview, "_web", lambda _p, _broke=None: None):
             view = CodeChatView(store=self.store, brains=lambda: [self.brain])
             hub.adopt(s)
             view._show(s)
@@ -224,7 +224,7 @@ class Shown(Desk):
                     time.sleep(0.01)
                 return ready()
             s.send("site yap")
-            self.assertTrue(until(lambda: not s.busy and view.preview.isVisible()))
+            self.assertTrue(until(lambda: not s.busy and view.preview.ask.isVisible()))           # the page opens as soon as it is written, the question comes at the end
             self.assertEqual(view.preview.item["path"], "index.html")
             self.assertTrue(view.preview.ask.isVisible())
             to = self.dir.parent / "inen"

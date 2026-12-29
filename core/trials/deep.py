@@ -557,6 +557,59 @@ def _code_control(tmp):
     return True, "yasak kural dolanılamadı, proje kendine izin veremedi, kanca ve arka plan işi çalıştı, hedef denetlendi, dal açıldı, mesaja dönünce dosya eski hâlini aldı, penceresiz yanıt geldi"
 
 
+@trial("code_laptop", "sahte kodlama modeli, ekran ve fare")
+def _code_laptop(tmp):
+    """Kod Ajanı tries its work on this computer: a real shell, a program that asks, the screen and the mouse (made up); what is dangerous is held back; a page is known with its files."""
+    import io
+    import threading
+    from types import SimpleNamespace
+
+    from PIL import Image
+
+    from code_chat import beside, control, engine, laptop
+    from core import screen_agent, screenact
+    proj = tmp / "oyun"
+    proj.mkdir()
+    (proj / "sor.py").write_text("ad = input('Adin ne? ')\nprint('Selam', ad.upper())\n", encoding="utf-8")
+    (proj / "index.html").write_text('<html><body><script src="oyun.js"></script></body></html>', encoding="utf-8")
+    (proj / "oyun.js").write_text("let puan = 0;\n", encoding="utf-8")
+    c = lambda n, **a: {"id": f"{n}{len(str(a))}", "name": n, "args": a}                                     # noqa: E731
+    main, _left = _coder([("", [c("shell", command="echo merhaba"), c("shell", command="cat .env"), c("console", action="start", command="python sor.py")], None),
+                          ("", [c("console", action="type", text="deniz"), c("look_at_screen", window="oyun"), c("use_computer", goal="Başla düğmesine bas"), c("shell", command="rm index.html")], None)])
+    seen, ended, asked = [], [], []
+    brain = Mock(turn=lambda h: (seen.append(json.dumps(h, ensure_ascii=False, default=str)), main.turn(h))[1])
+    brain.name = "deneme"
+    pic = io.BytesIO()
+    Image.new("RGB", (800, 600), (30, 60, 90)).save(pic, "JPEG")
+    view = SimpleNamespace(title="Oyun", app="oyun", window_rect=(0, 0, 400, 300), elements=[SimpleNamespace(role="button", label="Başla", enabled=True)])
+    agent = Mock(run=lambda: SimpleNamespace(status="done", summary="Puan 1 oldu"))
+    s = engine.Session(proj, None, tmp / "kod" / "sohbetler", lambda: [brain])
+    s.mode = engine.FULL
+
+    def heard(kind, data):
+        if kind == "item" and data.get("status") == "ask":
+            asked.append(data["ask"])
+            threading.Timer(0.05, s.answer, (data["id"], "no" if data["ask"] == "send" else "always")).start()
+    s.on_event = heard
+    s.done.append(ended.append)
+    try:
+        with patch.object(screen_agent, "default_look", lambda *_a: (view, pic.getvalue(), {"left": 0, "top": 0, "k": 1.0})), patch.object(screenact, "available", lambda: (True, "")), \
+                patch.object(screenact, "focus_app", lambda _n: True), patch.object(screen_agent, "ScreenAgent", lambda *_a, **_k: agent):
+            s.send("dene")
+            need(_until(lambda: ended, 90), "iş bitmedi")
+        need("merhaba" in seen[1] and "gizli dosya" in seen[1], "kabuk çalışmadı ya da gizli dosya açıldı")
+        need("Adin ne?" in seen[1] and "Selam DENIZ" in seen[2], "soru soran programla konuşulamadı")
+        need((proj / "index.html").is_file(), "sorulmadan silindi")
+        need("Başla" in seen[2] and "Puan 1 oldu" in seen[2], "ekran ya da fare kullanılmadı")
+        need(asked == ["screen", "screen", "send"], f"beklenen izinler sorulmadı: {asked}")
+        need(beside.parts(proj, "index.html") == ["index.html", "oyun.js"], "sayfanın dosyaları bulunmadı")
+        need(laptop.closed("format c:") and laptop.risk("winget install x", proj), "tehlikeli komut tanınmadı")
+    finally:
+        control.stop_jobs()
+        s.delete()
+    return True, "kabukta çalıştırdı, soru soran programa cevap yazdı, izin alıp ekrana baktı ve fareyi kullandı; silme sorulmadan yapılmadı, gizli dosya açılmadı"
+
+
 # ── account, devices, updates ────────────────────────────────────────────────
 @trial("memory_vault", "sahte GitHub")
 def _vault(_tmp):
