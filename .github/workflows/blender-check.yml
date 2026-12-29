@@ -70,7 +70,7 @@ jobs:
         if: always()
         run: python tools/blender_studio_preview.py
       - name: Canlı kurulum gerçek bir Blender penceresinde (resimler günlükte)
-        if: matrix.series == '5.3'
+        if: always() && matrix.series == '5.3'
         run: |
           sudo apt-get install -y -q xvfb libgl1-mesa-dri
           xvfb-run -s "-screen 0 1280x800x24" python tools/blender_live_preview.py
