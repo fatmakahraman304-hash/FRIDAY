@@ -8,6 +8,7 @@
 *.webp binary
 *.gif binary
 *.wav binary
+*.zip binary
 *.mp3 binary
 *.onnx binary
 *.obj -text

@@ -632,7 +632,7 @@ class YoutubePage(QWidget):
         f = yf.FORMATS[self.format.currentData()]
         self.seconds.setValue(round(f["seconds"] / 5))
         self.source.setVisible(bool(f.get("clips")))
-        self.drawn.setVisible(not f.get("clips"))
+        self.drawn.setVisible(not (f.get("clips") or f.get("paint") or f.get("map")))
         fixed = bool(f.get("kids"))
         # a film about money or football is not a children's film; the owner can still say otherwise
         self.kids.set_value(fixed or self.format.currentData() == "cizgi_film")
@@ -666,9 +666,10 @@ class YoutubePage(QWidget):
     def wishes(self) -> dict:
         words, ready = self.topic.toPlainText().strip(), self.text_on.isChecked()
         from core import youtube_film as yf
-        clips = bool(yf.FORMATS[self.format.currentData()].get("clips"))
+        kind = yf.FORMATS[self.format.currentData()]
+        clips = bool(kind.get("clips"))
         return {"action": "create", "topic": "" if ready else words, "text": words if ready else "", "count": 1 if ready else self.count.value(), "folder": self.own_folder if clips else "", "format": self.format.currentData(), "shorts": self.shape.value(), "seconds": self.seconds.value() * 5, "voice": self.voice.currentData(),
-                "tone": self.tone.value(), "kids": self.kids.value(), "drawn": self.drawn.isChecked() and not clips, "captions": "big" if self.big.isChecked() else "none", "mark": self.mark.text().strip(), "url": self.like}
+                "tone": self.tone.value(), "kids": self.kids.value(), "drawn": self.drawn.isChecked() and not (clips or kind.get("paint") or kind.get("map")), "captions": "big" if self.big.isChecked() else "none", "mark": self.mark.text().strip(), "url": self.like}
 
     # ── work on a thread ────────────────────────────────────────────────────
     def _later(self, fn, then) -> None:
@@ -725,6 +726,7 @@ class YoutubePage(QWidget):
         while self.lesson_ideas.count():
             w = self.lesson_ideas.takeAt(0).widget()
             if w is not None:
+                w.hide()
                 w.deleteLater()
         for idea in got["ideas"]:
             line = QFrame()
@@ -893,10 +895,10 @@ class YoutubePage(QWidget):
         lay.setContentsMargins(22, 18, 22, 18)
         lay.setSpacing(12)
         lay.addWidget(_label("Video analizi", 17, C.WHITE, True))
-        lay.addWidget(_label("Bir YouTube bağlantısı yapıştır: FRIDAY videoyu izler, konuşmaları yazar, görüntüleri anlatır ve neden işe yaradığını çıkarır.", 13, C.TEXT_DIM, wrap=True))
+        lay.addWidget(_label("Bir YouTube bağlantısı yapıştır: FRIDAY videoyu izler, konuşmaları yazar, görüntüleri anlatır ve neden işe yaradığını çıkarır. Kanal adı yazarsan o kanalın en iyilerini izleyip tarzından öğrenir.", 13, C.TEXT_DIM, wrap=True))
         row = QHBoxLayout()
         self.link = QLineEdit()
-        self.link.setPlaceholderText("https://www.youtube.com/shorts/…")
+        self.link.setPlaceholderText("https://www.youtube.com/shorts/…  ya da bir kanal: @kanaladi")
         self.link.setFont(px_font(14))
         self.link.setMinimumHeight(42)
         self.link.setClearButtonEnabled(True)
@@ -1086,6 +1088,78 @@ class YoutubePage(QWidget):
             self._tick()
         self._run(params, said)
 
+    def _fill_race(self) -> None:
+        """Before the race: what each channel tries. During it: who goes on, when the owner has seen enough."""
+        from core import youtube_channel as yc, youtube_film as yf
+        from plugins import youtube_studio as ys
+        while self.race_box.count():
+            w = self.race_box.takeAt(0).widget()
+            if w is not None:
+                w.hide()
+                w.deleteLater()
+        self.race_rows = []
+        book = ys._book()
+        lanes, plans, channels = book["race"].get("lanes") or {}, book["plans"], yc.channels()
+        self.race_btn.setText("Durumu göster" if lanes else "Yarışı başlat")
+        self.race_btn.setEnabled(bool(lanes) or len(channels) > 1)
+        if lanes:
+            self.race_text.setText("Yarış sürüyor: " + ";  ".join(f"{x['name']}: {x['topic'][:50]}" for x in lanes.values()))
+        elif len(channels) < 2:
+            self.race_text.setText("Her kanalda başka bir konu denenir, 14 gün sonra hangisinin tuttuğu sayılarla görünür. En az iki bağlı kanal gerekli; yukarıdan yeni kanal açabilirsin.")
+        else:
+            self.race_text.setText("Her kanala başka bir konu ver. Her gün birer Shorts yapılır; hangisi tutuyorsa onunla devam ederiz.")
+        for cid, x in lanes.items():
+            self.race_box.addWidget(_button(f"'{x['name']}' ile devam et, ötekileri durdur", "dim", lambda cid=cid: self._race_job({"action": "race_end", "channel": cid}), 34))
+        for c in [] if lanes or len(channels) < 2 else channels:
+            line, plan = QWidget(), plans.get(c["id"]) or {}
+            row = QHBoxLayout(line)
+            row.setContentsMargins(0, 0, 0, 0)
+            name = _label(c["name"], 13, C.TEXT, True)
+            name.setFixedWidth(150)
+            topic = QLineEdit(str(plan.get("theme") or ""))
+            topic.setPlaceholderText("Konusu, örneğin: ülkeler ve bayraklar")
+            topic.setFont(px_font(13))
+            topic.setMinimumHeight(36)
+            topic.setMaxLength(300)
+            topic.setStyleSheet(self.wish.styleSheet())
+            kind = self._combo([(f["name"], k) for k, f in yf.FORMATS.items() if k not in ("uzun_belgesel", "podcast", "tanitim")], plan.get("format") or list(yf.FORMATS)[len(self.race_rows) % 7])
+            kind.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            kind.setMinimumContentsLength(20)
+            row.addWidget(name)
+            row.addWidget(topic, 3)
+            row.addWidget(kind, 2)
+            self.race_rows.append((c["id"], topic, kind))
+            self.race_box.addWidget(line)
+
+    def _race(self) -> None:
+        if not self.race_rows:
+            self._race_job({"action": "race"})
+            return
+        rows = [(n, " ".join(t.text().replace("=", " ").replace(";", ",").split()), k.currentData()) for n, t, k in self.race_rows]
+        empty = next((t for _n, t, _k in self.race_rows if not t.text().strip()), None)
+        if empty is not None:
+            empty.setFocus()
+            self.race_text.setText("Her kanala bir konu yaz.")
+            return
+        self._race_job({"action": "race", "lanes": "; ".join(" = ".join(r) for r in rows), "kids": False})
+
+    def _race_job(self, params: dict) -> None:
+        from core import outcome
+        self.race_btn.setEnabled(False)
+
+        def said(got):
+            text = str(got)
+            if text.startswith("[CONFIRMATION_PENDING]"):
+                self.race_text.setText("Ekrandaki onayı bekliyor.")
+                QTimer.singleShot(15_000, lambda: self._fill_race() if self.isVisible() and self.pages.currentIndex() == 3 else None)
+                self.race_btn.setEnabled(True)
+                return
+            if params["action"] == "race_end" or params.get("lanes"):
+                self._fill_race()
+            self.race_btn.setEnabled(True)
+            self.race_text.setText(outcome.unwrap(text))
+        self._run(params, said)
+
     def _choose_channel(self) -> None:
         cid = self.which.currentData()
         if not cid:
@@ -1103,6 +1177,7 @@ class YoutubePage(QWidget):
         while self.tiles.count():
             w = self.tiles.takeAt(0).widget()
             if w is not None:
+                w.hide()
                 w.deleteLater()
 
     def _show_numbers(self, got) -> None:
@@ -1175,6 +1250,20 @@ class YoutubePage(QWidget):
         cl.addWidget(self.channel_note)
         lay.addWidget(card)
         card, cl = _card()
+        row = QHBoxLayout()
+        row.addWidget(_label("Kanal yarışı", 14, C.WHITE, True), 1)
+        self.race_btn = _button("Yarışı başlat", "primary", self._race, 36)
+        row.addWidget(self.race_btn)
+        cl.addLayout(row)
+        self.race_text = _label("", 13, C.TEXT_MED, wrap=True)
+        self.race_text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        cl.addWidget(self.race_text)
+        self.race_box = QVBoxLayout()
+        self.race_box.setSpacing(8)
+        cl.addLayout(self.race_box)
+        self.race_rows: list[tuple] = []
+        lay.addWidget(card)
+        card, cl = _card()
         cl.addWidget(_label("Ne işe yarıyor, ne yaramıyor?", 14, C.TEXT_MED, True))
         self.report = _label("", 14, wrap=True)
         self.report.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -1213,12 +1302,14 @@ class YoutubePage(QWidget):
         for c in yc.channels():
             self.which.addItem(c["name"], c["id"])
         self.which.setVisible(self.which.count() > 0)
+        self._fill_race()
         from plugins import youtube_studio as ys
         r = ys._book()["report"]
         self.report.setText(r["text"] if r["at"] and (not said or said.startswith(r["text"][:40])) else said or "Henüz inceleme yapılmadı. Birkaç video yayınlandıktan sonra Kanalı incele'ye bas.")
         while self.next_box.count():
             w = self.next_box.takeAt(0).widget()
             if w is not None:
+                w.hide()
                 w.deleteLater()
         for idea in r["next"]:
             b = _button(idea, "dim", lambda idea=idea: (self.topic.setPlainText(idea), self.go(0)), 40)

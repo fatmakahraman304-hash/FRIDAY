@@ -249,6 +249,25 @@ def _phrases(subject: str, kids: bool, ask) -> list[tuple[str, str, str]]:
     return [(tr, "TR", "tr"), (en, "US", "en")]
 
 
+def channel_name_in(text: str) -> str:
+    """The @name or address of a channel in what was pasted, "" when it is none."""
+    m = re.search(r"youtube\.com/(?:@([\w.\-]{3,30})|channel/(UC[\w-]{22}))", str(text or "")) or re.fullmatch(r"\s*@([\w.\-]{3,30})()\s*", str(text or ""))
+    return "" if not m else "@" + m.group(1) if m.group(1) else m.group(2)
+
+
+def of_channel(said: str, count: int = 12) -> list[dict]:
+    """The best of another channel's newest films, for learning from its craft."""
+    from core import youtube_channel as yc
+    rows = yc._call("GET", "channels", params={"part": "snippet,contentDetails", **({"id": said} if said.startswith("UC") else {"forHandle": said})}).get("items") or []
+    if not rows:
+        raise WatchError(f"{said} adında bir kanal bulamadım")
+    ids: list[str] = []
+    items = yc._call("GET", "playlistItems", params={"part": "contentDetails", "playlistId": rows[0]["contentDetails"]["relatedPlaylists"]["uploads"], "maxResults": 50}).get("items") or []
+    ids = [i for i in (str((x.get("contentDetails") or {}).get("videoId") or "") for x in items) if _ID.fullmatch(i)]
+    films = [f for f in (_facts(ids) if ids else []) if f["public"] and 5 <= f["seconds"] <= LONGEST]
+    return sorted(films, key=lambda f: -f["views"])[:count]
+
+
 def learn(subject: str, *, kids: bool, formats: dict, past: list[str], ask=None, see=None, find=None, stage=lambda t: None, say=lambda t: None, stop=None) -> dict:
     """Watch the best Shorts on a subject → {"text", "guide", "ideas": [{topic, format, why}], "from": [films]}."""
     from core import youtube_film as yf

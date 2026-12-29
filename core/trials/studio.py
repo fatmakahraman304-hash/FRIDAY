@@ -1372,6 +1372,81 @@ def _youtube_cut(tmp):
     return True, "kayıt dinlendi, en iyi an tam cümlelerle kesildi, Kütüphane'ye girdi; hiçbir şey yüklenmedi"
 
 
+@trial("youtube_styles", "sahte araştırma, ressam, gören model, ses ve video motoru")
+def _youtube_styles(tmp):
+    """A painted film (one figure cut out, every scene painted, looked at and shown where the words are) and one on the world map."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    from core import image_studio, video_studio as vs, youtube_channel as yc, youtube_film as yf, youtube_paint as yp, youtube_sound as snd, youtube_voices as yv
+    from core.trials.deep import _until
+    from plugins import youtube_studio as ys
+    scr, films, painted = Screen(), [], []
+
+    def model(prompt):
+        if prompt.startswith("You check"):
+            return {"faults": []}
+        words = "Bunu daha önce hiç kimse size böyle açık açık anlatmamış olabilir".split()
+        line = lambda who, n, **k: {"who": who, "text": " ".join(words[n % 4:] + words[:n % 4]) + f" {n}", **k}       # noqa: E731
+        if "COUNTRIES AS ROUND FRIENDS" in prompt:
+            return {"title": "Ülkeler sofrada", "cast": [{"id": "tr", "iso": "TR", "kind": "ball"}, {"id": "kz", "iso": "KZ", "kind": "ball", "hat": "fur"}],
+                    "scenes": [{"kind": "map", "title": f"Soru {i}", "show": ["TR", "KZ"], "pins": [{"iso": "TR", "name": "Ankara", "lat": 39.93, "lon": 32.86}], "lines": [line("tr", 2 * i), line("kz", 2 * i + 1, own="Менде!")]} for i in range(6)]}
+        return {"title": "Otomat parayı nasıl anlar", "hero": "a man with an orange cap", "cast": [],
+                "scenes": [{"kind": "paint", "draw": f"an old red vending machine in a dark brick station at night, number {i}", "hero": {"pose": "talk", "x": 0.75}, "lines": [line("narrator", 2 * i), line("narrator", 2 * i + 1, look="slot")]} for i in range(6)]}
+
+    def paint(prompt, **_k):
+        painted.append(prompt)
+        out, sheet = tmp / f"boya{len(painted)}.png", "Character sheet" in prompt
+        im = Image.new("RGB", (900, 600), (0, 255, 0) if sheet else (80, 40, 20))
+        for i in range(6 if sheet else 0):
+            ImageDraw.Draw(im).ellipse((80 + i % 3 * 300, 40 + i // 3 * 300, 220 + i % 3 * 300, 260 + i // 3 * 300), fill=(200, 60, 160))
+        im.save(out)
+        return out, ""
+
+    def render(_e, _s, film, out, **_k):
+        films.append(film)
+        out.write_bytes(b"x" * 4000)
+        return True, ""
+    over = lambda: _until(lambda: ys._job["state"] != "running", 60) and ys._job["state"] == "done"                   # noqa: E731
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(yf, "research", lambda *_a, **_k: {"text": "bilgi", "sources": []}), patch.object(yc, "connected", lambda: False), \
+            patch.object(image_studio, "make", paint), patch.object(yp, "_see", lambda *_a: {"wrong": "", "places": [{"name": "slot", "box": [300, 600, 400, 700]}]}), patch.object(snd, "say_gemini", lambda *_a: (0.4 * np.sin(np.arange(24000 * 3) / 20)).astype(np.float32)), \
+            patch.object(yv, "local_ready", lambda: False), patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
+        use("youtube_studio", {"action": "create", "topic": "otomat sahte parayı nasıl anlar", "format": "çizgi adam", "kids": False, "shorts": True}, scr)
+        need(over() and films, f"boyama film yapılmadı: {ys._job}")
+        sc = films[0]["scenes"][0]
+        need(len(painted) == 7 and len(sc["hero"]["poses"]) == 6 and any(c["aside"] and c["zoom"] > 1.5 for c in sc["cuts"]), f"karakter, sahneler ya da kamera eksik: {len(painted)} {sc.get('cuts')}")
+        use("youtube_studio", {"action": "create", "topic": "ülkeler sofrada", "format": "ülkeler", "kids": False, "shorts": True}, scr)
+        need(over() and len(films) == 2, f"harita filmi yapılmadı: {ys._job}")
+        need(films[1]["world"]["paths"]["tr"] and (tmp / "motor" / "public" / "bayrak-kz.svg").is_file() and films[1]["scenes"][0]["pins"][0]["name"] == "Ankara", "harita, bayrak ya da şehir eksik")
+    return True, "boyama dünyada karakterli film ve harita üzerinde konuşan ülkeler yapıldı; kamera söylenen yere gitti; hiçbir şey yüklenmedi"
+
+
+@trial("youtube_race", "sahte kanallar")
+def _youtube_race(tmp):
+    """Two channels, two fields, one yes; the numbers say who is ahead, and the owner ends it."""
+    from core import confirm, youtube_channel as yc
+    from core.routines import desktop
+    from core.trials.assistant import _Host, _engine
+    from plugins import youtube_studio as ys
+    cfg, scr, asked, eng = _channels_vault(), Screen(), [], _engine(tmp, _Host())
+
+    def yes(_key, title, detail, run, **_k):
+        asked.append(f"{title}\n{detail}")
+        return run()
+
+    def stats(**_k):
+        good = yc.channel_name() == "İkinci"
+        return {"channel": yc.channel_name(), "subscribers": 50 if good else 3, "views": 0, "videos": [{"id": str(i), "title": f"Film {i}", "views": 900 if good else 40, "likes": 1, "comments": 0, "privacy": "public", "at": "2099-01-01"} for i in range(6)]}
+    on = lambda: [r["options"]["topic"] for r in eng.list() if r.get("builtin") == "youtube_daily" and r["enabled"]]  # noqa: E731
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch("memory.config_manager.get_plugin_config", lambda _n: dict(cfg)), patch("memory.config_manager.save_plugin_config", lambda _n, v: cfg.update(v)), \
+            patch.object(confirm, "request", yes), patch.object(desktop, "_engine", eng), patch.object(ys, "_engine_first", lambda *_a: ""), patch.object(yc, "stats", stats):
+        need("ne deneyelim" in use("youtube_studio", {"action": "race", "kids": False}, scr) and not asked, "konu sorulmadan başladı")
+        said = use("youtube_studio", {"action": "race", "lanes": "Deneme = ülkeler = ulkeler; İkinci = makineler = cizgi_sinema", "kids": False}, scr)
+        need("başladı" in said and sorted(on()) == ["makineler", "ülkeler"] and "sorulmadan" in asked[0], f"yarış kurulmadı: {said} {on()}")
+        need("İkinci' açık önde" in use("youtube_studio", {"action": "race"}, scr), "tutan kanal söylenmedi")
+        need("devam ediyoruz" in use("youtube_studio", {"action": "race_end", "channel": "ikinci"}, scr) and on() == ["makineler"], f"yarış bitmedi: {on()}")
+    return True, "iki kanala ayrı konu, tek onay, ayrı saatler; sayılar öndekini söyledi, öteki kanalın günlük videosu durdu"
+
+
 @trial("youtube_kids", "sahte model, ses ve video motoru")
 def _youtube_kids(tmp):
     """A children's series keeps its friends; an episode the voice ran out on is finished later without a new script."""

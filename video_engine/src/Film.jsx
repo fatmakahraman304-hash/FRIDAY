@@ -6,6 +6,8 @@ import {Actor} from './Actors.jsx';
 import {Cast, HOP, height, isToon} from './Toon.jsx';
 import {Place, THINGS} from './Places.jsx';
 import {Drawn, Ink} from './Drawn.jsx';
+import {Ball, World} from './World.jsx';
+import {Painted} from './Paint.jsx';
 
 // The look of a film: ground colours, accent, card colour, letter shape.
 export const LOOKS = {
@@ -236,15 +238,16 @@ const Shot = ({sc, i, film}) => {
   const {fps, width: w, height: h} = useVideoConfig();
   const s = f / fps;
   const L = look(film.look, film.hand);
-  const k = i === 0 ? 1 : interpolate(f, [0, 11], [0, 1], {...clamp, easing: Easing.inOut(Easing.quad)});
+  const hard = sc.kind === 'paint' || (sc.kind === 'map' && film.scenes[i - 1]?.kind === 'map');       // these cut, or fly on by themselves
+  const k = i === 0 || hard ? 1 : interpolate(f, [0, 11], [0, 1], {...clamp, easing: Easing.inOut(Easing.quad)});
   // three ways into the next scene, in turn: an iris, a slide, a wipe
   const way = i % 3;
   const style = k >= 1 ? {} : way === 0 ? {clipPath: `circle(${k * Math.hypot(w, h) * 0.55}px at 50% 50%)`} : way === 1 ? {transform: `translateX(${(1 - k) * 100}%)`} : {clipPath: `inset(${(1 - k) * 100}% 0 0 0)`};
   const seed = `${film.seed}-${i}`;
   return <AbsoluteFill style={style}>
-    {sc.kind === 'stage' ? <Stage sc={sc} s={s} seed={film.seed} film={film} /> : sc.kind === 'clip' ? <Footage sc={sc} s={s} L={L} /> : sc.kind === 'picture' ? <Picture sc={sc} s={s} L={L} i={i} /> : <Words sc={sc} s={s} L={L} seed={seed} name={film.look} />}
+    {sc.kind === 'stage' ? <Stage sc={sc} s={s} seed={film.seed} film={film} /> : sc.kind === 'map' ? <World sc={sc} s={s} film={film} /> : sc.kind === 'paint' ? <Painted sc={sc} s={s} i={i} /> : sc.kind === 'clip' ? <Footage sc={sc} s={s} L={L} /> : sc.kind === 'picture' ? <Picture sc={sc} s={s} L={L} i={i} /> : <Words sc={sc} s={s} L={L} seed={seed} name={film.look} />}
     {sc.kind === 'stage' && sc.title ? <Title text={sc.title} L={L} s={s} at={0.2} size={fit(sc.title, w * 0.84, h > w ? 84 : 74)} style={{position: 'absolute', left: '7%', right: '7%', top: h > w ? '10%' : '6%', textAlign: 'center', color: '#fff', WebkitTextStroke: '10px #2b2440', paintOrder: 'stroke fill', opacity: interpolate(s, [2.6, 3.1], [1, 0], clamp)}} /> : null}
-    {film.captions === 'none' ? null : <Caption lines={sc.lines} s={s} L={L} how={film.captions} names={film.names && sc.kind === 'stage'} />}
+    {film.captions === 'none' || sc.kind === 'map' ? null : <Caption lines={sc.lines} s={s} L={L} how={film.captions} names={film.names && sc.kind === 'stage'} />}
   </AbsoluteFill>;
 };
 
@@ -274,7 +277,8 @@ export const Cover = (film) => {
   const words = String(c.words || '').toLocaleUpperCase(film.lang || 'tr');
   const size = Math.min(190, (w * 0.52) / (Math.max(3, ...words.split(/\s+/).map((x) => x.length)) * 0.78), (h * 0.74) / Math.max(1, words.split(/\s+/).length) / 1.02);
   return <AbsoluteFill style={{overflow: 'hidden', background: `linear-gradient(135deg, ${L.bg[0]}, ${L.bg[1]})`}}>
-    {c.picture ? <Img src={staticFile(c.picture)} style={{position: 'absolute', width: '100%', height: '100%', objectFit: 'cover'}} />
+    {c.balls?.length ? <AbsoluteFill style={{background: 'radial-gradient(circle at 70% 40%, #2a62b0, #0a1430)'}}>{c.balls.slice(0, 3).map((b, i) => <div key={i} style={{position: 'absolute', left: w * [0.6, 0.76, 0.47][i], top: h * [0.36, 0.1, 0.62][i]}}><Ball c={b} size={h * [0.5, 0.36, 0.3][i]} t={0.4} mood={['surprised', 'happy', 'angry'][i]} mouth={0.7} talking={i === 0} seed={1} /></div>)}</AbsoluteFill>
+    : c.picture ? <Img src={staticFile(c.picture)} style={{position: 'absolute', width: '100%', height: '100%', objectFit: 'cover'}} />
       : <svg width={w} height={h} style={{position: 'absolute'}}>
         {(film.drawings || {})[c.place] ? <g transform={`translate(${w / 2},${h / 2}) scale(${Math.max(w / film.width, h / film.height)}) translate(${-film.width / 2},${-film.height * (film.tall ? 0.52 : 0.5)})`}><Drawn d={film.drawings[c.place]} t={2} /></g> : c.actor ? <Place name={c.place} light={c.light} w={w} h={h} ground={h * 0.86} t={2} seed={film.seed} /> : [...Array(18).keys()].map((i) => <path key={i} d={`M${w * 0.74},${h / 2} L${w * 0.74 + Math.cos(i * 0.349) * 1500},${h / 2 + Math.sin(i * 0.349) * 1500} L${w * 0.74 + Math.cos(i * 0.349 + 0.17) * 1500},${h / 2 + Math.sin(i * 0.349 + 0.17) * 1500} Z`} fill="#fff" opacity={0.12} />)}
         {c.actor && isToon(c.actor.kind) ? <Cast sc={COVER(c)} s={0.7} w={w} h={h} ground={h * (height(c.actor, 1) < 0.8 ? 0.86 : 1.1)} unit={(h * (height(c.actor, 1) < 0.8 ? 0.68 : 0.98)) / height(c.actor, 1)} tag="cover" />
