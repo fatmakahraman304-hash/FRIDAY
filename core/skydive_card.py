@@ -40,7 +40,7 @@ def wanted(said: str, card_open: bool = False) -> bool:
 
 
 # A picture belongs to an answer about something one can look at.
-_PICTURED = re.compile(r"\b(?:resim\w*|gorsel\w*|foto\w*|cizim\w*|sema\w*)\b")
+_PICTURED = re.compile(r"\b(?:resim\w*|resm(?:iyle|ini|inle)\w*|gorsel\w*|foto\w*|cizim\w*|sema\w*)\b")
 _PLAIN = re.compile(r"\b(?:resimsiz|gorselsiz|yalniz yazi|sadece yazi)\b")
 _MARK = re.compile(r"^\s*\[\[resim:\s*([^\]|\n]{2,90})(?:\|\s*([^\]\n]*))?\]\]\s*", re.I)
 

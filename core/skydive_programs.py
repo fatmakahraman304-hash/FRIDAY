@@ -56,7 +56,7 @@ _HOW = (
      "Kullanıcının açık Blender'ında blender_studio aracı (action edit ya da script, request: isteği eksiksiz) sahneyi gözünün önünde değiştirir; ev, bina, malzeme, ışık, render için onu kullan. Elle: shift+A ekle, G R S taşı döndür ölçekle "
      "(X Y Z ekseni, sonra sayı, Enter), Tab düzenleme, E uzat, I içe al, ctrl+R döngü kes, ctrl+B pah, numpad 0 1 3 7 görünüşler, Z gölgelendirme, F12 render. Fare görünüm alanının üstünde olmalı."),
 )
-_FORBIDDEN = re.compile(r"^\W*(?:shell|sh|start|script|scr|netload|appload|arx|vbaload|vbarun|vbastmt|vbaide|load|runscript|_?-?runpythonscript|editpythonscript|loadscript|del|erasefile|quit|exit|cikis|recover|etransmit|publish|"
+_FORBIDDEN = re.compile(r"^[\W_]*(?:shell|sh|start|script|scr|netload|appload|arx|vbaload|vbarun|vbastmt|vbaide|load|runscript|_?-?runpythonscript|editpythonscript|loadscript|del|erasefile|quit|exit|cikis|recover|etransmit|publish|"
                         r"securityoptions|trustedpaths|secureload|sysvar|options|config)\b|\((?:command|vl-|startapp|load|arxload|autoload|open|dos_)|\bstartapp\b|\bshell\b", re.I)
 
 

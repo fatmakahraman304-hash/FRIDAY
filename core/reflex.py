@@ -548,6 +548,11 @@ class Sight:
                 return 0, 0                                # nothing turned yet: the first step is taken again
         elif self.last is not None:
             at, was, step = self.last
+            a = 0 if abs(step[0]) >= abs(step[1]) else 1
+            if abs(step[a]) > 6:                           # Windows turns a quick hand further than a slow one: the measure follows
+                now_per = (was[a] - off[a]) / step[a]
+                if 0.33 < now_per / self.per < 3:
+                    self.per += 0.4 * (now_per - self.per)
             slid = [(off[i] - (was[i] - self.per * step[i])) / max(0.02, now - at) for i in (0, 1)]
             self.drift = tuple(0.5 * d + 0.5 * s if abs(s) < 600 else 0.0 for d, s in zip(self.drift, slid))      # more than that is another target
         want = [off[i] + self.drift[i] * self.FLIGHT_S for i in (0, 1)]

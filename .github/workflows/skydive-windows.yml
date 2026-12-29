@@ -2,13 +2,14 @@ name: Skydive gerçek Windows masaüstünde
 
 on:
   pull_request:
-    paths: ["core/skydive*.py", "gui/skydive.py", "core/screenview.py", "core/trials/sky.py", "core/screenact.py", "core/screen_agent.py", "core/screen_stream.py", "core/screen_watch.py", "core/screen_secrets.py", "core/pdf_ocr.py", "tools/skydive_bench.py", "tools/skydive_programs.py", "tests/test_skydive.py", "tests/test_skydive_live.py", "tests/test_skydive_text.py", "core/skydive_text.py", "core/reflex.py", "tests/test_reflex.py", "tools/skydive_games.py", ".github/workflows/skydive-windows.yml"]
+    paths: ["core/skydive*.py", "gui/skydive.py", "core/screenview.py", "core/trials/sky.py", "core/screenact.py", "core/screen_agent.py", "core/screen_stream.py", "core/screen_watch.py", "core/screen_secrets.py", "core/pdf_ocr.py", "tools/skydive_bench.py", "tools/skydive_programs.py", "tests/test_skydive.py", "tests/test_skydive_live.py", "tests/test_skydive_text.py", "core/skydive_text.py", "core/reflex.py", "tests/test_reflex.py", "tools/skydive_games.py", "tests/test_skydive_more.py", ".github/workflows/skydive-windows.yml"]
 permissions:
   contents: read
+  models: read
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       PYTHONUTF8: "1"
       QT_QPA_PLATFORM: offscreen
@@ -22,7 +23,7 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: python -m pip install -r requirements.txt
-      - run: python -m unittest -v tests.test_skydive tests.test_skydive_live tests.test_skydive_text tests.test_reflex tests.test_function_tests
+      - run: python -m unittest -v tests.test_skydive tests.test_skydive_live tests.test_skydive_text tests.test_reflex tests.test_skydive_more tests.test_function_tests
       - name: Skydive sınavı (gerçek Chrome, gerçek fare; model yerine kontrol listesini okuyan)
         env:
           QT_QPA_PLATFORM: windows
@@ -33,6 +34,14 @@ jobs:
         env:
           QT_QPA_PLATFORM: windows
         run: python tools/skydive_games.py --own-profile
+      - name: Oyunu hiç görmemiş gerçek bir model planı yazınca (ölçüm; sonucu modele bağlı, geçme şartı değil)
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 7
+        env:
+          QT_QPA_PLATFORM: windows
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python tools/skydive_games.py --own-profile --only fare,kosu,hedef,iki --github openai/gpt-4.1
       - name: Uzun süreli çalışma ve tüketim (gerçek Chrome, canlı ekran akışı)
         if: always()
         timeout-minutes: 8
