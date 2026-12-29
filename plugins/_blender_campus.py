@@ -86,9 +86,9 @@ def _site(plan):
             block["handle"] = handle
         _hang(parts, group[0]["handle"], group[0]["label"])
     _grounds(C, plan)
-    s = plan["campus"]["site"]["boundary"]
+    around = [C.outline(b, 1.5) for b in C.placed(plan)]
     root.name = str(plan.get("name") or "Site")[:50] + " sitesi"
-    root["friday_bbox"] = [s[0][0], s[0][1], 0.0, s[2][0], s[2][1], float(top)]
+    root["friday_bbox"] = [min(q[0] for q in around), min(q[1] for q in around), 0.0, max(q[2] for q in around), max(q[3] for q in around), float(top)]
     root["friday_holes"] = [list(h) for h in holes]
     root["friday_plan"] = json.dumps(plan, ensure_ascii=False)
     bpy.context.view_layer.update()

@@ -1472,7 +1472,7 @@ def _outdoor_plan(plan, root, samples):
         return eye_camera(lo, hi, yaw=float(r.get("yaw", -30.0)), lens=float(r.get("lens", 24.0)))
     keep = [o for o in objs if not o.get("friday_plant")]
     return frame_camera(keep, yaw=float(r.get("yaw", -32.0)), pitch=float(r.get("pitch", 22.0)),
-                        lens=float(r.get("lens", 35.0)), margin=1.06)
+                        lens=float(r.get("lens", 35.0)), margin=1.06, tight=bool(plan.get("campus")))
 
 
 def _outdoor_classic(target=None, samples=128, yaw=-32.0, pitch=10.0):

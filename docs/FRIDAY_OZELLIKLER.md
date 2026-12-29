@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-380 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+386 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -300,6 +300,12 @@
 - “Asansör ekle”, “bodrum kat ekle”, “galeri boşluğu ekle”: model beklemeden — `architect/edit`
 - Dolu tefriş: TV köşesi, 8 kişilik masa, sinema, spor, hobi, teknik oda, giyinme
 - “10 güneş paneli koy”, “pergolayı kaldır”, “çatıyı tek eğimli yap”: model beklemeden — `architect/edit`
+- Blok apartman ve site: birden çok blok, site içi yol, numaralı otopark, oyun alanı, vaziyet planı, site tablosu — `architect/design`
+- “Bir blok daha ekle”, “B blok 8 katlı olsun”, “bloklar arası 15 m”, “A bloğu sola kaydır”: model beklemeden — `architect/edit`
+- Perspektif çizimi: ön, arka, kuşbakışı, izometrik, mobilyalı 3B kat planı, kesit ve oda içi; AutoCAD'de düzenlenen çizgi — `architect/perspective`
+- AutoCAD 3B modeli: her malzeme kendi katmanında, aynı bloklar tek AutoCAD bloğu, kayıtlı perspektif görünüşler — `autocad_live/model3d, autocad_live/view3d`
+- Mobilya her 3B dosyada gerçek biçiminde; sandalye ve koltuk hep masaya, sehpaya bakar
+- Blender'da sonradan söylenen aynı projenin üstüne yapılır; elle değiştirdiğin durur
 - Aynı istek için tasarım seçenekleri, seçileni projeye çevirme — `architect/options, architect/pick`
 - 1/20 detaylar: sistem kesiti, merdiven, ıslak hacim açılımı — `architect/details`
 - A1 sunum paftası ve yaklaşık maliyet — `architect/board, architect/cost`

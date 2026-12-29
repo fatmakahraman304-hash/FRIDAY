@@ -402,7 +402,7 @@ def _meshes():
     return [o for o in bpy.context.scene.objects if o.type in ("MESH", "CURVE", "FONT") and not (o.get("friday_floor") or o.get("aether_floor"))]
 
 
-def frame_camera(objs=None, yaw=-35.0, pitch=18.0, lens=60.0, margin=1.08):
+def frame_camera(objs=None, yaw=-35.0, pitch=18.0, lens=60.0, margin=1.08, tight=False):
     scene = bpy.context.scene
     objs = objs or _meshes()
     bpy.context.view_layer.update()
@@ -426,7 +426,7 @@ def frame_camera(objs=None, yaw=-35.0, pitch=18.0, lens=60.0, margin=1.08):
     right = fwd.cross(Vector((0, 0, 1))).normalized()
     up = right.cross(fwd)
     aim = (lo + hi) / 2
-    corners = [Vector((a, b, c)) for a in (lo.x, hi.x) for b in (lo.y, hi.y) for c in (lo.z, hi.z)]
+    corners = pts if tight else [Vector((a, b, c)) for a in (lo.x, hi.x) for b in (lo.y, hi.y) for c in (lo.z, hi.z)]     # tight: what is there, not the box about it
     xs = [(c - aim).dot(right) for c in corners]
     ys = [(c - aim).dot(up) for c in corners]
     aim = aim + right * (max(xs) + min(xs)) / 2 + up * (max(ys) + min(ys)) / 2
@@ -640,8 +640,8 @@ def merge_scene(path, base=None, picture=False, save=False):
     by_name = {h["friday_name"]: h for h in mine if h not in used}
     for o in rest:
         here = by_name.pop(o.get("friday_name", ""), None)
-        if here is not None and o.type in ("CAMERA", "LIGHT") and not picture and _object_sig(here) != here["friday_sig"]:
-            pairs.append((o, here, True))                          # the view they set up themselves
+        if here is not None and (o.type in ("CAMERA", "LIGHT") and not picture or o.get("friday_block")) and _object_sig(here) != here["friday_sig"]:
+            pairs.append((o, here, True))                          # the view they set up themselves, the block they moved themselves
         else:
             pairs.append((o, here, False))
     active = bpy.context.view_layer.objects.active

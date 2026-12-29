@@ -160,7 +160,7 @@ def plan2d(plan: dict) -> str:
             made += draw_items(ms, dr, ox, oy)
         _send(doc, "_ZOOM _E")
         return doc.Name, before, ms.Count, made
-    name, before, after, made = with_app(PROGID, go, timeout=600)
+    name, before, after, made = with_app(PROGID, go, timeout=1200)
     return (f"AutoCAD'de yeni çizim ({name}), ofis standardında, 1 birim = 1 cm: {len(drawings)} pafta — "
             f"{', '.join(d.title for d in drawings[:5])}… — {after - before} nesne çizildi (katmanlarıyla).")
 

@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from plugins import _arch_templates as ready, _blender_brain as brain, _blender_live as live, _blender_same as same, architect, blender_studio as studio
+from plugins import _arch_campus as campus, _arch_templates as ready, _blender_brain as brain, _blender_live as live, _blender_same as same, architect, blender_studio as studio
 from tests.test_blender_live import HARNESS, ROOT
 
 BLENDER = shutil.which("blender")
@@ -145,7 +145,44 @@ class SameProject(unittest.TestCase):
         self.assertIn("chimney", json.loads((folder / "plan.json").read_text(encoding="utf-8")))
 
 
-POPEN = subprocess.Popen
+@unittest.skipUnless(BLENDER, "Blender binary required")
+class Site(SameProject):
+    """Several blocks: one more goes into the same scene, and a block moved by hand stays where it was put."""
+    test_a_change_goes_into_the_same_file = test_a_scene_from_before_the_marks = test_in_the_open_window = test_the_architect_s_change_goes_to_the_same_scene = None
+
+    def setUp(self):
+        with patch.object(ready, "fallback_plan", lambda _t: campus.arrange({**WAS(_t), "furniture": False}, {"n": 2})):
+            super().setUp()
+
+    def test_one_more_block(self):
+        ask = """import bpy, json
+s = bpy.context.scene
+at = {o["friday_block"]: [round(v, 2) for v in o.matrix_world.translation] for o in s.objects if o.get("friday_block")}
+kids = {k: sum(o.parent is not None and o.parent.get("friday_block") == k for o in s.objects) for k in at}
+shared = len({o.data for o in s.objects if o.type == "MESH" and " Blok · Döşeme 1" in o.name})
+print("FRIDAY_SEEN=" + json.dumps([at, kids, shared]))
+raise RuntimeError("SEEN " + json.dumps([at, kids, shared]))
+"""
+
+        def look():
+            with tempfile.TemporaryDirectory(dir=self.root) as tmp, self.assertRaises(ValueError) as seen:
+                studio.run_script(BLENDER, self.source, Path(tmp), ask)
+            return json.JSONDecoder().raw_decode(str(seen.exception).split("SEEN ", 1)[1])[0]
+        at, kids, shared = look()
+        self.assertEqual((set(at), kids["A"], shared), ({"A", "B"}, kids["B"], 1))
+        work = self.root / "el"
+        work.mkdir()
+        studio.run_script(BLENDER, self.source, work, "import bpy\nbpy.data.objects['A Blok'].location = (-90, 7, 0)\n")
+        shutil.copyfile(work / "scene.blend", self.source)
+        shutil.rmtree(work)
+        studio.process("edit", "bir blok daha ekle", None, binary=BLENDER)
+        at, kids, _shared = look()
+        self.assertEqual(set(at), {"A", "B", "C"})
+        self.assertEqual(at["A"][:2], [-90, 7])
+        self.assertEqual(len(set(kids.values())), 1)
+
+
+POPEN, WAS = subprocess.Popen, ready.fallback_plan
 
 if __name__ == "__main__":
     unittest.main()
