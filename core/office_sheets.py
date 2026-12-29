@@ -43,6 +43,8 @@ def place(target, d, ox, oy, k=1.0):
             v = (P(v[0]), v[1] * k, *v[2:])
         elif kind == "text":
             v = (P(v[0]), v[1], v[2] * k, *v[3:])
+        elif kind == "image":
+            v = (P(v[0]), v[1] * k, v[2] * k, v[3])
         elif kind == "dim":
             v = (P(v[0]), P(v[1]), v[2] + (oy if v[3] else ox), v[3], v[4])
         target.items.append((kind, layer, v))
@@ -287,12 +289,16 @@ def render(d, px=60.0, margin=40, pen=1.0):
         ink[name], wide[name] = rgb, max(1, round((25 if weight < 0 else weight) / 100 * pen))
     fonts = {}
     late = []
+    for kind, _layer, data in d.items:                                 # a shaded view lies under its own lines
+        if kind == "image":
+            (ax, ay), w, h, shot = data
+            img.paste(shot.resize((max(1, int(w * px)), max(1, int(h * px))), Image.LANCZOS), tuple(int(v) for v in P((ax, ay + h))))
     for kind, layer, data in d.items:                                  # hatches lie under everything
         if kind == "hatch":
             for p, q in ao.hatch_lines(*data):
                 g.line([P(p), P(q)], fill=ink.get(layer, (120, 120, 120)), width=1)
     rest = ao.Drawing("")
-    rest.items = [i for i in d.items if i[0] != "hatch"]
+    rest.items = [i for i in d.items if i[0] not in ("hatch", "image")]
     fancy = {id(i[2]): True for i in rest.items if i[0] == "text" and len(i[2]) > 5 and i[2][5] != "Standard"}
     for item in rest.items:
         one = ao.Drawing("")

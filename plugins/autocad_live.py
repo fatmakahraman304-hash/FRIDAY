@@ -35,13 +35,13 @@ PLUGIN = {
     "description": (
         "AutoCAD'de CANLI çalış (açık AutoCAD içinde, Windows): status, open (AutoCAD'i/çizimi aç), plan2d (son mimari "
         "projenin planlarını, kesitlerini, görünüşlerini AutoCAD nesneleri olarak çiz), model3d (binayı AutoCAD'de gerçek "
-        "3B katı modelle kur: duvarlar boşluklarıyla, döşemeler, balkonlar, çatı), command (kullanıcının AutoCAD isteği: "
+        "3B katı modelle kur: duvarlar boşluklarıyla, döşemeler, balkonlar, çatı; çok bloklu sitede bütün bloklar, yollar, otopark), view3d (açık çizimi 3B/perspektif/izometrik/kuşbakışı göster), command (kullanıcının AutoCAD isteği: "
         "'10 m'lik duvar çiz', 'şu katmanı kapat', 'ölçüleri büyüt' — FRIDAY komutları/AutoLISP'i yazar ve açık çizimde "
         "çalıştırır), measure ('seçtiğim yer kaç metrekare', 'duvarların boyu', 'kaç kapı bloğu var': seçili nesneler, yoksa bütün çizim), clean (kullanılmayan katman ve blokları atar, "
         "bozukları onarır), pdf ('A3\'e 1/100 PDF bas': paper, scale), undo (FRIDAY'ın son işlemini geri al), save (DWG kaydet). request alanına isteği eksiksiz yaz."),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "status | open | plan2d | model3d | command | measure | clean | pdf | undo | save"},
-        "request": {"type": "STRING", "description": "command: the user's AutoCAD request, complete, in their words"},
+        "action": {"type": "STRING", "description": "status | open | plan2d | model3d | view3d | command | measure | clean | pdf | undo | save"},
+        "request": {"type": "STRING", "description": "command: the user's AutoCAD request, complete, in their words; view3d: which view (ön perspektif, arka, kuşbakışı, izometrik, üstten …)"},
         "path": {"type": "STRING", "description": "open/save/pdf: the file (optional)"},
         "layer": {"type": "STRING", "description": "measure: only this layer (optional)"},
         "unit": {"type": "STRING", "description": "measure/pdf: mm | cm | m, only when the user says the drawing's unit"},
@@ -205,47 +205,17 @@ def _axis_box(poly):
 
 
 def solids(plan: dict) -> list:
-    """[(kind, layer, data)] for AutoCAD: ('prism', layer, (outline, z0, height)) — a solid over any outline
-    (slabs of L/U/curved floors, mitred walls, terraces) — or ('face', layer, 4 points) for roof surfaces."""
-    from core import arch_drawings as ad
-    b = ad.Building(plan)
-    out = []
-    if b.cellar:
-        out.append(("prism", "DOSEME", (_ccw(b.cellar.polys[0]), b.cellar.base, b.ts)))
-    for level in range(b.floors + 1):
-        out += [("prism", "DOSEME", (_ccw(poly), level * b.fh, b.ts)) for poly in b.slab_pieces(level)]
-    whole = b
-    for b, f in whole.all_levels():
-        for w in f.walls:
-            pieces = [(u0, u1, 0.0, b.wall_h) for u0, u1 in ad._solid_spans(w, None)]
-            for o in w.openings:
-                u0, u1 = o.u - o.width / 2, o.u + o.width / 2
-                if o.bottom > 0:
-                    pieces.append((u0, u1, 0.0, o.bottom))
-                if o.bottom + o.height < b.wall_h - 1e-6:
-                    pieces.append((u0, u1, o.bottom + o.height, b.wall_h))
-            for u0, u1, za, zb in pieces:
-                if u1 - u0 < 1e-3 or zb - za < 1e-3:
-                    continue
-                out.append(("prism", "DUVAR", (_piece(w, u0, u1), f.z + za, zb - za)))
-        for rect in ad._balcony_rects(b, f.level):
-            out.append(("prism", "BALKON", (_ccw(rect), f.level * b.fh, b.ts)))
-    b = whole
-    for k, p, q in b.terrace_edges():                     # terrace parapets
-        from plugins._arch_layout import WallLine
-        w, thick = WallLine(p, q, 0.2), 0.02 if b.glass_rail else 0.2
-        out.append(("prism", "DUVAR", (_ccw([w.point(0, 0), w.point(w.length, 0), w.point(w.length, -thick),
-                                             w.point(0, -thick)]), k * b.fh + b.ts, 1.0)))
-    from plugins import _arch_parts as extra                 # slab edges, louvers, pergola, chimney, panels …
-    for part in extra.parts(b, outdoor=True):
-        layer = "CATI" if part.kind in ("solar", "baca", "isiklik", "sacak") else "BALKON"
-        if part.level:
-            out.append(("prism", layer, (_ccw(part.poly), part.z0, part.z1 - part.z0)))
-        else:
-            out += [("face", layer, (f + f[-1:] if len(f) == 3 else f)) for f in part.faces() if len(f) <= 4]
-    for quad, layer in ad.model_faces(b):
-        if layer == "CATI":
-            out.append(("face", "CATI", quad))
+    """[(kind, layer, data)] of one building for AutoCAD: ('prism', layer, (outline, z0, height)) — a solid over any outline
+    (slabs of L/U/curved floors, mitred walls, glass, stairs, furniture) — or ('face', layer, 4 points) for roof surfaces."""
+    from core import arch_model as am
+    return _parts(*am.building(plan))
+
+
+def _parts(own, faces) -> list:
+    out = [("prism", kind, (_ccw(list(poly)), z0, h)) for kind, _n, poly, z0, h in own if kind != "ELEKTRIK"]
+    for kind, _n, pts in faces:
+        pts = [tuple(p) for p in pts]
+        out += [("face", kind, pts + pts[-1:] if len(pts) == 3 else pts)] if len(pts) <= 4 else [("face", kind, [pts[0], pts[i], pts[i + 1], pts[i + 1]]) for i in range(1, len(pts) - 1)]
     return out
 
 
@@ -282,28 +252,101 @@ def _add_prism(ms, poly, z0, h):
         return made
 
 
-def model3d(plan: dict) -> str:
+def model3d(plan: dict, view: str = "") -> str:
+    """The building as solids; a site with every kind of block once as an AutoCAD block, set down where each stands."""
+    from core import arch_dxf3d, arch_model as am
     from core.com_apps import with_app
-    parts = solids(plan)
+    from plugins import _arch_campus as campus
+    site = campus.is_campus(plan)
+    kinds = [("BLOK_" + "_".join(b["name"] for b in group), solids(own), group) for own, group in campus.kinds(plan)] if site else []
+    parts = _parts(campus.solids(plan), []) if site else solids(plan)
+    look = am.colours(plan)
+    used = {layer for rows in [parts, *(k[1] for k in kinds)] for _k, layer, _d in rows}
+    cams = arch_dxf3d.saved_views(plan)
 
     def go(app):
         doc = _doc(app, new=True)
-        _layers(doc)
+        _layers(doc, {k: arch_dxf3d.aci(look[k]) for k in sorted(used)})
         ms = doc.ModelSpace
-        made = 0
-        for kind, layer, d in parts:
-            objs = _add_prism(ms, *d) if kind == "prism" else [ms.Add3DFace(*[_pt(*p) for p in d])]
-            for obj in objs:
-                obj.Layer = layer
-            made += 1
+        made = _build(ms, parts)
+        for name, rows, group in kinds:
+            made += _build(doc.Blocks.Add(_pt(0, 0, 0), name), rows)
+            for b in group:
+                ms.InsertBlock(_pt(b["at"][0], b["at"][1], 0), name, 1.0, 1.0, 1.0, math.radians(b["turn"]))
+        kept = _keep_views(doc, cams)
         _send(doc, "_-VIEW _SEISO")
         _send(doc, "_VSCURRENT _Realistic")
         _send(doc, "_ZOOM _E")
-        return doc.Name, ms.Count, made
-    name, count, made = with_app(PROGID, go, timeout=600)
-    solid_n = sum(k == "prism" for k, _l, _d in parts)
-    return (f"AutoCAD'de 3B model kuruldu ({name}): {solid_n} katı (duvarlar boşluklarıyla, döşemeler, balkonlar) ve "
-            f"{made - solid_n} çatı yüzeyi; görünüm güneydoğu izometrik, gerçekçi.")
+        return doc.Name, ms.Count, made, kept
+    name, _count, made, kept = with_app(PROGID, go, timeout=900)
+    rows = parts + [r for k in kinds for r in k[1]]
+    solid_n = sum(k == "prism" for k, _l, _d in rows)
+    return (f"AutoCAD'de 3B model kuruldu ({name}): " + (f"{len(campus.placed(plan))} blok yerinde (aynı bloklar tek AutoCAD bloğu, birini düzeltince hepsi düzelir), " if site else "") +
+            f"{solid_n} katı (duvarlar boşluklarıyla, döşemeler, camlar, kapılar, merdiven, mobilya) ve "
+            f"{made - solid_n} yüzey; görünüm güneydoğu izometrik, gerçekçi." + (f" Kayıtlı görünüşler: {', '.join(kept)} ('perspektif göster' dersen açarım)." if kept else ""))
+
+
+def _build(space, rows) -> int:
+    made = 0
+    for kind, layer, d in rows:
+        objs = _add_prism(space, *d) if kind == "prism" else [space.Add3DFace(*[_pt(*p) for p in d])]
+        for obj in objs:
+            obj.Layer = layer
+        made += 1
+    return made
+
+
+def _keep_views(doc, cams) -> list[str]:
+    """The project's perspectives as named views of the drawing; the names that were kept."""
+    kept = []
+    for name, cam in cams:
+        try:
+            v = doc.Views.Add(name)
+            v.Target = _pt(*cam.target)
+            v.Direction = _pt(*(cam.eye - cam.target))
+            wide = 2 * math.dist(cam.eye, cam.target) * math.tan(math.radians(cam.fov) / 2) * (0.35 if cam.flat else 1)
+            v.Width, v.Height = wide, wide * 0.6
+            kept.append(name)
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
+    return kept
+
+
+VIEWS = ((r"kus|hava|tepeden bakis", "KUSBAKISI"), (r"izometri|aksonometri", "IZOMETRI"), (r"arka", "ARKA"), (r"giris|sokak", "GIRIS"), (r"perspektif|\bon\b|onden|3b|3d|uc boyut", "ON_PERSPEKTIF"))
+
+
+def view3d(words: str = "") -> str:
+    """The open drawing in 3D: one of the project's saved views with real perspective, or a plain direction."""
+    from core import arch_dxf3d
+    from core.com_apps import with_app
+    from core.turkish import fold
+    said = fold(words)
+    plain = next((c for rx, c in ((r"ustten|plan gorun", "_TOP"), (r"\bon cephe|onden duz", "_FRONT"), (r"\bsol", "_LEFT"), (r"\bsag", "_RIGHT")) if re.search(rx, said)), "")
+    want = next((key for rx, key in VIEWS if re.search(rx, said)), "ON_PERSPEKTIF")
+    plan = _latest_plan()
+    cams = dict(arch_dxf3d.saved_views(plan)) if plan else {}
+    name = next((n for n in cams if want in n), next((n for n in cams if want.split("_")[-1] in n), ""))
+
+    def go(app):
+        doc = _doc(app)
+        if plain:
+            _send(doc, "_PERSPECTIVE 0")
+            _send(doc, f"_-VIEW {plain}")
+            _send(doc, "_ZOOM _E")
+            return "düz görünüş"
+        there = [doc.Views.Item(i).Name.upper() for i in range(doc.Views.Count)]
+        if name and name.upper() in there:
+            flat = cams[name].flat
+            _send(doc, f"_-VIEW _Restore {name}")
+            _send(doc, "_VSCURRENT _Realistic")
+            _send(doc, f"_PERSPECTIVE {0 if flat else 1}")
+            return name
+        _send(doc, "_-VIEW _SEISO")
+        _send(doc, "_VSCURRENT _Realistic")
+        _send(doc, f"_PERSPECTIVE {0 if want == 'IZOMETRI' else 1}")
+        _send(doc, "_ZOOM _E")
+        return "güneydoğudan 3B görünüş (çizimde kayıtlı görünüş yoktu)"
+    return f"AutoCAD görünüşü: {with_app(PROGID, go, launch=False, timeout=120)}."
 
 
 # ── commands from words ──────────────────────────────────────────────────────
@@ -592,6 +635,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             text = plan2d(plan) if action == "plan2d" else model3d(plan)
             _last["status"] = text
             return text
+        if action in ("view3d", "perspective", "perspektif"):
+            return view3d(str(p.get("request") or ""))
         if action == "command":
             request = str(p.get("request") or "").strip()
             if not request:

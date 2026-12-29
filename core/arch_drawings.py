@@ -1178,24 +1178,8 @@ def model_faces(b: Building):
 
 
 def write_dxf_3d(plan: dict, path: Path) -> Path:
-    b = Building(plan)
-    body = _dxf_header() + _g(0, "SECTION") + _g(2, "ENTITIES")
-    from plugins import _arch_parts as extra
-    more = []
-    for p in extra.parts(b, outdoor=True):
-        layer = "CATI" if p.kind in ("solar", "baca", "isiklik", "sacak") else "BALKON"
-        for f in p.faces():                                        # a 3DFACE has four corners: longer outlines go as triangles
-            if len(f) <= 4:
-                more.append((f + f[-1:] if len(f) == 3 else f, layer))
-            else:
-                more += [([f[0], f[i], f[i + 1], f[i + 1]], layer) for i in range(1, len(f) - 1)]
-    for quad, layer in model_faces(b) + more:
-        body += _g(0, "3DFACE") + _g(8, layer)
-        for k, p in enumerate(quad):
-            body += _g(10 + k, p[0]) + _g(20 + k, p[1]) + _g(30 + k, p[2])
-    body += _g(0, "ENDSEC") + _g(0, "EOF")
-    Path(path).write_bytes(_ansi(body))
-    return Path(path)
+    from core import arch_dxf3d
+    return arch_dxf3d.write(plan, path)
 
 
 # ── PNG / PDF ────────────────────────────────────────────────────────────────
