@@ -35,7 +35,7 @@ c.onpointermove=e=>{mouse=e.offsetX};
 c.onpointerdown=e=>{if(game=="hedef"&&run()){const q=o.at;if(q&&e.offsetX>=q[0]&&e.offsetX<=q[0]+36&&e.offsetY>=q[1]&&e.offsetY<=q[1]+36){o.good++;o.react.push(performance.now()-q[2]);target()}else o.bad++}};
 const run=()=>{const t=performance.now()-t0;return t>WAIT&&t<WAIT+long()&&!(game=="iki"&&o.good)};
 function target(){o.at=[20+R()*640,20+R()*400,performance.now()]}
-function start(id){game=id;t0=last=performance.now();o={x:300,y:80,vx:560,vy:760,p:360,good:0,bad:0,react:[],things:[640],sp:480,next:1.2,v:0};if(id=="kosu")o.y=0;if(id=="hedef")o.at=[342,222,t0+WAIT];if(id=="iki"){o.ates=[30,300,0,1];o.su=[60,300,0,1];o.most=0}if(id=="nisan"){newAim();c.requestPointerLock()}if(id=="akor")o.most=0;c.focus()}
+function start(id){game=id;t0=last=performance.now();o={x:300,y:80,vx:560,vy:760,p:360,good:0,bad:0,react:[],things:[640],sp:480,next:1.2,v:0};if(id=="kosu")o.y=0;if(id=="hedef")o.at=[342,222,t0+WAIT];if(id=="iki"){o.ates=[30,306,0,1];o.su=[60,306,0,1];o.most=0}if(id=="nisan"){newAim();c.requestPointerLock()}if(id=="akor")o.most=0;c.focus()}
 for(const b of document.querySelectorAll("button"))b.onclick=()=>{start(b.id);tell()};
 const long=()=>game=="iki"?70000:game=="akor"?12000:LONG;
 function step(d){if(game=="iki")two(d);if(game=="akor"){const n=Object.values(K).filter(v=>v).length;o.most=Math.max(o.most,n);if(n>30)o.good=1}if(game=="fare"||game=="tus"){o.p=game=="fare"?mouse:o.p+d*900*((K.ArrowRight||0)-(K.ArrowLeft||0));o.p=Math.min(670,Math.max(50,o.p));o.x+=o.vx*d;o.y+=o.vy*d;
@@ -126,7 +126,10 @@ def github(name: str):
         at = time.monotonic()
         try:
             with urllib.request.urlopen(req, timeout=90) as r:
-                said = json.load(r)["choices"][0]["message"]["content"]
+                raw = r.read()
+            if not raw.lstrip().startswith(b"{"):
+                print("    MODEL yerine başka bir şey geldi:", raw[:300])
+            said = json.loads(raw)["choices"][0]["message"]["content"]
         except urllib.error.HTTPError as exc:
             print("    MODEL cevap vermedi:", exc.code, exc.read()[:300])
             raise

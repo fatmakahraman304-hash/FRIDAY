@@ -1,5 +1,6 @@
 """Skydive: keys together, drawing by command, programs that are not there, jokes, and the picture on the card."""
 import io
+import os
 import tempfile
 import threading
 import unittest
@@ -143,7 +144,7 @@ class Picture(Case):
         go = threading.Event()
         path = Path(tempfile.mkstemp(suffix=".jpg")[1])
         path.write_bytes(jpeg("red"))
-        self.addCleanup(path.unlink)
+        self.addCleanup(lambda: path.unlink(missing_ok=True) if os.name != "nt" else None)      # Windows keeps it while the document reads it
 
         def find(name, apart, stop):
             go.wait(5)

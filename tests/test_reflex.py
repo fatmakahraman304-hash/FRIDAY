@@ -376,6 +376,16 @@ class Harder(unittest.TestCase):
             self.assertGreaterEqual(g.most, 2)                         # keys of both down in one moment
             self.assertEqual(p.troubled(), "")
 
+    def test_a_figure_pointed_at_a_little_beside_is_still_known(self):
+        g = TwoFigures()
+        for dx, dy in ((0, 0), (5, 9), (-6, -8)):
+            t = reflex.Thing("ateş", look=reflex._cut(g.draw(), {"name": "ateş", "x": 38 + dx, "y": 312 + dy, "look": [18, 22]}, 1.0))
+            self.assertEqual(t.look.shape[:2], (24, 16))
+            g2 = TwoFigures()
+            g2.who["red"][0], g2.who["red"][1] = 330.0, 238.0
+            (l, u, w, h, _a), = reflex.looks_like(g2.draw()[:, :, ::-1], t)
+            self.assertLessEqual(abs(l - 330) + abs(u - 238), 2)
+
     def test_a_way_that_cannot_be_walked_is_given_back(self):
         g = TwoFigures()
         p, why = g.play(90, [{"name": "ateş", "x": 38, "y": 320}], [{"do": "path", "player": "ateş", "keys": ["a", "d", "w"], "path": [{"x": 60, "y": 318}, {"x": 60, "y": 60, "jump": True}]}])
@@ -388,6 +398,7 @@ class Harder(unittest.TestCase):
             g.play(20, [{"name": "hedef", "color": "#3c3cf0", "size": 22}], [{"do": "aim", "object": "hedef", "fire": "left", "cooldown": 0.12}])
             self.assertGreater(g.hits, 20, (per, g.hits, g.shots))
             self.assertGreater(g.hits / g.shots, 0.6, (per, g.hits, g.shots))
+            self.assertEqual(g.put, (100 + W // 2, 50 + H // 2))        # not left in a corner, where it would stop every later move
 
 
 class Ending(unittest.TestCase):

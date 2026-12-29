@@ -185,13 +185,36 @@ def _cut(picture, o: dict, k: float):
     if o.get("x") is None or o.get("y") is None or not 6 <= w <= 400 or not 6 <= h <= 400:
         raise ValueError(f"{o.get('name')}: resmiyle tanımam için x, y ve look: [genişlik, yükseklik] gerekir")
     x, y = float(o["x"]) - w / 2, float(o["y"]) - h / 2
+    x, y, w, h = _snug(picture, x, y, w, h)
     part = picture[max(0, int(y)):int(y + h), max(0, int(x)):int(x + w), ::-1]
     if part.shape[0] < 6 or part.shape[1] < 6:
         raise ValueError(f"{o.get('name')}: görüntünün dışında")
     return cv2.resize(part, (max(6, round(part.shape[1] / k)), max(6, round(part.shape[0] / k))), interpolation=cv2.INTER_AREA)
 
 
-LIKE = 0.62                                               # how alike a figure and its picture must be
+def _snug(picture, x, y, w, h):
+    """The box drawn close around the figure when it stands out from what is behind it: a model points a little beside it."""
+    import cv2
+    import numpy as np
+    H, W = picture.shape[:2]
+    l, u, r, d = int(max(0, x - w * 0.6)), int(max(0, y - h * 0.6)), int(min(W, x + w * 1.6)), int(min(H, y + h * 1.6))
+    part = picture[u:d, l:r].astype(np.int16)
+    if min(part.shape[:2]) < 8:
+        return x, y, w, h
+    behind = np.median(np.concatenate([part[0], part[:, 0], part[:, -1]]), axis=0)      # not the lowest row: that is the ground
+    mask = (np.abs(part - behind).max(axis=2) > 45).astype(np.uint8)
+    rows = mask.mean(axis=1)
+    ground = next((i for i in range(len(rows) // 3, len(rows)) if rows[i] > 0.92), len(rows))       # a row that is full from side to side
+    mask[ground:] = 0
+    mid = (x + w / 2 - l, y + h / 2 - u)
+    fit = [s for s in _spots(cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)), 20) if 0.6 * w <= s[2] <= 1.5 * w and 0.6 * h <= s[3] <= 1.5 * h]
+    if not fit:
+        return x, y, w, h
+    b = min(fit, key=lambda s: math.dist((s[0] + s[2] / 2, s[1] + s[3] / 2), mid))
+    return float(l + b[0]), float(u + b[1]), float(b[2]), float(b[3])
+
+
+LIKE = 0.55                                               # how alike a figure and its picture must be
 
 
 def looks_like(picture, thing: Thing, near=None) -> list[tuple]:
@@ -645,6 +668,9 @@ class Player:
                     self.sleep(left)
         finally:
             self.hands.release()
+            if self.sights:                                # a turned view leaves the pointer at the edge of the screen, and a corner stops every later move
+                l, u, w, h = self.plan.region
+                self.hands.move(l + w / 2, u + h / 2)
             if self.eyes is None:
                 eyes.close()
 

@@ -2,7 +2,7 @@ name: Skydive gerçek Windows masaüstünde
 
 on:
   pull_request:
-    paths: ["core/skydive*.py", "gui/skydive.py", "core/screenview.py", "core/trials/sky.py", "core/screenact.py", "core/screen_agent.py", "core/screen_stream.py", "core/screen_watch.py", "core/screen_secrets.py", "core/pdf_ocr.py", "tools/skydive_bench.py", "tools/skydive_programs.py", "tests/test_skydive.py", "tests/test_skydive_live.py", "tests/test_skydive_text.py", "core/skydive_text.py", "core/reflex.py", "tests/test_reflex.py", "tools/skydive_games.py", "tests/test_skydive_more.py", ".github/workflows/skydive-windows.yml"]
+    paths: ["core/skydive*.py", "gui/skydive.py", "core/screenview.py", "core/trials/sky.py", "core/screenact.py", "core/screen_agent.py", "core/screen_stream.py", "core/screen_watch.py", "core/screen_secrets.py", "core/pdf_ocr.py", "tools/skydive_bench.py", "tools/skydive_programs.py", "tests/test_skydive.py", "tests/test_skydive_live.py", "tests/test_skydive_text.py", "core/skydive_text.py", "core/reflex.py", "tests/test_reflex.py", "tools/skydive_games.py", "tools/skydive_cad.py", "tests/test_skydive_more.py", ".github/workflows/skydive-windows.yml"]
 permissions:
   contents: read
   models: read
@@ -42,6 +42,22 @@ jobs:
           QT_QPA_PLATFORM: windows
           GITHUB_TOKEN: ${{ github.token }}
         run: python tools/skydive_games.py --own-profile --only fare,kosu,hedef,iki --github openai/gpt-4.1
+      - name: Gerçek bir CAD programında komutla çizim (LibreCAD)
+        if: always()
+        continue-on-error: true          # depends on a download from elsewhere
+        timeout-minutes: 6
+        env:
+          QT_QPA_PLATFORM: windows
+        run: |
+          choco install librecad -y --no-progress | Select-Object -Last 3
+          python tools/skydive_cad.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: cad
+          path: skydive_cad.png
+          if-no-files-found: ignore
       - name: Uzun süreli çalışma ve tüketim (gerçek Chrome, canlı ekran akışı)
         if: always()
         timeout-minutes: 8
