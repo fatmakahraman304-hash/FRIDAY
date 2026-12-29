@@ -60,7 +60,7 @@ iki saniyeden dört kare gider.
 nesneler. Hile korumalı çevrim içi oyunlarda (Valorant, CS2, Fortnite, LoL, Roblox…) oynamaz: hesabın kapanabilir; yorum yapıp yol gösterir.
 
 Sınama: `python tools/skydive_games.py --own-profile` (gerçek Chrome'da dört oyun, skoru sayfa tutar). GitHub'ın ekran kartsız Windows makinesinde
-saniyede 25 bakışla: fare topu 17/17, tuş topu 17/17, koşu 13/14, hedef 263/263 (ortanca tepki 65 ms). Planı bu sınavda model değil, bir vekil yazar.
+saniyede 25 bakışla: fare topu 17/17, tuş topu 16/17, koşu 16/16, hedef 257/257 (ortanca tepki 65 ms). Planı bu sınavda model değil, bir vekil yazar.
 
 ## Onay
 

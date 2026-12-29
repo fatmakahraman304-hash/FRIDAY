@@ -170,6 +170,8 @@ class LateRun(Run):
             super().key(k)
         super().step(dt)
         self.shown = [*self.shown[-40:], (self.t, self.y, self.things)]
+        if self.t < 1.5:
+            self.hits = 0                                  # the plan is still being written: nobody plays yet
 
     def draw(self):
         now = self.y, self.things
