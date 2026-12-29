@@ -395,6 +395,26 @@ class Harder(unittest.TestCase):
             self.assertGreaterEqual(g.most, 2)                         # keys of both down in one moment
             self.assertEqual(p.troubled(), "")
 
+    def test_a_rough_mouse_and_moving_targets(self):
+        """Windows turns a quick hand further, a turn is seen after 30 to 160 ms, and the target walks."""
+        for per in (0.3, 0.6, 2.0):
+            for walk in (0, 45):
+                g, r = Turning(per, seed=5), random.Random(5)
+                g.look_s = 0.042
+
+                def turn(dx, dy, g=g, r=r):
+                    f = 1 + min(1.5, float(np.hypot(dx, dy)) / 150)
+                    g.due.append((g.t + r.uniform(0.03, 0.16), dx * f, dy * f))
+                real = g.step
+
+                def step(dt, g=g, real=real, walk=walk):
+                    real(dt)
+                    g.at[0] += walk * dt
+                g.turn, g.step = turn, step
+                g.play(20, [{"name": "hedef", "color": "#3c3cf0", "size": 22}], [{"do": "aim", "object": "hedef", "fire": "left", "cooldown": 0.12}], still=5)
+                self.assertGreater(g.hits, 25, (per, walk, g.hits, g.shots))
+                self.assertGreater(g.hits / g.shots, 0.8, (per, walk, g.hits, g.shots))
+
     def test_and_on_a_slow_desktop_they_hardly_ever_fall(self):
         """What is seen is 45 ms old, looks take now 34 and now 60 ms, keys land 25 ms late. Falling sets a figure back to its start."""
         fallen = 0

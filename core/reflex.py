@@ -578,24 +578,34 @@ class Sight:
         self.per = 0.0                                     # dots for one step of the mouse; 0: not known yet
         self.last = None                                   # (when, how far it was off, step)
         self.drift = (0.0, 0.0)                            # it moves by itself: dots a second
+        self.calm = None                                   # how far off it was at the look before
+        self.sure = 0                                      # so many turns ended where they should
         self.gone = None                                   # (since when nothing is seen, how often was looked around, when last)
 
-    def search(self, now: float, wide: float) -> int:
-        """How far to turn while nothing is in view."""
-        back = self.last[2][0] if self.last is not None else 0
+    def search(self, now: float, wide: float) -> tuple[int, int]:
+        """How far to turn while nothing is in view: back to where it was last seen, then all around, on three heights."""
         if self.gone is None:
             self.gone = [now, 0, now]
-        if now - self.gone[2] < 0.16 or self.gone[1] >= 40:
-            return 0
+        if now - self.gone[2] < 0.2 or self.gone[1] >= 60:
+            return 0, 0
         self.gone[1:] = [self.gone[1] + 1, now]
+        n, last, per = self.gone[1], self.last, self.per or 1.0
         self.last, self.drift = None, (0.0, 0.0)
-        if self.gone[1] == 1 and back:
-            return -back // 2
-        return int(wide * 0.4 / (self.per or 1.0))
+        if n == 1 and last is not None and last[2] != (0, 0):
+            self.per = 0.0                                 # that turn went wrong, so the measure was wrong: it is taken anew
+            return -last[2][0], -last[2][1]
+        if n % 12 == 0:
+            return 0, int(wide * (0.25 if n % 36 != 24 else -0.5) / per)
+        return int(wide * 0.4 / per), 0
 
     def turn(self, off, now: float) -> tuple[int, int]:
-        if self.last is not None and now - self.last[0] < self.FLIGHT_S:
-            return 0, 0
+        calm, self.calm = self.calm, off
+        if self.last is not None:                          # the turn before must have arrived and come to rest: a second one on top of it would go twice as far
+            at, was, step = self.last
+            far = math.hypot(*step) * self.per
+            rests = calm is not None and math.dist(calm, off) < max(1.5, 0.2 * far)
+            if now - at < 0.4 and not (now - at >= 0.05 and rests and math.dist(off, was) > max(2.0, 0.3 * far)) and not (self.per and far < 5 and now - at >= self.FLIGHT_S):
+                return 0, 0
         if not self.per:
             if self.last is None:
                 a = 0 if abs(off[0]) >= abs(off[1]) else 1
@@ -611,13 +621,16 @@ class Sight:
         elif self.last is not None:
             at, was, step = self.last
             a = 0 if abs(step[0]) >= abs(step[1]) else 1
-            if abs(step[a]) > 6:                           # Windows turns a quick hand further than a slow one: the measure follows
+            rest = math.dist(off, [was[i] - self.per * step[i] for i in (0, 1)])
+            if abs(step[a]) > 6 and rest < 0.6 * math.hypot(*was):                           # Windows turns a quick hand further than a slow one: the measure follows
                 now_per = (was[a] - off[a]) / step[a]
+                self.sure += 1
                 if 0.33 < now_per / self.per < 3:
                     self.per += 0.4 * (now_per - self.per)
             slid = [(off[i] - (was[i] - self.per * step[i])) / max(0.02, now - at) for i in (0, 1)]
-            self.drift = tuple(0.5 * d + 0.5 * s if abs(s) < 600 else 0.0 for d, s in zip(self.drift, slid))      # more than that is another target
-        want = [off[i] + self.drift[i] * self.FLIGHT_S for i in (0, 1)]
+            self.drift = tuple(0.5 * d + 0.5 * s if abs(s) < 250 else 0.0 for d, s in zip(self.drift, slid))      # more than that is another target
+        part = 0.5 if self.sure < 2 else 1.0               # the first turns are careful ones: too far would lose it from view
+        want = [(off[i] + self.drift[i] * self.FLIGHT_S) * part for i in (0, 1)]
         step = tuple(int(max(-1500, min(1500, round(v * 0.95 / self.per)))) if abs(v) > 2 else 0 for v in want)
         self.last = (now, off, step)
         return step
@@ -811,9 +824,9 @@ class Player:
         _l, _u, w, h = self.plan.region
         seen = t.all if t.thing.many else [(t.at[0] - t.size[0] / 2, t.at[1] - t.size[1] / 2, *t.size)] if t.there(now) else []
         if not seen:
-            turn = sight.search(now, w)                    # out of view: back the way it came, then all around
-            if turn:
-                self.hands.turn(turn, 0)
+            turn = sight.search(now, w)
+            if turn != (0, 0):
+                self.hands.turn(*turn)
                 self.acts += 1
             return
         sight.gone = None
@@ -829,6 +842,7 @@ class Player:
                 self.hands.press(r["fire"])
                 self.lift_at[r["fire"]] = now + 0.05
             self.last[i] = now
+            sight.last, sight.calm, sight.drift = None, None, (0.0, 0.0)     # what is seen next may be another target: nothing is learnt from it
             self.acts += 1
 
     def _goal(self, r, now):
