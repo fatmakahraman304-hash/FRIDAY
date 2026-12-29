@@ -13,118 +13,20 @@ import html
 import math
 import time
 
-import numpy as np
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, QUrl, pyqtSignal
-from PyQt6.QtGui import (QBrush, QColor, QDesktopServices, QFont, QFontMetricsF, QGuiApplication, QImage, QKeySequence, QLinearGradient,
-                         QPainter, QPainterPath, QPen, QPolygonF)
+from PyQt6.QtGui import (QColor, QDesktopServices, QFont, QFontMetricsF, QGuiApplication, QImage, QKeySequence, QPainter,
+                         QPainterPath)
 from PyQt6.QtWidgets import QFileDialog, QHBoxLayout, QLineEdit, QPushButton, QTextBrowser, QWidget
 
 from core import debate
 from gui.style import px_font, scroll_css
+from gui.drawn_apart import Sheet
+from gui.silk import JARVIS_COL, NIGHT, ULTRON_COL, USER_COL, Silk, alpha, mix
 from gui.theme import C
 
-JARVIS_COL, ULTRON_COL, USER_COL = "#58b8ff", "#ff3a4c", "#ffd27a"
 PROOF_COL = "#8fe0b8"
 COLOR = {debate.PROOF: PROOF_COL, debate.JARVIS: JARVIS_COL, debate.ULTRON: ULTRON_COL, debate.USER: USER_COL}
-NIGHT = "#05060b"
 TOPICS = ("Yapay zekâ mimarın yerini alır mı?", "Beton mu, ahşap mı?", "Mars'ta ilk ev nasıl olmalı?")
-LINES, POINTS = 30, 110
-FADE = (np.arange(256) * 0.70).astype(np.uint8)              # rounded down, so that nothing stays behind for ever
-
-
-def _mix(a: str, b: str, k: float) -> QColor:
-    a, b = QColor(a), QColor(b)
-    return QColor(*(int(x + (y - x) * k) for x, y in ((a.red(), b.red()), (a.green(), b.green()), (a.blue(), b.blue()))))
-
-
-def _alpha(color, a: float) -> QColor:
-    c = QColor(color)
-    c.setAlphaF(max(0.0, min(1.0, a)))
-    return c
-
-
-def _saw(z):
-    """A wave with corners, -1 to 1."""
-    return 2 * np.abs(2 * (z % 1.0) - 1) - 1
-
-
-class Silk:
-    """The sheet of light. `step` moves it, `image` is its picture, at half the size of the room: soft, and light work."""
-
-    def __init__(self):
-        self.x = np.linspace(0.0, 1.0, POINTS)
-        self.u = np.linspace(-1.0, 1.0, LINES)[:, None]
-        self.hold = np.sin(np.pi * self.x) ** 0.55              # gathered at both ends, open in the middle
-        self.t = self.seam_phase = 0.0
-        self.seam, self.loud = 0.5, {debate.JARVIS: 0.0, debate.ULTRON: 0.0, debate.USER: 0.0}
-        self.tension, self.stir = 0.6, 0.0
-        self.image: QImage | None = None
-        self._poly = QPolygonF([QPointF()] * POINTS)
-        view = self._poly.data()
-        view.setsize(POINTS * 16)
-        self._xy = np.frombuffer(view, dtype=np.float64).reshape(POINTS, 2)
-
-    def step(self, dt: float, who: str, what: str, level: float, user: float, tension: float) -> None:
-        self.t += dt
-        soft = 1 - math.exp(-dt * 3.2)
-        quick = 1 - math.exp(-dt * 11)
-        target = {debate.JARVIS: 0.76, debate.ULTRON: 0.24}.get(who, 0.5) if what != "idle" else 0.5 + 0.05 * math.sin(self.t * 0.5)
-        if what == "thinking":
-            target = 0.5 + (target - 0.5) * 0.45
-        self.seam += (target - self.seam) * soft
-        for name in self.loud:
-            now = level if name == who and what == "speaking" else user if name == debate.USER else 0.0
-            self.loud[name] += (now - self.loud[name]) * quick
-        self.tension += (tension - self.tension) * soft
-        self.stir += ((1.0 if what == "thinking" else 0.0) - self.stir) * soft
-
-    def heights(self) -> np.ndarray:
-        """Where every line runs, as a share of the height."""
-        x, u, t = self.x, self.u, self.t
-        side = 1 / (1 + np.exp(-(x - self.seam) / 0.045))                     # 0 is JARVIS's, 1 is ULTRON's
-        j, k, me = self.loud[debate.JARVIS], self.loud[debate.ULTRON], self.loud[debate.USER]
-        water = np.sin(7.0 * x - 1.1 * t + 1.3 * u) + 0.55 * np.sin(14.5 * x + 1.6 * t - 2.1 * u) + 0.8 * j * np.sin(27 * x - 6 * t + 1.1 * u)
-        glass = _saw(2.6 * x + 0.16 * t + 0.21 * u) + 0.6 * _saw(6.4 * x - 0.31 * t + 0.4 * u) + 1.1 * k * _saw(15 * x - 1.4 * t - 0.5 * u)
-        wave = (1 - side) * water * (0.055 + 0.13 * j) + side * glass * (0.050 + 0.14 * k)
-        near = np.exp(-(((x - self.seam) / 0.07) ** 2))
-        wave = wave + near * self.tension * 0.030 * np.sin(95 * x + 17 * t + 9 * u) + self.stir * 0.012 * np.sin(40 * x - 9 * t + 4 * u)
-        well = np.exp(-(((x - 0.5) / 0.13) ** 2))
-        bend = well * me * (0.27 + 0.05 * np.sin(9 * t + 3 * u))
-        return 0.5 + self.hold * (u * (0.17 + 0.05 * max(j, k)) + wave) + bend
-
-    def colours(self) -> QBrush:
-        s, me = self.seam, min(1.0, self.loud[debate.USER] * 1.6)
-        grad = QLinearGradient(0, 0, self.image.width(), 0)
-        meet = _mix(_mix(JARVIS_COL, ULTRON_COL, 0.5).name(), "#ffffff", 0.45)
-        stops = [(0.0, _alpha(JARVIS_COL, 0)), (0.10, _alpha(JARVIS_COL, .9)), (s - 0.10, QColor(JARVIS_COL)), (s, meet),
-                 (s + 0.10, QColor(ULTRON_COL)), (0.90, _alpha(ULTRON_COL, .9)), (1.0, _alpha(ULTRON_COL, 0))]
-        for at, colour in stops:
-            gold = me * math.exp(-(((at - 0.5) / 0.22) ** 2))
-            c = _mix(colour.name(), USER_COL, gold)
-            c.setAlphaF(colour.alphaF())
-            grad.setColorAt(max(0.0, min(1.0, at)), c)
-        grad.setColorAt(0.5, _mix(meet.name() if abs(s - .5) < .1 else (JARVIS_COL if s > .5 else ULTRON_COL), USER_COL, me))
-        return QBrush(grad)
-
-    def draw(self, w: int, h: int) -> QImage:
-        if self.image is None or (self.image.width(), self.image.height()) != (w, h):
-            self.image = QImage(w, h, QImage.Format.Format_RGB32)
-            self.image.fill(0)
-        bits = self.image.bits()
-        bits.setsize(self.image.sizeInBytes())
-        seen = np.frombuffer(bits, dtype=np.uint8)
-        np.take(FADE, seen, out=seen, mode="clip")                           # the last moment fades instead of vanishing
-        p = QPainter(self.image)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(self.colours(), 1.0))                                  # any wider costs five times as much
-        rows = self.heights() * h
-        self._xy[:, 0] = self.x * w
-        for i in range(LINES):
-            self._xy[:, 1] = rows[i]
-            p.setOpacity(0.20 + 0.55 * (1 - abs(float(self.u[i, 0]))) ** 1.4)
-            p.drawPolyline(self._poly)
-        p.end()
-        return self.image
 
 
 class _Entry(QLineEdit):
@@ -238,6 +140,9 @@ class DebateRoomView(QWidget):
             chips.addWidget(b)
         chips.addStretch(1)
 
+        self._sheet = Sheet(self)
+        self._sheet.arrived.connect(self._arrived)
+        self._shown, self._noted = 0.0, False             # when new words came; whether a note stands above
         self._anim = QTimer(self)
         self._anim.setTimerType(Qt.TimerType.PreciseTimer)
         self._anim.setInterval(33)
@@ -482,6 +387,7 @@ class DebateRoomView(QWidget):
 
     def _words(self, who: str, text, seconds) -> None:
         self.words = {"who": who, "text": " ".join(str(text or "").split()), "from": time.monotonic(), "seconds": float(seconds or 0)}
+        self._shown = time.monotonic()
 
     def _append(self, line: dict) -> None:
         who = line.get("who", "")
@@ -569,22 +475,45 @@ class DebateRoomView(QWidget):
             me = max(me, 0.55)
         elif what != "idle":
             me = 0.0
-        self.room.mic_level *= 0.8
+        self.room.mic_level *= math.exp(-dt * 6.7)
         tension = 0.6 if self.consensus is None else 1 - self.consensus / 100
         self.silk.step(dt, who, what, level, me, tension)
-        self.update()
+        r, dpr = self._silk_rect(), self.devicePixelRatioF()
+        # as smooth as this computer allows: 60 pictures a second where one costs the drawing process less than 9 ms, else 30
+        want = 16 if self._sheet.came and self._sheet.cost < .009 else 33
+        if self._anim.interval() != want:
+            self._anim.setInterval(want)
+        if not self._sheet.ask(r.width() * dpr, r.height() * dpr, silk=[round(v, 5) for v in self.silk.state()]):
+            self._arrived()
 
-    def paintEvent(self, _):
+    def _silk_rect(self) -> QRectF:
+        """The sheet's place, on whole pixels of the screen."""
+        s, dpr = self._stage(), self.devicePixelRatioF()
+        x, y, w, h = (round(v * dpr) / dpr for v in (s.left(), self.height() * 0.09, s.width(), self.height() * 0.60))
+        return QRectF(x, y, w, h)
+
+    def _arrived(self) -> None:
+        """Only what moves is laid down anew: the sheet, and the words while they are being said."""
+        self.update(self._silk_rect().toAlignedRect())
+        if self.words["seconds"] > 0 and time.monotonic() - self.words["from"] < self.words["seconds"] + .5 or time.monotonic() - self._shown < .5:
+            s, h = self._stage(), self.height()
+            self.update(QRectF(s.left(), h * 0.69, s.width(), h - 64 - h * 0.69).toAlignedRect())
+        if (note := time.monotonic() < self._note_until) != self._noted:
+            self._noted = note
+            self.update(0, 0, self.width(), 72)
+
+    def paintEvent(self, e):
         p = QPainter(self)
         w, h = self.width(), self.height()
         s = self._stage()
-        p.fillRect(self.rect(), QColor(NIGHT))
-        scale = 0.5 if w * h < 2_400_000 else 0.4
-        sheet = QRectF(s.left(), h * 0.09, s.width(), h * 0.60)
+        p.fillRect(e.rect(), QColor(NIGHT))
+        sheet, dpr = self._silk_rect(), self.devicePixelRatioF()
+        ready = self._sheet.image()
+        if ready is None:                                 # nobody draws it for us
+            ready = QImage(round(sheet.width() * dpr), round(sheet.height() * dpr), QImage.Format.Format_RGB32)
+            self.silk.onto(ready)
+        p.drawImage(sheet, ready)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
-        p.drawImage(sheet, self.silk.draw(max(80, int(sheet.width() * scale)), max(60, int(sheet.height() * scale))))
-        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         self._table(p, s, h)
         self._names(p, s, h)
@@ -623,7 +552,7 @@ class DebateRoomView(QWidget):
         k = min(room.width() / big.width(), room.height() / big.height())
         box = QRectF(0, 0, big.width() * k, big.height() * k)
         box.moveCenter(room.center())
-        p.fillRect(QRectF(s.left(), 52, s.width(), h * 0.70 - 52), _alpha(NIGHT, 0.86))
+        p.fillRect(QRectF(s.left(), 52, s.width(), h * 0.70 - 52), alpha(NIGHT, 0.86))
         p.drawImage(box, big)
 
     def _names(self, p: QPainter, s: QRectF, h: float) -> None:
@@ -633,7 +562,7 @@ class DebateRoomView(QWidget):
             r = QRectF(s.left() + 34, h * 0.60, s.width() - 68, size * 1.3)
             side = Qt.AlignmentFlag.AlignLeft if left else Qt.AlignmentFlag.AlignRight
             p.setFont(px_font(size, QFont.Weight.Light))
-            p.setPen(_alpha(_mix(COLOR[who], "#ffffff", .35 if active else 0), 1.0 if active else 0.62))
+            p.setPen(alpha(mix(COLOR[who], "#ffffff", .35 if active else 0), 1.0 if active else 0.62))
             p.drawText(r, side | Qt.AlignmentFlag.AlignVCenter, debate.NAMES[who])
             state = {"thinking": "düşünüyor", "speaking": "konuşuyor"}.get(self.state["what"], "") if active else ""
             p.setFont(px_font(13))
@@ -690,11 +619,11 @@ class DebateRoomView(QWidget):
         else:
             share = (now - self.words["from"]) / self.words["seconds"] if self.words["seconds"] > 0 else 9.0
         letters, total = 0, max(1, len(text))
-        ink = _mix(COLOR.get(who, C.TEXT), "#ffffff", 0.80)
+        ink = mix(COLOR.get(who, C.TEXT), "#ffffff", 0.80)
         for word, x, row in words:
             lit = max(0.0, min(1.0, (share * total * 1.04 - letters) / 6))
             letters += len(word) + 1
-            p.setPen(_alpha(ink, 0.20 + 0.80 * lit))
+            p.setPen(alpha(ink, 0.20 + 0.80 * lit))
             p.drawText(QPointF(left + x, top + 24 + px * (1.0 + 1.42 * row)), word)
 
     def _top(self, p: QPainter, w: int) -> None:

@@ -29,8 +29,9 @@ SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
 WATCHED = "https://www.googleapis.com/auth/yt-analytics.readonly"        # how long the films were watched; without it the rest works
 PIECE = 8 * 1024 * 1024
 PRIVACY = {"public": "herkese açık", "unlisted": "liste dışı", "private": "gizli"}
-SETUP = ("1) console.cloud.google.com'da ücretsiz bir proje aç. 2) 'YouTube Data API v3' ile 'YouTube Analytics API'yi etkinleştir. 3) OAuth izin ekranını 'Harici' kur ve YAYINLA "
-         "(deneme durumunda kalırsa giriş 7 günde düşer). 4) Kimlik bilgileri → OAuth istemci kimliği → 'Masaüstü uygulaması' → JSON'u indir. "
+SETUP = ("1) console.cloud.google.com'da ücretsiz bir proje aç. 2) 'YouTube Data API v3' ile 'YouTube Analytics API'yi etkinleştir. 3) OAuth izin ekranını 'Harici' kur. Branding sayfasına ana sayfa olarak "
+         "https://github.com/fatmakahraman304-hash/FRIDAY , gizlilik bağlantısı olarak https://github.com/fatmakahraman304-hash/FRIDAY/blob/main/GIZLILIK.md , yetkili alan olarak github.com yazıp kaydet; "
+         "sonra Audience sayfasında YAYINLA (deneme durumunda kalırsa giriş 7 günde düşer). 4) Kimlik bilgileri → OAuth istemci kimliği → 'Masaüstü uygulaması' → JSON'u indir. "
          "5) 'YouTube'u bağla' de; İndirilenler'deki dosyayı kendim bulurum.")
 _token = {"value": "", "until": 0.0}
 _lock = threading.Lock()

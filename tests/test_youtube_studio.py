@@ -11,7 +11,7 @@ from unittest import mock
 
 import numpy as np
 
-from core import youtube_channel as yc, youtube_film as yf, youtube_sound as snd
+from core import youtube_channel as yc, youtube_film as yf, youtube_sound as snd, youtube_voices as yv
 from plugins import youtube_studio as ys
 
 
@@ -68,7 +68,7 @@ class Script(unittest.TestCase):
             yf.write("tilki", "cizgi_film", 75, False, kids=False, ask=lambda p: None if p.startswith("You check") else script())
 
     def test_times_chapters_and_texts(self):
-        film, voices, effects = yf.lay_out(yf.fit(script(), "cizgi_film"), lambda t, p: snd.character(voice(t, ""), p))
+        film, voices, effects = yf.lay_out(yf.fit(script(), "cizgi_film"), lambda t, p, _how: snd.character(voice(t, ""), p))
         self.assertEqual(len(voices), 14)
         for a, b in zip(film["scenes"], film["scenes"][1:]):
             self.assertAlmostEqual(a["from"] + a["dur"], b["from"], places=2)
@@ -88,12 +88,11 @@ class Sound(unittest.TestCase):
     def test_parts_keep_their_length_and_change_their_pitch(self):
         t = np.arange(48000) / 24000
         x = (0.5 * np.sin(2 * np.pi * 200 * t)).astype(np.float32)
-        for part, pitch in (("narrator", 1.0), ("child", 1.22), ("giant", 0.78)):
-            y = snd.character(x, part)
+        for pitch in (1.0, 1.22, 0.78):
+            y = snd.character(x, yv.spec("Puck", pitch))
             self.assertAlmostEqual(len(y) / snd.RATE, 2.0, delta=0.16)
             top = np.argmax(np.abs(np.fft.rfft(y))) * snd.RATE / len(y)
             self.assertAlmostEqual(top, 200 * pitch, delta=14)
-        self.assertTrue({v for v, *_ in snd.PARTS.values()} == {"Aoede", "Charon"})          # FRIDAY and JARVIS, nobody else
 
     def test_music_is_its_own_every_time_and_steps_back(self):
         a, b = snd.music("happy", 6, 1), snd.music("happy", 6, 2)
@@ -108,12 +107,15 @@ class Sound(unittest.TestCase):
     def test_a_line_is_spoken_once_and_silence_is_an_error(self):
         with tempfile.TemporaryDirectory() as d:
             calls = []
-            say = lambda t, w: calls.append(t) or voice(t, w)                                                         # noqa: E731
-            snd.line("Bir iki", "child", Path(d), say)
-            snd.line("Bir iki", "narrator", Path(d), say)
+            say = lambda t, w, _how: calls.append(t) or voice(t, w)                                                   # noqa: E731
+            snd.line("Bir iki", yv.spec("Leda", 1.2), "", Path(d), say)
+            snd.line("Bir iki", yv.spec("Leda"), "", Path(d), say)
             self.assertEqual(len(calls), 1)
+            snd.line("Bir iki", yv.spec("Leda"), "whispering", Path(d), say)
+            snd.line("Bir iki", yv.spec("Puck"), "", Path(d), say)
+            self.assertEqual(len(calls), 3)
             with self.assertRaises(snd.SoundError):
-                snd.line("sessiz", "child", None, lambda *_a: np.zeros(9000, np.float32))
+                snd.line("sessiz", yv.spec("Leda"), "", None, lambda *_a: np.zeros(9000, np.float32))
 
     def test_mouth(self):
         x = np.concatenate([np.zeros(snd.RATE), np.sin(np.arange(snd.RATE) / 20) * 0.5]).astype(np.float32)

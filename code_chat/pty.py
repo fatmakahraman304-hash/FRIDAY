@@ -3,7 +3,7 @@
     t = Term(folder, argv, on_data=fn(text), on_end=fn(exit code))     both called on the terminal's own thread
     t.write("dir\\r")   t.resize(cols, rows)   t.stop()
 
-The user types here, so nothing is asked or held back; the agent does not use these (its commands go through engine.Session._tool).
+The user types here, so nothing is asked or held back. The agent only talks to a program it was allowed to start (laptop.Console).
 FRIDAY's own keys are not in the shell's environment.
 """
 from __future__ import annotations

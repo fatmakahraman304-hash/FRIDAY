@@ -7,6 +7,10 @@ the circles, boxes, arrows and notes of "göster". Clicks go straight through th
 The card opens beside the work when the user asks to be told something ("bunu özetle"): empty at first, then the words come into it
 as they are written. It stays after Skydive is shut, until he closes it.
 
+Her own words stand on the same layer as short speech bubbles, wherever core/skydive_text.py found a calm place: they grow while she
+writes them, fade after they were read, and wear the colours he asked for. So do drawings over the screen. The panel is large while it
+is needed and a small sign with Stop the rest of the time; the pointer on it makes it large again.
+
 They are left out of every screenshot where Windows can do that (excluded()), so they stay in sight while FRIDAY looks. Where it
 cannot, they hide for the moment of the look, as the screen agent's overlay does. Qt thread only.
 """
@@ -19,7 +23,7 @@ import time
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
-from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTextBrowser, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QTextBrowser, QVBoxLayout, QWidget
 
 from core.swallowed import note as _swallowed
 from gui.style import btn_css, chamfer, px_font, scroll_css
@@ -28,6 +32,9 @@ from gui.theme import C
 STATE_TR = {"listening": "Seni dinliyorum", "looking": "Ekrana bakıyorum", "working": "Yapıyorum", "asking": "Onayın gerekiyor",
             "paused": "Bekliyorum", "showing": "Gösteriyorum"}
 WIDTH = 620
+SMALL = 292
+REST_S = 4.0                                              # nobody has needed the panel for this long: it becomes small
+FADE_S = 0.3
 
 
 def excluded(widget: QWidget) -> bool:
@@ -74,6 +81,9 @@ class SkyLayer(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.marks: list[dict] = []
+        self.bubbles: dict[str, dict] = {}
+        self.sketches: list[dict] = []
+        self.words = {"color": "#ffffff", "background": "#0b0b0f", "size": 17}
         self.flying = False
         self.ring_t0 = -9.0
         self._timer = QTimer(self)
@@ -82,7 +92,8 @@ class SkyLayer(QWidget):
         self._timer.timeout.connect(self._beat)
 
     def _beat(self):
-        if self.marks or self.flying or time.monotonic() - self.ring_t0 < 0.6:
+        self._age()
+        if self.marks or self.bubbles or self.sketches or self.flying or time.monotonic() - self.ring_t0 < 0.6:
             # Only where something is drawn: the layer is as large as the screen, and the whole of it forty times a second
             # was more work than Skydive itself.
             at = QPointF(self.mapFromGlobal(QCursor.pos()))
@@ -99,9 +110,73 @@ class SkyLayer(QWidget):
             self._timer.stop()
             self.hide()
 
+    # ── her words ──
+    def _age(self) -> None:
+        """Bubbles that were read go; only the places where something changes are painted again."""
+        now = time.monotonic()
+        for key, b in list(self.bubbles.items()):
+            if b["until"] is not None and now > b["until"] + FADE_S:
+                self.update(self._around(self.bubbles.pop(key)))
+            elif now - b["t0"] < FADE_S or (b["until"] is not None and now > b["until"]):
+                self.update(self._around(b))
+        if any(now - k["t0"] < 0.9 for k in self.sketches):
+            self.update()
+
+    @staticmethod
+    def _around(b: dict):
+        return b["rect"].adjusted(-6, -14, 6, 14).toAlignedRect()
+
+    def _measure(self, b: dict) -> None:
+        w, h, size = self.width(), self.height(), int(self.words["size"])
+        f = px_font(size, QFont.Weight.DemiBold)
+        most = min(size * 21.0, w * 0.45)
+        need = QFontMetricsF(f).boundingRect(QRectF(0, 0, most, 2000), int(Qt.TextFlag.TextWordWrap), b["text"])
+        box = QRectF(0, 0, math.ceil(need.width()) + 2 + size * 1.7, math.ceil(need.height()) + size * 1.15)
+        box.moveTo(min(max(6.0, b["at"][0] * w), max(6.0, w - box.width() - 8)), min(max(6.0, b["at"][1] * h), max(6.0, h - box.height() - 8)))
+        b["rect"] = box
+
+    def bubble(self, d: dict) -> None:
+        now, key = time.monotonic(), str(d.get("id", ""))
+        old = self.bubbles.get(key)
+        self._on(d)
+        b = {"text": str(d.get("text") or ""), "at": tuple(d.get("at") or (0.7, 0.3)), "t0": old["t0"] if old else now,
+             "until": None if d.get("stay") or d.get("busy") else now + float(d.get("seconds") or 6.0)}
+        self.bubbles[key] = b
+        self._measure(b)
+        if old:
+            self.update(self._around(old))
+        self.update(self._around(b))
+        self.wake(self.screen())
+
+    def bubble_gone(self, key: str) -> None:
+        b = self.bubbles.get(key)
+        if b:
+            b["until"] = min(b["until"] or math.inf, time.monotonic())
+
+    def restyle(self, d: dict) -> None:
+        self.words.update({k: d[k] for k in self.words if d.get(k)})
+        for b in self.bubbles.values():
+            self._measure(b)
+        self.update()
+
+    def sketch(self, d: dict) -> None:
+        self._on(d)
+        self.sketches = (self.sketches + [{**d, "t0": time.monotonic()}])[-30:]
+        self.wake(self.screen())
+        self.update()
+
+    def _on(self, d: dict) -> None:
+        """The layer lies over the monitor this belongs to."""
+        screen = screen_at(*d.get("monitor", (0, 0)))
+        if screen is not None and self.geometry() != screen.geometry():
+            self.setGeometry(screen.geometry())
+
+    def _busy_with_words(self) -> bool:
+        return bool(self.marks or self.bubbles or self.sketches)
+
     def wake(self, screen=None):
-        screen = screen or (None if self.marks else QApplication.screenAt(QCursor.pos())) or QApplication.primaryScreen()
-        if screen is not None and (not self.marks or not self.isVisible()):
+        screen = screen or (None if self._busy_with_words() else QApplication.screenAt(QCursor.pos())) or QApplication.primaryScreen()
+        if screen is not None and (not self._busy_with_words() or not self.isVisible()):
             self.setGeometry(screen.geometry())
         self.show()
         self.raise_()
@@ -114,8 +189,9 @@ class SkyLayer(QWidget):
         self.marks.append({**data, "t0": time.monotonic()})
         self.wake(screen)
 
-    def clear(self):
-        self.marks = []
+    def clear(self, keep: bool = False):
+        self.marks, self.sketches = [], []
+        self.bubbles = {k: b for k, b in self.bubbles.items() if b["until"] is None} if keep else {}
         self.update()
 
     def paintEvent(self, _):
@@ -124,6 +200,10 @@ class SkyLayer(QWidget):
         now = time.monotonic()
         for i, m in enumerate(self.marks):
             self._mark(p, m, i + 1, now)
+        for k in self.sketches:
+            self._sketch(p, k, now)
+        for b in self.bubbles.values():
+            self._bubble(p, b, now)
         at = QPointF(self.mapFromGlobal(QCursor.pos()))
         if self.flying:                                    # FRIDAY's hand is on the pointer
             glow = QColor(C.PRI)
@@ -140,6 +220,46 @@ class SkyLayer(QWidget):
             p.setPen(QPen(col, 3))
             p.drawEllipse(at, 12 + 34 * k, 12 + 34 * k)
         p.end()
+
+    def _bubble(self, p: QPainter, b: dict, now: float) -> None:
+        there = min(1.0, (now - b["t0"]) / 0.16)
+        if b["until"] is not None and now > b["until"]:
+            there = max(0.0, 1 - (now - b["until"]) / FADE_S)
+        p.save()
+        p.setOpacity(there)
+        r, size = b["rect"].translated(0, 8 * (1 - there)), int(self.words["size"])
+        path = QPainterPath()
+        path.addRoundedRect(r, size * 0.95, size * 0.95)
+        ground = QColor(self.words["background"])
+        edge = QColor("#ffffff" if ground.lightnessF() < 0.5 else "#000000")
+        ground.setAlpha(238)
+        edge.setAlpha(34)                                  # seen on a page of its own colour too
+        p.fillPath(path, ground)
+        p.setPen(QPen(edge, 1))
+        p.drawPath(path)
+        p.setFont(px_font(size, QFont.Weight.DemiBold))
+        p.setPen(QColor(self.words["color"]))
+        p.drawText(r.adjusted(size * 0.85, size * 0.575, -size * 0.85, 0), int(Qt.TextFlag.TextWordWrap), b["text"])
+        p.restore()
+
+    def _sketch(self, p: QPainter, k: dict, now: float) -> None:
+        w, h, share = self.width(), self.height(), min(1.0, (now - k["t0"]) / 0.8)
+        left = max(2, int(sum(map(len, k["ways"])) * share))
+        col, halo = QColor(k.get("color") or C.ACC), QColor(C.BG)
+        halo.setAlpha(120)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for way in k["ways"]:
+            if left < 2:
+                break
+            path = QPainterPath(QPointF(way[0][0] * w, way[0][1] * h))
+            for x, y in way[1:left]:
+                path.lineTo(x * w, y * h)
+            left -= len(way)
+            for pen in (QPen(halo, k["width"] + 3), QPen(col, k["width"])):
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                p.setPen(pen)
+                p.drawPath(path)
 
     def _mark(self, p: QPainter, m: dict, number: int, now: float) -> None:
         w, h = self.width(), self.height()
@@ -215,7 +335,7 @@ class _Orb(QWidget):
 
 
 class SkyPanel(QWidget):
-    """on_text(str), on_stop(), on_close(), on_speed(), on_mic() are set by the window; they must return at once."""
+    """on_text(str), on_stop(), on_close(), on_speed(), on_mic(), on_settings() are set by the window; they must return at once."""
 
     def __init__(self):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
@@ -223,7 +343,8 @@ class SkyPanel(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setWindowTitle("FRIDAY Skydive")
         self.setFixedWidth(WIDTH)
-        self.on_text = self.on_stop = self.on_close = self.on_speed = self.on_mic = lambda *_a: None
+        self.on_text = self.on_stop = self.on_close = self.on_speed = self.on_mic = self.on_settings = lambda *_a: None
+        self.small, self.needed, self._full = False, time.monotonic(), {}
         self.token, self.behind, self.low, self._grip = "", 0, False, None
         whole = QVBoxLayout(self)
         whole.setContentsMargins(18, 12, 14, 12)
@@ -247,8 +368,9 @@ class SkyPanel(QWidget):
         self.keys = self._button("Yaz", "Konuşmak yerine yaz", self._typing)
         self.mic = self._button("Mikrofon", "Mikrofonu aç ya da kapat", lambda: self.on_mic())
         self.halt = self._button("Dur", "İşi durdur (iki kez Esc)", lambda: self.on_stop())
+        self.gear = self._button("Ayarlar", "Hız, onay, yazıların görünüşü, kalıcı istekler", lambda: self.on_settings())
         self.quit = self._button("✕", "Skydive'ı kapat", lambda: self.on_close())
-        for b in (self.speed, self.keys, self.mic, self.halt, self.quit):
+        for b in (self.speed, self.keys, self.mic, self.gear, self.halt, self.quit):
             row.addWidget(b)
         whole.addLayout(row)
         self.answer = QLabel("")
@@ -299,6 +421,7 @@ class SkyPanel(QWidget):
     # ── life ──
     def open(self, speed: str) -> None:
         self.speed.setText(speed)
+        self.grow()
         self.behind, self.low = _front_window(), False
         self.show()
         self._fit()
@@ -307,6 +430,24 @@ class SkyPanel(QWidget):
     def done(self) -> None:
         self._timer.stop()
         self.hide()
+
+    def grow(self, large: bool = True) -> None:
+        """Large while he needs it, a small sign the rest of the time."""
+        self.needed = time.monotonic() if large else self.needed
+        if self.small != large:
+            return
+        self.small = not large
+        for w in (self.heard, self.speed, self.keys, self.mic, self.gear, self.quit):
+            w.setVisible(large)
+        self.layout().setContentsMargins(*((18, 12, 14, 12) if large else (10, 5, 8, 5)))
+        self.setFixedWidth(WIDTH if large else SMALL)
+        self._fit()
+        for label, text in self._full.items():
+            self._put(label, text)
+
+    def enterEvent(self, e):
+        self.grow()
+        super().enterEvent(e)
 
     def _fit(self) -> None:
         self.adjustSize()
@@ -330,11 +471,17 @@ class SkyPanel(QWidget):
 
     def _beat(self) -> None:
         self.orb.update()
+        if self.geometry().contains(QCursor.pos()) or self.token or not self.edit.isHidden() or not self.answer.isHidden():
+            self.needed = time.monotonic()
+        elif not self.small and self._grip is None and time.monotonic() - self.needed > REST_S:
+            self.grow(False)
         from core import confirm
         q = confirm.waiting()
         token = q[0] if q else ""
         if token != self.token:
             self.token = token
+            if q:
+                self.grow()
             self.question.setText(f"{q[1]}\n{q[2][:160]}" if q else "")
             self.ask.setVisible(bool(q))
             self._fit()
@@ -346,7 +493,8 @@ class SkyPanel(QWidget):
 
     def _put(self, label: QLabel, text: str) -> None:
         label.setToolTip(text)
-        label.setText(QFontMetricsF(label.font()).elidedText(text.replace("\n", " "), Qt.TextElideMode.ElideRight, max(150, label.width())))
+        self._full[label] = text
+        label.setText(QFontMetricsF(label.font()).elidedText(text.replace("\n", " "), Qt.TextElideMode.ElideRight, max(130, label.width())))
 
     def set_mic(self, open_: bool) -> None:
         self.mic.setText("Mikrofon" if open_ else "Mikrofon kapalı")
@@ -359,12 +507,15 @@ class SkyPanel(QWidget):
 
     def set_answer(self, text: str) -> None:
         self.answer.setText(text)
+        if text:
+            self.grow()
         if self.answer.isHidden() == bool(text):
             self.answer.setVisible(bool(text))
         self._fit()
 
     # ── the user's hands on it ──
     def _typing(self) -> None:
+        self.grow()
         opened = self.edit.isHidden()
         self.edit.setVisible(opened)
         self._fit()
@@ -375,6 +526,13 @@ class SkyPanel(QWidget):
             self.edit.setFocus()
         else:
             _to_front(self.behind)
+
+    def switch_typing(self) -> None:
+        """The shortcut, pressed in any program: the line opens with the cursor in it, or closes and the program is in front again."""
+        self._typing()
+        if not self.edit.isHidden():
+            _to_front(int(self.winId()))
+            self.edit.setFocus()
 
     def _sent(self) -> None:
         text = self.edit.text().strip()
@@ -544,8 +702,105 @@ class SkyCard(QWidget):
         p.end()
 
 
+class SkySettings(QDialog):
+    """Speed, questions, the model, the live screen, how her words look, and what holds in every Skydive. on_apply(values) is set by the
+    window and must return at once."""
+
+    CHOICES = {"speed": (("careful", "Dikkatli"), ("balanced", "Dengeli"), ("fast", "Hızlı")), "asks": ((True, "Bir kez sor"), (False, "Yalnız ödemede sor")),
+               "brain": (("auto", "En hızlısı"), ("local", "Bu bilgisayardaki")), "fps": ((10, "10"), (20, "20"), (30, "30")),
+               "shortcut": (("ctrl+shift+space", "Ctrl+Shift+Boşluk"), ("ctrl+alt+space", "Ctrl+Alt+Boşluk"), ("ctrl+shift+f9", "Ctrl+Shift+F9"))}
+    NAMES = {"speed": "Fare ve klavye hızı", "asks": "Geri dönüşü olmayan işte", "brain": "Model", "fps": "Ekranı izleme (saniyede kare)", "shortcut": "Aç ve kapat"}
+
+    def __init__(self, now: dict, parent=None):
+        super().__init__(parent)
+        from core import skydive_text
+        self.setWindowTitle("Skydive ayarları")
+        self.setMinimumWidth(660)
+        self.setStyleSheet(f"QDialog {{ background: {C.BG}; }} QLabel {{ color: {C.TEXT}; background: transparent; }}")
+        self.on_apply = lambda _values: None
+        self.values = {"shortcut": "ctrl+shift+space", **now, "look": dict(now["look"])}
+        self.picks: dict = {}
+        whole = QVBoxLayout(self)
+        whole.setContentsMargins(26, 22, 26, 20)
+        whole.setSpacing(14)
+        for key, choices in self.CHOICES.items():
+            row = QHBoxLayout()
+            row.addWidget(self._label(self.NAMES[key]), 1)
+            for value, text in choices:
+                b = SkyPanel._button(self, text, "", lambda k=key, v=value: self._pick(k, v))
+                self.picks[key, value] = b
+                row.addWidget(b)
+            whole.addLayout(row)
+        for key, title in (("color", "Balon yazısı"), ("background", "Balon zemini")):
+            row = QHBoxLayout()
+            row.setSpacing(5)
+            row.addWidget(self._label(title), 1)
+            for name, hexa in skydive_text.COLOURS.items():
+                b = QPushButton()
+                b.setFixedSize(24, 24)
+                b.setToolTip(name)
+                b.setCursor(Qt.CursorShape.PointingHandCursor)
+                b.clicked.connect(lambda _=False, k=key, v=hexa: self._paint(**{k: v}))
+                self.picks[key, hexa] = b
+                row.addWidget(b)
+            whole.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(self._label("Balon yazı boyu"), 1)
+        for text, by in (("Küçült", -2), ("Büyüt", 2)):
+            row.addWidget(SkyPanel._button(self, text, "", lambda b=by: self._paint(size=self.values["look"]["size"] + b)))
+        whole.addLayout(row)
+        self.sample = QLabel("Yazılarım ekranda böyle görünür 🙂")
+        self.sample.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        whole.addWidget(self.sample, 0, Qt.AlignmentFlag.AlignHCenter)
+        whole.addWidget(self._label("Her Skydive’da geçerli isteklerin (her satıra bir tane)"))
+        self.rules = QPlainTextEdit("\n".join(now["rules"]))
+        self.rules.setPlaceholderText("Dosyaları hep D diskine kaydet")
+        self.rules.setFixedHeight(96)
+        self.rules.setFont(px_font(14))
+        self.rules.setStyleSheet(f"QPlainTextEdit {{ background: {C.BAR_BG}; color: {C.TEXT}; border: 1px solid {C.BORDER_A}; border-radius: 3px; padding: 6px; }}")
+        whole.addWidget(self.rules)
+        whole.addWidget(self._label("Yazıya geç ve geri dön: Ctrl+Shift+F8.  Durdur: iki kez Esc.", 12))
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self.cancel = SkyPanel._button(self, "Vazgeç", "", self.reject)
+        self.save = SkyPanel._button(self, "Kaydet", "", self._save, "primary")
+        row.addWidget(self.cancel)
+        row.addWidget(self.save)
+        whole.addLayout(row)
+        self._shown()
+
+    def _label(self, text: str, px: int = 14) -> QLabel:
+        lab = QLabel(text)
+        lab.setFont(px_font(px))
+        return lab
+
+    def _pick(self, key: str, value) -> None:
+        self.values[key] = value
+        self._shown()
+
+    def _paint(self, **new) -> None:
+        from core import skydive_text
+        self.values["look"] = skydive_text.style(self.values["look"], **new)
+        self._shown()
+
+    def _shown(self) -> None:
+        look = self.values["look"]
+        for (key, value), b in self.picks.items():
+            if key in look:
+                on_ = look[key] == value
+                b.setStyleSheet(f"QPushButton {{ background: {value}; border: {3 if on_ else 1}px solid {C.PRI if on_ else C.BORDER_A}; border-radius: 12px; }}")
+            else:
+                b.setStyleSheet(btn_css("on" if self.values[key] == value else "dim", "center"))
+        self.sample.setFont(px_font(look["size"], QFont.Weight.DemiBold))
+        self.sample.setStyleSheet(f"color: {look['color']}; background: {look['background']}; border-radius: {look['size'] // 2 + 6}px; padding: 10px 16px;")
+
+    def _save(self) -> None:
+        self.on_apply({**self.values, "rules": [r for r in self.rules.toPlainText().split("\n") if r.strip()]})
+        self.accept()
+
+
 class SkyDesk:
-    """The windows as one thing. command(): open | state | heard | answer | mark | clear | aside | back | ring | speed | make_way | clear_area |
+    """The windows as one thing. command(): open | state | heard | answer | mark | bubble | bubble_gone | look | sketch | clear | aside | back | ring | typing | speed | make_way | clear_area |
     card | card_close | card_copy | clipboard_picture | close."""
 
     def __init__(self):
@@ -587,11 +842,20 @@ class SkyDesk:
         elif name == "heard":
             p.set_heard(d.get("text", ""))
         elif name == "answer":
-            p.set_answer(d.get("text", ""))
+            if not d.get("bubble"):                        # it stands on the screen already
+                p.set_answer(d.get("text", ""))
+        elif name == "bubble":
+            l.bubble(d)
+        elif name == "bubble_gone":
+            l.bubble_gone(str(d.get("id", "")))
+        elif name == "look":
+            l.restyle(d)
+        elif name == "sketch":
+            l.sketch(d)
         elif name == "mark":
             l.mark(d)
         elif name == "clear":
-            l.clear()
+            l.clear(d.get("keep") is True)
         elif name == "speed":
             p.speed.setText(d.get("text", ""))
         elif name == "make_way":
@@ -609,6 +873,8 @@ class SkyDesk:
             self.card.copy_words()
         elif name == "clipboard_picture":
             QApplication.clipboard().setImage(QImage(d.get("path", "")))
+        elif name == "typing":
+            self.panel.switch_typing()
         elif name == "ring":
             l.ring_t0 = time.monotonic()
             if not self._back.isActive():
@@ -635,5 +901,5 @@ class SkyDesk:
             if self._card_away:
                 self._card_away = False
                 self.card.show()
-            if self.layer.marks or self.layer.flying:
+            if self.layer._busy_with_words() or self.layer.flying:
                 self.layer.wake()

@@ -170,7 +170,7 @@ def _watch_hard_crashes(d: Path) -> None:
         _swallowed(_swallowed_exc)
 
 
-_PROBLEM = re.compile(r"(Traceback|Error\b|Exception|ÇÖKME|❌|failed|crashed|Hata|başarısız|yapılamadı)", re.I)
+_PROBLEM = re.compile(r"(Traceback|Error\b|Exception|ÇÖKME|❌|failed|crashed|Hata|başarısız|yapılamadı|KÜRE: .*bitti)", re.I)
 # also: a tool's spoken result echoed into the log ("📤 self_check → Günlükteki son hatalar…")
 # mentions errors without being one — counting it made each audit find the previous one
 _NOISE = re.compile(r"(DeprecationWarning|FutureWarning|ResourceWarning|📤)")

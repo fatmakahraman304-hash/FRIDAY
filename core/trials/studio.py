@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import json
 import math
+import shutil
 import struct
 import time
 from pathlib import Path
@@ -173,9 +174,33 @@ def _modern(_tmp):
         need(not wrong, f"“{text}”: {'; '.join(wrong[:2])}")
         need("garaj" not in text or any(r["name"] == "Garaj" for r in p["rooms"]), "garaj konmadı")
     need(any("konsol" in n for n in Building(ready.fallback_plan("konsollu iki katlı villa")).notes), "üst kat konsol çıkmıyor")
-    p = ready.fallback_plan("L şeklinde ev, asansörlü")
-    need("asansör çizilmedi" in ready.said_of(p), "çizilemeyen asansör söylenmedi")
-    return True, "L, avlulu ve konsollu ev istenen biçimde kuruldu, planları tuttu; çizilemeyen asansör söylendi"
+    p = ready.fallback_plan("L şeklinde ev, çatı katı da olsun")
+    need("çatı katı çizilmedi" in ready.said_of(p), "çizilemeyen çatı katı söylenmedi")
+    return True, "L, avlulu ve konsollu ev istenen biçimde kuruldu, planları tuttu; çizilemeyen çatı katı söylendi"
+
+
+@trial("arch_levels")
+def _levels(tmp):
+    """A basement, a lift and a gallery on the sheets, in the areas and in the IFC — and added to a house already drawn."""
+    from core import arch_details, arch_exchange as ax, arch_office as ao
+    from plugins import _arch_modern as modern, _arch_templates as ready, _blender_brain as brain
+    from plugins._arch_layout import Building
+    p = ready.fallback_plan("bodrumlu iki katlı modern villa asansörlü galeri boşluklu 4+1")
+    b = Building(p)
+    wrong = brain.check_plan(p) + b.door_notes
+    need(not wrong, "; ".join(wrong[:2]))
+    need(b.cellar and b.lift() and b.lift()["stops"] == 3 and b.void_area(1) > 10, "bodrum, üç duraklı asansör ya da galeri yok")
+    titles = [d.title for d in ao.drawing_set(p)]
+    need("BODRUM KAT PLANI" in titles, "bodrum kat planı çizilmedi")
+    need(any(d.title == "ASANSÖR KUYUSU DETAYI" for d in arch_details.details(p)), "kuyu detayı yok")
+    text = ax.write_ifc(p, tmp / "m.ifc").read_text(encoding="utf-8")
+    need("IFCTRANSPORTELEMENT" in text and "Bodrum kat" in text and "Galeri bo" in text, "IFC'de asansör, bodrum ya da galeri boşluğu yok")
+    house = ready.fallback_plan("iki katlı 4+1 modern villa 16x11")
+    for word in ("asansör ekle", "bodrum kat ekle"):
+        house = modern.part_wish(word, house)
+        need(house is not None, f"“{word}” yapılmadı")
+    need(Building(house).lift()["stops"] == 3, "sonradan eklenen asansör bodruma inmiyor")
+    return True, f"bodrum, {b.lift()['stops']} duraklı asansör ve {b.void_area(1):.0f} m² galeri paftalarda, alanda ve IFC'de; çizili eve sonradan da eklendi"
 
 
 @trial("arch_parts")
@@ -436,7 +461,7 @@ def _holo_table(_tmp):
     said = use("holo_desk", {"mode": "part", "part": "direksiyon"}, w)
     need("[failed]" in said and "bulamadım" in said, "olmayan parça bulundu dedi")
     need("[failed]" in use("holo_desk", {"mode": "show"}, w), "ne getireceği söylenmeden başladı")
-    for mode, extra in (("assemble", {}), ("pull", {"part": "fan"}), ("hide", {"part": "fan"}), ("show_all", {}), ("look", {"look": "xray"}), ("run", {}), ("rotate", {"degrees": 90}), ("turn", {"on": False}),
+    for mode, extra in (("assemble", {}), ("pull", {"part": "fan"}), ("hide", {"part": "fan"}), ("show_all", {}), ("look", {"look": "xray"}), ("dims", {}), ("run", {}), ("rotate", {"degrees": 90}), ("turn", {"on": False}),
                         ("scale", {"factor": 2}), ("size", {"meters": 4.5}), ("choose", {"name": "fan"}), ("remove", {}), ("clear", {})):
         need(use("holo_desk", {"mode": mode, **extra}, w).startswith("[done]") and got[-1]["mode"] == mode, f"{mode} olmadı")
     w.holo_desk_command = lambda c: {"status": "failed", "error": "Masa kapalı."}
@@ -469,6 +494,85 @@ def _holo_change(tmp):
     for mode, extra in (("make", {"query": "uçan ev"}), ("change", {"query": "büyüt"}), ("undo", {})):
         need(use("holo_desk", {"mode": mode, **extra}, W()).startswith("[started]"), f"{mode} bitmeden bitti dedi")
     return True, "tarif edilen çizildi; kanat büyüdü, motor eklendi, gövdeye dokunulmadı; geri alınca eski hali geldi"
+
+
+@trial("holo_hand", "sahte model")
+def _holo_hand(tmp):
+    """A part set by hand, a drawing from a picture, a file for other programs that never covers an older one."""
+    from PIL import Image
+
+    from core import holo_engine as he
+    seen = []
+
+    def model(prompt, **_k):
+        seen.append(prompt)
+        return {"title": "Lamba", "parts": [{"name": n, "shapes": [{"type": "box", "size": [1, 1, 1], "mat": "steel"}], "cut": [{"type": "cylinder", "r": .2, "h": 2}]} for n in ("Gövde", "Kol", "Başlık")]}
+    Image.new("RGB", (40, 30), "red").save(tmp / "lamba.png")
+    with patch("core.gemini.as_json", model), patch.object(he, "folder", lambda: tmp), patch("core.image_studio.out_dir", lambda: tmp), patch("subprocess.Popen") as opened, patch("plugins.blender_studio.executable", lambda: "blender"):
+        first = he.draw("", log=lambda *_: None, picture=str(tmp / "lamba.png"))
+        need(isinstance(seen[0], list) and seen[0][1].size == (40, 30), "resim modele gitmedi")
+        now = he.adjust(first["ref"], "Kol", scale=[1, 2, 1], color="#ff0000")
+        kol = next(p for p in now["plan"]["parts"] if p["name"] == "Kol")
+        need(kol["fix"]["scale"] == [1, 2, 1] and now["plan"]["materials"][kol["shapes"][0]["mat"]]["color"] == "#ff0000", "ayar çizime işlenmedi")
+        need(he.undo(now["ref"])["plan"] == first["plan"], "ayar geri alınmadı")
+        one, two = he.save(b"a", "Lamba: 1/2", "glb"), he.save(b"b", "Lamba: 1/2", "glb")
+        need(one != two and one.read_bytes() == b"a" and one.parent == tmp, "eski dosyanın üstüne yazdı")
+        he.to_blender(one)
+        need(opened.call_args[0][0][0] == "blender" and one.name in opened.call_args[0][0][-1], "Blender'a gitmedi")
+
+    class W(Screen):
+        def holo_desk_command(self, c):
+            return {"status": "started", "mode": c["mode"]}
+    need("Not saved yet" in use("holo_desk", {"mode": "save", "format": "stl"}, W()), "kaydetmeden kaydettim dedi")
+    return True, "resme bakıp çizdi; kol uzadı ve kızardı, geri alındı; iki dosya ayrı ayrı kaydedildi, Blender'a gönderildi"
+
+
+@trial("holo_real_parts", "sahte Hugging Face")
+def _holo_real_parts(tmp):
+    """One skin is divided where a parts finder says so; the user's own triangles stay, names come only for what was recognised."""
+    import numpy as np
+
+    from core import holo_engine as he, holo_glb, holo_model, holo_parts
+    rng = np.random.default_rng(3)
+    corners = np.concatenate([rng.random((60, 1, 3)) + rng.random((60, 3, 3)) * .2 + (4 * i, 0, 0) for i in range(2)])
+    pos = corners.reshape(-1, 3).astype("<f4")
+
+    def file(name, colour):
+        col = np.repeat(np.array([[9, 9, 200, 255], [200, 9, 9, 255]], np.uint8), 180, 0)
+        doc = {"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0, **({"COLOR_0": 1} if colour else {})}}]}],
+               "accessors": [{"bufferView": 0, "componentType": 5126, "count": 360, "type": "VEC3"}, {"bufferView": 1, "componentType": 5121, "normalized": True, "count": 360, "type": "VEC4"}],
+               "bufferViews": [{"buffer": 0, "byteLength": pos.nbytes}, {"buffer": 0, "byteOffset": pos.nbytes, "byteLength": col.nbytes}]}
+        return holo_glb.write(doc, bytearray(pos.tobytes() + col.tobytes()), tmp / name)
+    ours, theirs = file("tek.glb", False), file("cevap.glb", True)
+    ends = {"/run_seg": ["glb_in", "map_mode", "img_in"], "/run_refine_segmentation": [], "/run_partcrafter": ["image_path", "num_parts"], "/segment": ["mesh_path"]}
+    client, asked = Mock(), []
+    client.view_api.return_value = {"named_endpoints": {k: {"parameters": [{"parameter_name": n} for n in v]} for k, v in ends.items()}}
+    client.predict.side_effect = lambda **_k: {"path": str(theirs)}
+    with patch.dict("sys.modules", {"gradio_client": Mock(handle_file=lambda p: p)}), patch.object(holo_model, "token", lambda: "hf_x"), patch.object(holo_model, "_client", lambda s, _t: asked.append(s) or client), \
+            patch.object(he, "folder", lambda: tmp), patch.object(holo_model, "tencent_allowed", lambda: False), patch("core.gemini.as_json", lambda *_a, **_k: {"parts": [{"n": 2, "name": "Mil"}]}):
+        thing = he.find_parts(str(ours), "Pompa", log=lambda *_: None)
+        doc, binary = holo_glb._chunks(Path(thing["file"]).read_bytes())
+        need([len(p["faces"]) for p in holo_parts._pieces(doc, binary)] == [60, 60] and "SegviGen" in thing["credit"], "parçalar yanlış bölündü")
+        need(asked == ["fenghora/SegviGen"], "izin verilmeden Tencent'e gidildi")
+        from PIL import Image
+        import io
+        pic = io.BytesIO()
+        Image.new("RGB", (8, 8)).save(pic, "JPEG")
+        need([n["name"] for n in he.name_parts(thing["key"], "Pompa", pic.getvalue(), 2)] == ["Mil"] and he.from_shelf(thing["key"])["names"]["count"] == 2, "ad rafta kalmadı")
+        need(he.craft("pompa", "pump", lambda *_: None, picture="a.png")["bare"] is True, "parçalı üretim olmadı")
+        client.predict.side_effect = RuntimeError("GPU quota exceeded")
+        try:
+            he.find_parts(str(ours), "Pompa", log=lambda *_: None)
+            need(False, "yapamadığını yaptım dedi")
+        except RuntimeError as exc:
+            need("yarın" in str(exc), "neden olmadığı söylenmedi")
+
+    class W(Screen):
+        def holo_desk_command(self, c):
+            return {"status": "started", "mode": c["mode"]}
+    for mode in ("find_parts", "name_parts"):
+        need("Not done yet" in use("holo_desk", {"mode": mode}, W()), f"{mode} bitmeden bitti dedi")
+    return True, "iki gerçek parça bulundu, üçgenler korundu; ad rafta kaldı; süre dolunca açıkça söylendi"
 
 
 @trial("holo_files", "sahte pencere")
@@ -646,6 +750,62 @@ def _debate(_tmp):
     use("debate_room", {"action": "summary"}, w)
     need(got[:2] == ["open", "say"] and len(got) == 3, f"oda komutları: {got}")
     return True, "JARVIS ve ULTRON sırayla konuştu, söz kesilince sustu ve dinledi, özet çıktı"
+
+
+@trial("drawn_apart")
+def _drawn_apart(_tmp):
+    """The core and the room's light come from the drawing process, look like those drawn here, and it starts again when it ends."""
+    import math
+
+    import numpy as np
+    from PyQt6.QtGui import QGuiApplication, QImage
+
+    from gui import drawn_apart, pulse
+    from gui.reactor import ArcReactor
+    from gui.silk import Silk
+    from PyQt6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    need(app is not None, "pencere uygulaması yok")
+    sheet = drawn_apart.Sheet()
+
+    def picture(w, h, **what):
+        end, came = time.monotonic() + 40, sheet.came
+        while time.monotonic() < end:
+            sheet.ask(w, h, **what)
+            for _ in range(20):
+                QGuiApplication.processEvents()
+                if sheet.came != came:
+                    return sheet.image().copy()
+                time.sleep(.01)
+        need(False, f"resim gelmedi: {list(drawn_apart.painter().errors)}")
+
+    def light(img):
+        img = img.convertToFormat(QImage.Format.Format_RGB32)
+        bits = img.constBits()
+        bits.setsize(img.sizeInBytes())
+        return np.frombuffer(bits, np.uint8).reshape(img.height(), img.width(), 4)[..., :3].astype(float)
+    him = drawn_apart.painter()
+    if him.off:
+        return True, "çizim bu denemede FRIDAY'in içinde"
+    core = ArcReactor()
+    core.born = 1.0
+    there, here = light(picture(300, 300, core=core.said(), face=None)), light(core.picture(300))
+    need(there.max() > 200 and abs(there - here).mean() < 6, f"çekirdek farklı çizildi: {abs(there - here).mean():.1f}")
+    silk = Silk()
+    for _ in range(30):
+        silk.step(.03, "ultron", "speaking", .5, 0, .6)
+    red = light(picture(640, 240, silk=silk.state()))
+    need(red[:, 400:, 2].sum() > 1.2 * red[:, 400:, 0].sum(), "ULTRON konuşurken ışık kırmızı değil")
+    him.lives = max(him.lives, 1)
+    first = him.proc
+    first.kill()
+    picture(640, 240, silk=silk.state())
+    need(him.proc is not first, "yardımcı süreç yeniden başlamadı")
+    sheet.close()
+    pulse.halts.append({"at": time.time(), "took": 2.0, "where": "deneme", "busy": []})
+    need(pulse.worst()[0]["longest"] >= 2.0 and math.isfinite(sheet.cost), "takılma yazılmadı")
+    pulse.halts.pop()
+    return True, "çekirdek ve oda ışığı ayrı süreçte çizildi, süreç kapanınca yeniden başladı"
 
 
 @trial("debate_table", "sahte model ve arama")
@@ -844,6 +1004,59 @@ def _youtube_film(tmp):
         use("youtube_studio", {"action": "folder"}, scr)
         need("işi yok" in use("youtube_studio", {"action": "stop"}, scr), "olmayan işi durdurdu")
     return True, "tek cümleden film: senaryo yazıldı ve denetlendi, seslendi, müziği yapıldı, ekranda açıldı; hiçbir şey yüklenmedi"
+
+
+@trial("youtube_voices", "sahte model, ses, motor ve bilgisayar sesi")
+def _youtube_voices(tmp):
+    """Every character its own voice and feeling; when Google's day is used up the whole film is spoken again on this computer."""
+    import numpy as np
+    from core import confirm, video_studio as vs, youtube_film as yf, youtube_sound as snd, youtube_voices as yv
+    from core.trials.deep import _until
+    from plugins import youtube_studio as ys
+    google, here, on, logs = [], [], [False], Screen()
+    tone = (0.4 * np.sin(np.arange(24000) / 20)).astype(np.float32)
+
+    def model(prompt):
+        got = _film_script(prompt)
+        if got.get("scenes"):
+            got["cast"][0]["voice"] = "Puck"
+            for s in got["scenes"]:
+                s["lines"][0].update(how="whispering", mood="surprised", act="jump")
+        return got
+
+    def say(text, voice, how, *_a):
+        if on[0] and len(google) >= 1:
+            raise snd.SoundError("Gemini'nin bugünkü ses hakkı doldu")
+        google.append((voice, how))
+        return tone
+
+    class Engine:
+        __enter__ = lambda self: self                                  # noqa: E731
+        __exit__ = lambda self, *_a: None                              # noqa: E731
+        say = lambda self, text, voice, lang: here.append((voice, lang)) or (tone, 24000)                             # noqa: E731
+
+    def render(_e, _s, _film, out, **_k):
+        out.write_bytes(b"x" * 4000)
+        return True, ""
+    over = lambda: _until(lambda: ys._job["state"] != "running", 60)                                                  # noqa: E731
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(snd, "say_gemini", say), \
+            patch.object(yv, "Local", Engine), patch.object(yv, "local_ready", lambda: on[0]), patch.object(yv, "refresh", lambda *_a: 0), patch.object(yv, "install_local", lambda **_k: (on.__setitem__(0, True), (True, "hazır"))[1]), \
+            patch.object(confirm, "request", lambda _k, _t, detail, run, **_o: need("OpenRAIL" in detail and "400 MB" in detail, "ne kurulacağı yazmıyor") or run()), \
+            patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
+        need("Sulafat" in use("youtube_studio", {"action": "voices"}, logs), "sesler sayılmadı")
+        need("Sulafat" in use("youtube_studio", {"action": "voice", "voice": "sulafat"}, logs), "anlatıcının sesi değişmedi")
+        need("yok" in use("youtube_studio", {"action": "voice", "voice": "olmayan ses"}, logs), "olmayan sesi kabul etti")
+        use("youtube_studio", {"action": "create", "topic": "tilki", "kids": True}, logs)
+        need(over() and ys._job["state"] == "done", f"film çıkmadı: {ys._job}")
+        need(("Puck", "whispering") in google and len({v for v, _h in google}) >= 2, f"karakterlerin sesi ya da duygusu yok: {google[:4]}")
+        use("youtube_studio", {"action": "local_voices"}, logs)
+        need(over() and on[0], f"bilgisayar sesleri kurulmadı: {ys._job}")
+        google.clear()
+        shutil.rmtree(tmp / "motor" / "sesler")
+        ys._change(lambda b: b.update(films=[]))                       # the stand-in writer knows one story only
+        use("youtube_studio", {"action": "create", "topic": "tilki", "kids": True}, logs)
+        need(over() and ys._job["state"] == "done" and len({v for v, _l in here}) >= 2 and all(v.startswith("yerel-") and lang == "tr" for v, lang in here), f"ses hakkı bitince tamamlanmadı: {len(google)} {here[:3]} {ys._job}")
+    return True, "her karakter kendi sesi ve duygusuyla konuştu; günlük hak bitince film bilgisayar sesleriyle baştan seslendirildi"
 
 
 @trial("youtube_channel", "sahte kanal")

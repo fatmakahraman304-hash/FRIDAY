@@ -127,6 +127,34 @@ BUILT_IN = {
              "requestAnimationFrame ile geçen süreye bağlı döngü; pencere boyu değişince uyum; başlangıç ekranı, puan, bitiş ve yeniden başlama; P ile duraklatma. Klavye, fare ve dokunma birlikte çalışsın.\n"
              "Hissi ver: vuruşta parçacık, kısa sarsıntı, Web Audio ile ses (kapatılabilir), giderek artan zorluk. Başka oyunların karakterini, adını, logosunu kullanma.\n"
              "Oyun mantığını (çarpışma, puan) çizimden ayrı işlevlerde tut. look_at_page ile hatasız açıldığını gör, show_design ile göster."),
+    "init": ("Projeyi inceleyip ajan için CLAUDE.md yazar",
+             "Projeyi project_map ile tanı; README, ayar dosyaları, testler ve asıl modülleri oku. Kökte CLAUDE.md yaz; varsa ve doğruysa koru, eskiyen yerini düzelt. İçinde yalnız koddan doğruladığın ve "
+             "işe yarayan şeyler olsun: nasıl kurulur, çalıştırılır, denenir (tek test dahil) — komutları gerçekten çalıştırıp dene; büyük resim: birkaç dosya okumadan anlaşılmayan mimari; projeye özgü kurallar. "
+             "Klasör listesi, genel öğüt ve şifre yazma. Bir sayfayı geçmesin."),
+    "security-review": ("Bu daldaki değişikliklerde güvenlik açığı arar",
+                        "Kodu değiştirme. git diff ile bu daldaki değişiklikleri al (dal yoksa son değişiklikler ya da ana dosyalar), inspect_code what=risks ile bak. Yalnız gerçekten kötüye kullanılabilecek olanı yaz: "
+                        "enjeksiyon, yetki atlama, yol kaçışı, sızan anahtar, güvensiz veri çözme, sayfaya kod sokma. Her biri için: dosya ve satır, saldırganın yaptığı, sonucu, düzeltmesi, eminlik. "
+                        "Kuramsal ve zevk meselesi olanı yazma. Açık yoksa söyle.\n$ARGUMENTS"),
+    "simplify": ("Değişen kodu sadeleştirir",
+                 "Son değişiklikleri (git diff) oku: $ARGUMENTS\nVar olan bir işlevin tekrarını, gereksiz katmanı, ölü kodu ve boşa yapılan işi bul (find_symbol ile kullanıldığı yerlere bak). Davranışı değiştirmeden "
+                 "sadeleştir, check_project ile dene, ne çıkardığını kısaca yaz. Değmiyorsa hiçbir şey değiştirme."),
+    "verify": ("Değişikliğin gerçekten çalıştığını uygulamayı açarak gösterir",
+               "Testlere güvenip geçme: uygulamayı gerçekten çalıştır (web ise start_app ya da doğrudan sayfa, sonra try_page ile tıkla ve doldur; program ise run). Son değişikliğin istenen sonucu verdiğini ve yanındaki "
+               "davranışın bozulmadığını gör. Gördüğünü kanıtıyla yaz; olmuyorsa düzelt ve yeniden dene.\n$ARGUMENTS"),
+    "commit": ("Değişiklikleri git'e kaydeder", "git status ve git diff ile bak. Yalnız bu işe ait dosyaları ekle; anahtar, .env ve çıktı dosyasını ekleme. Son kayıtların yazım biçimine uyan, nedenini anlatan kısa bir "
+               "mesajla git commit yap. Push yapma.\n$ARGUMENTS"),
+    "ship": ("Kaydeder, GitHub'a gönderir ve pull request açar",
+             "1) check_project ile dene; kalan hata varsa gönderme, söyle. 2) Ana daldaysan işi anlatan yeni bir dal aç. 3) Yalnız bu işe ait dosyaları kaydet. 4) git push -u origin DAL. 5) gh pr create ile başlığı ve "
+             "ne, neden, nasıl denendi yazan açıklamasıyla pull request aç. 6) gh pr checks ile sonucu söyle. Birleştirme yapma.\n$ARGUMENTS"),
+    "fix-ci": ("GitHub'daki başarısız denetimi bulup düzeltir",
+               "gh pr checks ve gh run list ile başarısız denetimi bul, gh run view --log-failed ile çıktısını oku. Aynı hatayı burada yeniden oluştur, kök nedeni düzelt, dene, kaydet ve gönder. Testi kapatarak ya da "
+               "atlayarak geçirme.\n$ARGUMENTS"),
+    "batch": ("Büyük bir değişikliği parçalayıp uzmanlara aynı anda yaptırır",
+              "İş: $ARGUMENTS\nÖnce project_map ve find_symbol ile etkilenen yerleri bul. İşi birbirinin dosyasına dokunmayan parçalara ayır, planı yaz, ask_agents ile en çok dört işi aynı anda ver; bitince kalanları ver. "
+              "Sonunda birleşen işi check_project ile dene ve çakışmaları kendin çöz."),
+    "deep-research": ("Bir soruyu birçok kaynaktan araştırıp kaynaklı rapor yazar",
+                      "Soru: $ARGUMENTS\nSoruyu alt sorulara böl, her biri için farklı sözlerle web_search yap, en iyi kaynakları fetch_url ile oku. Asıl kaynağı tercih et; önemli her bilgiyi iki kaynaktan doğrula, çelişkiyi yaz. "
+                      "Raporu arastirma.md olarak yaz: kısa cevap, bulgular, belirsiz kalanlar, kaynaklar (adresleriyle). deliver ile ver."),
     "kaydet": ("Değişiklikleri git'e kaydeder", "git status ve git diff ile neyin değiştiğine bak. Yalnız bu işe ait dosyaları git add ile ekle; anahtar, şifre, .env ve çıktı "
                "dosyalarını ekleme. Ne yapıldığını anlatan kısa bir mesajla git commit yap. Kullanıcı istemedikçe push yapma."),
 }

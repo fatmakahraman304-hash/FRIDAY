@@ -386,6 +386,8 @@ class YoutubePage(QWidget):
 
     # ── Üret ────────────────────────────────────────────────────────────────
     def _make_page(self) -> QWidget:
+        from core import youtube_voices as yv
+        from plugins import youtube_studio as ys
         from core import youtube_film as yf
         page = QWidget()
         self._cols = QHBoxLayout(page)
@@ -444,7 +446,11 @@ class YoutubePage(QWidget):
         lay.addWidget(self.count)
         title("Anlatıcının sesi")
         row = QHBoxLayout()
-        self.voice = self._combo([("FRIDAY", "friday"), ("JARVIS", "jarvis")], "friday")
+        self.voice = self._combo([(yv.label(k), k) for k in yv.catalog()], yv.known(ys._book()["narrator"]) or "Aoede")
+        self.voice.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.voice.setMinimumContentsLength(12)
+        self.voice.setMaxVisibleItems(16)
+        self.voice.setToolTip("Karakterler kendi seslerini alır; bu, anlatıcının sesi.")
         self.listen = _button("▶  Dinle", "choice", self._listen, 36)
         row.addWidget(self.voice, 1)
         row.addWidget(self.listen)
@@ -659,6 +665,20 @@ class YoutubePage(QWidget):
         self.player.stop()
         self.make_btn.setEnabled(False)
         self._run(w, self._say)
+
+    def _load_voices(self) -> None:
+        """Every voice there is today (Google's library, those on this computer); the chosen one stays chosen."""
+        from plugins import youtube_studio as ys
+
+        def show(rows):
+            if isinstance(rows, Exception) or [k for k, _n in rows] == [self.voice.itemData(i) for i in range(self.voice.count())]:
+                return
+            now = self.voice.currentData()
+            self.voice.clear()
+            for k, name in rows:
+                self.voice.addItem(name, k)
+            self.voice.setCurrentIndex(max(0, self.voice.findData(now)))
+        self._later(ys.voices, show)
 
     def _listen(self) -> None:
         from plugins import youtube_studio as ys
@@ -879,7 +899,7 @@ class YoutubePage(QWidget):
         lay.setSpacing(12)
         lay.addWidget(_label("Kurulum", 17, C.WHITE, True))
         self.needs, self.key_fields = {}, {}
-        for key, name in (("node", "Node.js"), ("engine", "Video motoru"), ("voice", "Gemini anahtarı (senaryo ve ses)"), ("channel", "YouTube kanalı"), ("pexels", "Pexels (ücretsiz gerçek görüntü)"), ("pixabay", "Pixabay (ücretsiz gerçek görüntü)"), ("series", "Çocuk dizisi")):
+        for key, name in (("node", "Node.js"), ("engine", "Video motoru"), ("voice", "Gemini anahtarı (senaryo ve ses)"), ("local", "Bilgisayardaki sesler (sınırsız, internetsiz)"), ("channel", "YouTube kanalı"), ("pexels", "Pexels (ücretsiz gerçek görüntü)"), ("pixabay", "Pixabay (ücretsiz gerçek görüntü)"), ("series", "Çocuk dizisi")):
             card, cl = _card()
             row = QHBoxLayout()
             mark = _label("", 15, bold=True)
@@ -914,12 +934,13 @@ class YoutubePage(QWidget):
         def look():
             from core import gemini, video_studio as vs, youtube_channel as yc
             from plugins import youtube_studio as ys
-            from core import youtube_clips as yk
+            from core import youtube_clips as yk, youtube_voices as yv
             s, have = ys._book()["series"], yk.keys()
             stock = {k: (k in have, "Kayıtlı.", "Gerçek görüntülü videolar için biri yeter. Ücretsiz üye ol, anahtarını kopyala, buraya yapıştır.", "Anahtar al") for k in yk.SITES}
             return {"node": (bool(vs.node_exe()), "Kurulu.", "Ücretsiz; nodejs.org'dan LTS sürümünü kur, sonra buraya dön.", "İndirme sayfası"),
                     "engine": (vs.engine_ready(), "Hazır.", "Remotion, ücretsiz; yaklaşık 220 MB, bir kez kurulur.", "Kur"),
                     "voice": (bool(gemini.api_key()), "Kayıtlı.", "Ayarlar'dan ücretsiz Gemini anahtarını ekle.", ""),
+                    "local": (yv.local_ready(), "Hazır: 10 ses. Gemini'nin günlük ses hakkı bitince video bunlarla tamamlanır.", "İsteğe bağlı. Supertonic 3, ücretsiz; yaklaşık 400 MB, bir kez iner. Gemini'nin günlük ses hakkı bitince video yarım kalmaz.", "Kur"),
                     "channel": (yc.connected(), f"{yc.channel_name()} bağlı.", yc.SETUP, "Bağla"),
                     **stock,
                     "series": (bool(s["name"]), f"{s['name']}: " + ", ".join(c["name"] for c in s["cast"]), "İstersen her bölümde aynı kalan karakterler yaratırım.", "Dizi kur")}
@@ -967,7 +988,7 @@ class YoutubePage(QWidget):
                 QDesktopServices.openUrl(QUrl(self.KEY_PAGES[key]))
                 field.setFocus()
             return
-        ask = {"engine": {"action": "engine"}, "channel": {"action": "disconnect" if button.text() == "Bağlantıyı kes" else "connect"}, "series": {"action": "series", "topic": self.topic.toPlainText().strip()}}[key]
+        ask = {"engine": {"action": "engine"}, "local": {"action": "local_voices"}, "channel": {"action": "disconnect" if button.text() == "Bağlantıyı kes" else "connect"}, "series": {"action": "series", "topic": self.topic.toPlainText().strip()}}[key]
         button.setEnabled(False)
 
         def done(got):
@@ -982,6 +1003,7 @@ class YoutubePage(QWidget):
         super().showEvent(e)
         self._timer.start()
         self._tick()
+        self._load_voices()
         self.topic.setFocus()
 
     def hideEvent(self, e):                                            # noqa: N802

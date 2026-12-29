@@ -7,6 +7,7 @@
         parts     a language model draws it as separate, named parts: for what must be taken apart and understood
     change(ref, said), undo(ref)               a drawing on the table is changed in words, and put back
     another(n)                 -> Thing        the nth of the other models found for the last wish
+    find_parts(path, title)    -> Thing        a model of one skin, divided into its real parts (core/holo_parts.py)
     open_file(path)            -> Thing        the user's own file: GLB, glTF, OBJ, STL, PLY, FBX, DAE, 3MF, BLEND, DXF, a picture
     shelf()                                    what was brought before; it stays on this computer and opens without the internet
 
@@ -31,7 +32,7 @@ NAMESPACE = "hologram"
 AGENT = {"User-Agent": "FRIDAY-Holo-Masa/1.0 (personal desktop assistant; 3D table)"}
 SKETCHFAB, POLY, HF = "https://api.sketchfab.com/v3", "https://api.polyhaven.com", "https://huggingface.co/datasets/allenai/objaverse/resolve/main"
 MOST_MB, KEEP, FACES = 160, 60, 1_200_000
-WAYS = ("auto", "library", "generate", "parts")
+WAYS = ("auto", "library", "generate", "parts", "pieces")
 _lock = threading.Lock()
 _drawings: dict[str, dict] = {}                                                 # ref of a drawing on the table → {"plan", "past": [earlier plans], "last": what was said}
 _found: list[dict] = []                                                          # the models found for the last wish, best first
@@ -109,7 +110,8 @@ def _keep(thing: dict, path: Path, asked: str = "") -> dict:
     key = path.stem
     with _lock:
         rows = [r for r in _rows() if r["file"] != path.name]
-        rows.insert(0, {"key": key, "file": path.name, "title": thing["title"], "credit": thing.get("credit", ""), "info": thing.get("info", ""), "size_m": thing.get("size_m", 0), "asked": asked[:120], "at": int(time.time())})
+        rows.insert(0, {"key": key, "file": path.name, "title": thing["title"], "credit": thing.get("credit", ""), "info": thing.get("info", ""), "size_m": thing.get("size_m", 0), "asked": asked[:120], "at": int(time.time()),
+                        **{k: thing[k] for k in ("bare", "names") if thing.get(k)}})
         for r in rows[KEEP:]:
             for old in (folder() / r["file"], folder() / f"{r['key']}.thumb.jpg"):
                 old.unlink(missing_ok=True)
@@ -130,7 +132,7 @@ def from_shelf(key: str) -> dict:
     if row is None:
         raise Nothing("Bu model artık rafta değil.")
     path = folder() / row["file"]
-    more = {"key": key, "credit": row.get("credit", ""), "info": row.get("info", ""), "size_m": row.get("size_m", 0), "thumb": not (folder() / f"{key}.thumb.jpg").is_file()}
+    more = {"key": key, "credit": row.get("credit", ""), "info": row.get("info", ""), "size_m": row.get("size_m", 0), **{k: row[k] for k in ("bare", "names") if row.get(k)}, "thumb": not (folder() / f"{key}.thumb.jpg").is_file()}
     if path.suffix == ".json":
         return _drawn(json.loads(path.read_text(encoding="utf-8")), **{k: v for k, v in more.items() if k in ("key", "credit", "thumb")})
     return _thing(path, row["title"], **more)
@@ -413,10 +415,63 @@ def generate(said: str, wish: str, log=print) -> dict:
     return _keep(_thing(out, said, credit="Yapay zekâ üretti; ölçüleri ve içi gerçek değildir"), out, said)
 
 
-def draw(said: str, log=print) -> dict:
+def craft(said: str, wish: str, log=print, picture: str = "", n: int = 8) -> dict:
+    """A picture → a model made of whole, separate parts; the picture is made first when there is none."""
+    from core import holo_model, holo_parts, image_studio
+    if not holo_model.token():
+        raise Nothing("Parçalı model üretmek için ücretsiz Hugging Face anahtarı gerekli; masanın üstündeki Anahtarlar menüsünden ekleyebilirsin.")
+    if not picture:
+        log("Önce resmini hazırlıyorum…")
+        made, why = image_studio.make(f"A single {wish or said}, the whole object in view, centred, three-quarter view from slightly above, its separate parts clearly visible, plain white background, soft even studio light, no text, photorealistic", aspect="1:1", say=log)
+        if made is None:
+            raise RuntimeError(f"Resmi hazırlayamadım: {why}")
+        picture = str(made)
+    out, count, who = holo_parts.craft(picture, folder() / f"parcali-{time.strftime('%Y%m%d-%H%M%S')}.glb", n, log)
+    title = said or "Resimdeki nesne"
+    return {**_keep(_thing(out, title, credit=f"{who} {count} parça halinde üretti; ölçüleri gerçek değildir", bare=True), out, title), "name_parts": True}
+
+
+def find_parts(path: str, title: str, key: str = "", log=print) -> dict:
+    """The model on the table, divided into its real parts; the undivided one stays on the shelf."""
+    from core import holo_parts
+    row = next((r for r in _rows() if r["key"] == key), {})
+    out, count, who = holo_parts.find(path, folder() / f"parcali-{time.strftime('%Y%m%d-%H%M%S')}.glb", log)
+    credit = " · ".join(x for x in (row.get("credit"), f"parçalarını {who} buldu") if x)
+    return {**_keep(_thing(out, title, credit=credit, size_m=row.get("size_m", 0)), out, f"{title} parçalı"), "name_parts": True, "did": f"{count} gerçek parça bulundu."}
+
+
+def name_parts(key: str, title: str, picture: bytes, count: int, bare: bool = False) -> list[dict]:
+    """What the parts are, by looking at them; kept with the model on the shelf."""
+    import io
+
+    from PIL import Image
+
+    from core import holo_parts
+    found = holo_parts.names(title, Image.open(io.BytesIO(picture)).convert("RGB"), count, bare)
+    if found:
+        with _lock:
+            rows = _rows()
+            for r in rows:
+                if r["key"] == key:
+                    r["names"] = {"count": count, "list": found}
+                    _write(rows)
+    return found
+
+
+def draw(said: str, log=print, picture: str = "") -> dict:
+    """A drawing from words, or from a picture and words."""
     from core import holo_blueprint
     from core import statefile
-    plan = holo_blueprint.compose(said, log)
+    seen = None
+    if picture:
+        from PIL import Image, ImageOps
+        try:
+            seen = ImageOps.exif_transpose(Image.open(Path(picture))).convert("RGB")
+            seen.thumbnail((1600, 1600))
+        except OSError:
+            raise ValueError("Bakacağım resmi açamadım.") from None
+        said = said or "Resimdeki nesne"
+    plan = holo_blueprint.compose(said, log, seen)
     out = folder() / f"cizim-{time.strftime('%Y%m%d-%H%M%S')}.json"
     statefile.write(out, plan)
     return {**_keep(_drawn(plan, key=out.stem, credit=DRAWN), out, said), "look_again": said}
@@ -457,15 +512,51 @@ def undo(ref: str) -> dict:
     return {**_redrawn(ref, now["past"][-1], now["past"][:-1], ""), "did": "Son değişiklik geri alındı.", "changed": []}
 
 
-def look_again(ref: str, said: str, png: bytes) -> dict | None:
-    """FRIDAY looks once at what it has just drawn and mends what is wrong. None: it stays."""
+def adjust(ref: str, part: str, **how) -> dict:
+    """A part set by hand: size, place, colour or material. The same undo as for a change in words."""
+    from core import holo_blueprint
+    now = _drawings.get(ref)
+    if now is None:
+        raise Nothing(STANDS)
+    plan = holo_blueprint.adjusted(now["plan"], part, **how)
+    return {**_redrawn(ref, plan, [*now["past"], now["plan"]], now["last"]), "did": "", "changed": [part], "keep": True}
+
+
+def save(data: bytes, title: str, kind: str, path: str = "") -> Path:
+    """What stands on the table as a file for other programs; never over an older one."""
+    from core import image_studio
+    if path:
+        out = Path(path)
+    else:
+        name = re.sub(r"[^\w -]", "", title).strip()[:50] or "Model"
+        out = image_studio.out_dir() / f"{name}.{kind}"
+        n = 2
+        while out.exists():
+            out, n = out.with_name(f"{name} {n}.{kind}"), n + 1
+    part = out.with_name(out.name + ".part")
+    part.write_bytes(data)
+    part.replace(out)
+    return out
+
+
+def to_blender(path: Path) -> None:
+    """Opens the saved model in the user's Blender."""
+    import subprocess
+
+    from plugins import blender_studio
+    code = ("import bpy\nfor o in list(bpy.data.objects): bpy.data.objects.remove(o, do_unlink=True)\n" f"bpy.ops.import_scene.gltf(filepath={json.dumps(str(path))})\n")
+    subprocess.Popen([blender_studio.executable(), "--disable-autoexec", "--python-expr", code], env=blender_studio.blender_env())
+
+
+def look_again(ref: str, said: str, png: bytes, loose=()) -> dict | None:
+    """FRIDAY looks at what it has just drawn, from four sides, and mends what is wrong. None: it stays."""
     import io
 
     from PIL import Image
 
     from core import holo_blueprint
     now = _drawings.get(ref)
-    better = holo_blueprint.improve(now["plan"], said, Image.open(io.BytesIO(png)).convert("RGB")) if now else None
+    better = holo_blueprint.improve(now["plan"], said, Image.open(io.BytesIO(png)).convert("RGB"), loose) if now else None
     return _redrawn(ref, better, now["past"], "") if better else None
 
 
@@ -497,6 +588,8 @@ def bring(said: str, wish: str = "", how: str = "auto", log=print) -> dict:
         try:
             if way == "library":
                 return _from_library(said, wish, log)
+            if way == "pieces":
+                return craft(said, wish, log)
             if way == "generate":
                 return generate(said, wish, log)
             return draw(f"{said} ({wish})" if wish and wish != said else said, log)
@@ -560,7 +653,7 @@ def open_file(path, log=print) -> dict:
         raise ValueError("Dosya masa için çok büyük (320 MB'tan fazla).")
     name = path.stem.replace("_", " ")
     if kind in PICTURES:
-        return _thing(path, name, kind="image")
+        return _thing(path, name, kind="image", picture=str(path))
     if kind == ".dxf":
         return drawing(path)
     if kind == ".blend":

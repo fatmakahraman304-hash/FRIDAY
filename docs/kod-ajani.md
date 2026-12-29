@@ -9,7 +9,8 @@ Sesle istenen kod işi de aynı ekrandaki sohbete yazılır.
 | `code_chat/wire.py` | Modelle konuşma: yazılırken gelen yanıt, resimler |
 | `code_chat/extras.py` | Ekler, eklentiler (`SKILL.md`), bağlantılar (MCP ve uygulamalar) |
 | `code_chat/studio.py` | Sayfaya bakma ve gösterme, dosya verme, uygulamayı açık tutma, web araması, resim, seçenekli soru |
-| `code_chat/preview.py` | Sohbetin yanındaki canlı önizleme |
+| `code_chat/preview.py`, `beside.py` | Sohbetin yanındaki canlı önizleme; altındaki kod; göster ve söyle |
+| `code_chat/laptop.py` | Laptopta deneme: kabuk, konsol, ekran, fare ve klavye |
 | `code_chat/workbench.py` | Dosya ağacı, editör, terminal sekmeleri, bulucu |
 | `code_chat/web/` | Editör ve terminal sayfaları. `tools/kod_editoru` içinde `npm install && npm run build` ile üretilir; FRIDAY'in çalışması için gerekmez |
 | `code_chat/pty.py` | Gerçek terminal: Windows'ta ConPTY, öbürlerinde pty |
@@ -17,6 +18,10 @@ Sesle istenen kod işi de aynı ekrandaki sohbete yazılır.
 | `code_chat/insight.py` | Proje haritası, sembol bulma, inceleme, projenin kendi denetimleri, hatanın yeri |
 | `code_chat/memory.py` | Proje proje kalıcı hafıza |
 | `code_chat/crew.py` | Aynı anda çalışan uzman ajanlar |
+| `code_chat/project.py` | Projenin ve senin izin kuralların, kancalar, `.claude/agents`, `CLAUDE.md` |
+| `code_chat/control.py` | Geri dönme, dal, özetleme, arka plan işleri, `!`, hedef, yan soru |
+| `code_chat/commands.py`, `steer.py` | `/` komutları ve kısayollar; ekrandaki karşılıkları |
+| `code_chat/cli.py` | Penceresiz çalışma |
 | `code_chat/hub.py` | Açık sohbetler; ekran ile ses aynı sohbeti kullanır |
 | `code_chat/view.py`, `look.py` | Ekran; renkler, yazı, simgeler |
 | `code_chat/settings.py`, `settings_page.py` | Ayarlar, hafıza notları, kullanım sayacı; Ayarlar sayfası |
@@ -32,6 +37,25 @@ Sesle istenen kod işi de aynı ekrandaki sohbete yazılır.
 - Word, Excel, sunum ve PDF için `belge`, görünen işler için `tasarla`, oyunlar için `oyun` eklentisi hazırdır.
 - Sayfalar yalnız bu bilgisayardan açılır (127.0.0.1); kaynak kod ve gizli dosyalar sunulmaz.
 
+- Ajan bir sayfa ya da oyun yazınca hemen yanda açılır; altında dosyaları durur. Kodu değiştirirsen kaydolur ve sayfa yenilenir. **Kod** düğmesi gizler.
+- **Göster ve söyle:** sayfada bir yere tıkla, neyin değişeceğini yaz. Ajana o yerin adı ve resmi gider. Oyun çiziminde (canvas) tıkladığın nokta gider.
+- Kullanırken çıkan JavaScript hatası altta görünür; **Düzelt** onu ajana verir.
+
+## Laptopta deneme
+
+| Araç | Ne yapar |
+|---|---|
+| `run`, `check_project` | Derleme, test, program çalıştırma |
+| `shell` | Gerçek PowerShell, CMD ya da bash komutu |
+| `console` | Soru soran ya da menülü konsol programına cevap yazar |
+| `try_page` | Sayfayı tıklar, form doldurur; istenirse görünür pencerede yavaşça |
+| `look_at_screen` | Açılan pencereye bakar |
+| `use_computer` | FRIDAY'in ekran ajanıyla (`core/screen_agent.py`) fare ve klavyeyi kullanır |
+
+- Ekran ve fare her sohbette ilk kullanımda sorulur, Tam yetkide de. Kod Ajanı'nın penceresi kenara çekilir, altta **Durdur** düğmeli bir çubuk kalır. Fareyi oynatınca bırakır.
+- Görüntü ekranı yorumlayan modele gider. Şifre ve kart alanları karartılır; öndeki pencerenin dışı kod modeline gönderilmez. Fareyi kullanırken bütün ekran FRIDAY'in Gemini modeline gider.
+- Silen, gönderen, kuran, ayar değiştiren ve klasör dışına uzanan kabuk komutu her kipte sorulur. Bu, komutun sözlerine bakan bir denetimdir, yalıtılmış ortam değildir: izin verdiğin program senin yetkinle çalışır.
+
 ## Editör (Ctrl+E)
 
 - Solda dosyalar, ortada editör, altta terminal, sağda sohbet. Ajanın değiştirdiği açık dosya kendiliğinden yenilenir; kaydedilmemiş yazın varsa üstüne yazılmaz, sorulur.
@@ -39,6 +63,32 @@ Sesle istenen kod işi de aynı ekrandaki sohbete yazılır.
 - Kodu seçip sağ tıkla: düzelt, açıkla, iyileştir, test yaz… **Ctrl+K** ile kendi sözlerinle söyle. **Alt+\\** imleçte öneri ister; Tab alır, Esc bırakır.
 - Değişiklikler panelinde her dosya ve dosyanın her parçası ayrı ayrı kabul ya da reddedilir.
 - Terminal senindir: orada yazdığın hiçbir şey sorulmaz. FRIDAY'in anahtarları terminalin ortamında yoktur.
+
+## Komutlar ve kısayollar
+
+Claude Code'daki adlarla. `/` yazınca liste açılır, `/help` hepsini gösterir.
+
+- **Sohbet:** `/clear` `/resume` `/rename` `/branch` `/rewind` `/compact` `/context` `/copy` `/export` `/btw` `/recap`
+- **İş:** `/plan` `/goal` `/loop 10m …` `/tasks` `/diff` `/stop` ve hazır akışlar: `/init` `/review` `/security-review` `/simplify` `/verify` `/debug` `/commit` `/ship` `/fix-ci` `/batch` `/deep-research`
+- **Ayar:** `/model` `/effort` `/permissions` `/hooks` `/agents` `/skills` `/mcp` `/memory` `/config` `/usage` `/status` `/doctor` `/theme` `/output-style` `/statusline`
+- `!komut` komutu senin adına çalıştırır, ajan çıktısını görür. `# not` proje hafızasına yazar. `@` dosya gösterir.
+- **Shift+Tab** izin kipi (Tam yetki bu sırada yoktur), **Esc Esc** eski mesaja dön, **↑ ↓** ve **Ctrl+R** eski mesajlar, **Ctrl+O** ayrıntı, **Ctrl+T** yapılacaklar, **1 2 3** izin sorusuna cevap.
+
+Eski mesaja dönmek yalnız ajanın dosya araçlarıyla yaptığı değişikliği geri alır; bir komutun değiştirdiği dosyayı almaz.
+
+## Kurallar, kancalar, kendi ajanların
+
+- Kural: `Bash(npm test:*)`, `Edit(src/**)`, `Read(gizli/**)`, `WebFetch(domain:ornek.com)`, `mcp__sunucu__araç`. Sıra: yasak, sor, izin. `git push` izin kuralı olsa da sorulur.
+- Dosya kuralı dosya araçları içindir. Bir komutun aynı dosyaya dokunmasını `Bash` kuralı durdurur.
+- Kancalar `kancalar.json` içinde, Claude Code'un biçimiyle: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop. 2 ile biten kanca adımı durdurur.
+- Projenin `.claude/settings.json` dosyası yasak koyabilir. Kancaları ve izinleri ise Ayarlar → Kancalar'da okuyup güvenmeden geçerli olmaz; dosya değişirse güven düşer.
+- Kendi uzmanın: `ajanlar/ad.md` ya da projede `.claude/agents/ad.md`.
+
+## Penceresiz
+
+`python -m code_chat -p "testleri çalıştır, bozuk olanı düzelt" --folder PROJE [--mode plan|edits|full] [--continue] [--json]`
+
+Onay isteyen adım reddedilir; `--mode full` ya da izin kuralı verirsen yapılır. GitHub'a gönderme bu kipte hep kapalıdır.
 
 ## Nasıl çalışır
 
@@ -56,6 +106,6 @@ Verdiğin her evet ve hayır `onaylar.jsonl` dosyasına yazılır. Bir komut bil
 - **Her adımda sor / Tam yetki / Yalnız plan**: seçilebilir. Tam yetki sohbet kapanınca kalkar.
 - Dosya silmek ve uygulama başlatmak Tam yetki dışında sorulur. Silinen dosya "Geri al" ile döner.
 - `git push` ve veri gönderen ya da değiştiren bağlantılar Tam yetkide de her seferinde sorulur.
-- Geçmişi ya da değişiklikleri silen git komutları, `.env` gibi gizli dosyalar ve proje klasörünün dışı kapalıdır.
+- Geçmişi ya da değişiklikleri silen git komutları, `.env` gibi gizli dosyalar kapalıdır. Dosya araçları proje klasörünün dışına çıkmaz.
 
 Sohbetler, ekler ve geri alma kopyaları `%LOCALAPPDATA%\FRIDAY-KodAjani` içindedir; depoya girmez.

@@ -18,7 +18,7 @@ class EarthPanelLifecycle(unittest.TestCase):
         # The page itself needs WebEngine; without it the panel builds everything else.
         with patch.dict(sys.modules, {"PyQt6.QtWebEngineCore": None}):
             self.panel = EarthPanel()
-        self.panel.view = Mock()
+        self.panel.view, self.panel.flat, self.panel._loaded = Mock(), None, False       # as while the globe is opening
         self.addCleanup(self.panel.close)
 
     def test_hidden_load_does_not_restart_rendering(self):
