@@ -103,7 +103,7 @@ class Tries(Desk):
         self.assertTrue(self.last(s, "end")["untried"])
 
     def test_a_program_from_elsewhere_is_asked_once_for_the_project(self):
-        (self.dir / "README.md").write_text("başkasının")
+        (self.dir / "README.md").write_text("başkasının", encoding="utf-8")
         steps = [("", [call("write_file", path="a.py", content="print(1)\n"), call("run", command="python a.py")], None), (DONE, [], None)]
         s = self.session(*steps, mode=engine.EDITS, choose="always")
         self.talk(s, "yaz")
@@ -113,7 +113,7 @@ class Tries(Desk):
         self.assertEqual(len(self.asked()), 1)
 
     def test_a_no_ends_it(self):
-        (self.dir / "README.md").write_text("başkasının")
+        (self.dir / "README.md").write_text("başkasının", encoding="utf-8")
         s = self.session(("", [call("write_file", path="a.py", content="print(1)\n"), call("run", command="python a.py")], None), (DONE, [], None), mode=engine.EDITS, choose="no")
         self.talk(s, "yaz")
         self.assertEqual(len(self.brain.seen), 2)
