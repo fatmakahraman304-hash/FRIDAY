@@ -42,7 +42,7 @@ jobs:
       - name: Satranç, gerçek site (dışarıya bağlı; ölçüm)
         if: always()
         continue-on-error: true
-        timeout-minutes: 6
+        timeout-minutes: 13
         env:
           QT_QPA_PLATFORM: windows
         run: python tools/skydive_chess.py --own-profile --real
