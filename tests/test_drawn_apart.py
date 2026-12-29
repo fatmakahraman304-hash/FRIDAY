@@ -11,6 +11,16 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 
+def _a_core() -> dict:
+    from gui.reactor import ArcReactor
+    core = ArcReactor()
+    core.born = 1.0
+    return core.said()
+
+
+CORE = _a_core()
+
+
 class Base(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -33,32 +43,68 @@ class Base(unittest.TestCase):
             time.sleep(.002)
         return ok()
 
-    def room(self):
-        from core import debate
-        from gui.debate_room import DebateRoomView
-        v = DebateRoomView(room=debate.DebateRoom(brains={}))
-        v.resize(1280, 720)
+    def core(self):
+        from gui.hud import HudCanvas
+        v = HudCanvas("")
+        v.resize(700, 600)
         v.show()
+        v.end_opening()
+        v.hud_style = "core"
         self.addCleanup(v.deleteLater)
         self.addCleanup(v.hide)
+        front = mock.patch.object(HudCanvas, "_in_front", return_value=True)
+        front.start()
+        self.addCleanup(front.stop)
         return v
 
 
 class Pictures(Base):
-    def test_the_room_draws_itself_until_the_other_does(self):
-        v = self.room()
+    def test_the_core_draws_itself_until_the_other_does(self):
+        v = self.core()
         self.assertIsNone(v._sheet.image())
         self.assertFalse(v.grab().isNull())
         self.assertTrue(self.until(lambda: v._sheet.came), list(self.him.errors))
-        self.assertEqual((v._sheet.image().width(), v._sheet.image().height()), (1280, 432))
         there = v._sheet.image().copy()
-        self.assertGreater(max(there.pixelColor(x, 216 + d).blue() for x in range(60, 400, 4) for d in range(-60, 60, 3)), 120, "the picture is empty")
-        with mock.patch.object(v.silk, "onto") as here:
+        w = there.width()
+        self.assertGreater(max(there.pixelColor(x, y).lightness() for x in range(0, w, 6) for y in range(0, w, 6)), 120, "the picture is empty")
+        with mock.patch.object(v._reactor, "picture") as here:
             v.grab()
         here.assert_not_called()
 
+    def test_the_core_rests_under_a_whole_screen(self):
+        v = self.core()
+        self.assertTrue(self.until(lambda: v._sheet.came), list(self.him.errors))
+        v.covered = lambda: True
+        self.until(lambda: False, .5)
+        n = v._sheet._n
+        self.until(lambda: False, .8)
+        self.assertEqual(v._sheet._n, n)
+        v.covered = lambda: False
+        self.assertTrue(self.until(lambda: v._sheet._n > n + 5, 5), "it did not go on when the screen was closed")
+
+    def test_the_network_page_does_not_draw_its_core(self):
+        from gui.control_center import NetworkCanvas
+        v = NetworkCanvas()
+        v.resize(900, 640)
+        v.show()
+        self.addCleanup(v.deleteLater)
+        self.addCleanup(v.hide)
+        v.set_data({"web": 3}, {"web": time.time()}, "Merhaba", set(), {"web": "ok"})
+        for _ in range(60):
+            v.advance(.03)
+        self.assertFalse(v.grab().isNull())
+        self.assertTrue(self.until(lambda: v._sheet.came or v.advance(.01)), list(self.him.errors))
+        with mock.patch.object(v._reactor, "picture") as here, mock.patch.object(v, "_paint_ground") as ground:
+            v.grab()
+        here.assert_not_called()
+        ground.assert_not_called()
+        old = v._ground[0]
+        v.set_data({"web": 4}, {}, "Başka", set(), {"web": "fail"})
+        v.grab()
+        self.assertIsNot(v._ground[0], old)
+
     def test_the_window_moves_though_a_thread_is_busy(self):
-        v = self.room()
+        v = self.core()
         self.assertTrue(self.until(lambda: v._sheet.came), list(self.him.errors))
         stop, shown = threading.Event(), []
 
@@ -108,7 +154,7 @@ class Pictures(Base):
             self.assertTrue(self.until(lambda: hud._sheet._n > n + 5, 5), "it did not go on when the page was gone")
 
     def test_it_ends_three_times_and_the_room_draws_itself(self):
-        v = self.room()
+        v = self.core()
         for _ in range(self.da.LIVES):
             self.assertTrue(self.until(lambda: self.him.heard and self.him.proc is not None and v._sheet.came), list(self.him.errors))
             v._sheet.came, old = 0.0, self.him.proc
@@ -116,21 +162,21 @@ class Pictures(Base):
             self.assertTrue(self.until(lambda: self.him.proc is not old))
         self.until(lambda: False, .3)
         self.assertIsNone(self.him.proc)
-        with mock.patch.object(v.silk, "onto", wraps=v.silk.onto) as here:
+        with mock.patch.object(v._reactor, "picture", wraps=v._reactor.picture) as here:
             self.assertTrue(self.until(lambda: here.called, 3))
 
     def test_one_that_hangs_is_replaced(self):
         sheet = self.da.Sheet()
-        self.assertTrue(self.until(lambda: sheet.ask(64, 64, silk=[0.0, .5, 0, 0, 0, .5, 0]) and sheet.came))
+        self.assertTrue(self.until(lambda: sheet.ask(64, 64, core=CORE, face=None) and sheet.came))
         first, sheet.waits = self.him.proc, time.monotonic() - self.da.SILENT - 1
-        sheet.ask(64, 64, silk=[0.0, .5, 0, 0, 0, .5, 0])
+        sheet.ask(64, 64, core=CORE, face=None)
         self.assertIsNot(self.him.proc, first)
         first.wait(10)
         sheet.close()
 
     def test_it_ends_with_friday(self):
         sheet = self.da.Sheet()
-        sheet.ask(64, 64, silk=[0.0, .5, 0, 0, 0, .5, 0])
+        sheet.ask(64, 64, core=CORE, face=None)
         proc = self.him.proc
         proc.stdin.close()
         self.assertEqual(proc.wait(30), 0)
@@ -168,6 +214,35 @@ class Pulse(Base):
         row = pulse.worst()[0]
         self.assertGreater(row["longest"], .4)
         self.assertIn("slow_step", row["where"])
+
+
+class Layers(Base):
+    def test_only_what_moves_on_the_whole_screen_is_painted(self):
+        from gui.agent_overlay import AgentOverlay
+        from gui.hud_cards import HudCards
+        v = AgentOverlay()
+        self.addCleanup(v.deleteLater)
+        v.status("Çalışıyorum")
+        v.resize(1920, 1080)
+        self.until(lambda: False, .2)
+        with mock.patch.object(v, "update") as asked:
+            v._beat()
+        self.assertLess(asked.call_args.args[0].height(), 140)
+        self.assertEqual(v._timer.interval(), 100)
+        v.status("")
+        v._beat()
+        v._beat()
+        self.assertFalse(v.isVisible())
+        under = QWidget()
+        under.resize(1600, 900)
+        cards = HudCards(under)
+        under.show()
+        self.addCleanup(under.deleteLater)
+        self.addCleanup(under.hide)
+        cards.push({"kind": "action", "id": "a", "title": "İŞ", "state": "running"})
+        with mock.patch.object(cards, "update") as asked:
+            cards._tick()
+        self.assertLess(asked.call_args.args[0].width(), 800)
 
 
 if __name__ == "__main__":

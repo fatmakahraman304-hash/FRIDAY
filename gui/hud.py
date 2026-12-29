@@ -102,6 +102,8 @@ class Backdrop(QWidget):
 class HudCanvas(QWidget):
     _opening = None                        # when the opening began; None once she is there
     _say_until = 0.0
+    covered = staticmethod(lambda: False)  # does a screen lie over the whole window? The window says (gui/window.py). Every picture
+    #                                        of the core painted all of the YouTube studio and of Kod Ajanı again, thirty times a second
 
     def __init__(self, face_path: str, assistant_name: str = "FRIDAY", parent=None):
         super().__init__(parent)
@@ -144,7 +146,7 @@ class HudCanvas(QWidget):
 
         self._sheet = Sheet(self)
         self._sheet.arrived.connect(self._arrived)
-        self._seen, self._looked = True, 0.0
+        self._seen, self._looked, self._seen_at, self._whole = True, 0.0, time.monotonic(), 0.0
 
         self._tick       = 0
         self._step_t     = time.time()
@@ -316,6 +318,8 @@ class HudCanvas(QWidget):
     def _frame_interval(self) -> int:
         if self.still:
             return 1000
+        if not self._seen and time.monotonic() - self._seen_at > 1.5:
+            return 200                        # a page lies over her: looked at now and then, whether it is gone
         now = time.time()
         busy = (self.speaking or self._visemes is not None or self._live_amp > 0.02
                 or str(self.state).upper() in self.ACTIVE_STATES)
@@ -465,7 +469,13 @@ class HudCanvas(QWidget):
 
     def _arrived(self) -> None:
         self._seen = False                                       # until paintEvent comes
-        self.update()
+        now, W, H = time.monotonic(), self.width(), self.height()
+        half = self._core_place(W, H)[2] * FRAME * 1.24 + 26     # the core and the scales beside it: nothing else moves
+        if self._caption_a > .01 or self.opening() or now - self._whole > 1 or half * 2 >= W:
+            self._whole = now
+            self.update()
+        else:
+            self.update(QRectF(W / 2 - half, 0, 2 * half, H).toAlignedRect())
 
     def _on_screen(self) -> bool:
         """True only when this canvas can actually be seen by the user."""
@@ -473,7 +483,7 @@ class HudCanvas(QWidget):
             if not self.isVisible():
                 return False
             win = self.window()
-            return not (win.isMinimized() or win.isHidden())
+            return not (win.isMinimized() or win.isHidden() or self.covered())
         except Exception:
             return True      # never let a visibility check stop the HUD drawing
 
@@ -577,7 +587,7 @@ class HudCanvas(QWidget):
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         W, H = self.width(), self.height()
-        self._seen = True
+        self._seen, self._seen_at = True, time.monotonic()
         cx, cy, r = self._core_place(W, H)
         half = r * FRAME
         self._paint_gauges(p, W, cx, cy, half)

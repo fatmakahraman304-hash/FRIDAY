@@ -740,6 +740,10 @@ def _debate(_tmp):
     room.pace = 0.0
     room.summarize()
     need(wait(lambda: any(ln["who"] == d.SUMMARY for ln in room.lines)), "özet çıkmadı")
+    room._left = ("", 0)
+    before = len(room.lines)
+    room.proceed(d.ULTRON)
+    need(wait(lambda: len(room.lines) > before) and room.lines[before]["who"] == d.ULTRON, "söz verilen konuşmadı")
     room.close()
     need(d.order("odayı kapatmak doğru mu")[0] == "" and d.order("tamam odayı kapat lütfen")[0] == "close" and d.for_friday("Friday, kim haklı?")
          and not d.for_friday("Friday odayı kapat"), "sözün kime söylendiğini anlamadı")
@@ -754,7 +758,7 @@ def _debate(_tmp):
 
 @trial("drawn_apart")
 def _drawn_apart(_tmp):
-    """The core and the room's light come from the drawing process, look like those drawn here, and it starts again when it ends."""
+    """The core comes from the drawing process, looks like the one drawn here, and the process starts again when it ends."""
     import math
 
     import numpy as np
@@ -762,7 +766,6 @@ def _drawn_apart(_tmp):
 
     from gui import drawn_apart, pulse
     from gui.reactor import ArcReactor
-    from gui.silk import Silk
     from PyQt6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
     need(app is not None, "pencere uygulaması yok")
@@ -791,21 +794,16 @@ def _drawn_apart(_tmp):
     core.born = 1.0
     there, here = light(picture(300, 300, core=core.said(), face=None)), light(core.picture(300))
     need(there.max() > 200 and abs(there - here).mean() < 6, f"çekirdek farklı çizildi: {abs(there - here).mean():.1f}")
-    silk = Silk()
-    for _ in range(30):
-        silk.step(.03, "ultron", "speaking", .5, 0, .6)
-    red = light(picture(640, 240, silk=silk.state()))
-    need(red[:, 400:, 2].sum() > 1.2 * red[:, 400:, 0].sum(), "ULTRON konuşurken ışık kırmızı değil")
     him.lives = max(him.lives, 1)
     first = him.proc
     first.kill()
-    picture(640, 240, silk=silk.state())
+    picture(300, 300, core=core.said(), face=None)
     need(him.proc is not first, "yardımcı süreç yeniden başlamadı")
     sheet.close()
     pulse.halts.append({"at": time.time(), "took": 2.0, "where": "deneme", "busy": []})
     need(pulse.worst()[0]["longest"] >= 2.0 and math.isfinite(sheet.cost), "takılma yazılmadı")
     pulse.halts.pop()
-    return True, "çekirdek ve oda ışığı ayrı süreçte çizildi, süreç kapanınca yeniden başladı"
+    return True, "çekirdek ayrı süreçte çizildi, süreç kapanınca yeniden başladı"
 
 
 @trial("debate_table", "sahte model ve arama")

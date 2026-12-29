@@ -164,7 +164,6 @@ class Sheet(QObject):
         self._sizes: list = [None, None]
         self._front: int | None = None
         self._n = 0
-        self._clear = True
         painter().sheets[self.id] = self
 
     def ask(self, w: int, h: int, **what) -> bool:
@@ -182,7 +181,6 @@ class Sheet(QObject):
         back = 1 if self._front == 0 else 0
         self._sizes[back] = (w, h)
         self._n += 1
-        self._clear = "silk" not in what
         self.waits = time.monotonic()
         return him.heard & him.send({"sheet": self.id, "n": self._n, "memory": self._memory.name, "at": back * self._room, "w": w, "h": h, **what})
 
@@ -222,8 +220,7 @@ class Sheet(QObject):
             return None
         w, h = self._sizes[self._front]
         at = self._front * self._room
-        kind = QImage.Format.Format_ARGB32_Premultiplied if self._clear else QImage.Format.Format_RGB32
-        return QImage(sip.voidptr(self._memory.buf[at:at + w * h * 4]), w, h, w * 4, kind)
+        return QImage(sip.voidptr(self._memory.buf[at:at + w * h * 4]), w, h, w * 4, QImage.Format.Format_ARGB32_Premultiplied)
 
     def close(self) -> None:
         him = painter()

@@ -6,9 +6,12 @@ at-rest protection, not isolation from code already running as the same user.
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 import base64
+import copy
 import hashlib
 import json
 import os
+import threading
+import time
 from pathlib import Path
 import re
 from functools import lru_cache
@@ -171,12 +174,36 @@ def decode(data):
     return data
 
 
+_read: dict = {}                    # path -> (what the file was, its contents)
+_read_lock = threading.Lock()
+_FRESH_NS = 2_000_000_000           # a file changed this recently may change again without its time showing it
+
+
+def _print_of(stat):
+    return stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino, stat.st_dev
+
+
 def read_document(path):
+    """The document, decrypted. While the file is the same it is not read again: the settings page asked forty times a second, and on
+    Windows every time each key was decrypted anew, on the window's thread (29.12.2026). Everybody gets a copy of his own."""
+    name = os.path.abspath(path)
     with Path(path).open('rb') as handle:
+        before = os.fstat(handle.fileno())
+        with _read_lock:
+            known = _read.get(name)
+        if known is not None and known[0] == _print_of(before):
+            return copy.deepcopy(known[1])
         raw = handle.read(LIMIT + 1)
+        after = os.fstat(handle.fileno())
     if len(raw) > LIMIT:
         raise StorageError('Settings file exceeds the read limit; file was preserved')
-    return decode(json.loads(raw))
+    data = decode(json.loads(raw))
+    with _read_lock:
+        if _print_of(before) == _print_of(after) and time.time_ns() - max(after.st_mtime_ns, after.st_ctime_ns) > _FRESH_NS:
+            _read[name] = (_print_of(after), copy.deepcopy(data))
+        else:
+            _read.pop(name, None)
+    return data
 
 
 def read_settings(path):
