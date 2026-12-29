@@ -15,7 +15,14 @@ function shut() { const old = pc; pc = ch = null; queue = []; waiting = false; i
 async function offer(id, sdp, ice) {
   shut();
   const mine = pc = new RTCPeerConnection({ iceServers: ice });
-  mine.onconnectionstatechange = () => { if (mine === pc && mine.connectionState === 'connected' && ch?.readyState === 'open') say({ state: 'open' }); if (mine === pc && ['failed', 'closed', 'disconnected'].includes(mine.connectionState)) say({ state: mine.connectionState }); };
+  // 'disconnected' is often a bad second that passes by itself: only one that lasts is the end
+  mine.onconnectionstatechange = () => {
+    const now = mine.connectionState;
+    if (mine !== pc) return;
+    if (['failed', 'closed'].includes(now)) say({ state: now });
+    else if (now === 'disconnected') setTimeout(() => { if (mine === pc && mine.connectionState === 'disconnected') say({ state: now }); }, 5000);
+    else if (now === 'connected' && ch?.readyState === 'open') say({ state: 'open' });
+  };
   mine.ondatachannel = e => {
     ch = e.channel; ch.binaryType = 'arraybuffer'; ch.bufferedAmountLowThreshold = HIGH / 4;
     ch.onbufferedamountlow = pump;

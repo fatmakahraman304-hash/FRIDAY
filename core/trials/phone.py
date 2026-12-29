@@ -733,18 +733,19 @@ def _phone_line(tmp):
             seen = page.evaluate("""new Promise(done => { window.FridayLine.on('screen', (m, b) => done([m.error || '', b ? b.size : 0]));
                 window.FridayLine.ask('screen.watch', {width: 800}).catch(e => done([e.message, 0])); setTimeout(() => done(['görüntü gelmedi', 0]), 9000); })""")
             camera.start()
-            until = time.monotonic() + 15
+            until, sent = time.monotonic() + 15, []
             while not camera.latest() and time.monotonic() < until:          # a slow computer needs more than one
-                page.evaluate("""(async () => { const c = document.createElement('canvas'); c.width = 320; c.height = 240; c.getContext('2d').fillRect(0, 0, 200, 200);
-                    const b = await new Promise(done => c.toBlob(done, 'image/jpeg')); return window.FridayLine.picture(await b.arrayBuffer()); })()""")
+                sent.append(page.evaluate("""(async () => { const c = document.createElement('canvas'); c.width = 320; c.height = 240; c.getContext('2d').fillRect(0, 0, 200, 200);
+                    const b = await new Promise(done => c.toBlob(done, 'image/jpeg')); const a = await b.arrayBuffer(); return [window.FridayLine.picture(a), a.byteLength, b.type]; })()"""))
                 page.wait_for_timeout(250)
+            how = f"{ {k: len(v) if k == 'jpeg' else v for k, v in camera._state.items()} }, hat {line.is_open()}/{page.evaluate('window.FridayLine.up')}, {len(sent)} gönderildi, {sent[-1:]}"
             ok, frame = open_camera().read()
             wrong = page.evaluate("window.FridayLine.ask('screen.key', {name: 'format'}).then(() => '', e => e.message)")
     finally:
         camera.stop()
         line.stop()
         line._line["ice"] = before
-    need(ok and frame.shape == (240, 320, 3), "telefonun kamerası laptopa gelmedi")
+    need(ok and frame.shape == (240, 320, 3), f"telefonun kamerası laptopa gelmedi: {how}")
     need(size == big.stat().st_size, f"dosya eksik geldi: {size}")
     need("tuş yok" in wrong or "kullanılamıyor" in wrong, f"olmayan tuşa basıldı: {wrong}")
     return True, f"hat açıldı; bir soru {took:.0f} ms, 3 MB dosya eksiksiz, telefonun kamerası laptopun kamerası oldu; " + (f"ekran görüntüsü geldi ({seen[1] // 1024} KB)" if seen[1] else f"ekran burada görülemedi ({seen[0][:80]})")
