@@ -270,6 +270,126 @@ class Playing(unittest.TestCase):
         self.assertTrue(0 < g.pressed - g.lit < 0.06, g.pressed)
 
 
+class TwoFigures(Game):
+    """Two figures, one keyboard: each has a pool that ends it, one stands on a plate so that the gate is open for the other. The level is made up here."""
+    SOLID = ((0, 330, 480, 30), (290, 262, 110, 8), (150, 194, 120, 8))
+    POOLS = ((110, 330, 36, 8, "blue"), (190, 330, 36, 8, "red"))      # (…, whom it ends)
+    PLATES = ((440, 326, 26, 4), (160, 190, 26, 4))
+    GATE = (206, 134, 6, 60)
+
+    def __init__(self, late=False):
+        super().__init__()
+        self.who = {"red": [30.0, 300.0, 0.0, True], "blue": [60.0, 300.0, 0.0, True]}
+        self.pads = {"red": ("a", "d", "w"), "blue": ("left", "right", "up")}
+        self.fallen, self.most = 0, 0
+
+    def open(self):
+        return any(x - 14 < p[0] < x + w and abs(p[1] + 24 - y - h) < 6 for p in self.who.values() for x, y, w, h in self.PLATES)
+
+    def step(self, dt):
+        self.most = max(self.most, len(self.down))
+        for name, p in self.who.items():
+            left, right, up = (k in self.down for k in self.pads[name])
+            x = min(464, max(0, p[0] + 170 * dt * (right - left)))
+            gx, gy, gw, gh = self.GATE
+            if not (not self.open() and x < gx + gw and x + 16 > gx and p[1] < gy + gh and p[1] + 24 > gy):
+                p[0] = x
+            if up and p[3]:
+                p[2], p[3] = -430.0, False
+            p[2] += 1150 * dt
+            y, p[3] = p[1] + p[2] * dt, False
+            for sx, sy, sw, _sh in self.SOLID:
+                if p[2] >= 0 and p[1] + 24 <= sy + 0.01 and y + 24 >= sy and p[0] + 16 > sx and p[0] < sx + sw:
+                    y, p[2], p[3] = sy - 24, 0.0, True
+            p[1] = y
+            if any(whom == name and p[3] and p[0] + 12 > px and p[0] + 4 < px + pw and p[1] > 290 for px, _y, pw, _h, whom in self.POOLS):
+                p[0], p[1], p[2] = (30.0 if name == "red" else 60.0), 300.0, 0.0
+                self.fallen += 1
+
+    def draw(self):
+        g = self.ground()
+        for x, y, w, h in self.SOLID:
+            g[y:y + h, x:x + w] = 90
+        for x, y, w, h, whom in self.POOLS:
+            g[y:y + h, x:x + w] = (180, 120, 30) if whom == "red" else (30, 90, 180)
+        for x, y, w, h in self.PLATES:
+            g[y:y + h, x:x + w] = (40, 200, 200)
+        if not self.open():
+            x, y, w, h = self.GATE
+            g[y:y + h, x:x + w] = 150
+        for name, c, eye in (("red", (40, 40, 240), (0, 200, 255)), ("blue", (250, 140, 40), (255, 255, 255))):
+            x, y = int(self.who[name][0]), int(self.who[name][1])
+            g[max(0, y):y + 24, x:x + 16] = c
+            g[max(0, y + 5):y + 10, x + 3:x + 13] = eye
+        return g
+
+
+TWO_WAYS = [
+    {"do": "path", "player": "ateş", "keys": {"left": "a", "right": "d", "jump": "w"}, "path": [
+        {"x": 170, "y": 318}, {"x": 245, "y": 318, "jump": True}, {"x": 272, "y": 318}, {"x": 310, "y": 250, "jump": True}, {"x": 296, "y": 250},
+        {"x": 250, "y": 182, "jump": True}, {"x": 228, "y": 182}, {"x": 172, "y": 182, "wait": {"object": "su", "in": [430, 290, 45, 45]}}]},
+    {"do": "path", "player": "su", "keys": ["left", "right", "up"], "path": [
+        {"x": 95, "y": 318}, {"x": 165, "y": 318, "jump": True}, {"x": 452, "y": 318}, {"x": 272, "y": 318, "wait": {"object": "ateş", "in": [150, 165, 45, 30]}},
+        {"x": 310, "y": 250, "jump": True}, {"x": 296, "y": 250}, {"x": 250, "y": 182, "jump": True}, {"x": 190, "y": 182}]}]
+
+
+class Turning(Game):
+    """A 3D view: the mouse turns it, the targets stand still in the world and are hit when they are in the middle."""
+
+    def __init__(self, per, seed=3):
+        super().__init__()
+        self.per, self.rnd, self.view, self.due, self.hits, self.shots = per, random.Random(seed), [0.0, 0.0], [], 0, 0
+        self.new()
+
+    def new(self):
+        self.at = [self.view[0] + self.rnd.choice((-1, 1)) * self.rnd.uniform(40, 190), self.view[1] + self.rnd.uniform(-110, 110)]
+
+    def turn(self, dx, dy):
+        self.due.append((self.t + 0.045, dx, dy))
+
+    def fire(self):
+        self.shots += 1
+        if abs(self.at[0] - self.view[0]) < 11 and abs(self.at[1] - self.view[1]) < 11:
+            self.hits += 1
+            self.new()
+
+    def step(self, dt):
+        for d in [d for d in self.due if d[0] <= self.t]:
+            self.due.remove(d)
+            self.view = [self.view[0] + d[1] * self.per, self.view[1] + d[2] * self.per]
+
+    def draw(self):
+        g = self.ground()
+        x, y = int(W / 2 + self.at[0] - self.view[0]), int(H / 2 + self.at[1] - self.view[1])
+        g[max(0, y - 11):max(0, y + 11), max(0, x - 11):max(0, x + 11)] = (60, 60, 240)
+        return g
+
+
+class Harder(unittest.TestCase):
+    def test_two_figures_go_their_ways_at_the_same_time(self):
+        """Known by colour, and known by their picture; what is drawn on them is no matter."""
+        for how in ({}, {"look": [16, 24]}):
+            g = TwoFigures()
+            p, why = g.play(60, [{"name": "ateş", "x": 38, "y": 320, **how}, {"name": "su", "x": 68, "y": 320, **how}], TWO_WAYS)
+            self.assertEqual((why, g.open()), ("yol bitti", True), (p.report, g.who, g.fallen))
+            self.assertLessEqual(g.fallen, 1)
+            self.assertGreaterEqual(g.most, 2)                         # keys of both down in one moment
+            self.assertEqual(p.troubled(), "")
+
+    def test_a_way_that_cannot_be_walked_is_given_back(self):
+        g = TwoFigures()
+        p, why = g.play(90, [{"name": "ateş", "x": 38, "y": 320}], [{"do": "path", "player": "ateş", "keys": ["a", "d", "w"], "path": [{"x": 60, "y": 318}, {"x": 60, "y": 60, "jump": True}]}])
+        self.assertIn("takıldı: ateş, yolun 2. adımı", why)
+        self.assertFalse(g.down)
+
+    def test_the_view_is_turned_onto_the_target_and_fired(self):
+        for per in (0.25, 1.0, 3.0):                                # slow and fast mice: it finds out by itself
+            g = Turning(per)
+            g.play(20, [{"name": "hedef", "color": "#3c3cf0", "size": 22}], [{"do": "aim", "object": "hedef", "fire": "left", "cooldown": 0.12}])
+            self.assertGreater(g.hits, 20, (per, g.hits, g.shots))
+            self.assertGreater(g.hits / g.shots, 0.6, (per, g.hits, g.shots))
+
+
 class Ending(unittest.TestCase):
     PLAN = ([{"name": "top", "x": 206, "y": 66}], [{"do": "mouse", "object": "top"}])
 
