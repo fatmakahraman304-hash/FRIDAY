@@ -1,6 +1,6 @@
 # Skydive: nasıl çalışır, neyi yapar, neyi yapmaz
 
-Sen konuşurken (ya da yazarken) FRIDAY fareyi ve klavyeyi kullanır. "Skydive aç", alt çubuktaki imleç düğmesi ya da Ctrl+Shift+Boşluk açar; "Skydive'ı kapat" kapatır.
+Sen konuşurken (ya da yazarken) FRIDAY fareyi ve klavyeyi kullanır. "Skydive aç", alt çubuktaki imleç düğmesi ya da Ctrl+Shift+Boşluk (Skydive ayarlarından değişir) açar; Ctrl+Shift+F8 konuşmayla yazı arasında geçirir; "Skydive'ı kapat" kapatır.
 
 ## Parçalar
 
@@ -59,7 +59,8 @@ iki saniyeden dört kare gider.
 İyi olduğu: top ve raket, koşup zıplama, çıkan hedefe tıklama, işarete tepki. Zayıf olduğu: üç boyutlu nişan oyunları, her an başka kural isteyen karmaşık sahneler, rengi zeminden ayrılmayan
 nesneler. Hile korumalı çevrim içi oyunlarda (Valorant, CS2, Fortnite, LoL, Roblox…) oynamaz: hesabın kapanabilir; yorum yapıp yol gösterir.
 
-Sınama: `python tools/skydive_games.py --own-profile` (gerçek Chrome'da dört oyun, skoru sayfa tutar).
+Sınama: `python tools/skydive_games.py --own-profile` (gerçek Chrome'da dört oyun, skoru sayfa tutar). GitHub'ın ekran kartsız Windows makinesinde
+saniyede 25 bakışla: fare topu 17/17, tuş topu 17/17, koşu 13/14, hedef 263/263 (ortanca tepki 65 ms). Planı bu sınavda model değil, bir vekil yazar.
 
 ## Onay
 

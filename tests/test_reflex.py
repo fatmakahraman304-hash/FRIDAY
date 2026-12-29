@@ -6,6 +6,7 @@ import random
 import time
 import unittest
 
+from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
@@ -363,6 +364,19 @@ class InSkydive(Case):
             d.lines = []
             d.s.log = d.lines.append
         return d.lines
+
+    def test_what_moves_goes_to_the_model_as_film(self):
+        class Stream:
+            def recent(self, n, _over):
+                return [(1.8 - 0.6 * i, np.zeros((90, 160, 3), np.uint8)) for i in range(n)]
+        d = self.desk([])
+        p, view = d.s.pilot, SimpleNamespace(secret_rects=[])
+        with mock.patch.object(p, "_stream_ok", lambda: True), mock.patch.object(p, "stream", Stream()):
+            film = d.s._recent(view)
+            self.assertEqual((len(film), film[0][0]), (4, -1.8))
+            self.assertTrue(film[0][1].startswith(b"\xff\xd8"))
+            view.secret_rects = [(0, 0, 10, 10)]            # a password on the screen: no film
+            self.assertEqual(d.s._recent(view), [])
 
     def test_words_and_dangers_stop_it(self):
         d, g = self.game(self.plan(60), {"actions": [{"action": "done"}]})

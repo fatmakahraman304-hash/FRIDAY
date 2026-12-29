@@ -2486,11 +2486,22 @@ def _save(**values) -> None:
     save_plugin_config(NS, values)
 
 
+KEYS = ("ctrl+shift+space", "ctrl+alt+space", "ctrl+shift+f9")        # what may open and close it; chords, so that no game or program loses a key
+TYPE_KEY = "ctrl+shift+f8"                                          # between talking and typing
+keys_changed = None                                                 # main.py: listens for the new keys at once
+
+
+def shortcut() -> str:
+    key = _config().get("shortcut")
+    return key if key in KEYS else KEYS[0]
+
+
 def settings() -> dict:
     """What the settings window shows."""
     c = _config()
     return {"speed": c.get("speed") if c.get("speed") in SPEEDS else "balanced", "asks": bool(c.get("asks", True)), "brain": c.get("brain") if c.get("brain") in BRAINS else "auto",
-            "fps": _fps(c.get("fps")), "look": texts.style(c.get("look")), "rules": [str(r) for r in c.get("rules") or []]}
+            "fps": _fps(c.get("fps")), "look": texts.style(c.get("look")), "rules": [str(r) for r in c.get("rules") or []],
+            "shortcut": c.get("shortcut") if c.get("shortcut") in KEYS else KEYS[0]}
 
 
 def apply(new: dict) -> None:
@@ -2509,7 +2520,12 @@ def apply(new: dict) -> None:
         keep["look"] = texts.style(None, **new["look"])
     if isinstance(new.get("rules"), list):
         keep["rules"] = [" ".join(str(r).split())[:200] for r in new["rules"] if str(r).strip()][:MAX_RULES]
+    if new.get("shortcut") in KEYS:
+        keep["shortcut"] = new["shortcut"]
+    moved = "shortcut" in keep and keep["shortcut"] != shortcut()
     _save(**keep)
+    if moved and callable(keys_changed):
+        keys_changed()
     if s is None:
         return
     if keep.get("speed", s.speed) != s.speed:
