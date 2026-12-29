@@ -1873,7 +1873,7 @@ def _cycle_locked() -> None:
         elif cmd.get("kind") in _ITEM_KINDS:
             _receive_item(cid, cmd, str(cmd.get("from") or "cihaz"))
         else:
-            _run_command(cid, str(cmd.get("text") or ""), str(cmd.get("from") or "cihaz"))
+            _run_command(cid, str(cmd.get("text") or ""), str(cmd.get("from") or "cihaz"), **({"own": True} if cmd.get("own") is True else {}))
     # The old inbox file is never rewritten: another device may have added a command to it since it was read.
     # Its entries are not run twice (the device journal and `done` know every id). Only the cmd- files this
     # computer claimed are deleted — each by name, so nothing else in the gist is touched.
@@ -2236,7 +2236,7 @@ def _receive_image(cid: str, cmd: dict, sender: str) -> None:
         _reply(cid, f"Resim bilgisayara kaydedilemedi: {exc}")
 
 
-def _run_command(cid: str, text: str, sender: str) -> None:
+def _run_command(cid: str, text: str, sender: str, own: bool = False) -> None:
     text = text.strip()
     if not text:
         return
@@ -2284,6 +2284,9 @@ def _run_command(cid: str, text: str, sender: str) -> None:
     try:
         from core import provenance
         provenance.user_said(text)              # said on the phone is said by the owner (the phone asks when a page wanted it)
+        if own:
+            from core import full_authority
+            full_authority.phone_said()         # his words are the yes: nobody sits here to press one
         inject(f"[{sender} cihazından komut] {text}")
     except Exception as exc:
         with _state["lock"]:

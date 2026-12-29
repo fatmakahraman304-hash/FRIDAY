@@ -548,6 +548,7 @@ CATALOG = [
     ("AD", "Telefon sayfası, pencereler ve ayarlar", [
         ("Telefon sayfası: 40 aracın her biri, bilgisayara ve TV'ye giden komutlar", ["code:web/app.js:__file__"]),
         ("Telefonda da: saat saat hava, şantiye günleri, altın, kurun değişimi, yakındaki yerler, rampa", ["code:web/facts.js:__file__"]),
+        ("Telefonda söylediğin onay sorulmadan yapılır; laptopta da (para, şifre ve okunan yazının isteği dışında)", ["code:core/full_authority.py:by_phone", "code:web/source.js:__file__"]),
         ("Sayfa her cihazda: telefon, tablet, TV, projeksiyon, saat", ["code:web/index.html:__file__"]),
         ("İnternet yokken telefon sayfası", ["code:web/sw.js:__file__"]),
         ("Çekim zayıfken telefon sayfası birkaç saniyede açılır; yeni sürüm ancak tamamı gelince gösterilir", ["code:web/sw.js:__file__"]),
@@ -938,6 +939,7 @@ TRIED_BY = {
     "Telefon sayfası: 40 aracın her biri, bilgisayara ve TV'ye giden komutlar": ["try:phone_tools"],
     "Telefonda da: saat saat hava, şantiye günleri, altın, kurun değişimi, yakındaki yerler, rampa": ["try:phone_tools"],
     "Sayfa her cihazda: telefon, tablet, TV, projeksiyon, saat": ["try:phone_kinds", "try:phone_sheets"],
+    "Telefonda söylediğin onay sorulmadan yapılır; laptopta da (para, şifre ve okunan yazının isteği dışında)": ["try:phone_no_ask"],
     "Telefonda su terazisi": ["try:phone_level"],
     "İnternet yokken telefon sayfası": ["try:phone_offline"],
     "Çekim zayıfken telefon sayfası birkaç saniyede açılır; yeni sürüm ancak tamamı gelince gösterilir": ["try:phone_weak_signal"],

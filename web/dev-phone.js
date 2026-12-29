@@ -9,6 +9,7 @@
  *  7. The mic closes itself after 45 s of silence, so a forgotten mic doesn't drain the battery.
  *  8. Landscape layout: core on the left, answer and controls on the right.
  *  9. Tool chips in one swipeable row — more room for the core.
+ * 11. "Onay sormadan yap" (⚙): what the user says is done, here and on the computer.
  * 10. Shake the phone while FRIDAY is talking: it stops.
  */
 (() => {
@@ -119,6 +120,9 @@
   document.addEventListener('visibilitychange', applyFps);
   try { reduced.addEventListener('change', applyFps); } catch { /* old Safari */ }
   setInterval(applyFps, 15000);
+
+  // 11 ── what the user says is his yes (app.js ownWish, openAway) ───────────
+  J.toggleSetting('noAsk', '✅ Onay sormadan yap', null, true);
 
   // 7 ── mic closes itself after 45 s of silence (phone only) ───────────────
   if (phone) {

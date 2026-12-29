@@ -477,6 +477,31 @@ window.__asks = (name, args) => { const n = window.__sent.length, b = window.__b
 """
 
 
+@trial("phone_no_ask", "pencere açmaya izin vermeyen Chrome'da")
+def _phone_no_ask(_tmp):
+    """What the user says is done without "açılsın mı?": the wish goes to the laptop as his own, and where the browser opens no window for a spoken
+    wish this one goes there. With the switch off it is asked as before."""
+    cloud = Cloud()
+    with chrome() as (browser, address):
+        if browser is None:
+            return None, "Chrome ya da playwright bu bilgisayarda yok"
+        ctx, page, errors, _refused = open_page(browser, address, "phone", cloud, _BRAIN + "window.open = () => null;")
+        ctx.route("https://www.youtube.com/**", lambda r: r.fulfill(status=200, headers={"Content-Type": "text/html"}, body="<title>YouTube</title>"))
+        page.evaluate("window.FRIDAY.say('laptopta müzik istiyorum')")
+        page.evaluate("window.__asks('computer_command', {command: 'müzik aç'})")
+        page.evaluate("window.__asks('computer_command', {command: 'sesi kıs'})")                    # the second step of one wish
+        need([c.get("own") for to, c in cloud.commands if to == "pcX"][-2:] == [True, True], f"senin isteğin sayılmadı: {cloud.commands[-2:]}")
+        need(not page.locator("#s-ask").is_visible(), "istediğin iş soruldu")
+        page.evaluate("window.FRIDAY.S.noAsk = false; window.FRIDAY.runTool('open_app', {app: 'youtube', query: 'barok'})")
+        need(page.locator("#s-ask").is_visible(), "düğme kapalıyken sorulmadı")
+        page.evaluate("window.FRIDAY.closeSheets(); window.FRIDAY.S.noAsk = true; window.FRIDAY.runTool('open_app', {app: 'youtube', query: 'barok'})")
+        need(not page.locator("#s-ask").is_visible(), "uygulama açılırken soruldu")
+        page.wait_for_url("https://www.youtube.com/results?search_query=barok", timeout=12000)
+        ctx.close()
+    need(not errors, f"sayfada betik hatası: {errors[:2]}")
+    return True, "laptopa giden iki adım da sorulmadı, YouTube sorulmadan açıldı; düğme kapalıyken soruldu"
+
+
 @trial("phone_wall", "sahte beyinle Chrome'da")
 def _phone_wall(_tmp):
     """The laptop sends a finished report to the phone; a sentence in it asks for a folder to be deleted. The brain hears it as somebody else's
