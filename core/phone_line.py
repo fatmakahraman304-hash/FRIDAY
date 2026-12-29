@@ -19,7 +19,7 @@ from pathlib import Path
 from core.swallowed import note as _swallowed
 
 ROOT = Path(__file__).resolve().parent.parent
-ANSWER_WAIT = 25.0
+ANSWER_WAIT = 50.0
 IDLE_S = 300.0                                        # closed this long: the process ends
 
 _lock = threading.RLock()

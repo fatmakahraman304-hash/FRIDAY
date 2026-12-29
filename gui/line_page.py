@@ -74,6 +74,13 @@ def main() -> int:
         with lock:
             out.write(json.dumps(said).encode("ascii") + b"\n")
             out.flush()
+    # Loaded now, before anybody is on the line. Loaded at the first touch, these held the interpreter for eighteen seconds on a busy Windows
+    # (29.12.2026): no picture, no answer to the phone's "are you there", and the line was given up for dead.
+    began = time.monotonic()
+    from core import phone_screen
+    phone_screen.ready()
+    if time.monotonic() - began > 3:
+        print(f"ekran araçları {time.monotonic() - began:.0f} saniyede yüklendi", file=sys.stderr)
     try:
         from PyQt6.QtCore import QCoreApplication, QObject, Qt, QUrl, pyqtSignal
         from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile
@@ -169,7 +176,6 @@ def main() -> int:
             tell(**m)
 
     def hand() -> None:
-        from core import phone_screen
         while True:
             with more:
                 while not work:

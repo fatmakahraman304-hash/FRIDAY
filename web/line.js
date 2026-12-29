@@ -58,7 +58,7 @@
       else if (mine.connectionState === 'disconnected') setTimeout(() => { if (mine === pc && mine.connectionState !== 'connected') shut(); }, 4000); });
     await mine.setLocalDescription(await mine.createOffer());
     if (mine.iceGatheringState !== 'complete') await new Promise(done => { setTimeout(done, 3000); mine.addEventListener('icegatheringstatechange', () => { if (mine.iceGatheringState === 'complete') done(); }); });
-    const got = await F.askPc({ kind: 'line', offer: mine.localDescription.sdp }, 45);
+    const got = await F.askPc({ kind: 'line', offer: mine.localDescription.sdp }, 65);
     if (!got.ok) throw new Error(got.why || 'Hat açılamadı.');
     await mine.setRemoteDescription({ type: 'answer', sdp: got.answer }).catch(() => { throw new Error('failed'); });
     await Promise.race([opened, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 9000))]);

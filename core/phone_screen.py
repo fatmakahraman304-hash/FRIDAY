@@ -8,6 +8,8 @@ from __future__ import annotations
 import io
 import time
 
+from core.swallowed import note as _swallowed
+
 KEYS = {"enter", "esc", "tab", "backspace", "delete", "space", "up", "down", "left", "right", "home", "end", "pageup", "pagedown", "win",
         "f5", "f11", "alt+tab", "alt+f4", "ctrl+c", "ctrl+v", "ctrl+x", "ctrl+z", "ctrl+y", "ctrl+a", "ctrl+s", "ctrl+w", "ctrl+t", "win+d", "shift+tab"}
 WIDTHS = (480, 1920)
@@ -21,6 +23,19 @@ def _gui():
     pyautogui.PAUSE = 0
     pyautogui.FAILSAFE = False                       # the corner stop is for FRIDAY's own agents; a finger may touch the Start button
     return pyautogui
+
+
+def ready() -> None:
+    """Everything the first look and the first touch need, loaded."""
+    for name in ("mss", "PIL.Image", "PIL.JpegImagePlugin", "core.screenact"):
+        try:
+            __import__(name)
+        except Exception as exc:                     # noqa: BLE001 - said when it is really needed
+            _swallowed(exc)
+    try:
+        _gui()
+    except Exception as exc:                         # noqa: BLE001
+        _swallowed(exc)
 
 
 def _monitor(sct, number: int) -> dict:
