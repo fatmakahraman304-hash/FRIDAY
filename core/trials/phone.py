@@ -14,6 +14,7 @@ import re
 import threading
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 from core.trials import need, trial
 
@@ -203,6 +204,7 @@ ASKS = [
     ("survey", {"action": "list"}, "20,8"), ("survey", {"action": "materials", "room": "Salon"}, "Salon için malzeme"), ("survey", {"action": "remove", "room": "Salon"}, "silindi"), ("site_tools", {"action": "slope", "rise": 0.5, "run": 10}, "%5"),
     ("site_tools", {"action": "stairs", "height": 3}, "basamak"), ("site_tools", {"action": "sun", "day": "2026-06-21", "facade": 180, "height": 6}, ""), ("site_tools", {"action": "level"}, "terazisi"),
     ("computer_command", {"command": "Blender'ı aç"}, "yapıldı"), ("computer_quick", {"action": "volume_up"}, "yapıldı"), ("computer_screen", {}, "yapıldı"),
+    ("open_panel", {"panel": "kod"}, "Kod Ajanı"), ("open_panel", {"panel": "mutfak"}, "Hangisi"), ("take_file", {"ask": "özetle"}, "Dosya ekranı"),
     ("background_task", {"task": "yalıtımı araştır", "kind": "research"}, "yapıldı"), ("projector", {"op": "key", "arg": "home"}, "yapıldı"),
 ]
 
@@ -500,6 +502,122 @@ def _phone_no_ask(_tmp):
         ctx.close()
     need(not errors, f"sayfada betik hatası: {errors[:2]}")
     return True, "laptopa giden iki adım da sorulmadı, YouTube sorulmadan açıldı; düğme kapalıyken soruldu"
+
+
+class Laptop(Cloud):
+    """The shared memory with this computer's real answers behind it (core/phone_panel.py). There is no direct line: everything goes the slow way."""
+
+    def __init__(self):
+        super().__init__()
+        self.said: dict[str, str] = {}
+        self.files["device-pcX.json"] = json.dumps({**json.loads(self.files["device-pcX.json"]), "caps": ["panel"]})
+
+    def write(self, files):
+        super().write(files)                         # its "yapıldı" stands for a plain command; these get their own answer
+        for name, f in files.items():
+            c = json.loads(f["content"]) if f and name.startswith("cmd-pcX-") else {}
+            if c.get("kind") in ("line", "panel"):
+                self.files["outbox-pcX.json"] = json.dumps([r for r in json.loads(self.files["outbox-pcX.json"]) if r["id"] != c["id"]])
+                threading.Thread(target=self._answer, args=(c,), daemon=True).start()
+
+    def _answer(self, c):
+        from core import phone_panel
+        said, picture = {"ok": True, "answer": "v=0"}, None
+        if c["kind"] == "panel":
+            said, picture = phone_panel.by_mail(c["op"], c.get("args") or {}, c.get("own") is True)
+        if picture:
+            self.files[f"cmd-dX-{c['id']}.json"] = json.dumps({"id": f"m{c['id']}", "kind": "panel", "of": c["id"], "ts": _now(), **picture})
+        self.said[c["id"]] = json.dumps(said)
+        self.files["outbox-pcX.json"] = json.dumps([{"id": k, "reply": v, "state": "bitti"} for k, v in list(self.said.items())])
+
+
+@trial("phone_panels", "ortak hafıza sahte, laptopun cevapları gerçek")
+def _phone_panels(tmp):
+    """The coding agent, the YouTube studio and a file, from the phone: a conversation is read, its design runs apart from FRIDAY, a film is
+    seen in the list, and a file given to the phone lies on the laptop byte for byte."""
+    from code_chat import hub
+    from core import sync_hub
+    from plugins import youtube_studio as ys
+    home = tmp / "kafe"
+    home.mkdir()
+    (home / "stil.css").write_text("h1{color:rgb(1, 2, 3)}", encoding="utf-8")
+    (home / "index.html").write_text('<link rel="stylesheet" href="stil.css"><h1>Kafe</h1><button onclick="this.textContent=\'Ayrıldı\'">Ayır</button>', encoding="utf-8")
+    s = hub.start(home)
+    s.title = "Kafe sitesi"
+    s._item("user", text="kafeme site yap", files=[])
+    s._item("design", path="index.html", note="Sıcak tonlar", shot="", problems=[])
+    s.save()
+    film = tmp / "film"
+    film.mkdir()
+    (film / "video.mp4").write_bytes(b"x" * 100)
+    ys._change(lambda b: b["films"].append({"folder": str(film), "title": "Volkan", "description": "", "tags": [], "category": "27", "format": "", "tall": True, "kids": False,
+                                            "realistic": False, "at": time.time(), "id": "", "privacy": "", "sent": 0.0, "views": 0, "made": {}}))
+    given = tmp / "ödev planı.dwg"
+    given.write_bytes(bytes(range(256)) * 400)
+    with chrome() as (browser, address):
+        if browser is None:
+            return None, "Chrome ya da playwright bu bilgisayarda yok"
+        ctx, page, errors, _refused = open_page(browser, address, "phone", Laptop())
+        page.evaluate("window.FRIDAY.panel.kod()")
+        _seen(page, "/Kafe sitesi/.test(document.getElementById('kod-body').textContent)", 40)
+        page.click("#kod-body .item:has-text('Kafe sitesi')")
+        _seen(page, "!!document.querySelector('#kod-body [data-do=live]')", 40)
+        page.click("#kod-body [data-do=live]")
+        _seen(page, "!!document.querySelector('#live iframe')", 40)
+        page.wait_for_timeout(800)
+        frame = next(f for f in page.frames if "onizleme" in f.url)
+        frame.click("button")
+        alive = frame.evaluate("[document.querySelector('button').textContent, getComputedStyle(document.querySelector('h1')).color, self.origin]")
+        page.go_back()
+        page.evaluate("window.FRIDAY.panel.youtube()")
+        _seen(page, "/Volkan/.test(document.querySelector('#s-yt [data-page=films]').textContent) && document.querySelectorAll('#yt-format option').length > 3", 40)
+        page.evaluate("window.FRIDAY.panel.dosya()")
+        page.set_input_files("#ek-in", str(given))
+        page.click("#ek-send")
+        _seen(page, "/Gelenler/.test(document.getElementById('ek-say').textContent)", 40)
+        ctx.close()
+    need(alive == ["Ayrıldı", "rgb(1, 2, 3)", "null"], f"tasarım telefonda canlı ve ayrı çalışmadı: {alive}")
+    come = max(sync_hub._received_dir().glob("ödev planı*.dwg"), key=lambda p: p.stat().st_mtime)
+    same = come.read_bytes() == given.read_bytes()
+    come.unlink()
+    need(same, "dosya laptopa bozuk geldi")
+    errors = [e for e in errors if "sandboxed" not in e]
+    need(not errors, f"sayfada betik hatası: {errors[:2]}")
+    return True, "Kod Ajanı sohbeti ve canlı tasarımı, YouTube listesi telefonda açıldı; verilen dosya laptopa eksiksiz geldi"
+
+
+@trial("phone_line", "telefonun yerinde bu bilgisayarın Chrome'u var")
+def _phone_line(tmp):
+    """The direct line itself: found, spoken over, a file and pictures of the screen brought. The mouse is not touched."""
+    from core import phone_line as line, phone_panel as panel
+    try:
+        import PyQt6.QtWebEngineCore                                        # noqa: F401
+    except ImportError:
+        return None, "PyQt6-WebEngine kurulu değil; doğrudan hat onunla açılır"
+    big = tmp / "video.mp4"
+    big.write_bytes(bytes(range(256)) * 12_000)
+    before = line._line["ice"]
+    line._line["ice"] = False
+    try:
+        with chrome() as (browser, _address), patch.dict(panel._OPS, {"trial": lambda _a: panel._File(big, "video/mp4")}):
+            if browser is None:
+                return None, "Chrome ya da playwright bu bilgisayarda yok"
+            page = browser.new_page()
+            page.expose_function("dial", lambda item: {"ok": True, "answer": line.accept("deneme", item["offer"])})
+            page.evaluate("window.FRIDAY = {noAsk: false, askPc: i => window.dial(i), on() {}, syncNow() {}}")
+            page.evaluate((WEB / "line.js").read_text(encoding="utf-8") + "\nwindow.FridayLine.ice = [];")
+            need(page.evaluate("window.FridayLine.open()"), f"hat açılmadı: {page.evaluate('window.FridayLine.why')}")
+            took = page.evaluate("(async () => { const t = performance.now(); for (let i = 0; i < 20; i++) await window.FridayLine.ask('hello'); return (performance.now() - t) / 20; })()")
+            size = page.evaluate("window.FridayLine.ask('trial').then(r => r.blob.size)")
+            seen = page.evaluate("""new Promise(done => { window.FridayLine.on('screen', (m, b) => done([m.error || '', b ? b.size : 0]));
+                window.FridayLine.ask('screen.watch', {width: 800}).catch(e => done([e.message, 0])); setTimeout(() => done(['görüntü gelmedi', 0]), 9000); })""")
+            wrong = page.evaluate("window.FridayLine.ask('screen.key', {name: 'format'}).then(() => '', e => e.message)")
+    finally:
+        line.stop()
+        line._line["ice"] = before
+    need(size == big.stat().st_size, f"dosya eksik geldi: {size}")
+    need("tuş yok" in wrong or "kullanılamıyor" in wrong, f"olmayan tuşa basıldı: {wrong}")
+    return True, f"hat açıldı; bir soru {took:.0f} ms, 3 MB dosya eksiksiz; " + (f"ekran görüntüsü geldi ({seen[1] // 1024} KB)" if seen[1] else f"ekran burada görülemedi ({seen[0][:80]})")
 
 
 @trial("phone_wall", "sahte beyinle Chrome'da")

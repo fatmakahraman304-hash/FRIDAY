@@ -4,10 +4,10 @@ const BUILD = new URL(self.location.href).searchParams.get('v') || 'development'
 const PREFIX = 'friday-web:' + self.registration.scope + ':';
 const OLD_PREFIX = 'aether-web:' + self.registration.scope + ':';   // caches of the build before the rename
 const CACHE = PREFIX + BUILD;
-const SCRIPTS = ['stark', 'reactor', 'devkit', 'relay', 'setup_link', 'steady', 'pace', 'vault', 'source', 'turkish', 'facts', 'mic-worklet', 'app', 'dev-common', 'smart', 'site', 'plan', 'dev-phone',
+const SCRIPTS = ['stark', 'reactor', 'devkit', 'relay', 'setup_link', 'steady', 'pace', 'vault', 'source', 'turkish', 'facts', 'mic-worklet', 'app', 'dev-common', 'smart', 'site', 'plan', 'dev-phone', 'line', 'laptop', 'panels', 'attach',
                  'dev-tablet', 'dev-tv', 'dev-projector', 'dev-watch', 'android'];
 const suffix = BUILD === 'development' ? '' : '?v=' + BUILD;
-const SHELL = ['./', 'index.html', 'denetim.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png',
+const SHELL = ['./', 'index.html', 'denetim.html', 'onizleme.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png',
                'icon-512.png', 'friday-theme.css' + suffix, ...SCRIPTS.map(name => name + '.js' + suffix)];
 const urls = new Set(SHELL.map(path => new URL(path, self.registration.scope).href));
 self.addEventListener('install', event => {

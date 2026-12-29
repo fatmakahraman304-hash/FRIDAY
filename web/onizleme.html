@@ -1,0 +1,11 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- A page the coding agent made, alive on the phone (web/panels.js). It runs in a sandboxed frame without an origin: it cannot see FRIDAY's
+     keys, memory or line, and it can send nothing anywhere. Opened any other way it stays empty. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: https:; style-src 'unsafe-inline' data: https:; img-src data: blob: https:; media-src data: blob: https:; font-src data: https:; connect-src data:; form-action 'none'; base-uri 'none'">
+<title>Önizleme</title></head><body><script>
+if (self.origin === 'null' && parent !== self) addEventListener('message', function once(e) {
+  if (e.source !== parent || !e.data || typeof e.data.html !== 'string') return;
+  removeEventListener('message', once);
+  document.open(); document.write(e.data.html); document.close();
+});
+</script></body></html>

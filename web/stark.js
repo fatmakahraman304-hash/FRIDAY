@@ -83,7 +83,7 @@
  }
 
  // line icons for the header and microphone
- for(const [ids,path] of [[['mic','mic-btn'],'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0ZM6 10v2a6 6 0 0 0 12 0v-2M12 18v4M8 22h8'],[['b-menu','menu-btn'],'M3 6h18M3 12h12M3 18h18'],[['b-chat'],'M4 4h16v11H10l-6 5Z'],[['b-set'],'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 1v4M12 19v4M1 12h4M19 12h4M4.2 4.2l2.8 2.8M17 17l2.8 2.8M4.2 19.8 7 17M17 7l2.8-2.8']]){
+ for(const [ids,path] of [[['mic','mic-btn'],'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0ZM6 10v2a6 6 0 0 0 12 0v-2M12 18v4M8 22h8'],[['b-menu','menu-btn'],'M3 6h18M3 12h12M3 18h18'],[['b-chat'],'M4 4h16v11H10l-6 5Z'],[['t-clip'],'M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.4 3.4 0 0 1 4.8 4.8L9.5 17a1.7 1.7 0 0 1-2.4-2.4L14.5 7.2'],[['b-set'],'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 1v4M12 19v4M1 12h4M19 12h4M4.2 4.2l2.8 2.8M17 17l2.8 2.8M4.2 19.8 7 17M17 7l2.8-2.8']]){
   for(const id of ids){const b=document.getElementById(id);if(b)b.innerHTML=icon(path);}
  }
 
@@ -91,6 +91,7 @@
  const TOOLS={'t-cam':'M3 7h4l2-3h6l2 3h4v12H3ZM12 9.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z','t-screen':'M3 4h18v12H3ZM8 20h8M12 16v4','t-devs':'M3 5h13v9H3ZM1 18h13M18 9h4v11h-6v-2',
   't-image':'M3 4h18v16H3ZM3 16l5-5 4 4 4-5 5 6','t-pc':'M5 5h14v10H5ZM2 19h20','t-agenda':'M4 6h16v14H4ZM4 10h16M8 3v4M16 3v4','t-remote':'M8 2h8v20H8ZM12 6v3M10.5 7.5h3M11 14h2M11 17h2',
   't-plan':'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5M8 14h3M8 17h6',
+  't-laptop':'M4 5h16v10H4ZM2 19h20M10 8l5 3-2.3.6L11.5 14Z','t-kod':'M8 8l-5 4 5 4M16 8l5 4-5 4M14 5l-4 14','t-yt':'M3 6h18v12H3ZM10 9.5v5l4.5-2.5Z',
   't-site':'M3 20 20 3v17ZM8 20v-3M12 20v-3M16 20v-3',
   't-fal':'M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5ZM16 10h4v5h-4M8 3v3M12 3v3','t-update':'M12 20V6M6 11l6-6 6 6M5 21h14'};
  for(const [id,path] of Object.entries(TOOLS)){const b=document.getElementById(id);if(!b)continue;

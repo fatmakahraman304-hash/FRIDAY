@@ -494,7 +494,7 @@ S.name = "FRIDAY";
     touch: 'dokunmatik', notify: 'bildirim', vibrate: 'titreşim', wakelock: 'ekranı açık tutma', geo: 'konum', battery: 'pil bilgisi',
     remote: 'kumanda ile yönetim', computer: 'bilgisayar kontrolü', files: 'dosyalar', code: 'kod yazma', blender: 'Blender',
     projector: 'projeksiyon kontrolü', holo: 'Holo Masa', apps: '150+ uygulama', sync: 'ortak hafıza', tasks: 'arka plan görevleri',
-    screen_share: 'ekranını gösterme' };
+    screen_share: 'ekranını gösterme', panel: 'telefondan ekranla kullanma' };
   // what was just said on another device becomes context in this conversation (no answer to it)
   let seenTurns = null;
   function watchTurns() {
@@ -640,6 +640,12 @@ S.name = "FRIDAY";
       const b = myBeat();
       const m = { v: 1, id: S.id, name: b.name, kind: b.kind, seen: new Date().toISOString(), active: bye ? false : b.active, claim: bye ? '' : b.claim, bye };
       try { fetch('https://ntfy.sh/' + this.topic, { method: 'POST', body: JSON.stringify(m), keepalive, headers: { 'Content-Type': 'text/plain' } }).catch(() => {}); } catch {}
+    },
+    // "there is something in your box": the computer looks at once instead of at its next round
+    poke(id) {
+      if (!this.topic) return;
+      const b = myBeat();
+      try { fetch('https://ntfy.sh/' + this.topic, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 1, id: S.id, name: b.name, kind: b.kind, seen: new Date().toISOString(), active: b.active, claim: b.claim, poke: id }) }).catch(() => {}); } catch {}
     },
     overlay(list) {
       const by = new Map(list.map(d => [d.id, { ...d }]));
@@ -1005,12 +1011,12 @@ S.name = "FRIDAY";
     const id = S.id + '-' + (crypto.randomUUID?.() || Date.now().toString(36)+Math.random().toString(36).slice(2));
     const cmd = item ? { ...item, text: item.kind === 'code' || item.kind === 'text' ? item.text : text, id, from: devName(), ts: nowIso() }
                      : { id, text, from: devName(), ts: nowIso(), own };
-    try { await postCommand(pc.id, cmd, 20); }
+    try { await postCommand(pc.id, cmd, 20); Presence.poke(pc.id); }
     catch (e) { return `${pc.name} bilgisayarına gönderilemedi: ${e.message || e}`; }
     // gönderildi → (bilgisayar yazar) calisiyor → bitti | basarisiz | yanitsiz. "Aldı" only with that proof.
     let state = 'gonderildi';
-    for (let i = 0; i < 24; i++) {          // up to ~70 s
-      await new Promise(r => setTimeout(r, 3000));
+    for (let i = 0; i < 28; i++) {          // up to ~70 s, the first looks closer together
+      await new Promise(r => setTimeout(r, i < 8 ? 1500 : 3000));
       try {
         const g = await Cloud.read();
         const hit = J(g[`outbox-${pc.id}.json`], []).find(o => o.id === id);
@@ -1022,6 +1028,26 @@ S.name = "FRIDAY";
     }
     return state === 'calisiyor' ? `${pc.name} komutu aldı ve hâlâ üzerinde çalışıyor; bitince sonucu göreceksin.`
                                  : `${pc.name} komutu henüz almadı (70 saniyede yanıt yok). Bilgisayar uykuda olabilir; uyanınca çalıştıracak.`;
+  }
+
+  /** One question of the phone's own screens (web/line.js) → the computer's answer as an object. Throws with what to tell the user. */
+  async function askPc(item, seconds = 60) {
+    if (!Cloud.ok()) throw new Error('Ortak hafıza kurulu değil; bilgisayara ulaşamıyorum.');
+    let pc = findPc('');
+    if (!pc || !online(pc)) { await syncNow(); pc = findPc(''); }
+    if (!pc) throw new Error('Bağlı bir bilgisayar yok. Bilgisayarda "FRIDAY\'ı her cihaza kur" de.');
+    if (!online(pc)) throw new Error(`${pc.name} şu an kapalı ya da çevrimdışı.`);
+    if (!(pc.caps || []).includes('panel')) throw new Error(`${pc.name} üzerindeki FRIDAY bunu henüz bilmiyor; orada GÜNCELLE'ye bas.`);
+    const id = newId('p');
+    await postCommand(pc.id, { ...item, id, from: devName(), ts: nowIso(), reply_to: S.id, own: noAsk() }, 20);
+    Presence.poke(pc.id);
+    for (const end = Date.now() + seconds * 1000; Date.now() < end;) {
+      await new Promise(r => setTimeout(r, 1300));
+      let hit = null;
+      try { hit = J((await Cloud.read())[`outbox-${pc.id}.json`], []).find(o => o.id === id); } catch {}
+      if (hit && hit.reply != null && hit.state !== 'calisiyor') { const got = J(hit.reply, null); if (!got) throw new Error(String(hit.reply).slice(0, 200)); return { ...got, of: id }; }
+    }
+    throw new Error(`${pc.name} cevap vermedi. Uykuda olabilir.`);
   }
 
   // ── tools the brain can use on every device ─────────────────────────────
@@ -2716,6 +2742,7 @@ S.name = "FRIDAY";
       catch (e) { return `İş bilgisayara bırakılamadı: ${e.message || e}`; }
       return online(pc) ? `${pc.name} işe başladı.` : `${pc.name} şu an kapalı; açıldığında bu işi ilk iş yapacak.`;
     },
+    askPc, newId, get noAsk() { return noAsk(); }, get source() { return Source; }, connect,
     ask(text) { $('inp').value = String(text); $('ask').requestSubmit(); },
     // the user said it: send to the brain without putting it in the input box
     async say(text) { Source.userSaid(text); claimHere(); closeTurns(); transcript.push({ role: 'user', text, open: false }); queueRecent('user', text); renderLog();
