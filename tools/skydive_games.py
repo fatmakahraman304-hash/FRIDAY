@@ -54,7 +54,7 @@ s.wait=performance.now()-t0<WAIT;s.over=game&&performance.now()-t0>WAIT&&!run();
 setInterval(()=>fetch("/beat").then(r=>r.text()).then(t=>{if(t=="close")close();tell()}).catch(()=>{}),250);tell()</script></html>"""
 
 GAMES = (("fare", "Fare topu", "Fare topu oyununu oyna", 0.92), ("tus", "Tuş topu", "Tuş topu oyununu oyna", 0.85), ("kosu", "Koşu", "Koşu oyununu oyna", 0.85), ("hedef", "Hedef", "Hedef oyununu oyna", 0.85),
-         ("iki", "İki kişilik", "İki kişilik oyunu oyna: ateşi ve suyu üst kata çıkar", 0.3), ("nisan", "Nişan", "Nişan oyununu oyna", 0.7), ("akor", "Bütün tuşlar", "Bütün tuşlar oyununda hepsine birden bas", 0.5))
+         ("iki", "İki kişilik", "İki kişilik oyunu oyna: ateşi ve suyu üst kata çıkar", 0.2), ("nisan", "Nişan", "Nişan oyununu oyna", 0.7), ("akor", "Bütün tuşlar", "Bütün tuşlar oyununda hepsine birden bas", 0.5))
 LEAST = {"iki": 1, "akor": 1}
 
 

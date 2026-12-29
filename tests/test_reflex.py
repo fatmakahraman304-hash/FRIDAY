@@ -282,11 +282,27 @@ class TwoFigures(Game):
         self.who = {"red": [30.0, 300.0, 0.0, True], "blue": [60.0, 300.0, 0.0, True]}
         self.pads = {"red": ("a", "d", "w"), "blue": ("left", "right", "up")}
         self.fallen, self.most = 0, 0
+        self.late, self.due, self.shown = late, [], []
+        self.look_s = 0.042 if late else 0.018             # the real desktop without a graphics card: 24 looks a second, 45 ms old, keys 25 ms late
+
+    def press(self, k):
+        self.due.append((self.t + (0.025 if self.late else 0), k, True))
+
+    def lift(self, k):
+        self.due.append((self.t + (0.025 if self.late else 0), k, False))
+
+    def release(self):
+        self.due.clear()
+        super().release()
 
     def open(self):
         return any(x - 14 < p[0] < x + w and abs(p[1] + 24 - y - h) < 6 for p in self.who.values() for x, y, w, h in self.PLATES)
 
     def step(self, dt):
+        for d in [d for d in self.due if d[0] <= self.t]:
+            self.due.remove(d)
+            (self.keys.add if d[2] else self.keys.discard)(d[1])
+        self.shown = [*self.shown[-30:], (self.t, {n: list(p) for n, p in self.who.items()})]
         self.most = max(self.most, len(self.down))
         for name, p in self.who.items():
             left, right, up = (k in self.down for k in self.pads[name])
@@ -317,8 +333,11 @@ class TwoFigures(Game):
         if not self.open():
             x, y, w, h = self.GATE
             g[y:y + h, x:x + w] = 150
+        now, who = self.t, self.who
+        if self.late:
+            who = next((w for at, w in reversed(self.shown) if at <= now - 0.045), who)
         for name, c, eye in (("red", (40, 40, 240), (0, 200, 255)), ("blue", (250, 140, 40), (255, 255, 255))):
-            x, y = int(self.who[name][0]), int(self.who[name][1])
+            x, y = int(who[name][0]), int(who[name][1])
             g[max(0, y):y + 24, x:x + 16] = c
             g[max(0, y + 5):y + 10, x + 3:x + 13] = eye
         return g
@@ -375,6 +394,22 @@ class Harder(unittest.TestCase):
             self.assertLessEqual(g.fallen, 1)
             self.assertGreaterEqual(g.most, 2)                         # keys of both down in one moment
             self.assertEqual(p.troubled(), "")
+
+    def test_and_on_a_slow_desktop_they_hardly_ever_fall(self):
+        """What is seen is 45 ms old, looks take now 34 and now 60 ms, keys land 25 ms late. Falling sets a figure back to its start."""
+        fallen = 0
+        for seed in range(8):
+            g, r = TwoFigures(True), random.Random(seed)
+            plan = reflex.Plan.from_model({"region": [0, 0, W, H], "seconds": 60, "objects": [{"name": "ateş", "x": 38, "y": 320, "look": [16, 24]}, {"name": "su", "x": 68, "y": 320}],
+                                           "rules": TWO_WAYS}, g.draw(), {"left": 100, "top": 50, "k": 1.0})
+
+            def eyes(g=g, r=r):
+                g.look_s = r.uniform(0.034, 0.06)
+                return g()
+            p = reflex.Player(plan, eyes=eyes, hands=g, clock=lambda g=g: g.t, sleep=g.go)
+            self.assertEqual(p.play(), "yol bitti", (seed, p.report, g.fallen))
+            fallen += g.fallen
+        self.assertLessEqual(fallen, 5)
 
     def test_a_target_out_of_view_is_looked_for(self):
         g = Turning(1.0)

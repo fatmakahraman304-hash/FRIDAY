@@ -914,6 +914,10 @@ class Pilot(sa.ScreenAgent):
             self._check()
             if self.session.front_title() != getattr(view, "title", "") and not programs.takes_commands(s.front()):
                 return no(f"öne başka bir pencere geldi; {i}. satırda durdum")
+            if i == 0 and len(line) > 1:                  # the first letter calls the command line; the others would be there before it
+                self._act(self.hands.type_text, line[0])
+                time.sleep(0.25)
+                line = line[1:]
             ok = not line or self._act(self.hands.type_text, line)
             if not ok or not self._act(self.hands.press, "enter"):
                 return no(f"{i + 1}. satır yazılamadı: {line[:40]}")

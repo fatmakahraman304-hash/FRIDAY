@@ -68,7 +68,8 @@ def main() -> int:
     changed = float((abs(after[field] - before[field]) > 40).mean())
     words = [e.value[-600:] or e.name[-200:] for e in screenview.look().elements if e.role in ("edit", "text", "document") and len(e.value) > 20]
     print("hamle:", took, "| çizim alanında değişen:", f"%{100 * changed:.2f}", "| komut penceresi:", words[:3])
-    good = 0.0005 < changed < 0.5 and any("yazıldı" in n for n in took)
+    wrong = [t for t in words if "unknown" in t.lower()]
+    good = not wrong and 0.0005 < changed < 0.5 and any("yazıldı" in n for n in took)
     print("✓ LibreCAD'de komutla çizdi" if good else "✗ LibreCAD'de çizim görünmedi")
     return 0 if good else 1
 

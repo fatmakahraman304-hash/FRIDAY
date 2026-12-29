@@ -78,7 +78,7 @@ class Programs(Case):
         d.s.tell("autocad'de beş metrelik bir çizgi çiz")
         self.assertTrue(d.until(lambda: not d.s.busy and d.s.jobs.empty() and d.hands.did, 8))
         did = [(a, b) for a, b in d.hands.did]
-        self.assertEqual([b for a, b in did if a.startswith("type")], ["DYNMODE", "0", "LINE", "0,0", "500,0"], did)
+        self.assertEqual([b for a, b in did if a.startswith("type")], ["D", "YNMODE", "0", "LINE", "0,0", "500,0"], did)
         self.assertEqual(sum(b == "enter" for _a, b in did), 6)
         self.assertIn("ÇİZİM KOMUTLA YAPILIR", d.asked[0])
         for bad in ("SHELL", "_START", "(startapp \"cmd\")", "NETLOAD", "(command \"SHELL\")", "script", "_-RunPythonScript"):

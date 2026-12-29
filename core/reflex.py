@@ -235,8 +235,10 @@ def looks_like(picture, thing: Thing, near=None) -> list[tuple]:
     for look in (thing.look, thing.look[:, ::-1]):
         a, b = (part[::small, ::small], look[::small, ::small]) if small > 1 else (part, look)
         _low, score, _at, at = cv2.minMaxLoc(cv2.matchTemplate(a.copy(), b.copy(), cv2.TM_CCOEFF_NORMED))
-        if score > best[0]:
-            best = (score, at)
+        if score > best[0]:                                # two figures of one shape are told apart by their colours
+            there = a[at[1]:at[1] + b.shape[0], at[0]:at[0] + b.shape[1]]
+            if max(abs(float(there[..., i].mean()) - float(b[..., i].mean())) for i in range(3)) < 48:
+                best = (score, at)
     return [(best[1][0] * small + l, best[1][1] * small + u, tw, th, tw * th)] if best[1] is not None else []
 
 
@@ -481,6 +483,7 @@ class Way:
         self.best = math.inf
         self.last = None
         self.away = 0.0                                    # the jump key is not pressed again before this
+        self.pace = 0.0                                    # how fast it walks: seen
         self.free = False                                  # what this step waited for has come: it is not asked again
 
     def _go(self, at: int, now: float) -> None:
@@ -495,12 +498,21 @@ class Way:
             self._go(0, now)
         k, step = self.rule["keys"], self.steps[self.at]
         wide, high = max(8.0, me.size[0]), max(8.0, me.size[1])
-        x, y = me.ahead(lag + LATE_S)
-        if self.last is not None and now - self.last[2] < 0.3 and math.dist(self.last[:2], me.at) > 6 * max(wide, high) + 40:       # fallen, and set back somewhere
+        vx = me.v[0]
+        if len(me.past) > 1 and me.there(now):             # just set off: the mean over the last looks is still too slow
+            (t0, x0, _y0), (t1, x1, _y1) = me.past[-2], me.past[-1]
+            fresh = (x1 - x0) / max(1e-3, t1 - t0)
+            vx = fresh if fresh * vx >= 0 and abs(fresh) > abs(vx) and abs(fresh) < 1500 else vx
+        x = me.at[0] + vx * (lag + LATE_S + (now - me.seen))
+        jump_s = now - self.last[2] if self.last is not None else 9.0
+        if jump_s < 0.3 and (abs(me.at[0] - self.last[0]) > wide + 1.6 * self.pace * jump_s or abs(me.at[1] - self.last[1]) > high * 1.5 + 1600 * jump_s) and self.pace:       # fallen, and set back somewhere
             self.tries, self.hard = self.tries + 1, self.at
-            near = min(range(len(self.steps)), key=lambda i: (round(math.dist(me.at, (self.steps[i]["x"], self.steps[i]["y"])) / (2 * wide)), i))
+            me.past.clear()
+            near = min(range(self.at + 1), key=lambda i: (round(math.dist(me.at, (self.steps[i]["x"], self.steps[i]["y"])) / (2 * wide)), i))
             self._go(near, now)
             step = self.steps[self.at]
+        elif jump_s < 0.3:
+            self.pace = max(self.pace, min(900.0, abs(me.v[0])))
         self.last = (*me.at, now)
         if step["wait"] and not self.free and not so(step["wait"]):
             self.since = now                               # standing still is what is wanted here
@@ -509,8 +521,12 @@ class Way:
         gap, rise = step["x"] - x, me.at[1] - step["y"]
         flying = abs(me.v[1]) > 45
         near, leaps = max(7.0, wide * 0.45), self.at + 1 < len(self.steps) and self.steps[self.at + 1].get("jump") is True and not self.steps[self.at + 1]["wait"]
+        if step.get("jump") is True and self.jumped > 0 and not leaps and self.at + 1 < len(self.steps):
+            near = wide * 1.1                              # it has landed over there: no step back towards the edge for the sake of a few dots
+        still = leaps and abs(vx) * (lag + LATE_S) > wide * 0.75       # so late a look: it stops before it leaps
+        leaps = leaps and not still
         low, high_x = (min(me.at[0], x), max(me.at[0], x)) if leaps else (me.at[0], me.at[0])      # before a leap: by the time the key lands it is that far, not later over the edge
-        if low - near <= step["x"] <= high_x + near and abs(rise) <= max(12.0, high * 0.75) and not flying:
+        if low - near <= step["x"] <= high_x + near and abs(rise) <= max(12.0, high * 0.75) and not flying and not still:
             if self.at + 1 >= len(self.steps):
                 self.done = True
                 return set()
@@ -523,6 +539,10 @@ class Way:
             level = [i for i in range(self.at) if abs(self.steps[i]["y"] - me.at[1]) <= high * 0.75]
             self._go(level[-1] if level else self.at - 1, now)
             return set()
+        if self.at and self.jumped > 0 and now - self.jumped > 0.45 and not flying and step.get("jump") is True and abs(step["x"] - me.at[0]) > wide * 1.3 and abs(rise) < high:
+            self.tries, self.hard = self.tries + 1, self.at      # it came down short, or was set back: once more from the edge
+            self._go(self.at - 1, now)
+            return set()
         far = abs(step["x"] - me.at[0]) + abs(rise)
         if far < self.best - 3:
             self.best, self.since = far, now
@@ -531,7 +551,13 @@ class Way:
             self._go(self.at - 1 if self.at else 0, now)
             return set()
         out = set()
-        if abs(gap) > max(4.0, wide * 0.16):
+        leap = step.get("jump") is True and self.jumped < 0
+        if leap and (flying or now <= self.away):          # not landed yet: a step now would lead over the edge without the leap
+            return out
+        dead = max(4.0, wide * 0.16, abs(vx) * lag * 0.6)
+        if flying and self.jumped > 0 and gap * (step["x"] - self.steps[self.at - 1]["x"] if self.at else gap) < 0:
+            dead = wide * 2.2                              # a little too far is good; turning back in the air ends in what was leapt over
+        if abs(gap) > dead:
             out.add(k["right" if gap > 0 else "left"])
         if k.get("jump"):
             up = step.get("jump") is True and self.jumped < 0 or rise > high * 0.8
