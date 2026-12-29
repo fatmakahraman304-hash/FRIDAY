@@ -190,7 +190,8 @@ for i, (x, y) in enumerate([(-0.54, -0.29), (0.54, -0.29), (-0.54, 0.29), (0.54,
         with patch.object(gemini, "text", side_effect=[bad, good]) as model, \
              patch.object(gemini, "as_json", return_value={"ok": True}), \
              patch.object(brain, "look", side_effect=looks) as eye:
-            studio.process("new", "ahşap bir masa", None, player=player)
+            with patch.object(studio, "_watch", return_value=False):       # no window of its own: it would stay open after the tests
+                studio.process("new", "ahşap bir masa", None, player=player)
         self.assertEqual(eye.call_count, 2)
         self.assertTrue(eye.call_args_list[0].args[0].startswith(b"\x89PNG"))          # it really looked at a picture
         self.assertIn("hiçbir parçaya değmiyor", " ".join(eye.call_args_list[0].args[2]))   # and measured the gaps
