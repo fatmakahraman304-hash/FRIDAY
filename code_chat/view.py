@@ -1655,7 +1655,9 @@ class CodeChatView(Steer, QWidget):
         s = hub.get(session_id)
         if s is not None and s is not self.session:
             self._show(s)
-        if s is not None and page:
+        if s is not None and page == "changes":
+            self._show_changes()
+        elif s is not None and page:
             many, letter = arena.designs(s.folder), page if page in ("A", "B") else arena.read(s.folder).get("pick") or ""
             if many:
                 self._open_preview({"path": "", "variants": many, "at": letter or many[0]["letter"], "past": True}, None)

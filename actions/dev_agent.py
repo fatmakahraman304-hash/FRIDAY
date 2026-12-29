@@ -317,7 +317,7 @@ def changes(target: str = "", player=None) -> str:
     rows = [f"{f['path']}: " + ("yeni dosya, " if f.get("new") else "") + f"{f['add']} satır eklendi, {f['del']} satır çıktı" for f in turn["files"]]
     show = getattr(player, "code_chat", None)
     if callable(show):
-        show("open", {"session": s.id})
+        show("open", {"session": s.id, "page": "changes"})
     more = f"\n… ve {len(rows) - 12} dosya daha" if len(rows) > 12 else ""
     return f"{s.folder.name}, son iş ({time.strftime('%d.%m.%Y %H:%M', time.localtime(turn['at']))}): {len(rows)} dosya.\n" + "\n".join(rows[:12]) + more
 

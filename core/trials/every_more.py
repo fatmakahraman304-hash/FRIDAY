@@ -227,7 +227,7 @@ def _coding(tmp):
     from actions import dev_agent as da
     from plugins import github_develop as gd
     started = []
-    with patch.object(da, "_start", lambda folder, said, kind, *_a, **_k: started.append((kind, folder.name, said)) or "[STARTED]"), patch.object(da, "PROJECTS_DIR", tmp / "projeler"):
+    with patch.object(da, "start", lambda folder, said, kind, *_a, **_k: started.append((kind, folder.name, said)) or "[STARTED]"), patch.object(da, "PROJECTS_DIR", tmp / "projeler"):
         use("dev_agent", {"mode": "improve", "folder": str(tmp), "description": "test ekle"}, Screen())
         use("dev_agent", {"mode": "build", "description": "hesap makinesi"}, Screen())
         use("dev_agent", {"mode": "resume", "project_name": "hesap"}, Screen())
