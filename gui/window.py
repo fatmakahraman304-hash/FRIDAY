@@ -2597,7 +2597,7 @@ class MainWindow(QMainWindow):
                                lambda: self._show_world_map(not self._page_open("_earth_explorer", "_city_explorer")))
         self._holo_btn = icon("cube", "Holo masa — el hareketleri, yüzen paneller ve 3D nesneler  [Ctrl+Shift+H]",
                               lambda: self._holo_desk_command({"params": {"mode": "close" if self._page_open("_holo_desk") else "open"}}))
-        self._skydive_btn = icon("pointer", "Skydive — sen konuş, FRIDAY bilgisayarı kullansın  [Ctrl+Shift+Boşluk]", self._open_skydive)
+        self._skydive_btn = icon("pointer", "Skydive — sen konuş, FRIDAY bilgisayarı kullansın  [kısayolu Skydive ayarlarında]", self._open_skydive)
         self._cc_btn = icon("grid", "Bağlantılar — uygulamalar, cihazlar ve canlı etkinlik",
                             lambda: self._set_control_center(not self._page_open("_control_center")))
 

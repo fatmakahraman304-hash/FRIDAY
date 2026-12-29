@@ -131,7 +131,7 @@ class OnTheScreen(Case):
         store = {}
         with mock.patch.object(sky, "_save", store.update), mock.patch.object(sky, "_config", lambda: store):
             sky.apply({"speed": "fast", "asks": False, "brain": "local", "fps": 99, "look": {"color": "#ff0000", "background": "#ffffff", "size": 24}, "rules": ["  hep   D'ye kaydet ", ""], "x": 1})
-            self.assertEqual(sky.settings(), {"speed": "fast", "asks": False, "brain": "local", "fps": 30, "look": {"color": "#ff0000", "background": "#ffffff", "size": 24}, "rules": ["hep D'ye kaydet"]})
+            self.assertEqual(sky.settings(), {"speed": "fast", "asks": False, "brain": "local", "fps": 30, "look": {"color": "#ff0000", "background": "#ffffff", "size": 24}, "rules": ["hep D'ye kaydet"], "shortcut": "ctrl+shift+space"})
             self.assertNotIn("x", store)
 
 
@@ -276,12 +276,35 @@ class Window(unittest.TestCase):
             box.on_apply = got.append
             box.picks["speed", "fast"].click()
             box.picks["background", texts.COLOURS["beyaz"]].click()
+            box.picks["shortcut", "ctrl+alt+space"].click()
             box.rules.setPlainText("hep D'ye kaydet\n\nkısa yaz")
             box.save.click()
             desk.command("close", {})
             self.assertEqual((got[0]["speed"], got[0]["look"]["background"], got[0]["rules"]), ("fast", "#ffffff", ["hep D'ye kaydet", "kısa yaz"]))
+            self.assertEqual(got[0]["shortcut"], "ctrl+alt+space")
+            desk.command("open", {})
+            desk.command("typing", {})
+            self.assertFalse(panel.edit.isHidden())
+            desk.command("typing", {})
+            self.assertTrue(panel.edit.isHidden())
+            desk.command("close", {})
             self.assertTrue(texts.readable(got[0]["look"]["color"], got[0]["look"]["background"]))
         self.assertFalse(caught.items, caught.items)
+
+
+class Shortcut(unittest.TestCase):
+    def test_a_new_shortcut_is_kept_and_heard_at_once(self):
+        kept, told = {}, []
+        with mock.patch.object(sky, "_config", lambda: dict(kept)), mock.patch.object(sky, "_save", lambda **v: kept.update(v)), \
+                mock.patch.object(sky, "keys_changed", lambda: told.append(sky.shortcut())):
+            self.assertEqual(sky.shortcut(), "ctrl+shift+space")
+            sky.apply({"shortcut": "ctrl+alt+space"})
+            sky.apply({"shortcut": "ctrl+alt+space"})
+            sky.apply({"shortcut": "enter"})
+            self.assertEqual((sky.settings()["shortcut"], told), ("ctrl+alt+space", ["ctrl+alt+space"]))
+        from core.hotkey import _VK
+        for key in (*sky.KEYS, sky.TYPE_KEY):
+            self.assertTrue(all(k in _VK for k in key.split("+")), key)
 
 
 if __name__ == "__main__":

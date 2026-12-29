@@ -1,6 +1,6 @@
 # Skydive: nasıl çalışır, neyi yapar, neyi yapmaz
 
-Sen konuşurken (ya da yazarken) FRIDAY fareyi ve klavyeyi kullanır. "Skydive aç", alt çubuktaki imleç düğmesi ya da Ctrl+Shift+Boşluk açar; "Skydive'ı kapat" kapatır.
+Sen konuşurken (ya da yazarken) FRIDAY fareyi ve klavyeyi kullanır. "Skydive aç", alt çubuktaki imleç düğmesi ya da Ctrl+Shift+Boşluk (Skydive ayarlarından değişir) açar; Ctrl+Shift+F8 konuşmayla yazı arasında geçirir; "Skydive'ı kapat" kapatır.
 
 ## Parçalar
 
@@ -14,10 +14,12 @@ Sen konuşurken (ya da yazarken) FRIDAY fareyi ve klavyeyi kullanır. "Skydive a
 | `core/screen_secrets.py` | Şifre, kart numarası, doğrulama kodu: listeden çıkar, resimde karartılır |
 | `core/pdf_ocr.py` | Kontrol göstermeyen pencerede yazıyı Windows'un kendi yazı tanımasıyla, yerleriyle okur |
 | `core/skydive_text.py` | Ekrandaki konuşma balonları: boş yeri bulur, görünüşlerini, canlı yorumu ve altyazıyı bilir |
+| `core/reflex.py` | Hızlı oyunlar: modelin yazdığı planı saniyede onlarca bakışla, modele sormadan oynar |
 | `core/skydive_undo.py` | "Sence bu hangi yıl?", "bir laf at" | Cevap ekranda, sözünü ettiği yerin yanında, hiçbir şeyi örtmeyen bir balonda; yazılırken görünür |
 | "Ekrana Merhaba yaz" | Tam o yazı ekranda durur; "ekrandaki yazıları sil" deyince gider |
 | "Balonları sarı yap", "ekrandaki yazıları büyüt" | Balonların rengi ve boyu; hatırlar |
 | "Ben oynarken yorum yap", "ekranı izle ve yorumla" | Ekran değiştikçe, en sık 5 saniyede bir, bakar ve kısa yazar; hiçbir yere basmaz. "Dur" ya da yeni söz bitirir; 20 dakikada kendisi durur |
+| "Şu oyunu oyna" | Sıra tabanlı oyunda bakıp düşünerek, hızlı oyunda refleksle oynar. "Dur", yeni söz, iki kez Esc ya da farenin sende olması durdurur |
 | "Söylediklerimi İngilizce altyazı yap" | Her cümlen altta çevrilmiş yazılır; dil söylemezsen sözün olduğu gibi. "Altyazıyı kapat" |
 | "Yaptığını geri al" |
 | `core/skydive_meter.py` | Ölçümler ve yarım kalan iş |
@@ -47,6 +49,18 @@ Ayarların hepsi paneldeki "Ayarlar"da ve FRIDAY'in Ayarlar → Paneller → Sky
 
 Sen duraksayınca (0,35 sn) model sorulur; cümle orada bittiyse cevap hazırdır, sürdüyse o cevap atılır. Bu, bazı cümlelerde bir fazla model çağrısı demektir. Model 1,6 saniye susarsa ikincisi
 de sorulur, ilk konuşan dinlenir.
+
+## Hızlı oyunlar ve film
+
+Bir model, cevap verene kadar geçen sürede hızlı oyunu kaçırır. Bu yüzden model oyunu bir kez okur ve plan yazar: hangi nesne önemli, ona ne yapılacak (izle, tuşla git, kaç, tıkla, çarpmadan
+önce bas). Planı bilgisayar kendisi oynar. Model 7 saniyede bir son karelere bakar, gerekiyorsa planı oyun sürerken düzeltir. Ekranda bir şey hareket ediyorsa her soruda tek kare yerine son
+iki saniyeden dört kare gider.
+
+İyi olduğu: top ve raket, koşup zıplama, çıkan hedefe tıklama, işarete tepki. Zayıf olduğu: üç boyutlu nişan oyunları, her an başka kural isteyen karmaşık sahneler, rengi zeminden ayrılmayan
+nesneler. Hile korumalı çevrim içi oyunlarda (Valorant, CS2, Fortnite, LoL, Roblox…) oynamaz: hesabın kapanabilir; yorum yapıp yol gösterir.
+
+Sınama: `python tools/skydive_games.py --own-profile` (gerçek Chrome'da dört oyun, skoru sayfa tutar). GitHub'ın ekran kartsız Windows makinesinde
+saniyede 25 bakışla: fare topu 17/17, tuş topu 16/17, koşu 16/16, hedef 257/257 (ortanca tepki 65 ms). Planı bu sınavda model değil, bir vekil yazar.
 
 ## Onay
 

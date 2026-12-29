@@ -713,6 +713,7 @@ class FridayLive:
         self._ptt_held             = False
         self._ptt                  = None    # core.hotkey.PushToTalk
         self._sky_key              = None    # Skydive's shortcut, heard in every program
+        self._sky_type             = None    # ...and the one between talking and typing
         self._sky_turn             = False   # what is being said began while Skydive was open: it is for Skydive
         self._sky_back             = False   # Skydive has just been shut: she may say that she is back
         self._out_level            = 0.0     # level of the audio being played right now
@@ -898,10 +899,8 @@ class FridayLive:
         self.ui.skydive_opened, self.ui.skydive_closed = self._sky_opened, self._sky_closed
         self.ui.skydive_toggle = self._sky_toggle
         try:
-            from core.hotkey import PushToTalk
-            self._sky_key = PushToTalk(lambda held: held and self._sky_toggle(), chord=("ctrl", "shift", "space"))
-            if self._sky_key.start() != "global":
-                self._sky_key = None                         # the window's own shortcut carries it (gui/window.py)
+            self._sky_keys()
+            skydive.keys_changed = self._sky_keys
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
         # UI control surface for the Wake Word settings section.
@@ -1633,6 +1632,19 @@ class FridayLive:
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
         return scope
+
+    def _sky_keys(self) -> None:
+        """Skydive's two shortcuts, heard in every program: open or close, and talking or typing. Again whenever they are changed."""
+        from core.hotkey import PushToTalk
+        for old in (self._sky_key, self._sky_type):
+            if old is not None:
+                old.stop()
+        self._sky_key = PushToTalk(lambda held: held and self._sky_toggle(), chord=skydive.shortcut().split("+"))
+        self._sky_type = PushToTalk(lambda held: held and skydive.on() and skydive.current().show("typing", {}), chord=skydive.TYPE_KEY.split("+"))
+        if self._sky_key.start() != "global":
+            self._sky_key = self._sky_type = None            # the window's own shortcut carries it (gui/window.py)
+        else:
+            self._sky_type.start()
 
     def _sky_toggle(self, only_open: bool = False) -> None:
         """The shortcut or the dock button: Skydive on or off, from any thread."""

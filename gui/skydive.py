@@ -527,6 +527,13 @@ class SkyPanel(QWidget):
         else:
             _to_front(self.behind)
 
+    def switch_typing(self) -> None:
+        """The shortcut, pressed in any program: the line opens with the cursor in it, or closes and the program is in front again."""
+        self._typing()
+        if not self.edit.isHidden():
+            _to_front(int(self.winId()))
+            self.edit.setFocus()
+
     def _sent(self) -> None:
         text = self.edit.text().strip()
         if text:
@@ -700,8 +707,9 @@ class SkySettings(QDialog):
     window and must return at once."""
 
     CHOICES = {"speed": (("careful", "Dikkatli"), ("balanced", "Dengeli"), ("fast", "Hızlı")), "asks": ((True, "Bir kez sor"), (False, "Yalnız ödemede sor")),
-               "brain": (("auto", "En hızlısı"), ("local", "Bu bilgisayardaki")), "fps": ((10, "10"), (20, "20"), (30, "30"))}
-    NAMES = {"speed": "Fare ve klavye hızı", "asks": "Geri dönüşü olmayan işte", "brain": "Model", "fps": "Ekranı izleme (saniyede kare)"}
+               "brain": (("auto", "En hızlısı"), ("local", "Bu bilgisayardaki")), "fps": ((10, "10"), (20, "20"), (30, "30")),
+               "shortcut": (("ctrl+shift+space", "Ctrl+Shift+Boşluk"), ("ctrl+alt+space", "Ctrl+Alt+Boşluk"), ("ctrl+shift+f9", "Ctrl+Shift+F9"))}
+    NAMES = {"speed": "Fare ve klavye hızı", "asks": "Geri dönüşü olmayan işte", "brain": "Model", "fps": "Ekranı izleme (saniyede kare)", "shortcut": "Aç ve kapat"}
 
     def __init__(self, now: dict, parent=None):
         super().__init__(parent)
@@ -710,7 +718,7 @@ class SkySettings(QDialog):
         self.setMinimumWidth(660)
         self.setStyleSheet(f"QDialog {{ background: {C.BG}; }} QLabel {{ color: {C.TEXT}; background: transparent; }}")
         self.on_apply = lambda _values: None
-        self.values = {**now, "look": dict(now["look"])}
+        self.values = {"shortcut": "ctrl+shift+space", **now, "look": dict(now["look"])}
         self.picks: dict = {}
         whole = QVBoxLayout(self)
         whole.setContentsMargins(26, 22, 26, 20)
@@ -751,7 +759,7 @@ class SkySettings(QDialog):
         self.rules.setFont(px_font(14))
         self.rules.setStyleSheet(f"QPlainTextEdit {{ background: {C.BAR_BG}; color: {C.TEXT}; border: 1px solid {C.BORDER_A}; border-radius: 3px; padding: 6px; }}")
         whole.addWidget(self.rules)
-        whole.addWidget(self._label("Aç ve kapat: Ctrl+Shift+Boşluk.  Durdur: iki kez Esc.", 12))
+        whole.addWidget(self._label("Yazıya geç ve geri dön: Ctrl+Shift+F8.  Durdur: iki kez Esc.", 12))
         row = QHBoxLayout()
         row.addStretch(1)
         self.cancel = SkyPanel._button(self, "Vazgeç", "", self.reject)
@@ -792,7 +800,7 @@ class SkySettings(QDialog):
 
 
 class SkyDesk:
-    """The windows as one thing. command(): open | state | heard | answer | mark | bubble | bubble_gone | look | sketch | clear | aside | back | ring | speed | make_way | clear_area |
+    """The windows as one thing. command(): open | state | heard | answer | mark | bubble | bubble_gone | look | sketch | clear | aside | back | ring | typing | speed | make_way | clear_area |
     card | card_close | card_copy | clipboard_picture | close."""
 
     def __init__(self):
@@ -865,6 +873,8 @@ class SkyDesk:
             self.card.copy_words()
         elif name == "clipboard_picture":
             QApplication.clipboard().setImage(QImage(d.get("path", "")))
+        elif name == "typing":
+            self.panel.switch_typing()
         elif name == "ring":
             l.ring_t0 = time.monotonic()
             if not self._back.isActive():

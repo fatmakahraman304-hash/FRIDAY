@@ -24,6 +24,9 @@ Built on core/screen_agent.py (eyes, hands, risk rules, recipes). What is differ
   WRITES      short speech bubbles on the screen itself, beside what they speak of and where nothing is covered (core/skydive_text.py):
               the first letters stand there while the model still writes. "Ekrana Merhaba yaz", "balonları sarı yap", drawings over any
               program, comments while he plays or watches ("ben oynarken yorum yap"), captions of what he says, translated if he likes.
+  SEES FILM   when something moves, every question carries the last two seconds as pictures one after another, not one still.
+  PLAYS       what is too fast to ask about is played by reflexes (core/reflex.py): the model writes which things matter and what is to
+              be done about them, FRIDAY does it with some dozens of looks a second; meanwhile the model watches and corrects the plan.
   THINKS AHEAD the model is asked in the pause before a sentence counts as over; when no word follows, its answer is already there.
   TAKES BACK  "yaptığını geri al": fields, boxes, lists, writing and drawing as they were before the job (core/skydive_undo.py).
 
@@ -61,6 +64,8 @@ SENTENCE_S = 0.9              # no new word for this long: the sentence is over
 AHEAD_S = 0.35                # in a pause this long the model is asked already...
 READY_S = 0.6                 # ...and once it has begun to answer, a pause this long is enough
 HEDGE_S = 1.6                 # a model silent for this long gets another one beside it
+COACH_S = 7.0                 # while reflexes play, the model looks at the game this often
+RECENT_S = 1.8                # so much film goes with a question about something that moves
 FOLLOW_S = 5.0                # between two comments on what he does, at least
 FOLLOW_MOST_S = 1200.0
 MOUSE_REST_S = 1.2            # the user's hand has left the mouse
@@ -397,8 +402,17 @@ SYSTEM = (
     "ask_user yalnız ne istediği gerçekten anlaşılmıyorsa ya da şifre gerekiyorsa; olmuyorsa fail (ikisinde de text).\n"
     "Sadece JSON: {{\"say\":\"\",\"thought\":\"\",\"actions\":[{{\"action\":\"click\",\"element\":12}}]}}"
 )
-_MOVES = tuple(a for a in sa.ACTIONS if a != "hotkey") + ("select", "check", "uncheck", "point", "await_user", "draw", "picture", "tool", "card", "wait_until", "watch", "bubble", "look", "sketch")
+_MOVES = tuple(a for a in sa.ACTIONS if a != "hotkey") + ("select", "check", "uncheck", "point", "await_user", "draw", "picture", "tool", "card", "wait_until", "watch", "play", "bubble", "look", "sketch")
 _ONTO = ("bubble", "look", "sketch")                       # drawn over the screen: no program is touched, no move is counted
+_GAME = re.compile(r"\b(?:oyna|oyun|rekor|skor|refleks|zipla)\w*")
+PLAY_HOW = (
+    "HIZLI OYUN: sıra tabanlı oyunda (satranç, 2048, bulmaca) olağan hamlelerle oyna. Gerçek zamanlı oyunda sana sorarak yetişilmez; bir kez plan yaz, saniyede onlarca bakışla ben oynarım:\n"
+    '{"action":"play","region":[x,y,w,h],"seconds":60,"objects":[{"name":"top","x":..,"y":..}],"rules":[...]}. Ölçüler bu görüntünün pikseli; region yalnız oyunun alanı (skor ve düğmeler dışarıda). '
+    "Nesneyi x,y ile tam üstünden göster, rengini ve boyunu oradan öğrenirim. Aynından çoksa \"many\":true; iki aynı renkli şeyi ayırmak için \"in\":[x,y,w,h]; rengi belirsiz ama hareketliyse \"moving\":true.\n"
+    'Kurallar: {"do":"mouse","object","axis":"x|y|both","meet":çizgi} fare onu izler (meet: topun varacağı çizgi, raketin y\'si); {"do":"steer","player","object","axis":"x|y","keys":["left","right"],"meet"} '
+    'oyuncuyu tuşla ona götürür, "away":true kaçırır; {"do":"click","object"} çıkana tıklar; {"do":"press|hold","keys":"space","when":...}. when: {"object","player","within":0.2} (çarpmaya bu kadar saniye kala; ekranın gecikmesini hesaba katma, o eklenir), '
+    '{"object","in":[x,y,w,h]} (o alana girince), {"changed":[x,y,w,h]} (orası görünüş değiştirince). Oyun başlamadıysa önce başlat; play\'i oyun ekranını görünce ver. Tur bitince sonucu görürsün: '
+    "kaybedildiyse planı düzelt, yeniden başlat; istenen yapıldıysa done.")
 _HARMLESS = (*_ONTO, "point", "await_user", "wait", "wait_until", "watch", "done", "ask_user", "fail")
 
 
@@ -762,6 +776,8 @@ class Pilot(sa.ScreenAgent):
             return self._wait_until(n, d, thought)
         if action == "watch":
             return self._watch(n, d, view, thought)
+        if action == "play":
+            return self._play(n, d, view, mapping, thought)
         self.view_title, self._app = str(getattr(view, "title", "") or ""), getattr(view, "app", "") or self._app
         el, _label = self._target(view, d, mapping)
         found = skydive_undo.before(action, el, view)
@@ -828,6 +844,56 @@ class Pilot(sa.ScreenAgent):
                 time.sleep(0.03)
             self.film.append((time.monotonic() - began, self.session.picture()))
         return sa.Step(n, "watch", thought, note=f"{FILM} kare çekildi")
+
+    def _play(self, n, d, view, mapping, thought):
+        """A fast game by reflexes. Ends when the round is over, the time is up, he takes the mouse, or something new is said."""
+        import io
+
+        import numpy as np
+        from PIL import Image
+
+        from core import reflex
+        s, app = self.session, str(getattr(view, "app", "") or "")
+
+        def no(why):
+            return sa.Step(n, "play", thought, "oyun", ok=False, note=why[:200])
+        if reflex.GUARDED.match(app):
+            raise sa.Stopped("Bu oyunda başkalarına karşı oynanıyor ve hile koruması var; ben oynarsam hesabın kapanabilir. Yorum yapıp yol gösterebilirim.")
+        if s.in_a_terminal():
+            return no("önde komut penceresi var; orada oynamam")
+        try:
+            picture = np.asarray(Image.open(io.BytesIO(self._last_jpeg)).convert("RGB"))
+            plan = reflex.Plan.from_model(d, picture, mapping)
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            return no(f"plan anlaşılmadı: {exc}")
+        l, t, w, h = plan.region
+        frame = getattr(view, "window_rect", None)
+        if frame and frame[2] > 50 and (l < frame[0] - 12 or t < frame[1] - 12 or l + w > frame[0] + frame[2] + 12 or t + h > frame[1] + frame[3] + 12):
+            return no("region öndeki pencerenin dışına taşıyor; yalnız oyunun alanını ver")
+        if any(r["do"] == "click" for r in plan.rules):     # clicks fall anywhere in there: nothing that sends, buys or deletes may lie in it
+            for e in getattr(view, "elements", ()):
+                x, y = e.center
+                if l <= x < l + w and t <= y < t + h and e.interactable and e.name and self._risk({"action": "click", "_role": e.role}, e.label):
+                    return no(f"oyun alanının içinde “{e.name[:40]}” var; region'ı ona değmeyecek kadar daralt")
+        s.show("clear_area", {"rect": (l, t, l + w, t + h)}, wait=0.25)
+        s._status("working", "Oynuyorum")
+        self.reading = True                               # the pointer is moved by the reflexes; they notice his hand themselves
+        player = reflex.Player(plan, eyes=s.game_eyes(plan.region) if s.game_eyes else None, hands=s.game_hands() if s.game_hands else None, front=lambda: str(s.front() or ""), check=self._check)
+        over = threading.Event()
+        threading.Thread(target=s._coach, args=(player, view, over), name="skydive-coach", daemon=True).start()
+        try:
+            why = player.play()
+        finally:
+            over.set()
+            self.reading = False
+            self._remember_mouse()
+            self._view_cache = None
+        s.log(f"SYS: 🪂 Skydive — {player.report}")
+        s.played = player.report
+        if "kullanıcı" in why:
+            self.history.append(sa.Step(n, "play", thought, "oyun", note=player.report))
+            raise _Turn("fare")
+        return sa.Step(n, "play", thought, "oyun", note=player.report)
 
     def _do_it(self, n, action, d, view, mapping, thought):
         if action == "draw":
@@ -926,7 +992,7 @@ class Session:
     def __init__(self, *, show=None, say=None, log=None, open_app=None, brain=None, look=None, hands=None, mouse=None,
                  settle=None, stream=None, on_close=None, speed: str | None = None, rules: list | None = None,
                  recipes=sa.RECIPES, front=None, open_page=None, covered=None, clock=time.monotonic, run_tool=None, tools=None,
-                 read_text=None, writer=None, make_picture=None, front_title=None, asks: bool | None = None, online=None, watch=None, keep: bool | None = None):
+                 read_text=None, writer=None, make_picture=None, front_title=None, asks: bool | None = None, online=None, watch=None, keep: bool | None = None, game_eyes=None, game_hands=None):
         conf = _config()
         self._show, self._say, self.log = show or (lambda *_a, **_k: None), say or (lambda _t: None), log or (lambda _t: None)
         self.speed = speed if speed in SPEEDS else conf.get("speed") if conf.get("speed") in SPEEDS else "balanced"
@@ -974,6 +1040,7 @@ class Session:
         self.bubbles: dict[str, dict] = {}               # what stands on the screen: {"rect", "text", "until"}
         self._bubble_no = 0
         self.following = False
+        self.game_eyes, self.game_hands, self.played = game_eyes, game_hands, ""
         self.comments: list[str] = []
         self.captions: dict | None = None
         self._thread: threading.Thread | None = None
@@ -1207,6 +1274,60 @@ class Session:
             taken = [b["rect"] for b in self.bubbles.values()]
             at = texts.place(jpeg, need, near=near, window=share(window) if window and window[2] > 50 else None, taken=taken, words=words)
         return {"at": (min(max(at[0], 0.005), 0.97), min(max(at[1], 0.005), 0.95)), "need": need, "monitor": (m["left"], m["top"])}
+
+    def _coach(self, player, view, over: threading.Event) -> None:
+        """The model watches the game that the reflexes play, and gives a better plan when there is one. It never holds the game up."""
+        import copy
+        import io
+
+        import numpy as np
+        from PIL import Image
+
+        from core import reflex
+        p = self.pilot
+        while not over.wait(self.coach_s):
+            try:
+                view, jpeg, mapping = sa.default_look(view=copy.copy(view)) if p.look == p._fluid_look else p.look()
+                rules = json.dumps([{k: v for k, v in r.items() if v} for r in player.plan.rules], ensure_ascii=False, default=str)[:700]
+                extra = (f"{PLAY_HOW}\n\nOYUN ŞU AN SÜRÜYOR, reflekslerim oynuyor: {player.acts} hamle, {player.looks} bakış. Ölçüleri oyun alanına göre olan kurallarım: {rules}\n"
+                         "Kareler son saniyelerdir. İyi gidiyorsa actions boş olsun. Bir şey gözden kaçıyorsa ya da yanlışsa yalnız düzeltilmiş tek bir play yaz; başka hamle yazma.")
+                film = self._recent(view)
+                raw = ""
+                self.meter.asked()
+                for piece in self.brain(self._words_block(), view, jpeg, mapping, [], extra, False, **({"film": film} if film else {})):
+                    if over.is_set():
+                        return
+                    raw += piece
+                better = next((d for d in map(tidy, moves_in(raw)[0]) if d and d.get("action") == "play"), None)
+                if better is not None and not over.is_set():
+                    player.swap(reflex.Plan.from_model(better, np.asarray(Image.open(io.BytesIO(jpeg)).convert("RGB")), mapping))
+                    self.log("SYS: 🪂 Skydive — oyun planı düzeltildi")
+            except Exception as exc:                      # noqa: BLE001 - the plan that plays goes on
+                _swallowed(exc)
+
+    coach_s = COACH_S
+
+    def _recent(self, view) -> list[tuple[float, bytes]]:
+        """The last moments as small pictures; nothing when something secret stands on the screen."""
+        import io
+
+        from PIL import Image
+        p = self.pilot
+        if not p._stream_ok() or not hasattr(p.stream, "recent") or getattr(view, "secret_rects", None):
+            return []
+        out = []
+        for ago, picture in p.stream.recent(FILM, RECENT_S):
+            buf = io.BytesIO()
+            Image.fromarray(picture[:, :, ::-1]).save(buf, "JPEG", quality=60)
+            out.append((-ago, buf.getvalue()))
+        return out if len(out) > 1 else []
+
+    def _moves_much(self) -> bool:
+        p = self.pilot
+        if not p._stream_ok():
+            return False
+        m = p.stream.motion()
+        return m["kind"] == "scene" or bool(m["where"] and m["where"][2] * m["where"][3] > 0.03)
 
     def _onto(self, action: str, d: dict, view, jpeg, mapping: dict) -> None:
         """bubble, look, sketch: over the screen, never into a program."""
@@ -1725,6 +1846,8 @@ class Session:
                          "belli bir yer içinse bubble kullan; yoksa 'say' boş, actions yalnız done. Tıklama ve yazma kapalı." + (" Şunları söyledin, tekrarlama: " + " | ".join(self.comments) if self.comments else ""))
         elif p.showing:
             parts.append("BU İSTEK GÖSTERME: yalnız point, await_user, done ya da fail kullan; tıklama ve yazma kapalı.")
+        if not p.showing and _GAME.search(plain(" ".join(self.words))):
+            parts.append(PLAY_HOW)
         if p.history and not p.showing:
             parts.append("KONTROL ET: istenenlerin hepsi yapıldıysa yalnız done yaz. Söylenmeyen düğmeye (Kaydet dahil) basma, yapılmış hamleyi tekrarlama; eksik kalan varsa yalnız onu yap.")
         if self.card and self.card["text"]:
@@ -1833,6 +1956,10 @@ class Session:
         more = {"tools": self.tool_lines} if self.tool_lines else {}
         if p.film:
             more["film"], p.film = p.film, []
+        elif self.brain is think or self.films:             # what moves is seen moving
+            film = self._recent(view) if self._moves_much() else []
+            if film:
+                more["film"] = film
         words, extra, done = self._words_block(), self._extra(), list(p.history)
         self.meter.asked()
         return lambda: self.brain(words, view, jpeg, mapping, done, extra, heavy, **more)
@@ -1994,7 +2121,7 @@ class Session:
                     p.history.append(step)
                     did.append(step)
                     p._remember_mouse()
-                    broken = not step.ok or action in ("wait_until", "watch")      # what was planned behind it was planned for another screen
+                    broken = not step.ok or action in ("wait_until", "watch", "play")      # what was planned behind it was planned for another screen
             if self.following and (taken or raw) and not (last is not None and last["action"] in ("ask_user", "fail")):
                 silent = 0
                 self._next_scene()
@@ -2023,7 +2150,7 @@ class Session:
                 changed = not (after is not None and before and getattr(after, "digest", None) == before) or self._looks_different(jpeg, after)
                 if not changed:
                     for s in did:
-                        if s.action not in ("wait", "wait_until", "watch", "hover", "scroll", "tool"):
+                        if s.action not in ("wait", "wait_until", "watch", "play", "hover", "scroll", "tool"):
                             s.changed = False
             if last is None and not changed and did and all(s.action == "wait" for s in did):
                 idle += 1
@@ -2071,7 +2198,7 @@ class Session:
                 return
             time.sleep(0.05)
 
-    follow_s, _follow_words = FOLLOW_S, ""
+    follow_s, _follow_words, films = FOLLOW_S, "", False
 
     def _already_written(self, view, d: dict, mapping: dict) -> bool:
         """The same words into the same field again: the page is only slow to answer, and typing anew would start it over."""
@@ -2340,7 +2467,7 @@ def _what(d: dict, view) -> str:
     el = next((e.label for e in getattr(view, "elements", []) if e.eid == d.get("element")), "")
     word = {"click": "Tıklıyorum", "type": "Yazıyorum", "clear_and_type": "Yazıyorum", "press": "Tuş", "scroll": "Kaydırıyorum", "open_app": "Açıyorum",
             "go_url": "Gidiyorum", "drag": "Sürüklüyorum", "switch_window": "Geçiyorum", "select": "Seçiyorum", "check": "İşaretliyorum", "uncheck": "İşaretini kaldırıyorum",
-            "wait_until": "Bekliyorum", "watch": "İzliyorum", "draw": "Çiziyorum", "picture": "Resim yapıyorum", "tool": "Bakıyorum"}.get(d.get("action"), "Çalışıyorum")
+            "wait_until": "Bekliyorum", "watch": "İzliyorum", "play": "Oynuyorum", "draw": "Çiziyorum", "picture": "Resim yapıyorum", "tool": "Bakıyorum"}.get(d.get("action"), "Çalışıyorum")
     return f"{word}: {el or d.get('text') or d.get('keys')}"[:90] if el or d.get("text") or d.get("keys") else word
 
 
@@ -2359,11 +2486,22 @@ def _save(**values) -> None:
     save_plugin_config(NS, values)
 
 
+KEYS = ("ctrl+shift+space", "ctrl+alt+space", "ctrl+shift+f9")        # what may open and close it; chords, so that no game or program loses a key
+TYPE_KEY = "ctrl+shift+f8"                                          # between talking and typing
+keys_changed = None                                                 # main.py: listens for the new keys at once
+
+
+def shortcut() -> str:
+    key = _config().get("shortcut")
+    return key if key in KEYS else KEYS[0]
+
+
 def settings() -> dict:
     """What the settings window shows."""
     c = _config()
     return {"speed": c.get("speed") if c.get("speed") in SPEEDS else "balanced", "asks": bool(c.get("asks", True)), "brain": c.get("brain") if c.get("brain") in BRAINS else "auto",
-            "fps": _fps(c.get("fps")), "look": texts.style(c.get("look")), "rules": [str(r) for r in c.get("rules") or []]}
+            "fps": _fps(c.get("fps")), "look": texts.style(c.get("look")), "rules": [str(r) for r in c.get("rules") or []],
+            "shortcut": c.get("shortcut") if c.get("shortcut") in KEYS else KEYS[0]}
 
 
 def apply(new: dict) -> None:
@@ -2382,7 +2520,12 @@ def apply(new: dict) -> None:
         keep["look"] = texts.style(None, **new["look"])
     if isinstance(new.get("rules"), list):
         keep["rules"] = [" ".join(str(r).split())[:200] for r in new["rules"] if str(r).strip()][:MAX_RULES]
+    if new.get("shortcut") in KEYS:
+        keep["shortcut"] = new["shortcut"]
+    moved = "shortcut" in keep and keep["shortcut"] != shortcut()
     _save(**keep)
+    if moved and callable(keys_changed):
+        keys_changed()
     if s is None:
         return
     if keep.get("speed", s.speed) != s.speed:
