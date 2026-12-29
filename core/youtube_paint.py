@@ -144,12 +144,10 @@ def hero(film: dict, style: str, public: Path, shelf: Path, make, say) -> dict[s
 def _places(pic: Path, want: list[str], what: str, see) -> dict:
     """{"wrong": what is wrong, "at": {name: [x, y, width, height]}} with numbers from 0 to 1; kept beside the picture."""
     note = pic.with_suffix(".json")
-    try:
-        old = json.loads(note.read_text("utf-8"))
-        if all(n in old["asked"] for n in want):
-            return old
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
+    from core import statefile
+    old = statefile.read(note, {}) if note.is_file() else {}
+    if isinstance(old, dict) and isinstance(old.get("at"), dict) and isinstance(old.get("wrong"), str) and all(n in (old.get("asked") or []) for n in want) and "asked" in old:
+        return old
     got = see(pic, "This picture belongs to an educational film. It should show: " + what[:500] + '\nJSON only: {"wrong": "empty, or in English what is really wrong: another thing than asked, garbled letters, a body or machine that is plainly false, something unfit to publish", '
               '"places": [{"name": "exactly as given below", "box": [ymin, xmin, ymax, xmax] from 0 to 1000}]}\nLeave out what cannot be seen. NAMES: ' + json.dumps(want, ensure_ascii=False))
     out: dict = {"wrong": "", "at": {}, "asked": want}
