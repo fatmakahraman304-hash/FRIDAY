@@ -275,7 +275,7 @@ class Playing(unittest.TestCase):
                    [{"do": "steer", "player": "raket", "object": "top", "axis": "x", "keys": ["left", "right"], "meet": 325}])
             caught, missed = caught + g.caught, missed + g.missed
         self.assertGreater(caught, 30)
-        self.assertLessEqual(missed, (caught + missed) * 0.1, (caught, missed))
+        self.assertLessEqual(missed, (caught + missed) * 0.06, (caught, missed))
 
     def test_it_jumps_in_time_while_the_game_gets_faster(self):
         g = Run()

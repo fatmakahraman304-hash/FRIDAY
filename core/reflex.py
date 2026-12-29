@@ -342,6 +342,18 @@ class Track:
     def ahead(self, s: float) -> tuple[float, float]:
         return self.at[0] + self.v[0] * s, self.at[1] + self.v[1] * s
 
+    def returns(self, axis: int, line: float, wide: float, deep: float) -> float | None:
+        """...and where, when it flies away and is thrown back by the far wall."""
+        v, at = self.v[1 - axis], self.at[1 - axis]
+        if abs(v) < 20 or (line - at) * v > 0:
+            return None
+        half = self.size[1 - axis] / 2
+        way = (at - half) + (line - half) if v < 0 else (deep - half - at) + (deep - half - line)
+        side = self.size[axis] / 2
+        room = max(1.0, wide - 2 * side)
+        p = (self.at[axis] - side + self.v[axis] * max(0.0, way) / abs(v)) % (2 * room)
+        return side + (p if p <= room else 2 * room - p)
+
     def meets(self, axis: int, line: float, wide: float) -> float | None:
         """Where on `axis` it will be when it crosses `line` on the other one, thrown back by the walls; None while it goes away from it."""
         v = self.v[1 - axis]
@@ -663,7 +675,7 @@ class Player:
         self.lift_at: dict[str, float] = {}
         self.first: dict[int, object] = {}
         self.sent: dict[int, deque] = {}                   # [from, to, direction] of the keys that steer
-        self.paces: dict[int, float] = {}                  # how fast each steered thing goes: seen
+        self.paces: dict[int, deque] = {}                  # how fast each steered thing goes: seen
         self.clicked: list[tuple] = []
         self.ways = {i: Way(r) for i, r in enumerate(self.plan.rules) if r["do"] == "path"}
         self.sights = {i: Sight() for i, r in enumerate(self.plan.rules) if r["do"] == "aim"}
@@ -786,7 +798,10 @@ class Player:
                 me, spot = self.tracks[r["player"]], self._goal(r, now)
                 if me.there(now) and spot is not None:
                     a = 1 if r["axis"] == "y" else 0
-                    pace = self.paces[i] = max(self.paces.get(i, 0.0), min(3000.0, abs(me.v[a])))
+                    seen, held = self.paces.setdefault(i, deque(maxlen=15)), self.sent.get(i)
+                    if abs(me.v[a]) > 100 and (not held or held[-1][1] is None and now - held[-1][0] > 0.2):
+                        seen.append(min(3000.0, abs(me.v[a])))      # only while a key has long been down, and the middle one: a single look errs
+                    pace = sorted(seen)[len(seen) // 2] if len(seen) > 2 else 0.0
                     if pace > 100:                         # what the hands did and the picture does not show yet is added: else it would be done twice
                         sent, since = self.sent.setdefault(i, deque(maxlen=24)), now - self.lag - LATE_S
                         if sent and sent[-1][1] is None and not (r["keys"][1 if sent[-1][2] > 0 else 0]) in self.hands.down:
@@ -900,7 +915,9 @@ class Player:
         value = at[a]
         if r.get("meet") is not None and not t.thing.many:
             met = t.meets(a, r["meet"], w if a == 0 else h)
-            value = met if met is not None else (at[a] + (w if a == 0 else h) / 2) / 2      # it flies away: halfway to the middle is a good place to wait
+            wide = w if a == 0 else h
+            back = t.returns(a, r["meet"], wide, h if a == 0 else w) if met is None else None
+            value = met if met is not None else (at[a] + wide / 2) / 2 if back is None else 0.75 * back + 0.25 * wide / 2      # it flies away: towards where it will come back
         return (value, None) if a == 0 else (None, value)
 
     def _so(self, i, when: dict, picture, now) -> bool:
