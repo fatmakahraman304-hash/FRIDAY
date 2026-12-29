@@ -74,6 +74,34 @@ const Bubble = ({text, x, y, w, left}) => {
     <text x={cx} y={y - size * 0.68} textAnchor="middle" fontSize={size} fontWeight={800} fontFamily='"Trebuchet MS","Segoe UI","DejaVu Sans",sans-serif' fill="#241a16">{text}</text></g>;
 };
 
+// Who does what now: a line may bring its own act and feeling. The act lasts as long as the line (a jump until the feet are down again),
+// the feeling until the character's next line. core/youtube_film.py (`_feet`) puts the sound of the feet at the same moments.
+const HOPS = new Set(['jump', 'cheer']);
+const actingAt = (a, lines, s) => {
+  let act = a.act, mood = a.mood, at = 0;
+  for (const l of lines) {
+    if (l.who !== a.id || s < l.from) continue;
+    if (l.mood) mood = l.mood;
+    const end = l.from + (HOPS.has(l.act) ? Math.ceil(l.dur * 1.7) / 1.7 : l.dur + 0.15);
+    if (l.act && s < end) { act = l.act; at = l.from; } else if (l.act) { act = a.act; at = end; }
+  }
+  return {act, mood, at};
+};
+
+// The camera cuts to whoever begins to speak, and back to everyone: 0 = the scene's own shot, otherwise the speaker's line.
+const cutTo = (sc, s) => {
+  if (sc.bubble || sc.shot === 'pan' || sc.actors.length < 2) return null;
+  let last = null, turn = 0, now = null;
+  for (const l of sc.lines) {
+    if (s < l.from - 0.1) break;
+    if (l.who === last) continue;
+    last = l.who;
+    now = turn % 3 && l.dur > 1.1 && sc.actors.some((a) => a.id === l.who) ? l : null;
+    turn += 1;
+  }
+  return now;
+};
+
 const Stage = ({sc, s, seed, film}) => {
   const own = film.drawings || {}, ink = film.hand ? 'url(#ink)' : undefined;
   const {width: w, height: h} = useVideoConfig();
@@ -88,8 +116,9 @@ const Stage = ({sc, s, seed, film}) => {
   const speaker = sc.lines.find((l) => s >= l.from && s <= l.from + l.dur);
   const who = sc.actors.find((a) => a.id === speaker?.who);
   const fx = (sc.shot === 'close' || sc.shot === 'push') && (who || sc.actors[0]) ? (who || sc.actors[0]).x : 0.5;
-  const ox = sc.shot === 'pan' ? interpolate(p, [0, 1], [0.2, 0.8]) : 0.5 + (fx - 0.5) * 0.8;
-  return <AbsoluteFill style={{transform: `scale(${z})`, transformOrigin: `${ox * 100}% ${tall ? 56 : 62}%`}}>
+  const cut = cutTo(sc, s), cutX = cut && sc.actors.find((a) => a.id === cut.who).x;
+  const ox = cut ? cutX : sc.shot === 'pan' ? interpolate(p, [0, 1], [0.2, 0.8]) : 0.5 + (fx - 0.5) * 0.8;
+  return <AbsoluteFill style={{transform: `scale(${cut ? (HOPS.has(cut.act) ? 1.22 : tall ? 1.3 : 1.42) + 0.05 * Math.min(1, (s - cut.from) / 3) : z})`, transformOrigin: `${ox * 100}% ${cut ? (tall ? 52 : 56) : tall ? 56 : 62}%`}}>
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
       {own[sc.place] ? <Drawn d={own[sc.place]} t={s} /> : <Place name={sc.place} light={sc.light} w={w} h={h} ground={ground} t={s} seed={`${seed}${sc.place}`} pan={p} />}
       {sc.things.map((x, i) => {
@@ -103,9 +132,11 @@ const Stage = ({sc, s, seed, film}) => {
         const comes = a.enter ? interpolate(s, [0, 1.3], [side, a.x], {...clamp, easing: Easing.out(Easing.quad)}) : a.x;
         const goes = a.act === 'walk' || a.act === 'run' ? (a.flip ? -1 : 1) * interpolate(p, [0, 1], [-0.045, 0.045]) : 0;
         const line = sc.lines.find((l) => l.who === a.id && s >= l.from && s <= l.from + l.dur);
-        const act = a.enter && s < 1.3 ? 'walk' : a.act;
+        const now = actingAt(a, sc.lines, s);
+        const act = a.enter && s < 1.3 ? 'walk' : now.act;
+        const gaze = who && who.id !== a.id ? Math.sign(who.x - a.x) : null;                       // who listens looks at who speaks
         return <g key={a.id} transform={`translate(${(comes + goes) * w},${ground + (tall ? 46 : 54) + (i % 2) * 20}) scale(${base * (a.size || 1)})`} filter={ink}>
-          <Actor kind={a.kind} color={a.color} person={a.person} act={act} mood={a.mood} t={s} open={openAt(line, s)} flip={a.enter && s < 1.3 ? a.x >= 0.5 : a.flip} seed={i * 0.8} /></g>;
+          <Actor kind={a.kind} color={a.color} person={a.person} act={act} mood={now.mood} at={now.at} gaze={gaze} t={s} open={openAt(line, s)} flip={a.enter && s < 1.3 ? a.x >= 0.5 : a.flip} seed={i * 0.8} /></g>;
       })}
       {sc.bubble && s > 0.5 ? (() => {
         const a = who || sc.actors[0];

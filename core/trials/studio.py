@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import json
 import math
+import shutil
 import struct
 import time
 from pathlib import Path
@@ -923,6 +924,59 @@ def _youtube_film(tmp):
         use("youtube_studio", {"action": "folder"}, scr)
         need("işi yok" in use("youtube_studio", {"action": "stop"}, scr), "olmayan işi durdurdu")
     return True, "tek cümleden film: senaryo yazıldı ve denetlendi, seslendi, müziği yapıldı, ekranda açıldı; hiçbir şey yüklenmedi"
+
+
+@trial("youtube_voices", "sahte model, ses, motor ve bilgisayar sesi")
+def _youtube_voices(tmp):
+    """Every character its own voice and feeling; when Google's day is used up the whole film is spoken again on this computer."""
+    import numpy as np
+    from core import confirm, video_studio as vs, youtube_film as yf, youtube_sound as snd, youtube_voices as yv
+    from core.trials.deep import _until
+    from plugins import youtube_studio as ys
+    google, here, on, logs = [], [], [False], Screen()
+    tone = (0.4 * np.sin(np.arange(24000) / 20)).astype(np.float32)
+
+    def model(prompt):
+        got = _film_script(prompt)
+        if got.get("scenes"):
+            got["cast"][0]["voice"] = "Puck"
+            for s in got["scenes"]:
+                s["lines"][0].update(how="whispering", mood="surprised", act="jump")
+        return got
+
+    def say(text, voice, how, *_a):
+        if on[0] and len(google) >= 1:
+            raise snd.SoundError("Gemini'nin bugünkü ses hakkı doldu")
+        google.append((voice, how))
+        return tone
+
+    class Engine:
+        __enter__ = lambda self: self                                  # noqa: E731
+        __exit__ = lambda self, *_a: None                              # noqa: E731
+        say = lambda self, text, voice, lang: here.append((voice, lang)) or (tone, 24000)                             # noqa: E731
+
+    def render(_e, _s, _film, out, **_k):
+        out.write_bytes(b"x" * 4000)
+        return True, ""
+    over = lambda: _until(lambda: ys._job["state"] != "running", 60)                                                  # noqa: E731
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(snd, "say_gemini", say), \
+            patch.object(yv, "Local", Engine), patch.object(yv, "local_ready", lambda: on[0]), patch.object(yv, "refresh", lambda *_a: 0), patch.object(yv, "install_local", lambda **_k: (on.__setitem__(0, True), (True, "hazır"))[1]), \
+            patch.object(confirm, "request", lambda _k, _t, detail, run, **_o: need("OpenRAIL" in detail and "400 MB" in detail, "ne kurulacağı yazmıyor") or run()), \
+            patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
+        need("Sulafat" in use("youtube_studio", {"action": "voices"}, logs), "sesler sayılmadı")
+        need("Sulafat" in use("youtube_studio", {"action": "voice", "voice": "sulafat"}, logs), "anlatıcının sesi değişmedi")
+        need("yok" in use("youtube_studio", {"action": "voice", "voice": "olmayan ses"}, logs), "olmayan sesi kabul etti")
+        use("youtube_studio", {"action": "create", "topic": "tilki", "kids": True}, logs)
+        need(over() and ys._job["state"] == "done", f"film çıkmadı: {ys._job}")
+        need(("Puck", "whispering") in google and len({v for v, _h in google}) >= 2, f"karakterlerin sesi ya da duygusu yok: {google[:4]}")
+        use("youtube_studio", {"action": "local_voices"}, logs)
+        need(over() and on[0], f"bilgisayar sesleri kurulmadı: {ys._job}")
+        google.clear()
+        shutil.rmtree(tmp / "motor" / "sesler")
+        ys._change(lambda b: b.update(films=[]))                       # the stand-in writer knows one story only
+        use("youtube_studio", {"action": "create", "topic": "tilki", "kids": True}, logs)
+        need(over() and ys._job["state"] == "done" and len({v for v, _l in here}) >= 2 and all(v.startswith("yerel-") and lang == "tr" for v, lang in here), f"ses hakkı bitince tamamlanmadı: {len(google)} {here[:3]} {ys._job}")
+    return True, "her karakter kendi sesi ve duygusuyla konuştu; günlük hak bitince film bilgisayar sesleriyle baştan seslendirildi"
 
 
 @trial("youtube_channel", "sahte kanal")

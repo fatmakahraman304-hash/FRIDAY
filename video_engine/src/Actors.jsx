@@ -82,7 +82,7 @@ const Eyes = ({mood, blink, look, robot, owl}) => {
         {robot ? <rect x={x - 22} y={-34} width={44} height={40} rx={10} fill="#12313d" /> : <ellipse cx={x} cy={-14} rx={r * big} ry={(r + 5) * big} fill="#fff" />}
         <circle cx={x + look * 6} cy={-12} r={(robot ? 11 : 12) * big} fill={robot ? '#7ef3ff' : INK} />
         <circle cx={x + look * 6 + 4} cy={-17} r={4} fill="#fff" />
-        {mood === 'sad' && <path d={`M${x - s * 20},-38 L${x + s * 18},-50`} transform={`scale(1,1)`} stroke={INK} strokeWidth={7} strokeLinecap="round" />}
+        {mood === 'sad' && <path d={`M${x - s * 17},-55 L${x + s * 20},-39`} stroke={INK} strokeWidth={7} strokeLinecap="round" />}
         {mood === 'angry' && <path d={`M${x - s * 20},-34 L${x + s * 18},-52`} stroke={INK} strokeWidth={8} strokeLinecap="round" />}
       </g>);
   });
@@ -111,7 +111,7 @@ const HATS = {
 };
 
 // act: idle | walk | run | jump | wave | point | dance | sit | sleep | think | cheer
-export const Actor = ({kind = 'fox', color, act = 'idle', mood = 'normal', t = 0, open = 0, flip = false, seed = 0, person}) => {
+export const Actor = ({kind = 'fox', color, act = 'idle', mood = 'normal', t = 0, open = 0, flip = false, seed = 0, person, at = 0, gaze = null}) => {
   const me = kind === 'person' ? person || {} : null;
   const base = CAST[kind] || CAST.fox;
   const k = me ? {...base, body: me.skin || base.body, hair: me.hairColor || base.hair, ear: {long: 'hairlong', short: 'hairshort', curly: 'curly', bald: 'none', sides: 'bald'}[me.hair] || 'hairshort'} : base;
@@ -119,20 +119,21 @@ export const Actor = ({kind = 'fox', color, act = 'idle', mood = 'normal', t = 0
   const c = k.human ? skin : (color || k.body);
   const shirt = k.human ? (color || k.belly) : c;
   const line = shade(k.human ? k.belly : k.body, -0.35);
+  const q = Math.max(0, t - at);                                // since this act began: a jump starts on the ground, not in the air
   const step = act === 'run' ? 2.6 : 1.5;
-  const go = act === 'walk' || act === 'run' ? Math.sin(t * TAU * step) : 0;
-  const hop = act === 'jump' || act === 'cheer' ? Math.abs(Math.sin(t * TAU * 0.85)) * 88
-    : act === 'dance' ? Math.abs(Math.sin(t * TAU * 1.2)) * 24 : act === 'walk' || act === 'run' ? Math.abs(go) * 12 : 0;
+  const go = act === 'walk' || act === 'run' ? Math.sin(q * TAU * step) : 0;
+  const hop = act === 'jump' || act === 'cheer' ? Math.abs(Math.sin(q * TAU * 0.85)) * 88
+    : act === 'dance' ? Math.abs(Math.sin(q * TAU * 1.2)) * 24 : act === 'walk' || act === 'run' ? Math.abs(go) * 12 : 0;
   const breath = Math.sin((t + seed) * TAU * 0.32) * 0.012;
-  const squash = act === 'jump' || act === 'cheer' ? Math.max(0, 1 - hop / 26) * 0.1 : 0;
-  const lean = act === 'dance' ? Math.sin(t * TAU * 1.2) * 9 : act === 'run' ? 8 : 0;
+  const squash = act === 'jump' || act === 'cheer' ? Math.max(0, 1 - hop / 26) * 0.1 : at > 0 && q < 0.36 ? Math.sin((q / 0.36) * Math.PI) * 0.07 : 0;   // a new pose begins with a small crouch
+  const lean = act === 'dance' ? Math.sin(q * TAU * 1.2) * 9 : act === 'run' ? 8 : 0;
   const asleep = act === 'sleep';
   const m = asleep ? 'sleepy' : mood;
   const blink = ((t + seed * 1.7) % 3.4) < 0.13;
   const nod = asleep ? 14 : open * 3 * Math.sin(t * 11) + Math.sin((t + seed) * 1.3) * 2;
-  const wave = act === 'wave' ? -138 + Math.sin(t * TAU * 1.9) * 22 : act === 'cheer' ? -122 + Math.sin(t * TAU * 1.7) * 12
-    : act === 'point' ? -88 : act === 'think' ? -128 : act === 'dance' ? -70 + Math.sin(t * TAU * 1.2) * 60 : 14 + go * 34 + open * 14 * Math.sin(t * 6);
-  const other = act === 'cheer' ? 122 - Math.sin(t * TAU * 1.7) * 12 : act === 'dance' ? 70 + Math.sin(t * TAU * 1.2) * 60 : -14 + go * 34 - open * 9 * Math.sin(t * 5);
+  const wave = act === 'wave' ? -138 + Math.sin(q * TAU * 1.9) * 22 : act === 'cheer' ? -122 + Math.sin(q * TAU * 1.7) * 12
+    : act === 'point' ? -88 : act === 'think' ? -128 : act === 'dance' ? -70 + Math.sin(q * TAU * 1.2) * 60 : 14 + go * 34 + open * 14 * Math.sin(t * 6);
+  const other = act === 'cheer' ? 122 - Math.sin(q * TAU * 1.7) * 12 : act === 'dance' ? 70 + Math.sin(q * TAU * 1.2) * 60 : -14 + go * 34 - open * 9 * Math.sin(t * 5);
   const sit = act === 'sit' ? 44 : 0;
   const w = k.wings ? 34 : 28;
   const arm = (side, a) => (
@@ -166,7 +167,7 @@ export const Actor = ({kind = 'fox', color, act = 'idle', mood = 'normal', t = 0
           {(k.snout === 'big' || k.snout === 'small') && <ellipse cx={0} cy={32} rx={k.snout === 'big' ? 52 : 36} ry={k.snout === 'big' ? 38 : 28} fill={k.belly} />}
           {kind === 'owl' && [-1, 1].map((s) => <circle key={s} cx={s * 37} cy={-12} r={40} fill={k.belly} />)}
           {kind === 'penguin' && <path d="M-70,10 Q-72,-46 -34,-42 Q0,-38 0,-18 Q0,-38 34,-42 Q72,-46 70,10 Q50,66 0,68 Q-50,66 -70,10 Z" fill="#fff" />}
-          <Eyes mood={m} blink={blink} look={Math.sin((t + seed) * 0.9) * 0.7} robot={k.robot} owl={kind === 'owl'} />
+          <Eyes mood={m} blink={blink} look={gaze === null ? Math.sin((t + seed) * 0.9) * 0.7 : gaze * (flip ? -1 : 1)} robot={k.robot} owl={kind === 'owl'} />
           {['long', 'big', 'small'].includes(k.snout) && <ellipse cx={0} cy={12} rx={k.snout === 'big' ? 17 : 12} ry={k.snout === 'big' ? 12 : 9} fill={INK} />}
           {k.snout === 'human' && <path d="M-5,8 q6,8 11,0" stroke={shade(skin, -0.3)} strokeWidth={5} fill="none" strokeLinecap="round" />}
           <Mouth open={open} mood={m} snout={k.snout} robot={k.robot} />
