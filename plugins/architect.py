@@ -937,24 +937,79 @@ ACAD_EXPERT = (
 
 
 # ── Blender ─────────────────────────────────────────────────────────────────
-def build_in_blender(plan: dict, player=None) -> str:
-    from plugins import blender_studio as bs
+def blender_scene(project: Path | None) -> Path | None:
+    """The Blender scene this project already has."""
+    try:
+        path = Path(json.loads((project / "blender.json").read_text(encoding="utf-8"))["scene"])
+        return path if path.is_file() and (path.parent / "plan.json").is_file() else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def take_plan(folder: Path, plan: dict, words: str) -> dict:
+    """The plan as it was changed in Blender, drawn as the project's next version."""
+    from core import undo
+    snap = undo.Snapshot([folder / f for f in STATE_FILES])
+    try:
+        old = json.loads((folder / "plan.json").read_text(encoding="utf-8"))
+        plan = {**plan, **{k: old[k] for k in ("module", "window_rule", "furnish", "axes", "columns", "permit") if k in old}, "history": (list(old.get("history") or []) + [words])[-30:]}
+        files = draw(plan, folder, _architect_name())
+    except Exception:
+        snap.restore()
+        raise
+    snap.commit(f"mimari değişiklik: {words}")
+    return files
+
+
+def build_in_blender(plan: dict, player=None, project: Path | None = None, words: str = "") -> str:
+    """The project in 3D: once as a new scene, afterwards always as a change to that same scene."""
+    from plugins import _blender_same as same, blender_studio as bs
     import tempfile
     binary = bs.executable()
     bs.ROOT.mkdir(parents=True, exist_ok=True)
+    standing = blender_scene(project)
+    if standing is not None:
+        work = Path(tempfile.mkdtemp(prefix="yeni-", dir=bs.ROOT))
+        try:
+            bs.building_project(binary, work, str(plan.get("brief") or plan.get("name") or "bina"), plan=plan, player=player)
+            said = same.put(binary, standing, work, words or "mimari projedeki son hali")
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        _show_3d(binary, standing, plan, player)
+        return f"{standing}. {said}"
     folder = Path(tempfile.mkdtemp(prefix="proje-", dir=bs.ROOT))
     bs.building_project(binary, folder, str(plan.get("brief") or plan.get("name") or "bina"), plan=plan, player=player)
     pointer = folder / "latest.tmp"
     pointer.write_text(folder.name, encoding="utf8")
     pointer.replace(bs.ROOT / "latest.txt")
-    if player is not None and hasattr(player, "show_image"):
-        try:
-            png, _ = bs.views_sheet(binary, folder / "scene.blend", folder)
-            if png:
-                player.show_image(str(folder / "views.png"), f"3B: {plan.get('name', 'Bina')}")
-        except Exception as exc:
-            print(f"[Mimari] 3B önizleme alınamadı: {exc}")
+    if project is not None:
+        put_text(project / "blender.json", json.dumps({"scene": str(folder / "scene.blend")}, ensure_ascii=False))
+        put_text(folder / "mimari.json", json.dumps({"project": str(project)}, ensure_ascii=False))
+    _show_3d(binary, folder / "scene.blend", plan, player)
     return str(folder / "scene.blend")
+
+
+def _show_3d(binary, scene: Path, plan, player):
+    from plugins import blender_studio as bs
+    if player is None or not hasattr(player, "show_image"):
+        return
+    try:
+        png, _ = bs.views_sheet(binary, scene, scene.parent)
+        if png:
+            player.show_image(str(scene.parent / "views.png"), f"3B: {plan.get('name', 'Bina')}")
+    except Exception as exc:
+        print(f"[Mimari] 3B önizleme alınamadı: {exc}")
+
+
+def _same_in_blender(folder: Path, plan: dict, words: str, player=None) -> str:
+    """The change just drawn, put into the project's Blender scene too; "" when it has none."""
+    if blender_scene(folder) is None:
+        return ""
+    try:
+        build_in_blender(plan, player, folder, words)
+        return "\nBlender'daki modelin de aynı sahnede güncellendi."
+    except Exception as exc:
+        return f"\nBlender'daki model güncellenemedi: {_short_error(exc)}"
 
 
 def latest_blender_plan() -> dict | None:
@@ -1318,7 +1373,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             def work():
                 out, new, files = edit_project(folder, request)
                 _show(player, files, which)
-                return f"Değişiklik: {request}\n" + _summary(out, new, files)
+                return f"Değişiklik: {request}\n" + _summary(out, new, files) + _same_in_blender(out, new, request, player)
             return _background(player, "Proje değişikliği", work)
         if action == "show":
             files = _files_of(folder)
@@ -1386,7 +1441,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             dwg = to_dwg(target)
             return open_in_autocad(dwg or target) + (f" (DWG: {dwg.name})" if dwg else "")
         if action == "blender":
-            return _background(player, "Blender'da 3B bina", lambda: f"Bina Blender'da 3B kuruldu: {build_in_blender(plan, player)}")
+            return _background(player, "Blender'da 3B bina", lambda: f"Bina Blender'da 3B kuruldu: {build_in_blender(plan, player, folder)}")
         return f"Bilinmeyen işlem: {action}"
     except Exception as exc:                                   # a plugin never raises
         return f"Mimari stüdyo hata verdi: {type(exc).__name__}: {exc}"

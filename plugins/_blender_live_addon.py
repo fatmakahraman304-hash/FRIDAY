@@ -70,7 +70,7 @@ def _state():
                      "materials": [s.name for s in o.material_slots][:4]})
     return {"version": bpy.app.version_string, "file": bpy.data.filepath, "selected": sel, "active": active,
             "count": len(scene.objects), "objects": objs, "camera": scene.camera.name if scene.camera else None,
-            "frame": scene.frame_current}
+            "frame": scene.frame_current, "dirty": bool(bpy.data.is_dirty)}
 
 
 def _snapshot():

@@ -903,7 +903,7 @@ def furnish(b, plan):
     made = []
     for f in b.levels:
         pieces = ai.furniture(b, f.level)
-        for k, p in enumerate(pieces):
+        for p, label in zip(pieces, ai.labels(pieces, "B" if b.below else f.level)):
             origin, rz, L, D = _frame(p.rect, p.side or p.front)
             parts_u = []
             for part, at in p.parts:
@@ -917,7 +917,7 @@ def furnish(b, plan):
                 for u, v, z, su, sv, sz, hollow in boxes:
                     wx, wy = _local(origin, rz, u, v)
                     world.append(((wx, wy, f.z + z), (su, sv, sz), rz, *([hollow] if hollow else [])))
-                obj = _boxes_mesh(f"{p.name} {f.level}-{k + 1}" + ("" if key in ("wood", "fabric", "ceramic", "metal",
+                obj = _boxes_mesh(label + ("" if key in ("wood", "fabric", "ceramic", "metal",
                                                                                    "cabinet", "wood_light") else f" {key}"),
                                   world, soft=0.035 if key in ("fabric", "fabric_light", "bedding", "bedding_white") else 0.05 if p.kind == "wc" and key == "ceramic"
                                   else 0.015 if key == "ceramic" and p.kind != "washer" else 0.003,

@@ -668,6 +668,15 @@ def _gap(p, q):
     return math.hypot(max(p.rect[0] - q.rect[2], q.rect[0] - p.rect[2], 0.0), max(p.rect[1] - q.rect[3], q.rect[1] - p.rect[3], 0.0))
 
 
+def labels(pieces, level) -> list[str]:
+    """A name for every piece by its room: what changes next door does not rename it."""
+    count, out = {}, []
+    for p in pieces:
+        k = count[(p.room, p.name)] = count.get((p.room, p.name), 0) + 1
+        out.append(f"{p.name} {p.room} {level}-{k}")
+    return out
+
+
 def looks_at(p, pieces):
     """What a seat is for: the table a chair is drawn up to, the coffee table or the screen of an armchair; None for a chair on its own."""
     for kinds in SEAT_AT.get(p.kind, ()):

@@ -233,8 +233,8 @@ class ShapedBuildings(unittest.TestCase):
         names = [o[0] for o in report["objects"]]
         b = Building(plan)
         for level in range(b.floors):
-            for k, p in enumerate(ai.furniture(b, level)):
-                self.assertTrue(any(n.startswith(f"{p.name} {level}-{k + 1}") for n in names), p.name)
+            for label in ai.labels(ai.furniture(b, level), level):
+                self.assertTrue(any(n.startswith(label) for n in names), label)
         self.assertTrue(any(n.startswith("Armatür") for n in names))
         bare = self.build(dict(plan, furniture=False), "mobilyasiz")
         self.assertFalse(any(n.startswith(("Yatak ", "Kanepe ")) for n in [o[0] for o in bare["objects"]]))

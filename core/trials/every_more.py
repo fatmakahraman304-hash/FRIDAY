@@ -138,7 +138,7 @@ def _architect(tmp):
         return scr.shown[-1][1]
     with patch.object(ar, "ROOT", tmp / "Mimari"), patch.object(ar, "_open_file", lambda p: opened.append(p) or f"açılıyor: {p.name}"), \
             patch.object(ar, "open_in_autocad", lambda p: opened.append(p) or "AutoCAD'de açılıyor"), patch.object(ar, "to_dwg", lambda _p: None), \
-            patch.object(ar, "open_in", lambda app, _f: opened.append(app) or f"{app} açılıyor"), patch.object(ar, "build_in_blender", lambda p, _pl: built.append(p) or "villa.blend"), \
+            patch.object(ar, "open_in", lambda app, _f: opened.append(app) or f"{app} açılıyor"), patch.object(ar, "build_in_blender", lambda p, *_a: built.append(p) or "villa.blend"), \
             patch.object(ar, "latest_blender_plan", lambda: _plan()), patch.object(arch_env, "scan", lambda: {}), patch.object(arch_env, "report", lambda _s: "Blender var"), \
             patch("core.gemini.text", lambda *_a, **_k: "PLOT komutunu yaz"):
         use("architect", {"action": "sample"}, scr)

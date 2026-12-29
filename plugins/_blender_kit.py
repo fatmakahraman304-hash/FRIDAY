@@ -476,3 +476,246 @@ def studio(target=None, floor=True, samples=128):
         print(f"[yutulan hata] _blender_kit.py: {type(_exc).__name__}: {_exc}")   # Blender: written to its output (audit L-5)
     frame_camera(objs)
     return scene.camera
+
+
+# ── one scene that goes on: a change is put into it, a new one is not opened ──
+def _node_sig(tree):
+    out = []
+    for n in sorted(tree.nodes, key=lambda n: n.name) if tree else ():
+        vals = []
+        for s in n.inputs:
+            v = getattr(s, "default_value", None)
+            if v is not None and not isinstance(v, bpy.types.ID):
+                try:
+                    vals.append([round(float(x), 4) for x in v])
+                except TypeError:
+                    vals.append(round(float(v), 4) if isinstance(v, (int, float)) else str(v))
+                except ValueError:
+                    vals.append(str(v))
+        ramp = [(round(e.position, 4), [round(c, 4) for c in e.color]) for e in n.color_ramp.elements] if getattr(n, "color_ramp", None) else []
+        out.append((n.bl_idname, vals, ramp))
+    return out
+
+
+def _digest(value):
+    import hashlib
+    return hashlib.sha1(repr(value).encode("utf8")).hexdigest()[:20]
+
+
+def _plain_name(idb):
+    return idb.get("friday_name") or idb.name
+
+
+def _material_sig(m):
+    return _digest((_node_sig(m.node_tree), [round(c, 4) for c in m.diffuse_color]))
+
+
+def _object_sig(o):
+    """What an object is, whatever it is called: its place, its shape, its materials, its modifiers."""
+    import hashlib
+    r = lambda mat: [round(v, 3) + 0.0 for row in mat for v in row]                # noqa: E731
+    d = o.data
+    data = None
+    if o.type == "MESH":
+        flat = [0.0] * (len(d.vertices) * 3)
+        d.vertices.foreach_get("co", flat)
+        data = (len(d.polygons), hashlib.sha1(repr([round(v, 3) + 0.0 for v in flat]).encode("ascii")).hexdigest())
+    elif o.type == "LIGHT":
+        data = (d.type, round(d.energy, 2), [round(c, 3) for c in d.color], round(getattr(d, "size", 0.0), 3))
+    elif o.type == "CAMERA":
+        data = (d.type, round(d.lens, 2), round(d.shift_x, 4), round(d.shift_y, 4), round(d.ortho_scale, 3))
+    elif o.type in ("CURVE", "FONT"):
+        data = (getattr(d, "body", ""), round(d.bevel_depth, 4), round(d.extrude, 4), [[round(v, 3) for v in p.co] for s in getattr(d, "splines", ()) for p in list(s.points) + list(s.bezier_points)])
+    mods = []
+    for m in o.modifiers:
+        for p in m.bl_rna.properties:
+            if p.type in ("FLOAT", "INT", "BOOLEAN", "ENUM") and not p.is_readonly and p.identifier not in ("show_expanded", "is_active", "show_viewport", "execution_time"):
+                v = getattr(m, p.identifier)
+                mods.append((m.type, p.identifier, round(v, 4) if isinstance(v, float) else str(v)))
+    return _digest((o.type, r(o.matrix_basis), _plain_name(o.parent) if o.parent else "", r(o.matrix_parent_inverse) if o.parent else "", data,
+                    [_plain_name(s.material) if s.material else "" for s in o.material_slots], mods, o.hide_render))
+
+
+def stamp():
+    """Marks what FRIDAY built and how it looked: later one sees what the user changed by hand, moved or deleted."""
+    import json as _json
+    bpy.context.view_layer.update()
+    scene = bpy.context.scene
+    for m in {s.material for o in scene.objects for s in o.material_slots if s.material}:
+        m["friday_name"], m["friday_sig"] = m.name, _material_sig(m)
+    for o in scene.objects:
+        o["friday_name"] = o.name
+    sigs = []
+    for o in scene.objects:
+        o["friday_sig"] = _object_sig(o)
+        sigs.append(o["friday_sig"])
+    if scene.world:
+        scene.world["friday_name"], scene.world["friday_sig"] = scene.world.name, _digest(_node_sig(scene.world.node_tree))
+    scene["friday_built"] = _json.dumps(sigs)
+
+
+def _load_scene(path):
+    """(the scene in that file, what came with it)."""
+    kinds = ("objects", "meshes", "materials", "worlds", "lights", "cameras", "curves", "node_groups", "images", "collections", "textures")
+    before = {k: set(getattr(bpy.data, k)) for k in kinds}
+    with bpy.data.libraries.load(_own_path(path), link=False) as (src, dst):
+        dst.scenes = src.scenes[:1]
+    return dst.scenes[0], [(k, x) for k in kinds for x in getattr(bpy.data, k) if x not in before[k]]
+
+
+def _drop(scene, came):
+    keep = {k: {x for kk, x in came if kk == k} for k, _x in came}
+    bpy.data.scenes.remove(scene)
+    for k in ("objects", "collections", "meshes", "curves", "lights", "cameras", "worlds", "materials", "node_groups", "textures", "images"):
+        store = getattr(bpy.data, k)
+        for x in keep.get(k, ()):
+            try:
+                if x.users == 0:
+                    store.remove(x)
+            except ReferenceError:                                # it went with something removed before it
+                continue
+
+
+def merge_scene(path, base=None, picture=False, save=False):
+    """The building in `path` put into the open scene: what changed is replaced where it stands, what did not is not touched. What the user added stays;
+    what they moved, painted or deleted by hand stays so unless this very part is what changed now. `base`: how the open scene was built, for one
+    from before FRIDAY kept marks. `picture`: the view was what was asked for, so the camera and the light follow too. → what was done."""
+    import json as _json
+    scene = bpy.context.scene
+    bpy.context.view_layer.update()
+    if base and not scene.get("friday_built"):
+        old, came = _load_scene(base)
+        mine = {o.name: o for o in scene.objects}
+        for o in old.objects:
+            here = mine.get(o.get("friday_name", ""))
+            if here is not None:
+                here["friday_name"], here["friday_sig"] = o["friday_name"], o["friday_sig"]
+        for m in {s.material for o in old.objects for s in o.material_slots if s.material}:
+            here = bpy.data.materials.get(m.get("friday_name", ""))
+            if here is not None and here is not m:
+                here["friday_name"], here["friday_sig"] = m["friday_name"], m["friday_sig"]
+        if scene.world and old.world:
+            scene.world["friday_name"], scene.world["friday_sig"] = old.world.get("friday_name", ""), old.world.get("friday_sig", "")
+        scene["friday_built"] = old["friday_built"]
+        _drop(old, came)
+    if not scene.get("friday_built"):
+        raise ValueError("FRIDAY_NO_MARKS: bu sahnede FRIDAY'ın işaretleri yok")
+    new, came = _load_scene(path)
+    done = {"kept": 0, "replaced": [], "added": [], "removed": [], "by_hand": [], "left_deleted": 0}
+    fresh = list(new.objects)
+    taken = {o.name for o in scene.objects}
+    # materials first: the same one is used on, a changed one takes its place
+    for m in {s.material for o in fresh for s in o.material_slots if s.material}:
+        here = bpy.data.materials.get(m.get("friday_name", ""))
+        if here is None or here is m:
+            continue
+        if here.get("friday_sig") == m.get("friday_sig"):
+            m.user_remap(here)
+        else:
+            name = here.name
+            here.user_remap(m)
+            here.name = name + " eski"
+            m.name = name
+    mine = [o for o in scene.objects if o.get("friday_sig") and not (o.name != o["friday_name"] and scene.objects.get(o["friday_name"]) is not None)]    # a copy the user made is theirs
+    by_sig, by_name = {}, {}
+    for o in mine:
+        by_sig.setdefault(o["friday_sig"], []).append(o)
+    gone = list(_json.loads(scene["friday_built"]))
+    for o in mine:
+        if o["friday_sig"] in gone:
+            gone.remove(o["friday_sig"])
+    pairs, rest = [], []
+    for o in sorted(fresh, key=lambda o: o.get("friday_name", "")):
+        same = by_sig.get(o.get("friday_sig"))
+        if same:
+            here = next((h for h in same if h["friday_name"] == o["friday_name"]), same[0])
+            same.remove(here)
+            pairs.append((o, here, True))
+        elif o.get("friday_sig") in gone:
+            gone.remove(o["friday_sig"])
+            done["left_deleted"] += 1                              # they threw it out; it does not come back by itself
+        else:
+            rest.append(o)
+    used = {h for _o, h, _k in pairs}
+    by_name = {h["friday_name"]: h for h in mine if h not in used}
+    for o in rest:
+        here = by_name.pop(o.get("friday_name", ""), None)
+        if here is not None and o.type in ("CAMERA", "LIGHT") and not picture and _object_sig(here) != here["friday_sig"]:
+            pairs.append((o, here, True))                          # the view they set up themselves
+        else:
+            pairs.append((o, here, False))
+    active = bpy.context.view_layer.objects.active
+    active = active.name if active else None
+    chosen = {o.name for o in bpy.context.view_layer.objects if o.select_get()}
+    old_ones = []
+    for o, here, keep in pairs:
+        if keep:
+            for key in [k for k in here.keys() if k.startswith("friday_") and k not in ("friday_name", "friday_sig")]:
+                if key not in o:
+                    del here[key]
+            for key in [k for k in o.keys() if k.startswith("friday_") and k != "friday_sig"]:
+                here[key] = o[key]
+            o.user_remap(here)
+            done["kept"] += 1
+            continue
+        name = o.get("friday_name") or o.name
+        if here is not None:
+            if _object_sig(here) != here["friday_sig"]:
+                done["by_hand"].append(name)
+            here.name = "FRIDAY eski"
+            here.user_remap(o)
+            old_ones.append(here)
+            done["replaced"].append(name)
+        else:
+            done["added"].append(name)
+        if o.name not in scene.collection.objects and not any(c is not new.collection and c in list(scene.collection.children_recursive) for c in o.users_collection):
+            scene.collection.objects.link(o)
+        if name not in taken or here is not None:
+            o.name = name
+    for h in by_name.values():
+        done["removed"].append(h["friday_name"])
+        old_ones.append(h)
+    for h in old_ones:                                              # what the user hung on a part that goes keeps its place
+        for child in list(h.children):
+            place = child.matrix_world.copy()
+            child.parent = None
+            child.matrix_world = place
+        bpy.data.objects.remove(h, do_unlink=True)
+    if new.world is not None and (picture or scene.world is None or
+                                  scene.world.get("friday_sig") != new.world.get("friday_sig") and _digest(_node_sig(scene.world.node_tree)) == scene.world.get("friday_sig")):
+        scene.world = new.world
+    if picture or scene.camera is None:
+        if new.camera is not None:
+            scene.camera = next((h if k else o for o, h, k in pairs if o == new.camera), new.camera)
+    if picture:
+        for key in ("exposure",):
+            setattr(scene.view_settings, key, getattr(new.view_settings, key))
+        scene.render.resolution_x, scene.render.resolution_y = new.render.resolution_x, new.render.resolution_y
+    scene["friday_built"] = new["friday_built"]
+    _drop(new, came)
+    for o in bpy.context.view_layer.objects:
+        o.select_set(o.name in chosen)
+    if active and active in bpy.context.view_layer.objects:
+        bpy.context.view_layer.objects.active = bpy.context.view_layer.objects[active]
+    bpy.context.view_layer.update()
+    print("FRIDAY_MERGE=" + _json.dumps({k: (v if isinstance(v, int) else len(v)) for k, v in done.items()}))
+    if save:
+        save_here()
+    return done
+
+
+def _own_path(path):
+    """A path in FRIDAY's own Blender folder (plugins/_blender_guard.py knows them); anything else is refused."""
+    import sys
+    return str(sys.modules["_blender_guard"].safe_path(str(path)))
+
+
+def open_scene(path):
+    """One of FRIDAY's projects opened in this window; scripts inside the file do not run."""
+    bpy.ops.wm.open_mainfile(filepath=_own_path(path), load_ui=False, use_scripts=False)
+
+
+def save_here():
+    """The open file saved where it is."""
+    if bpy.data.filepath:
+        bpy.ops.wm.save_mainfile()
