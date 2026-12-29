@@ -114,6 +114,14 @@ def _cv2_backend() -> int:
     return cv2.CAP_ANY
 
 
+def open_camera(index: int | None = None, backend: int | None = None):
+    """The camera every part of FRIDAY looks through: the owner's phone while it is showing something (core/phone_camera.py), else this computer's."""
+    from core import phone_camera
+    if phone_camera.on():
+        return phone_camera.Capture()
+    return cv2.VideoCapture(_get_camera_index() if index is None else index, _cv2_backend() if backend is None else backend)
+
+
 def _probe_camera(index: int, backend: int, warmup: int = 5) -> bool:
 
     if not _CV2:
@@ -158,13 +166,11 @@ def _capture_camera() -> tuple[bytes, str]:
     if not _CV2:
         raise RuntimeError("OpenCV (cv2) is not installed. Run: pip install opencv-python")
 
-    index   = _get_camera_index()
-    backend = _cv2_backend()
-    cap     = cv2.VideoCapture(index, backend)
+    cap = open_camera()
 
     try:
         if not cap.isOpened():
-            raise RuntimeError(f"Camera index {index} could not be opened.")
+            raise RuntimeError("Camera could not be opened.")
         for _ in range(10):
             cap.read()
         ret, frame = cap.read()

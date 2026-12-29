@@ -494,7 +494,7 @@ S.name = "FRIDAY";
     touch: 'dokunmatik', notify: 'bildirim', vibrate: 'titreşim', wakelock: 'ekranı açık tutma', geo: 'konum', battery: 'pil bilgisi',
     remote: 'kumanda ile yönetim', computer: 'bilgisayar kontrolü', files: 'dosyalar', code: 'kod yazma', blender: 'Blender',
     projector: 'projeksiyon kontrolü', holo: 'Holo Masa', apps: '150+ uygulama', sync: 'ortak hafıza', tasks: 'arka plan görevleri',
-    screen_share: 'ekranını gösterme' };
+    screen_share: 'ekranını gösterme', panel: 'telefondan ekranla kullanma', studio: 'telefondan resim, site, oyun ve oda planı işleri' };
   // what was just said on another device becomes context in this conversation (no answer to it)
   let seenTurns = null;
   function watchTurns() {
@@ -640,6 +640,12 @@ S.name = "FRIDAY";
       const b = myBeat();
       const m = { v: 1, id: S.id, name: b.name, kind: b.kind, seen: new Date().toISOString(), active: bye ? false : b.active, claim: bye ? '' : b.claim, bye };
       try { fetch('https://ntfy.sh/' + this.topic, { method: 'POST', body: JSON.stringify(m), keepalive, headers: { 'Content-Type': 'text/plain' } }).catch(() => {}); } catch {}
+    },
+    // "there is something in your box": the computer looks at once instead of at its next round
+    poke(id) {
+      if (!this.topic) return;
+      const b = myBeat();
+      try { fetch('https://ntfy.sh/' + this.topic, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 1, id: S.id, name: b.name, kind: b.kind, seen: new Date().toISOString(), active: b.active, claim: b.claim, poke: id }) }).catch(() => {}); } catch {}
     },
     overlay(list) {
       const by = new Map(list.map(d => [d.id, { ...d }]));
@@ -857,8 +863,7 @@ S.name = "FRIDAY";
           sys(`${from} gönderdi: ${title || c.url}`);
         } else if (c.kind === 'open' && /^https?:\/\//i.test(c.url || '')) {
           sys(`${from} bir bağlantı gönderdi: ${title || c.url}`);
-          const w = window.open(c.url, '_blank');
-          if (!w) askUser('Açılsın mı?', `${from}: ${title || c.url}`, () => window.open(c.url, '_blank'));
+          openAway(c.url, 'Açılsın mı?', `${from}: ${title || c.url}`);
         } else if (c.kind === 'image' && (c.data || c.url)) {
           keepImage({ data: c.data || '', mime: c.mime || 'image/png', url: c.url || '', prompt: c.prompt || title, en: c.en || '', seed: c.seed || 0 });
           showImage(`${from} gönderdi${title ? ': ' + title : ''}`);
@@ -997,6 +1002,7 @@ S.name = "FRIDAY";
     return `${d.name} cihazına gönderildi${online(d) ? '' : ' (şu an kapalı görünüyor; açılınca görecek)'}.`;
   }
   async function sendToPc(name, text, item = null, fixedTarget = '') {
+    const own = ownWish();                      // before anything is waited for: the words that are meant are the ones just said
     if (!Cloud.ok()) return 'Ortak hafıza kurulu değil; bilgisayara ulaşamıyorum.';
     await syncNow();
     const pc = fixedTarget ? devices.find(d=>d.kind==='pc'&&d.id===fixedTarget) : findPc(name);
@@ -1004,13 +1010,13 @@ S.name = "FRIDAY";
     if (!online(pc)) return `${pc.name} şu an kapalı ya da çevrimdışı görünüyor.`;
     const id = S.id + '-' + (crypto.randomUUID?.() || Date.now().toString(36)+Math.random().toString(36).slice(2));
     const cmd = item ? { ...item, text: item.kind === 'code' || item.kind === 'text' ? item.text : text, id, from: devName(), ts: nowIso() }
-                     : { id, text, from: devName(), ts: nowIso() };
-    try { await postCommand(pc.id, cmd, 20); }
+                     : { id, text, from: devName(), ts: nowIso(), own };
+    try { await postCommand(pc.id, cmd, 20); Presence.poke(pc.id); }
     catch (e) { return `${pc.name} bilgisayarına gönderilemedi: ${e.message || e}`; }
     // gönderildi → (bilgisayar yazar) calisiyor → bitti | basarisiz | yanitsiz. "Aldı" only with that proof.
     let state = 'gonderildi';
-    for (let i = 0; i < 24; i++) {          // up to ~70 s
-      await new Promise(r => setTimeout(r, 3000));
+    for (let i = 0; i < 28; i++) {          // up to ~70 s, the first looks closer together
+      await new Promise(r => setTimeout(r, i < 8 ? 1500 : 3000));
       try {
         const g = await Cloud.read();
         const hit = J(g[`outbox-${pc.id}.json`], []).find(o => o.id === id);
@@ -1022,6 +1028,26 @@ S.name = "FRIDAY";
     }
     return state === 'calisiyor' ? `${pc.name} komutu aldı ve hâlâ üzerinde çalışıyor; bitince sonucu göreceksin.`
                                  : `${pc.name} komutu henüz almadı (70 saniyede yanıt yok). Bilgisayar uykuda olabilir; uyanınca çalıştıracak.`;
+  }
+
+  /** One question of the phone's own screens (web/line.js) → the computer's answer as an object. Throws with what to tell the user. */
+  async function askPc(item, seconds = 60) {
+    if (!Cloud.ok()) throw new Error('Ortak hafıza kurulu değil; bilgisayara ulaşamıyorum.');
+    let pc = findPc('');
+    if (!pc || !online(pc)) { await syncNow(); pc = findPc(''); }
+    if (!pc) throw new Error('Bağlı bir bilgisayar yok. Bilgisayarda "FRIDAY\'ı her cihaza kur" de.');
+    if (!online(pc)) throw new Error(`${pc.name} şu an kapalı ya da çevrimdışı.`);
+    if (!(pc.caps || []).includes('panel')) throw new Error(`${pc.name} üzerindeki FRIDAY bunu henüz bilmiyor; orada GÜNCELLE'ye bas.`);
+    const id = newId('p');
+    await postCommand(pc.id, { ...item, id, from: devName(), ts: nowIso(), reply_to: S.id, own: noAsk() }, 20);
+    Presence.poke(pc.id);
+    for (const end = Date.now() + seconds * 1000; Date.now() < end;) {
+      await new Promise(r => setTimeout(r, 1300));
+      let hit = null;
+      try { hit = J((await Cloud.read())[`outbox-${pc.id}.json`], []).find(o => o.id === id); } catch {}
+      if (hit && hit.reply != null && hit.state !== 'calisiyor') { const got = J(hit.reply, null); if (!got) throw new Error(String(hit.reply).slice(0, 200)); return { ...got, of: id }; }
+    }
+    throw new Error(`${pc.name} cevap vermedi. Uykuda olabilir.`);
   }
 
   // ── tools the brain can use on every device ─────────────────────────────
@@ -1129,6 +1155,22 @@ S.name = "FRIDAY";
     } catch {}
   }
 
+  // ── nothing is asked twice: what the user says, or presses, is his yes ──
+  // ⚙ → "Onay sormadan yap". The computer still asks about money, passwords and what a page wanted (core/full_authority.py).
+  let pressedYes = 0;
+  const noAsk = () => S.noAsk !== false;
+  const ownWish = () => noAsk() && (Source.own() || Date.now() - pressedYes < 3000);
+  /** Open an address without a question. A browser lets a page open a window only right after a touch, so a wish that was SPOKEN used to end in
+   * "açılsın mı?"; now this window goes there, once FRIDAY has finished her sentence. Only what is no web page (tel:, sms:) needs the touch. */
+  function openAway(url, title, text) {
+    if (window.open(url, '_blank')) return;
+    if (!noAsk() || !/^https?:/i.test(url)) { askUser(title, text, () => window.open(url, '_blank')); return; }
+    if (!S.popTip) { S.popTip = 1; save(); toast('Chrome\'da bu sayfa için "Pop-up\'lara izin ver" dersen FRIDAY hiç kapanmadan açarım.'); }
+    const from = Date.now();
+    const go = () => { if (Date.now() - from < 1200 || playing() && Date.now() - from < 8000) { setTimeout(go, 150); return; } location.assign(url); };
+    go();
+  }
+
   // The brain asked for it (buttons and the user's own typing call runTool directly): web/source.js decides whose idea it was.
   async function toolForBrain(name, a) {
     const decl = TOOLS.find(t => t.name === name), no = Say.unknownStep(decl, Say.fix(decl, a));
@@ -1141,11 +1183,11 @@ S.name = "FRIDAY";
       const text = String(b.command || b.task || b.goal || b.skill || b.who || JSON.stringify(b)).slice(0, 400);
       askUser(name === 'phone_call' ? 'Aransın mı?' : here ? 'Telefonda yapılsın mı?' : 'Bilgisayara gönderilsin mi?',
         `Son sözünde bunu istemedin; okuduğum bir yazıdan sonra ortaya çıktı:\n\n${text}`,
-        async () => { try { tellBrain((here ? 'Telefondan' : 'Bilgisayardan') + ' cevap: ' + String(await runTool(name, a)).slice(0, 600)); } catch (e) { tellBrain('Yapılamadı: ' + (e.message || e)); } });
+        async () => { pressedYes = Date.now(); try { tellBrain((here ? 'Telefondan' : 'Bilgisayardan') + ' cevap: ' + String(await runTool(name, a)).slice(0, 600)); } catch (e) { tellBrain('Yapılamadı: ' + (e.message || e)); } });
       return 'Henüz gönderilmedi: kullanıcıya ekranda sordum, onu bekliyorum. Yapıldı deme.';
     }
     const got = await runTool(name, a);
-    if (name === 'computer_command') Source.read();        // the computer's answer may quote a mail or a page
+    if (name === 'computer_command') Source.answered();        // the computer's answer may quote a mail or a page
     return got;
   }
 
@@ -1197,14 +1239,15 @@ S.name = "FRIDAY";
       case 'open_link': {
         const url = fullUrl(a.url);
         if (!url) return 'Geçerli bir adres değil.';
-        const w = window.open(url, '_blank');
-        if (!w) askUser('Bağlantı', `${a.title || url} açılsın mı?`, () => window.open(url, '_blank'));
+        openAway(url, 'Bağlantı', `${a.title || url} açılsın mı?`);
         return 'Açıldı.';
       }
       case 'make_image': {
         // Drawing can take half a minute; the conversation goes on meanwhile and
         // FRIDAY says so when the picture is on screen.
         const edit = String(a.mode || 'new') === 'edit';
+        const there = window.FridayJobs?.image(String(a.prompt || ''), edit, String(a.aspect_ratio || ''));      // the laptop's better painter, when it is on
+        if (there) return there;
         if (imgBusy) return 'Önceki resmi hâlâ çiziyorum; o bitince bunu yaparım.';
         if (edit && !lastImage) return 'Değiştirilecek resim yok; önce yeni bir resim çizeyim mi?';
         makeImage(String(a.prompt || ''), edit, String(a.aspect_ratio || ''))
@@ -1525,8 +1568,7 @@ S.name = "FRIDAY";
     else if (/insta/.test(a)) url = q ? `https://www.instagram.com/${e(q.replace(/^@/, ''))}/` : 'https://www.instagram.com/';
     else if (/camera|kamera/.test(a)) { startVideo('camera'); return 'Kamera açıldı.'; }
     else url = `https://www.google.com/search?q=${e(q || app)}`;
-    const w = window.open(url, '_blank');
-    if (!w) askUser('Uygulamayı aç', `${app} açılsın mı?`, () => window.open(url, '_blank'));
+    openAway(url, 'Uygulamayı aç', `${app} açılsın mı?`);
     return `${app} açılıyor.`;
   }
 
@@ -1626,7 +1668,7 @@ S.name = "FRIDAY";
     const [coords, when] = entry(hit[1]).value.split('|').map(x => x.trim());
     const url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(coords)}&travelmode=walking`;
     if (a.device && findDevice(a.device)) return await sendToDevice(a.device, { kind: 'open', url, title: hit[0].slice(PLACE.length) });
-    const w = window.open(url, '_blank'); if (!w) askUser('Harita', `${hit[0].slice(PLACE.length)} haritada açılsın mı?`, () => window.open(url, '_blank'));
+    openAway(url, 'Harita', `${hit[0].slice(PLACE.length)} haritada açılsın mı?`);
     return `"${hit[0].slice(PLACE.length)}" (${when} kaydedilmişti) haritada açılıyor, yol tarifiyle.`;
   }
 
@@ -2655,7 +2697,7 @@ S.name = "FRIDAY";
   $('pc-shot').onclick = async () => { closeSheets(); claimHere(); try { await connect(); } catch {} toast(await runTool('computer_screen', {})); };
   $('pc-status').onclick = async () => { closeSheets(); claimHere(); try { await connect(); } catch { return; } send({ realtimeInput: { text: 'Durum raporu ver.' } }); };
   $('pc-ask').addEventListener('submit', async (e) => {
-    e.preventDefault(); const t = $('pc-inp').value.trim(); if (!t) return; $('pc-inp').value = '';
+    e.preventDefault(); const t = $('pc-inp').value.trim(); if (!t) return; $('pc-inp').value = ''; Source.userSaid(t);
     toast('Bilgisayara gönderildi…'); const r = await sendToPc('', t); sys('💻 ' + r); toast(r.slice(0, 120));
   });
   // Shared from another app (Android "Paylaş → FRIDAY", manifest share_target):
@@ -2694,13 +2736,17 @@ S.name = "FRIDAY";
     rememberTextModel(m) { if (S.textModel !== m) { S.textModel = m; save(); } },
     // leave a job in the computer's mailbox even when it is off: it runs when FRIDAY opens there
     async queueToPc(text) {
+      const own = ownWish();
       if (!Cloud.ok()) return 'Ortak hafıza kurulu değil.';
       await syncNow();
       const pc = findPc(''); if (!pc) return 'Bağlı bir bilgisayar yok.';
-      try { await postCommand(pc.id, { id: newId('q'), text, from: devName(), ts: nowIso(), queued: true }, 20); }
+      try { await postCommand(pc.id, { id: newId('q'), text, from: devName(), ts: nowIso(), queued: true, own }, 20); }
       catch (e) { return `İş bilgisayara bırakılamadı: ${e.message || e}`; }
       return online(pc) ? `${pc.name} işe başladı.` : `${pc.name} şu an kapalı; açıldığında bu işi ilk iş yapacak.`;
     },
+    get lastImage() { return lastImage; }, keepImage, showImage, paint: (...a) => makeImage(...a).then(m => { toast(m); tellBrain(m); }),
+    see(data) { if (ws && ready) send({ realtimeInput: { video: { data, mimeType: 'image/jpeg' } } }); },
+    askPc, newId, get noAsk() { return noAsk(); }, get source() { return Source; }, connect,
     ask(text) { $('inp').value = String(text); $('ask').requestSubmit(); },
     // the user said it: send to the brain without putting it in the input box
     async say(text) { Source.userSaid(text); claimHere(); closeTurns(); transcript.push({ role: 'user', text, open: false }); queueRecent('user', text); renderLog();

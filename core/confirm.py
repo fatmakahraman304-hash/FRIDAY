@@ -245,13 +245,13 @@ def request(key: str, title: str, detail: str, run: Callable[[], str], risk=None
         _swallowed(e)
         auto = False
     if auto:
-        _log(f"SYS: Tam Yetki — onay beklemeden: {title}")
+        _log(f"SYS: {'Tam Yetki' if full_authority.enabled() else 'Telefondan istedin'} — onay beklemeden: {title}")
         try:
             result = outcome.result_text(key, run())
         except Exception as e:
             _log(f"ERR: {title} failed — {e}")
             return f"{AUTO} '{title}' Tam Yetki ile denendi ama olmadı: {e}"
-        return (f"{AUTO} Tam Yetki açık, onay sormadan yaptım: {title}. Sonuç: {result} "
+        return (f"{AUTO} {'Tam Yetki açık' if full_authority.enabled() else 'Kullanıcı telefondan istedi'}, onay sormadan yaptım: {title}. Sonuç: {result} "
                 "Kullanıcıya kısaca ne yapıldığını söyle.")
 
     try:                                             # the owner sees why it is asked although Tam Yetki is on

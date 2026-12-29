@@ -10,10 +10,12 @@ import datetime
 import functools
 import http.server
 import json
+import os
 import re
 import threading
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 from core.trials import need, trial
 
@@ -203,6 +205,8 @@ ASKS = [
     ("survey", {"action": "list"}, "20,8"), ("survey", {"action": "materials", "room": "Salon"}, "Salon için malzeme"), ("survey", {"action": "remove", "room": "Salon"}, "silindi"), ("site_tools", {"action": "slope", "rise": 0.5, "run": 10}, "%5"),
     ("site_tools", {"action": "stairs", "height": 3}, "basamak"), ("site_tools", {"action": "sun", "day": "2026-06-21", "facade": 180, "height": 6}, ""), ("site_tools", {"action": "level"}, "terazisi"),
     ("computer_command", {"command": "Blender'ı aç"}, "yapıldı"), ("computer_quick", {"action": "volume_up"}, "yapıldı"), ("computer_screen", {}, "yapıldı"),
+    ("make_on_laptop", {"action": "status"}, "bir iş yok"), ("make_on_laptop", {"action": "make", "kind": "game", "text": "yılan"}, "Laptop kapalı"), ("phone_camera", {"action": "close"}, "kapandı"),
+    ("open_panel", {"panel": "kod"}, "Kod Ajanı"), ("open_panel", {"panel": "mutfak"}, "Hangisi"), ("take_file", {"ask": "özetle"}, "Dosya ekranı"),
     ("background_task", {"task": "yalıtımı araştır", "kind": "research"}, "yapıldı"), ("projector", {"op": "key", "arg": "home"}, "yapıldı"),
 ]
 
@@ -475,6 +479,276 @@ window.__asks = (name, args) => { const n = window.__sent.length, b = window.__b
   b.onmessage({ data: JSON.stringify({ toolCall: { functionCalls: [{ id: 'f' + n, name, args }] } }) });
   return new Promise(done => { const t0 = Date.now(), look = () => { const got = window.__sent.slice(n).find(m => m.toolResponse); if (got || Date.now() - t0 > 12000) done(got ? String(got.toolResponse.functionResponses[0].response.result) : 'CEVAP YOK'); else setTimeout(look, 20); }; look(); }); };
 """
+
+
+@trial("phone_no_ask", "pencere açmaya izin vermeyen Chrome'da")
+def _phone_no_ask(_tmp):
+    """What the user says is done without "açılsın mı?": the wish goes to the laptop as his own, and where the browser opens no window for a spoken
+    wish this one goes there. With the switch off it is asked as before."""
+    cloud = Cloud()
+    with chrome() as (browser, address):
+        if browser is None:
+            return None, "Chrome ya da playwright bu bilgisayarda yok"
+        ctx, page, errors, _refused = open_page(browser, address, "phone", cloud, _BRAIN + "window.open = () => null;")
+        ctx.route("https://www.youtube.com/**", lambda r: r.fulfill(status=200, headers={"Content-Type": "text/html"}, body="<title>YouTube</title>"))
+        page.evaluate("window.FRIDAY.say('laptopta müzik istiyorum')")
+        page.evaluate("window.__asks('computer_command', {command: 'müzik aç'})")
+        page.evaluate("window.__asks('computer_command', {command: 'sesi kıs'})")                    # the second step of one wish
+        need([c.get("own") for to, c in cloud.commands if to == "pcX"][-2:] == [True, True], f"senin isteğin sayılmadı: {cloud.commands[-2:]}")
+        need(not page.locator("#s-ask").is_visible(), "istediğin iş soruldu")
+        page.evaluate("window.FRIDAY.S.noAsk = false; window.FRIDAY.runTool('open_app', {app: 'youtube', query: 'barok'})")
+        need(page.locator("#s-ask").is_visible(), "düğme kapalıyken sorulmadı")
+        page.evaluate("window.FRIDAY.closeSheets(); window.FRIDAY.S.noAsk = true; window.FRIDAY.runTool('open_app', {app: 'youtube', query: 'barok'})")
+        need(not page.locator("#s-ask").is_visible(), "uygulama açılırken soruldu")
+        page.wait_for_url("https://www.youtube.com/results?search_query=barok", timeout=12000)
+        ctx.close()
+    need(not errors, f"sayfada betik hatası: {errors[:2]}")
+    return True, "laptopa giden iki adım da sorulmadı, YouTube sorulmadan açıldı; düğme kapalıyken soruldu"
+
+
+class Laptop(Cloud):
+    """The shared memory with this computer's real answers behind it (core/phone_panel.py). There is no direct line: everything goes the slow way."""
+
+    def __init__(self):
+        super().__init__()
+        self.said: dict[str, str] = {}
+        self.files["device-pcX.json"] = json.dumps({**json.loads(self.files["device-pcX.json"]), "caps": ["panel", "studio"]})
+
+    def write(self, files):
+        super().write(files)                         # its "yapıldı" stands for a plain command; these get their own answer
+        for name, f in files.items():
+            c = json.loads(f["content"]) if f and name.startswith("cmd-pcX-") else {}
+            if c.get("kind") in ("line", "panel"):
+                self.files["outbox-pcX.json"] = json.dumps([r for r in json.loads(self.files["outbox-pcX.json"]) if r["id"] != c["id"]])
+                threading.Thread(target=self._answer, args=(c,), daemon=True).start()
+
+    def _answer(self, c):
+        from core import phone_panel
+        said, picture = {"ok": True, "answer": "v=0"}, None
+        if c["kind"] == "panel":
+            said, picture = phone_panel.by_mail(c["op"], c.get("args") or {}, c.get("own") is True)
+        if picture:
+            self.files[f"cmd-dX-{c['id']}.json"] = json.dumps({"id": f"m{c['id']}", "kind": "panel", "of": c["id"], "ts": _now(), **picture})
+        self.said[c["id"]] = json.dumps(said)
+        self.files["outbox-pcX.json"] = json.dumps([{"id": k, "reply": v, "state": "bitti"} for k, v in list(self.said.items())])
+
+
+@trial("phone_panels", "ortak hafıza sahte, laptopun cevapları gerçek")
+def _phone_panels(tmp):
+    """The coding agent, the YouTube studio and a file, from the phone: a conversation is read, its design runs apart from FRIDAY, a film is
+    seen in the list, and a file given to the phone lies on the laptop byte for byte."""
+    from code_chat import hub
+    from core import sync_hub
+    from plugins import youtube_studio as ys
+    home = tmp / "kafe"
+    home.mkdir()
+    (home / "stil.css").write_text("h1{color:rgb(1, 2, 3)}", encoding="utf-8")
+    (home / "index.html").write_text('<link rel="stylesheet" href="stil.css"><h1>Kafe</h1><button onclick="this.textContent=\'Ayrıldı\'">Ayır</button>', encoding="utf-8")
+    s = hub.start(home)
+    s.title = "Kafe sitesi"
+    s._item("user", text="kafeme site yap", files=[])
+    s._item("design", path="index.html", note="Sıcak tonlar", shot="", problems=[])
+    s.save()
+    film = tmp / "film"
+    film.mkdir()
+    (film / "video.mp4").write_bytes(b"x" * 100)
+    ys._change(lambda b: b["films"].append({"folder": str(film), "title": "Volkan", "description": "", "tags": [], "category": "27", "format": "", "tall": True, "kids": False,
+                                            "realistic": False, "at": time.time(), "id": "", "privacy": "", "sent": 0.0, "views": 0, "made": {}}))
+    given = tmp / "ödev planı.dwg"
+    given.write_bytes(bytes(range(256)) * 400)
+    with chrome() as (browser, address):
+        if browser is None:
+            return None, "Chrome ya da playwright bu bilgisayarda yok"
+        ctx, page, errors, _refused = open_page(browser, address, "phone", Laptop())
+        page.evaluate("window.FRIDAY.panel.kod()")
+        _seen(page, "/Kafe sitesi/.test(document.getElementById('kod-body').textContent)", 40)
+        page.click("#kod-body .item:has-text('Kafe sitesi')")
+        _seen(page, "!!document.querySelector('#kod-body [data-do=live]')", 40)
+        page.click("#kod-body [data-do=live]")
+        _seen(page, "!!document.querySelector('#live iframe')", 40)
+        page.wait_for_timeout(800)
+        frame = next(f for f in page.frames if "onizleme" in f.url)
+        frame.click("button")
+        alive = frame.evaluate("[document.querySelector('button').textContent, getComputedStyle(document.querySelector('h1')).color, self.origin]")
+        page.go_back()
+        page.evaluate("window.FRIDAY.panel.youtube()")
+        _seen(page, "/Volkan/.test(document.querySelector('#s-yt [data-page=films]').textContent) && document.querySelectorAll('#yt-format option').length > 3", 40)
+        page.evaluate("window.FRIDAY.panel.dosya()")
+        page.set_input_files("#ek-in", str(given))
+        page.click("#ek-send")
+        _seen(page, "/Gelenler/.test(document.getElementById('ek-say').textContent)", 40)
+        ctx.close()
+    need(alive == ["Ayrıldı", "rgb(1, 2, 3)", "null"], f"tasarım telefonda canlı ve ayrı çalışmadı: {alive}")
+    come = max(sync_hub._received_dir().glob("ödev planı*.dwg"), key=lambda p: p.stat().st_mtime)
+    same = come.read_bytes() == given.read_bytes()
+    come.unlink()
+    need(same, "dosya laptopa bozuk geldi")
+    errors = [e for e in errors if "sandboxed" not in e]
+    need(not errors, f"sayfada betik hatası: {errors[:2]}")
+    return True, "Kod Ajanı sohbeti ve canlı tasarımı, YouTube listesi telefonda açıldı; verilen dosya laptopa eksiksiz geldi"
+
+
+# A phone that can measure (WebXR), standing in the middle of a room: __aim(x, z) points it at a place on the floor, y up.
+_XR = r"""
+window.__pose = null;
+const quat = d => { const n = Math.hypot(...d), [x, y, z] = d.map(v => v / n), yaw = Math.atan2(-x, -z) / 2, pitch = Math.asin(y) / 2; const [sy, cy, sp, cp] = [Math.sin(yaw), Math.cos(yaw), Math.sin(pitch), Math.cos(pitch)]; return { x: cy * sp, y: sy * cp, z: -sy * sp, w: cy * cp }; };
+window.__aim = (x, z, y = 0) => { const p = { x: 0.3, y: 1.5, z: 0.2 }; window.__pose = { position: p, orientation: quat([x - p.x, y - p.y, z - p.z]) }; window.__hit = { x, y, z }; };
+const I = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
+window.XRWebGLLayer = class { constructor() { this.framebuffer = null; } };
+Object.defineProperty(navigator, 'xr', { value: { isSessionSupported: async () => true, requestSession: async () => { const s = new EventTarget(); let on = true; Object.assign(s, { renderState: { baseLayer: { framebuffer: null } }, updateRenderState() {}, requestReferenceSpace: async () => ({}), requestHitTestSource: async () => ({}),
+  requestAnimationFrame: f => setTimeout(() => on && f(0, { getViewerPose: () => window.__pose && { transform: window.__pose, views: [{ transform: { inverse: { matrix: I } }, projectionMatrix: I }] }, getHitTestResults: () => [{ getPose: () => ({ transform: { position: window.__hit } }) }] }), 15), end() { on = false; s.dispatchEvent(new Event('end')); } }); return s; } } });
+"""
+
+
+@trial("phone_measure", "ölçen telefonun yerinde sahte algılayıcı")
+def _phone_measure(_tmp):
+    """The corners of an L-shaped room are pointed at one by one, then a door and the ceiling; the plan the laptop draws has those lengths and is no mirror image."""
+    from core import phone_jobs, room_plan
+    corners = [(-2, 2), (3, 2), (3, 0), (1, 0), (1, -2), (-2, -2)]                 # x right, z towards the one who looks: on paper y = -z
+    with chrome() as (browser, address):
+        if browser is None:
+            return None, "Chrome ya da playwright bu bilgisayarda yok"
+        ctx, page, errors, _refused = open_page(browser, address, "phone", Laptop(), _XR)
+        page.evaluate("window.FRIDAY.panel.goster()")
+        _seen(page, "!document.getElementById('eye-measure').hidden", 10)
+        page.click("#eye-measure")
+
+        def point(x, z, what, y=0):
+            page.evaluate("([x, z, y]) => window.__aim(x, z, y)", [x, z, y])
+            page.wait_for_timeout(90)
+            page.click(f"#ar [data-a={what}]")
+        for x, z in corners:
+            point(x, z, "corner")
+        point(-2, -2, "top", 2.7)
+        point(-1.5, 2, "door")
+        point(-0.6, 2, "door")
+        page.click("#ar [data-a=done]")
+        _seen(page, "!document.getElementById('pop').hidden && (document.querySelector('#pop img') || {}).naturalWidth > 0", 60)
+        ctx.close()
+    need(not errors, f"betik hatası: {errors[:2]}")
+    job = phone_jobs.get(phone_jobs.listing()[0]["id"])
+    plan = json.loads((Path(job["dir"]) / "plan-v1.json").read_text(encoding="utf-8"))
+    room = plan["rooms"][0]
+    area = abs(room_plan.area2(room["outline"])) / 2
+    need(plan["measured"] and abs(area - 16) < 0.05 and abs(room["height"] - 2.7) < 0.03, f"ölçüler farklı: {area:.2f} m², {room['height']}")
+    need([5.0, 2.0] in [list(p) for p in room["outline"]] and [5.0, 4.0] not in [list(p) for p in room["outline"]], f"plan ayna görüntüsü ya da dönük: {room['outline']}")
+    door = plan["openings"][0]
+    need(door["a"][1] == door["b"][1] == 0 and abs(abs(door["a"][0] - door["b"][0]) - 0.9) < 0.02 and min(door["a"][0], door["b"][0]) < 0.6, f"kapı yerinde değil: {door}")
+    return True, "L oda köşelerine nişan alarak ölçüldü: 16,00 m², tavan 2,70 m, kapı 90 cm; laptop planı çizdi"
+
+
+@trial("phone_jobs", "resim, site ve model cevabı sahte")
+def _phone_jobs(tmp):
+    """A game is asked for, the phone is left alone, and it comes to the front and plays; a picture is changed; photographs of a room become its plan."""
+    from PIL import Image
+
+    from core import gemini, image_studio, phone_jobs
+    from plugins import web_studio as studio
+    game = tmp / "oyun"
+    game.mkdir()
+    (game / "index.html").write_text("<button>0</button><script>localStorage.setItem('x', 7); document.querySelector('button').onclick = e => e.target.textContent = localStorage.getItem('x')</script>", encoding="utf-8")
+
+    def web(_kind, player, _speak, **_kw):
+        player.show_hud({"detail": "kod yazılıyor"})
+        studio._job.update(state="done", dir=str(game), note="Oyun hazır")
+
+    def paint(text, edit_from=None, **_kw):
+        out = tmp / f"r{len(list(tmp.glob('r*.png')))}.png"
+        Image.new("RGB", (400, 300), "navy" if edit_from else "teal").save(out)
+        return out, ""
+    room = {"name": "Salon", "rooms": [{"name": "Salon", "outline": [[0, 0], [5.2, 0], [5.2, 4.1], [0, 4.1]], "height": 2.7}], "openings": [{"kind": "door", "a": [.3, 0], "b": [1.2, 0], "height": 2.1}], "notes": []}
+    asked = []
+    kept = dict(studio._job)
+    try:
+        with chrome() as (browser, address), patch.object(studio, "_run", web), patch.object(image_studio, "make", paint), \
+                patch.object(gemini, "as_json", lambda parts, **_kw: asked.append(parts) or room):
+            if browser is None:
+                return None, "Chrome ya da playwright bu bilgisayarda yok"
+            ctx, page, errors, _refused = open_page(browser, address, "phone", Laptop())
+            page.evaluate("window.FridayJobs.start('game', 'meteor oyunu')")
+            _seen(page, "!document.getElementById('pop').hidden", 40)
+            page.click("#pop .row .btn >> text=Oyna")
+            _seen(page, "!!document.querySelector('#live iframe')", 40)
+            page.wait_for_timeout(800)
+            frame = next(f for f in page.frames if "onizleme" in f.url)
+            frame.click("button")
+            score = frame.inner_text("button")
+            page.go_back()
+            page.click("#pop header .ib")
+            page.evaluate("window.FRIDAY.runTool('make_image', {prompt: 'stone house'})")
+            _seen(page, "!document.getElementById('pop').hidden && (document.querySelector('#pop img') || {}).naturalWidth === 400", 40)
+            page.fill("#pop input", "geceye çevir")
+            page.click("#pop form button")
+            _seen(page, "document.getElementById('pop').hidden", 30)
+            page.evaluate("document.activeElement.blur()")
+            _seen(page, "!document.getElementById('pop').hidden && (document.querySelector('#pop img') || {}).naturalWidth === 400", 40)
+            page.click("#pop header .ib")
+            page.evaluate("window.FRIDAY.panel.goster()")
+            _seen(page, "document.querySelector('#eye video').videoWidth > 0", 15)
+            for _ in range(2):
+                page.click("#eye-shot")
+                page.wait_for_timeout(300)
+            page.fill("#eye-words", "kapı duvarı 5,20")
+            page.click("#eye-plan")
+            _seen(page, "document.getElementById('eye').hidden", 40)
+            page.evaluate("document.activeElement.blur()")
+            _seen(page, "!document.getElementById('pop').hidden && /Salon 21,32 m²/.test(document.querySelector('#pop .said').textContent)", 60)
+            ctx.close()
+    finally:
+        studio._job.clear()
+        studio._job.update(kept)
+    errors = [e for e in errors if "sandboxed" not in e]
+    need(score == "7" and not errors, f"oyun telefonda çalışmadı: {score} {errors[:2]}")
+    need([j["kind"] for j in phone_jobs.listing()][:4] == ["room", "edit", "image", "game"], f"işler: {phone_jobs.listing()[:4]}")
+    need(len(asked[0]) == 3 and "5,20" in asked[0][0], "fotoğraflar ya da söylenen ölçü modele gitmedi")
+    return True, "oyun arka planda yapılıp telefonda öne geldi ve oynandı, resim değiştirildi, iki fotoğraftan ölçülü plan çizildi"
+
+
+@trial("phone_line", "telefonun yerinde bu bilgisayarın Chrome'u var")
+def _phone_line(tmp):
+    """The direct line itself: found, spoken over, a file and pictures of the screen brought. The mouse is not touched."""
+    from actions.screen_processor import open_camera
+    from core import phone_camera as camera, phone_line as line, phone_panel as panel
+    try:
+        import PyQt6.QtWebEngineCore                                        # noqa: F401
+    except ImportError:
+        return None, "PyQt6-WebEngine kurulu değil; doğrudan hat onunla açılır"
+    if getattr(os, "geteuid", lambda: 1)() == 0 and "--no-sandbox" not in os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", ""):
+        return None, "yönetici (root) olarak çalışırken tarayıcı motoru korumalı açılmıyor"
+    big = tmp / "video.mp4"
+    big.write_bytes(bytes(range(256)) * 12_000)
+    before = line._line["ice"]
+    line._line["ice"] = False
+    try:
+        with chrome() as (browser, _address), patch.dict(panel._OPS, {"trial": lambda _a: panel._File(big, "video/mp4")}):
+            if browser is None:
+                return None, "Chrome ya da playwright bu bilgisayarda yok"
+            page = browser.new_page()
+            page.expose_function("dial", lambda item: {"ok": True, "answer": line.accept("deneme", item["offer"])})
+            page.evaluate("window.FRIDAY = {noAsk: false, askPc: i => window.dial(i), on() {}, syncNow() {}}")
+            page.evaluate((WEB / "line.js").read_text(encoding="utf-8") + "\nwindow.FridayLine.ice = [];")
+            need(page.evaluate("window.FridayLine.open()"), f"hat açılmadı: {page.evaluate('window.FridayLine.why')}")
+            took = page.evaluate("(async () => { const t = performance.now(); for (let i = 0; i < 20; i++) await window.FridayLine.ask('hello'); return (performance.now() - t) / 20; })()")
+            size = page.evaluate("window.FridayLine.ask('trial').then(r => r.blob.size)")
+            seen = page.evaluate("""new Promise(done => { window.FridayLine.on('screen', (m, b) => done([m.error || '', b ? b.size : 0]));
+                window.FridayLine.ask('screen.watch', {width: 800}).catch(e => done([e.message, 0])); setTimeout(() => done(['görüntü gelmedi', 0]), 9000); })""")
+            camera.start()
+            until, sent = time.monotonic() + 15, []
+            while not camera.latest() and time.monotonic() < until:          # a slow computer needs more than one
+                sent.append(page.evaluate("""(async () => { const c = document.createElement('canvas'); c.width = 320; c.height = 240; c.getContext('2d').fillRect(0, 0, 200, 200);
+                    const b = await new Promise(done => c.toBlob(done, 'image/jpeg')); const a = await b.arrayBuffer(); return [window.FridayLine.picture(a), a.byteLength, b.type]; })()"""))
+                page.wait_for_timeout(250)
+            how = f"{ {k: len(v) if k == 'jpeg' else v for k, v in camera._state.items()} }, hat {line.is_open()}/{page.evaluate('window.FridayLine.up')}, {len(sent)} gönderildi, {sent[-1:]}"
+            ok, frame = open_camera().read()
+            wrong = page.evaluate("window.FridayLine.ask('screen.key', {name: 'format'}).then(() => '', e => e.message)")
+    finally:
+        camera.stop()
+        line.stop()
+        line._line["ice"] = before
+    need(ok and frame.shape == (240, 320, 3), f"telefonun kamerası laptopa gelmedi: {how}")
+    need(size == big.stat().st_size, f"dosya eksik geldi: {size}")
+    need("tuş yok" in wrong or "kullanılamıyor" in wrong, f"olmayan tuşa basıldı: {wrong}")
+    return True, f"hat açıldı; bir soru {took:.0f} ms, 3 MB dosya eksiksiz, telefonun kamerası laptopun kamerası oldu; " + (f"ekran görüntüsü geldi ({seen[1] // 1024} KB)" if seen[1] else f"ekran burada görülemedi ({seen[0][:80]})")
 
 
 @trial("phone_wall", "sahte beyinle Chrome'da")

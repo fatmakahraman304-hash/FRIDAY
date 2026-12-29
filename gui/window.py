@@ -573,7 +573,8 @@ class MainWindow(QMainWindow):
                 backend = cv2.CAP_DSHOW if _OS == "Windows" else cv2.CAP_ANY
             except AttributeError:
                 backend = 0
-            cap = cv2.VideoCapture(cam_idx, backend)
+            from actions.screen_processor import open_camera
+            cap = open_camera(cam_idx, backend)
             if not cap.isOpened():
                 cap = cv2.VideoCapture(0)
             if not cap.isOpened():
@@ -745,10 +746,10 @@ class MainWindow(QMainWindow):
         error = ""
         try:
             import cv2
-            from actions.screen_processor import _cv2_backend, _get_camera_index
+            from actions.screen_processor import open_camera
             from core.page_gesture import PageSwipe
 
-            camera = cv2.VideoCapture(_get_camera_index(), _cv2_backend())
+            camera = open_camera()
             if not camera.isOpened():
                 raise RuntimeError("camera unavailable")
             detector = PageSwipe()

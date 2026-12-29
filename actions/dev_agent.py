@@ -95,7 +95,7 @@ def _begin(folder: Path, request: str, *, player=None, speak=None, pid=None, ful
     if s.mode in (engine.PLAN, engine.ASK):
         s.mode = engine.EDITS
     before = s.mode
-    if full or full_authority.enabled():
+    if full or full_authority.standing():
         s.mode = engine.FULL
     ended, first = threading.Event(), len(s.items)
     with _lock:
