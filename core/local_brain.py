@@ -39,6 +39,18 @@ def _settings() -> dict:
     return brains.saved("yerel")
 
 
+def secret() -> str:
+    """The key of the server on this computer, made once. Without one every web page he opens could ask it things."""
+    has = str(_settings().get("api_key") or "")
+    if not has:
+        import secrets
+
+        from core import brains
+        has = secrets.token_urlsafe(24)
+        brains.save("yerel", api_key=has)
+    return has
+
+
 def wanted() -> bool:
     """Set up, and not switched off."""
     s = _settings()
@@ -123,7 +135,8 @@ def start(wait: float = 120.0, say=None, check_room: bool = True) -> bool:
             log.parent.mkdir(parents=True, exist_ok=True)
             flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
             with open(log, "w", encoding="utf-8", errors="replace") as out:
-                _proc[0] = subprocess.Popen(command(exe, str(_settings().get("model") or MODEL)), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, **flags)
+                _proc[0] = subprocess.Popen(command(exe, str(_settings().get("model") or MODEL)), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                                            env={**os.environ, "LLAMA_API_KEY": secret()}, **flags)
         proc = _proc[0]
     end = time.monotonic() + wait
     while time.monotonic() < end:
@@ -151,7 +164,7 @@ def _warm() -> None:
 
 
 def ask(still: str, new: str, most: int = 160, timeout: float = 6.0) -> str:
-    r = _http().post(URL + "/v1/chat/completions", timeout=timeout, json={
+    r = _http().post(URL + "/v1/chat/completions", timeout=timeout, headers={"Authorization": f"Bearer {secret()}"}, json={
         "model": "yerel", "messages": [{"role": "system", "content": still}, {"role": "user", "content": new}], "temperature": 0, "max_tokens": most, "cache_prompt": True,
         "chat_template_kwargs": {"enable_thinking": False}, "response_format": {"type": "json_object"}})
     r.raise_for_status()

@@ -367,7 +367,7 @@ def stream_here(contents: list, timeout: float = 120.0):
         try:
             body = {"model": name, "stream": True, "messages": [{"role": "user", "content": to_content(given)}],
                     **({"chat_template_kwargs": {"enable_thinking": False}} if name == local_brain.NAME else {})}
-            with httpx.Client(timeout=timeout, trust_env=False) as http, http.stream("POST", f"{address}/chat/completions", json=body) as r:
+            with httpx.Client(timeout=timeout, trust_env=False) as http, http.stream("POST", f"{address}/chat/completions", json=body, headers=({"Authorization": f"Bearer {local_brain.secret()}"} if name == local_brain.NAME else {})) as r:
                 if r.status_code >= 400:
                     raise RuntimeError(f"{r.status_code} {_terse(r.read().decode('utf-8', 'replace'))}")
                 for line in r.iter_lines():

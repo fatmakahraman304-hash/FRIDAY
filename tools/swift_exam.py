@@ -85,7 +85,7 @@ def run(ask) -> dict:
 def main() -> int:
     model = sys.argv[sys.argv.index("--model") + 1] if "--model" in sys.argv else ""
     if model:
-        local_brain._settings = lambda: {"model": model}
+        local_brain._settings = lambda: {"model": model, "api_key": "sinav"}
         # GitHub's machine has little memory; what is measured there is understanding, not speed
         print("başlatılıyor:", model, flush=True)
     began = time.monotonic()

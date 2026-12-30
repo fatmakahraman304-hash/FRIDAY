@@ -22,6 +22,11 @@ def main() -> int:
     print("program:", local_brain.program())
     if ok:
         print("cevap:", local_brain.ask("Yalnız JSON yaz.", 'Şunu aynen yaz: {"actions":[{"action":"done"}]}', timeout=60))
+        import httpx
+        bare = httpx.post(local_brain.URL + "/v1/chat/completions", json={"messages": [{"role": "user", "content": "x"}]}, trust_env=False)
+        print("anahtarsız soru:", bare.status_code)
+        if bare.status_code != 401:
+            return 1
         local_brain.stop()
         time.sleep(1)
         print("kapandı:", not local_brain._alive())

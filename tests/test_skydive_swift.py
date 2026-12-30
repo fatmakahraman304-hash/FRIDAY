@@ -172,6 +172,8 @@ class Here(unittest.TestCase):
                 line = popen.call_args[0][0]
                 self.assertEqual(line[line.index("--host") + 1], "127.0.0.1")
                 self.assertIn(local_brain.MODEL, line)
+                self.assertEqual(popen.call_args[1]["env"]["LLAMA_API_KEY"], self.settings["api_key"])      # not on the command line, where every program can read it
+                self.assertNotIn(self.settings["api_key"], line)
 
     def test_setting_up_and_a_failed_setup(self):
         said_so = []
@@ -179,7 +181,8 @@ class Here(unittest.TestCase):
         with mock.patch.object(local_brain.shutil, "disk_usage", lambda _p: room), mock.patch("psutil.virtual_memory", lambda: SimpleNamespace(total=24e9, available=15e9)), mock.patch.object(local_brain, "program", lambda: "x"):
             ok, text = local_brain.setup(said_so.append)
             self.assertTrue(ok, text)
-            self.assertEqual(self.settings, {"model": local_brain.MODEL, "off": False})
+            self.assertEqual({k: v for k, v in self.settings.items() if k != "api_key"}, {"model": local_brain.MODEL, "off": False})
+            self.assertGreater(len(self.settings["api_key"]), 20)
             local_brain.stop()
             self.settings.clear()
             with mock.patch.object(local_brain, "start", lambda **_k: False):
