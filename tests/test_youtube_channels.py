@@ -162,6 +162,9 @@ class Cutting(Kept):
             cut.listen(Path("x"), hear=lambda _f: {"lines": []})
 
 
+# what stands over every page of YouTube: a search box in a form of its own, and a button "Oluştur"
+HEAD = """<div id=masthead-container><form action="/results"><input class="ytSearchboxComponentInput" name="search_query" role=combobox type=text placeholder="Ara"><button type=submit>Ara</button></form>
+<button aria-label="Oluştur" onclick="fetch('/masthead')">Oluştur</button><a role=button href="#">Bildirimler</a></div>"""
 PAGE = """<!doctype html><meta charset=utf-8><body><script>window.ytcfg={d:{CHANNEL_ID:"%s",SESSION_INDEX:"@@"},get(k){return this.d[k]}}</script>%s</body>"""
 FORM = """<button onclick="document.getElementById('d').hidden=false">Kanal oluşturun</button><input type=checkbox id=other>
 <div role=dialog id=d hidden><label>Ad <input type=text id=n value="Fatma Kahraman"></label><label>Kullanıcı adı <input type=text id=h oninput="document.getElementById('x').hidden=this.value!=='dolu'"></label><p id=x hidden>Bu kullanıcı adı kullanılamıyor</p>
@@ -191,9 +194,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             return
         elif path.startswith("/switcher"):
-            body = PAGE % (A, f'<a href="/channel/{A}">Bir</a>' + self.server.form)
+            body = PAGE % (A, HEAD + f'<a href="/channel/{A}">Bir</a><a href="/channel/{B}">İki</a>' + self.server.form)
         elif path.startswith("/channel/"):
-            body = PAGE % (path[9:33], "Yeni kanal")
+            name = next((dict(urllib.parse.parse_qsl(p.split("?")[1]))["n"] for p in self.server.seen if p.startswith("/made")), "")
+            body = PAGE % (path[9:33], HEAD + f'<meta property="og:title" content="{self.server.shows or name}">Yeni kanal')
         elif "/editing/profile" in path:
             body = PAGE % (A, """<div role=dialog><label>Ad <input type=text></label><input type=file></div><button onclick="fetch('/saved').then(()=>this.remove())">Yayınla</button>""")
         self.send_response(200)
@@ -216,10 +220,10 @@ def _chromium():
 
 @unittest.skipUnless(_chromium(), "Playwright Chromium yok")
 class Opening(unittest.TestCase):
-    def go(self, work, form=FORM, obeys=True):
+    def go(self, work, form=FORM, obeys=True, shows=""):
         from playwright.async_api import async_playwright
         srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        srv.seen, srv.form, srv.session, srv.obeys = [], form, "0", obeys
+        srv.seen, srv.form, srv.session, srv.obeys, srv.shows = [], form, "0", obeys, shows
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
@@ -273,6 +277,23 @@ class Opening(unittest.TestCase):
         over = FORM + '<div style="position:fixed;inset:0;z-index:9999"></div>'
         got, seen = self.go(lambda o: o.open("oteki@gmail.com", {"name": "Zaman", "handle": "zaman"}, None), over)
         self.assertEqual((got["id"], len([p for p in seen if p.startswith("/made")])), (NEW, 1))
+
+    def test_an_account_that_has_channels_already(self):
+        """The tile is no button but plain text; the search box and 'Oluştur' at the top of YouTube are not the form's; what was there stays."""
+        tile = FORM.replace("<button onclick=\"document.getElementById('d').hidden=false\">Kanal oluşturun</button>", "<div onclick=\"document.getElementById('d').hidden=false\"><span>Kanal oluştur</span></div>")
+        self.assertNotEqual(tile, FORM)
+        got, seen = self.go(lambda o: o.open("oteki@gmail.com", {"name": "Merak Kuşu", "handle": "merakkusu"}, None), tile)
+        made = [urllib.parse.unquote(p) for p in seen if p.startswith("/made")]
+        self.assertEqual((got["id"], got["name"], len(made)), (NEW, "Merak Kuşu", 1))
+        self.assertIn("n=Merak Kuşu&h=merakkusu", made[0])
+        self.assertFalse([p for p in seen if p.startswith(("/masthead", "/results"))])
+
+    def test_another_channel_is_not_taken_for_the_new_one(self):
+        async def work(o):
+            o._studio = mock.AsyncMock(side_effect=AssertionError("eski kanala dokundu"))
+            with self.assertRaisesRegex(yo.PageError, "Eski kanalım"):
+                await o.open("oteki@gmail.com", {"name": "Merak Kuşu", "handle": "m"}, Path("/yok.png"))
+        self.go(work, shows="Eski kanalım")
 
     def test_a_page_that_never_opens(self):
         async def work(o):

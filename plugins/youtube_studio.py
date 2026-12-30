@@ -761,9 +761,9 @@ def _new_channel(p: dict, player, speak) -> str:
             return "Kanalı açıyorum; bitince söylerim." if _begin(work, player, speak, "youtube-open", brand["name"]) else busy
         # asked after this job is over: the yes begins the next one
         threading.Timer(0.5, lambda: _ask_when_free(lambda: confirm.request("youtube-new-channel", f"'{brand['name']}' adıyla YouTube kanalı açılsın mı?",
-            f"Google hesabı: {account}{'' if wanted else ' (açık hesaplardan rastgele seçtim)'}\n{"DİKKAT: bu senin kendi hesabın olarak işaretli." if account in own else "Kendi hesabına dokunulmaz: " + (", ".join(own) or "işaretli hesap yok")}\nAd: {brand['name']}  (@{brand['handle']})\nKonu: {brand['theme']}\nSlogan: {brand['slogan']}\nResimler: {folder}\n"
+            f"Google hesabı: {account}{'' if wanted else ' (açık hesaplardan rastgele seçtim)'}\n{"DİKKAT: bu senin kendi hesabın olarak işaretli." if account in own else "Bu hesapta zaten kanal varsa silinmez, değişmez; yanına yenisi açılır.\nKendi hesabına dokunulmaz: " + (", ".join(own) or "işaretli hesap yok")}\nAd: {brand['name']}  (@{brand['handle']})\nKonu: {brand['theme']}\nSlogan: {brand['slogan']}\nResimler: {folder}\n"
             "Kanal herkese görünür olur. YouTube'un formdaki 'yeni bir kanal/marka hesabı oluşturuyorum' kutusunu ve kanal kurallarını senin adına kabul ederim.", go), player, speak)).start()
-        return f"Kanalı tasarladım: '{brand['name']}', konusu {brand['theme']}. Banner ekranda; onaylarsan {account} hesabında açacağım"
+        return f"Kanalı tasarladım: '{brand['name']}', konusu: {brand['theme'].rstrip('. ')}. Banner ekranda; onaylarsan {account} hesabında açacağım"
     return ("[STARTED] Yeni kanalı düşünüyorum: isim, konu, hakkında yazısı, profil resmi, banner. Hazır olunca tek bir onay isteyeceğim." if _begin(think, player, speak, "youtube-design", wish or "Yeni kanal") else busy)
 
 

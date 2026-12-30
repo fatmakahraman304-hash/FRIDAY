@@ -102,7 +102,7 @@ def design(wish: str, *, name: str = "", ask=None, taken=None, others: list[str]
             + "Nothing personal: no name, initials, picture or trace of the owner anywhere; the channel has a character of its own.\n"
             + "Language of the channel: Turkish, unless the wish says otherwise. Original: no name, figure, slogan or look of an existing channel, brand, film or person. The about text promises nothing that is not true (no team, awards, experts, numbers).\n"
             f"FORMATS it can make: {json.dumps({k: v['name'] for k, v in yf.FORMATS.items()}, ensure_ascii=False)}\n"
-            'JSON only: {"name": "1-3 words, at most 22 letters, easy to say and remember", "handle": "latin letters and digits", "slogan": "at most 45 letters", "theme": "what the channel is about, one sentence", "format": "its main format, a key from above", '
+            'JSON only: {"name": "1-3 words, at most 22 letters, easy to say and remember", "handle": "latin letters and digits", "slogan": "at most 45 letters", "theme": "what the channel is about, one sentence in the language of the channel", "format": "its main format, a key from above", '
             '"kids": false, "about": "4-7 short lines for the About page: what you find here, for whom, how often; no links; the first sentence contains the main search words", "keywords": ["12-18 search words"], "country": "TR", '
             '"main": "#rrggbb strong ground colour", "second": "#rrggbb beside it", "accent": "#rrggbb that stands out", '
             f'"place": "one of {" | ".join(yf.PLACES)} or empty for a plain ground", "light": "{" | ".join(yf.LIGHTS)}", "icon": "{" | ".join(yf.ICONS)}", "letters": "1-2 letters", '
