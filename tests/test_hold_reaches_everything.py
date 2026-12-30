@@ -45,8 +45,10 @@ class Held(unittest.TestCase):
         self.assertEqual((agent.run().status, agent.pressed), ("stopped", []))
 
     def test_engage_names_the_projector_job_and_the_debate(self):
+        import importlib
+
         from core import debate
-        from plugins import android_device as dev
+        dev = importlib.import_module("plugins.android_device")      # the one hold looks at: another test may have loaded it anew
         go = threading.Event()
         t = threading.Thread(target=go.wait, daemon=True)
         t.start()

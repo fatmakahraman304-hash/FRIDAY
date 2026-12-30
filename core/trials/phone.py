@@ -582,6 +582,36 @@ window.__asks = (name, args) => { const n = window.__sent.length, b = window.__b
 """
 
 
+@trial("phone_one_answer", "sahte beyinle, iki sekmede")
+def _phone_one_answer(_tmp):
+    """The question asked three times while it is being worked on is done once and answered once; of two open tabs one keeps the line."""
+    cloud = Cloud()
+    with chrome() as (browser, address):
+        if browser is None:
+            return None, "Chrome ya da playwright bu bilgisayarda yok"
+        ctx, page, errors, _refused = open_page(browser, address, "phone", cloud, _BRAIN)
+        page.evaluate("window.FRIDAY.say('hava nasıl')")
+        _seen(page, "window.__sent.length > 0", 10)
+        page.evaluate("""() => { const b = window.__brains.at(-1), say = m => b.onmessage({ data: JSON.stringify(m) });
+            window.__ran = 0; const real = window.fetch; window.fetch = (...a) => { if (String(a[0]).includes('open-meteo')) window.__ran++; return new Promise(r => setTimeout(r, 400)).then(() => real(...a)); };
+            window.__sent.length = 0;
+            for (let i = 0; i < 3; i++) { say({ toolCall: { functionCalls: [{ id: 'k' + i, name: 'weather', args: { city: 'Girne' } }] } }); if (i < 2) say({ toolCallCancellation: { ids: ['k' + i] } }); } }""")
+        _seen(page, "window.__sent.some(m => m.toolResponse)", 15)
+        page.wait_for_timeout(700)
+        ids = page.evaluate("window.__sent.filter(m => m.toolResponse).flatMap(m => m.toolResponse.functionResponses.map(r => r.id))")
+        need(ids == ["k2"], f"tek soruya {len(ids)} cevap gitti: {ids}")
+        other = ctx.new_page()
+        other.goto(address)
+        other.wait_for_function("window.FRIDAY && window.FRIDAY.devices.length > 0", timeout=20000)
+        other.evaluate("window.FRIDAY.say('günaydın')")
+        _seen(other, "window.__sent.length > 0", 10)
+        _seen(page, "window.__brains.at(-1).readyState === 3", 5)
+        need(other.evaluate("window.__brains.at(-1).readyState") == 1, "konuşan sekmenin hattı kapandı")
+        ctx.close()
+    need(not errors, f"sayfada betik hatası: {errors[:2]}")
+    return True, "üç kez sorulan bir kez yapıldı ve cevaplandı; iki sekmeden yalnız konuşan bağlı kaldı"
+
+
 @trial("phone_no_ask", "pencere açmaya izin vermeyen Chrome'da")
 def _phone_no_ask(_tmp):
     """What the user says is done without "açılsın mı?": the wish goes to the laptop as his own, and where the browser opens no window for a spoken

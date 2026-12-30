@@ -393,6 +393,99 @@ def _line_breaks(_tmp):
     return True, "bağlantı koparken söylenen cümle yenisine bir kez iletildi; cevaplanan söz yinelenmedi"
 
 
+@trial("one_friday", "ayrı süreçler")
+def _one_friday(tmp):
+    """Four starts at once: one stays, the others go; the lock is free again when it ends."""
+    import os
+    import subprocess
+    import sys
+
+    from pathlib import Path
+    ROOT = Path(__file__).resolve().parent.parent.parent
+    code = ("import sys, time\nfrom core import one_friday as o\nif not o.enter('.'):\n    print('gitti', flush=True); sys.exit()\n"
+            "o.stage('open'); print('burada', flush=True)\nend = time.time() + 30\nwhile time.time() < end:\n    time.sleep(.05)\n    o.called()")
+    env = {**os.environ, "LOCALAPPDATA": str(tmp), "XDG_DATA_HOME": str(tmp), "PYTHONIOENCODING": "utf-8", "PYTHONPATH": str(ROOT)}
+    all_of = [subprocess.Popen([sys.executable, "-c", code], cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace") for _ in range(4)]
+    try:
+        said = sorted(p.stdout.readline().strip() for p in all_of)
+        need(said == ["burada", "gitti", "gitti", "gitti"], f"dört başlatmadan sonra: {said}")
+        for p in all_of:
+            p.kill()
+            p.wait(10)
+        again = subprocess.Popen([sys.executable, "-c", code], cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+        all_of.append(again)
+        need(again.stdout.readline().strip() == "burada", "kapanandan sonra yenisi açılmadı")
+        again.kill()
+        again.wait(10)
+        with patch.dict(os.environ, {"LOCALAPPDATA": str(tmp), "XDG_DATA_HOME": str(tmp)}):
+            from core import one_friday
+            need(one_friday.enter(".") and one_friday._holder()["pid"] == os.getpid() and not one_friday.called(), "kilit alınamadı")
+            lock, one_friday._held = one_friday._held, None
+            lock.__exit__(None, None, None)
+    finally:
+        for p in all_of:
+            p.kill()
+            p.wait(10)
+            p.stdout.close()
+    return True, "dört başlatmadan biri kaldı; kapanınca yenisi açılabildi"
+
+
+@trial("one_answer", "sahte ses oturumu")
+def _one_answer(_tmp):
+    """Five notes are one reply; a tool asked for again while it works runs once; after the goodbye not a word."""
+    import asyncio
+    import time
+
+    from core import friday_chrome, whatsapp_call
+    from core.trials.deep import _session
+    _main, live = _session()
+    sent, answers, ran = [], [], []
+
+    class Line:
+        async def send_client_content(self, turns=None, **_k):
+            sent.append(turns["parts"][0]["text"])
+
+        async def send_tool_response(self, function_responses):
+            answers.extend(r.id for r in function_responses)
+    live.session, live._awake, live._pending_vision = Line(), True, None
+
+    async def slow(fc):
+        ran.append(fc.id)
+        await asyncio.sleep(.15)
+        return _main.types.FunctionResponse(id=fc.id, name=fc.name, response={"result": "18 derece"})
+    live._execute_tool = slow
+
+    async def asked_three_times():
+        work = []
+        for n in range(3):
+            if n:
+                live._calls_cancelled([f"k{n - 1}"])
+            work.append(asyncio.create_task(live._answer_calls(live.session, [_main.types.FunctionCall(id=f"k{n}", name="weather", args={"city": "Girne"})])))
+            await asyncio.sleep(.02)
+        await asyncio.gather(*work)
+    asyncio.run(asked_three_times())
+    need((ran, answers) == (["k0"], ["k2"]), f"aynı soru {len(ran)} kez yapıldı, {len(answers)} kez cevaplandı")
+
+    async def drain():
+        live._turn_open, live._last_user_speech, live._last_said_at = 0.0, -100.0, float("-inf")
+        task = asyncio.create_task(live._drain_say())
+        await asyncio.sleep(.9)
+        task.cancel()
+    for n in range(5):
+        live._say_queue.append((time.monotonic(), f"bilgi {n}"))
+    asyncio.run(drain())
+    need(len(sent) == 1 and all(f"bilgi {n}" in sent[0] for n in range(5)), f"beş bilgi {len(sent)} ayrı cevap oldu")
+    hushed = []
+    with patch.object(friday_chrome, "hush", lambda: hushed.append("chrome")), patch.object(whatsapp_call, "leave", lambda: hushed.append("arama")):
+        live.leave()
+        live._silenced.join(5)
+    live.plugin_say("geç kalan")
+    live.audio_in_queue, live._interrupted = asyncio.Queue(), False
+    asyncio.run(live._queue_playback_audio(b"\0" * 4800))
+    need(not live._say_queue and live.audio_in_queue.empty() and sorted(hushed) == ["arama", "chrome"], "kapandıktan sonra ses kaldı")
+    return True, "beş bilgi tek cevap oldu; üç kez sorulan tek kez yapıldı; kapanınca söz, arama ve Chrome sustu"
+
+
 @trial("own_names", "geçici ayar")
 def _own_names(_tmp):
     from core import mic_tone, my_words

@@ -2166,6 +2166,7 @@ S.name = "FRIDAY";
           if (msg.setupComplete !== undefined) {
             opened = true; ws = sock; ready = true; connecting = null;
             if (v !== variant) { variant = v; localStorage.setItem('friday_variant', String(v)); }
+            tabs?.postMessage('talking');
             setState(micOn ? 'listening' : 'idle'); resolve(); return;
           }
           onServer(msg);
@@ -2189,10 +2190,19 @@ S.name = "FRIDAY";
     });
     return connecting;
   }
+  // This page open in two tabs is one device: the tab that talks closes the other's line, or both would answer.
+  const tabs = window.BroadcastChannel ? new BroadcastChannel('friday-' + S.id) : null;
+  if (tabs) tabs.onmessage = () => {
+    if (!ws && !connecting) return;
+    wantLive = false; stopPlayback(); if (micOn) stopMic();
+    const old = ws; ws = null; ready = false; old?.close(); setState('idle');
+  };
   function send(obj) { if (ws && ready && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 
   let outOpen = false, hadAudio = false, pendingText = '';
+  const calls = new Map(), callsOff = new Set();        // what is being done, and what nobody waits for any more
   async function onServer(m) {
+    const line = ws;
     if (m.serverContent) {
       const sc = m.serverContent;
       if (sc.interrupted) { stopPlayback(); }
@@ -2215,14 +2225,21 @@ S.name = "FRIDAY";
       setState('thinking');
       const responses = [];
       for (const fc of m.toolCall.functionCalls) {
-        let result;
-        hudCard(fc.name, fc.args, 'start', null, fc.id);
-        try { result = await toolForBrain(fc.name, fc.args); } catch (e) { result = { error: String(e.message || e) }; }
-        hudCard(fc.name, fc.args, 'end', result, fc.id);
-        responses.push({ id: fc.id, name: fc.name, response: { result } });
+        if (callsOff.has(fc.id)) continue;
+        // the question asked again while it is being worked on joins that work: done once, answered once
+        const key = fc.name + JSON.stringify(fc.args || {}), same = [...calls].find(([id, c]) => c.key === key && callsOff.has(id) && !c.joined);
+        if (same) same[1].joined = true; else hudCard(fc.name, fc.args, 'start', null, fc.id);
+        const work = same ? same[1].work : toolForBrain(fc.name, fc.args).catch(e => ({ error: String(e.message || e) }));
+        calls.set(fc.id, { key, work });
+        const result = await work;
+        calls.delete(fc.id);
+        if (!same) hudCard(fc.name, fc.args, 'end', result, fc.id);
+        if (!callsOff.has(fc.id)) responses.push({ id: fc.id, name: fc.name, response: { result } });
       }
-      send({ toolResponse: { functionResponses: responses } });
+      if (responses.length && line !== ws) setTimeout(() => responses.forEach(r => tellBrain(`Hat kopunca yarım kalan "${r.name}" bitti: ${JSON.stringify(r.response.result).slice(0, 600)}`)), 3000);
+      else if (responses.length) send({ toolResponse: { functionResponses: responses } });
     }
+    for (const id of m.toolCallCancellation?.ids || []) callsOff.add(id);
     if (m.sessionResumptionUpdate) {
       const u = m.sessionResumptionUpdate;
       if (u.newHandle && u.resumable !== false) setResume(u.newHandle);

@@ -110,6 +110,8 @@ class MainWindow(QMainWindow):
     _update_approval_sig = pyqtSignal(object)      # a signed release waits for the owner's OK
     _remote_update_sig = pyqtSignal()   # an update asked for from another device
     _close_assistant_sig = pyqtSignal()
+    leaving = pyqtSignal()                       # she begins to close: every sound stops now, not when the program ends
+    gone = pyqtSignal()                          # the window is closed for good
     _log_sig        = pyqtSignal(str)
     _state_sig      = pyqtSignal(str)
     _engine_status_sig = pyqtSignal(str)
@@ -1955,11 +1957,17 @@ class MainWindow(QMainWindow):
         quick = (getattr(self, "_farewell_done", False) or not self.isVisible()
                  or (app is not None and app.platformName() in ("offscreen", "minimal")))
         if quick:
+            self._every_sound_off()
+            self.leaving.emit()
             super().closeEvent(event)
+            if event.isAccepted():
+                self.gone.emit()
             return
         event.ignore()
         if getattr(self, "_farewell", None) is not None:
             return
+        self._every_sound_off()
+        self.leaving.emit()
         try:
             self.hud._reactor.collapse()
             self.hud._reactor.dying = True
@@ -1978,6 +1986,25 @@ class MainWindow(QMainWindow):
         anim.finished.connect(done)
         self._farewell = anim
         anim.start()
+
+    def _every_sound_off(self) -> None:
+        """What this window plays itself: a video, YouTube's film and its voices, the debate."""
+        room, page = getattr(self, "_debate", None), getattr(self, "_youtube", None)
+        for stop in (self._on_video_close if self._video_player is not None else None, room.room.stop if room is not None else None,
+                     page.silence if page is not None else None):
+            try:
+                if stop is not None:
+                    stop()
+            except Exception as exc:
+                _swallowed(exc)
+
+    def come_forward(self) -> None:
+        """FRIDAY was started while she runs: this window is what was wanted."""
+        if self.isMinimized():
+            self.showNormal()
+        self.show()
+        self.raise_()
+        self.activateWindow()
 
     # ── Closing, the same way everywhere ─────────────────────────────────────
     # Whatever is open closes three ways: its own ✕/GERİ, the button that
