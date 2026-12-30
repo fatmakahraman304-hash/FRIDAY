@@ -168,19 +168,14 @@ from core.last_words import LastWords
 from core.echo                 import EchoGuard
 from core.viseme               import VisemeStream
 from core.wake_word            import (
-    WakeWordDetector, is_ready as wake_is_ready, install_and_download as wake_install,
+    WakeWordDetector, is_ready as wake_is_ready,
 )
 
 # How long the assistant stays awake with no user speech before it auto-sleeps
 # again (wake-word mode only).
 WAKE_SLEEP_TIMEOUT = 120.0   # seconds (2 minutes)
 
-def get_base_dir():
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent
-
-BASE_DIR        = get_base_dir()
+from memory.config_manager import BASE_DIR
 API_CONFIG_PATH = BASE_DIR / "config" / "api_keys.json"
 PROMPT_PATH     = BASE_DIR / "core" / "prompt.txt"
 # The conversation's model. A NAME, not a decision: the ladder lives in
@@ -716,7 +711,6 @@ class FridayLive:
         self._sky_type             = None    # ...and the one between talking and typing
         self._sky_turn             = False   # what is being said began while Skydive was open: it is for Skydive
         self._sky_back             = False   # Skydive has just been shut: she may say that she is back
-        self._out_level            = 0.0     # level of the audio being played right now
         self._echo                 = core_echo.ACTIVE = EchoGuard()
         # `stream.write()` returns when the buffer accepts the audio, not when the
         # speaker has finished with it, so sound is still in the room after the
@@ -908,7 +902,6 @@ class FridayLive:
         self.ui.wake_get_state   = self._wake_state       # () -> dict
         self.ui.on_wake_toggle   = self._ui_wake_toggle   # (enable: bool) -> str
         self.ui.on_wake_manual   = self._ui_wake_manual   # () -> toggle awake/asleep
-        self.ui.on_wake_install  = self._ui_wake_install  # () -> (ok, msg)
 
     # ── Wake word: state machine ─────────────────────────────────────────────
 
@@ -1069,13 +1062,6 @@ class FridayLive:
             self.sleep(reason="you tapped sleep")
         else:
             self.wake(reason="you tapped wake")
-
-    def _ui_wake_install(self) -> tuple[bool, str]:
-        """Download Vosk and the FRIDAY wake model (runs in a UI worker thread)."""
-        # Triggered by the user pressing the button, so its progress is exactly
-        # what they are waiting to see.
-        return wake_install(logger=lambda m: print(f"[Wake] {m}"),
-                            notify=lambda m: self.ui.write_log(f"SYS: {m}"))
 
     def _tool_catalog(self) -> list[dict]:
         """Every tool a plugin could route work to: name, description, schema.
@@ -1596,11 +1582,9 @@ class FridayLive:
             # guard still lets a genuine reply through, so answering instantly
             # still works. Only our own echo is dropped.
             self._tail_until = time.monotonic() + self._out_latency + _TAIL_MARGIN
-        if not value:
-            # The echo history is deliberately NOT cleared here: the tail above
-            # still needs it to recognise our own voice. It is dropped when the
-            # tail expires. What the guard learned about the room always stays.
-            self._out_level = 0.0
+        # The echo history is deliberately NOT cleared here: the tail above
+        # still needs it to recognise our own voice. It is dropped when the
+        # tail expires. What the guard learned about the room always stays.
         if value:
             self.ui.set_state("SPEAKING")
         elif not self.ui.muted:
@@ -2885,7 +2869,7 @@ class FridayLive:
 
     async def _execute_tool_inner(self, fc) -> types.FunctionResponse:
         name = fc.name
-        if name in ("shutdown_friday", "shutdown_aether"):
+        if name == "shutdown_friday":
             return types.FunctionResponse(
                 id=fc.id, name=name, response={"result": "Use the explicit application close command."}
             )
@@ -3202,6 +3186,7 @@ class FridayLive:
             over = pace.feed(msg["data"])
             if not msg.get("again"):
                 self._last_sound.sent(msg["data"], pace.open or before, last)
+                skydive.microphone(msg["data"], pace.open or before, last)
             if over and get_quick_reply_enabled() and not dictation.on():
                 await self.session.send_realtime_input(audio_stream_end=True)
 
@@ -3350,9 +3335,6 @@ class FridayLive:
             )
             try:
                 self.ui.set_audio_level(_pcm_level(indata))
-                room = _debate_room()
-                if room is not None:
-                    room.mic(_pcm_level(indata))
             except Exception as _swallowed_exc:
                 _swallowed(_swallowed_exc)
 
@@ -3929,11 +3911,8 @@ class FridayLive:
                     if frames:
                         frames = self._visemes.frames(frames, hop)
                         self.ui.push_visemes(frames, hop, at, epoch=epoch)
-                        self._out_level = max(f[0] for f in frames)
                     else:
-                        lvl = _pcm_level(pcm)
-                        self.ui.set_audio_level(lvl)
-                        self._out_level = lvl
+                        self.ui.set_audio_level(_pcm_level(pcm))
                 except Exception as _swallowed_exc:
                     _swallowed(_swallowed_exc)
 
@@ -4788,7 +4767,7 @@ def main():
             ctypes.windll.winmm.timeBeginPeriod(1)
         except Exception as exc:
             _swallowed(exc)
-    ui = FridayUI("face.png")
+    ui = FridayUI()
     # Observe very short-lived Qt dialogs and native console windows. This
     # never opens its own window, and makes otherwise invisible flickers
     # identifiable in FRIDAY's activity log and the local window_flash.log.
@@ -4864,13 +4843,6 @@ def main():
     code = 75 if getattr(ui._win, "_restart_requested", False) else 0
     session_record.end(code)
     _exit_process(code)
-
-# Compatibility with existing integrations.
-def __getattr__(name):
-    from core.identity import LEGACY_LIVE_CLASS
-    if name == LEGACY_LIVE_CLASS:
-        return FridayLive
-    raise AttributeError(name)
 
 if __name__ == "__main__":
     main()

@@ -24,7 +24,6 @@ _MOVE = re.compile(r"\b(?:sadece|yalniz|tek|bir) (?:bir )?hamle\b|\bhamle (?:yap
 HOME = "https://lichess.org/#ai"
 # A page that says it is a game against the computer, and one that says it is not.
 MACHINE = re.compile(r"\b(?:stockfish|computer|bilgisayar\w*|bot|bots|engine|yapay zeka|seviye|level|friday|chess titans)\b")
-PEOPLE = re.compile(r"\b(?:puanli|rated|casual|dostluk maci|blitz|bullet|rapid|yildirim|resign and|cekil|berabere teklif|offer draw|rakip arani\w*|online oyna|play online|live chess|canli satranc)\b")
 SITES = re.compile(r"\b(?:lichess|chess ?com|chess24|playchess|chessbase)\b")
 
 

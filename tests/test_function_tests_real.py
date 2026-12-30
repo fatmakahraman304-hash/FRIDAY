@@ -41,8 +41,8 @@ class Composio(unittest.TestCase):
                  {"slug": "GMAIL_FETCH_MESSAGE_BY_ID", "inputs": "message_id*:string"},
                  {"slug": "GMAIL_DELETE_DRAFT", "inputs": ""},
                  {"slug": "GMAIL_FETCH_EMAILS", "inputs": "max_results:integer"}]
-        self.assertEqual(fr._read_only_tool(tools)["slug"], "GMAIL_FETCH_EMAILS")
-        self.assertIsNone(fr._read_only_tool(tools[:3]))
+        self.assertEqual(fr._read_only_tools(tools)[0]["slug"], "GMAIL_FETCH_EMAILS")
+        self.assertEqual(fr._read_only_tools(tools[:3]), [])
 
     def fake(self, connected):
         c = mock.Mock()

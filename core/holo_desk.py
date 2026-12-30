@@ -117,35 +117,6 @@ class Hands:
         return list(output.values())
 
 
-def mesh(shape="Çekirdek"):
-    if shape == "Küp":
-        v = np.array([[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]], float)
-        f = np.array([[0,3,2],[0,2,1],[4,5,6],[4,6,7],[0,1,5],[0,5,4],
-                      [3,7,6],[3,6,2],[0,4,7],[0,7,3],[1,2,6],[1,6,5]], int)
-    elif shape == "Piramit":
-        v = np.array([[-1,-1,-1],[1,-1,-1],[1,-1,1],[-1,-1,1],[0,1.3,0]],float)
-        f = np.array([[0,2,1],[0,3,2],[0,1,4],[1,2,4],[2,3,4],[3,0,4]],int)
-    else:
-        v, f = [], []
-        rows, cols = (18, 28) if shape == "Küre" else (16, 40)
-        for i in range(rows + 1):
-            for j in range(cols):
-                a, b = i/rows*math.pi, j/cols*math.tau
-                if shape == "Küre":
-                    point = [math.sin(a)*math.cos(b), math.cos(a), math.sin(a)*math.sin(b)]
-                else:
-                    a = i/rows*math.tau
-                    point = [(1+.30*math.cos(a))*math.cos(b), .30*math.sin(a), (1+.30*math.cos(a))*math.sin(b)]
-                v.append(point)
-        for i in range(rows):
-            for j in range(cols):
-                a,b=i*cols+j,i*cols+(j+1)%cols
-                c,d=a+cols,b+cols
-                f.extend([[a,c,b],[b,c,d]])
-        v,f=np.asarray(v,float),np.asarray(f,int)
-    return v, f
-
-
 def parse_obj(text):
     """Bounded vertex/face reader. No materials, paths, commands or Python."""
     if not isinstance(text, str) or len(text.encode("utf-8")) > 2000000:
@@ -186,17 +157,3 @@ def obj_text(vertices, faces):
     return "# FRIDAY Holo Masa — yerel 3D nesne\n" + "".join(
         "v %.7f %.7f %.7f\n" % tuple(v) for v in vertices) + "".join(
         "f %d %d %d\n" % tuple(f+1) for f in faces)
-
-
-def project(vertices, yaw, pitch, scale=1.0):
-    """Perspective geometry; scale limits keep the camera outside the mesh."""
-    yaw, pitch = float(yaw), float(pitch)
-    if not math.isfinite(yaw+pitch+float(scale)):
-        raise ValueError("Geçersiz görünüm")
-    scale = max(.25,min(2.5,float(scale)))
-    cy,sy,cp,sp=math.cos(yaw),math.sin(yaw),math.cos(pitch),math.sin(pitch)
-    ry=np.array([[cy,0,sy],[0,1,0],[-sy,0,cy]])
-    rx=np.array([[1,0,0],[0,cp,-sp],[0,sp,cp]])
-    posed=np.asarray(vertices)@ry.T@rx.T
-    perspective=5/(5-posed[:,2]*.4)
-    return posed, posed[:,:2]*perspective[:,None]*scale

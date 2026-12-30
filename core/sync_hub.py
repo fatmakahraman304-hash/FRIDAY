@@ -2097,6 +2097,14 @@ def _show(kind: str, target: str, title: str, text: str = "") -> None:
             _log(f"[Sync] show: {exc}")
 
 
+def _open_link(cid: str, url: str, title: str) -> None:
+    from core import open_page
+    if not open_page.page(url):
+        return _reply(cid, "Bilgisayarda tarayıcı açılamadı.")
+    _show("open", url, title or url)
+    _reply(cid, f"Bilgisayarda açıldı: {title or url}")
+
+
 def _receive_item(cid: str, cmd: dict, sender: str) -> None:
     kind, title = cmd.get("kind"), str(cmd.get("title") or "")
     try:
@@ -2104,10 +2112,8 @@ def _receive_item(cid: str, cmd: dict, sender: str) -> None:
             url = str(cmd.get("url") or "")
             if not url.lower().startswith(("http://", "https://")):
                 return _reply(cid, "Geçerli bir adres değil.")
-            import webbrowser
-            webbrowser.open(url)
-            _show("open", url, title or url)
-            return _reply(cid, f"Bilgisayarda açıldı: {title or url}")
+            threading.Thread(target=_open_link, args=(cid, url, title), daemon=True, name="sync-open").start()
+            return
         if kind == "say":                                      # said aloud here; never an order: a phone sends its messages back this way
             body = str(cmd.get("text") or "").strip()[:4000]
             if body:
@@ -2152,53 +2158,6 @@ def deliver_to_voice(title: str, text: str) -> str:
         return ""
     _queue_to(owner, {"kind": "report", "title": str(title)[:200], "text": str(text)[:20000]})
     return str(dev.get("name") or "")
-
-
-AWAY_SECONDS = 180          # no mouse / keyboard on this computer for 3 minutes: the user is not at it
-
-
-PHONE_APP_RETIRED = True     # the owner no longer uses the Android app (Dec 2026); the projector receiver stays
-
-
-def app_phone() -> dict | None:
-    """The phone that runs the FRIDAY Android app — none since the app was retired."""
-    if PHONE_APP_RETIRED:
-        return None
-    phones = [d for d in devices() if d.get("kind") == "phone" and "android_app" in (d.get("caps") or [])]
-    phones.sort(key=lambda d: (device_online(d), str(d.get("seen", ""))), reverse=True)
-    return phones[0] if phones else None
-
-
-def ring_phone(reason: str, text: str = "", minutes: float = 0) -> tuple[bool, str]:
-    """"FRIDAY arıyor" on the user's phone (the app's own call screen): now, or in `minutes`."""
-    if not settings().get("gist_id"):
-        return False, "Cihazlar bağlı değil; önce 'FRIDAY'ı her cihaza kur' de."
-    phone = app_phone()
-    if not phone:
-        return False, "Telefonu arama kaldırıldı (Android uygulaması artık kullanılmıyor)."
-    cmd = {"kind": "phone", "op": "ring", "reason": str(reason)[:200], "text": str(text)[:1500], "reply": False}
-    if minutes and minutes > 0:
-        cmd["minutes"] = float(minutes)
-    _queue_to(phone["id"], cmd)
-    tail = "" if device_online(phone) else " (telefon şu an çevrimdışı görünüyor; bağlanınca arar)"
-    return True, f"{phone.get('name', 'Telefon')} çalacak{tail}."
-
-
-def call_when_done(title: str, text: str = "") -> str:
-    """A long job finished while the user is away from this computer: FRIDAY calls the phone
-    ("işler bitince beni ara") — off since the Android app was retired. Returns the phone's
-    name when it rang, "" otherwise."""
-    if PHONE_APP_RETIRED or settings().get("call_when_done") is False:
-        return ""
-    try:
-        from core import away
-        idle = away.input_idle_seconds()
-    except Exception:
-        idle = None
-    if idle is None or idle < AWAY_SECONDS:
-        return ""
-    ok, msg = ring_phone(f"İş bitti: {str(title)[:150]}", text)
-    return msg.split(" çalacak")[0] if ok else ""
 
 
 def _phone_asks(cid: str, cmd: dict) -> None:

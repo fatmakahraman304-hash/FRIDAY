@@ -27,12 +27,6 @@ from pathlib import Path
 # Model choice, timeout and fallback ladder all live in core/gemini.py.
 from core import gemini
 
-def _get_api_key() -> str:
-    config_path = Path(__file__).resolve().parent.parent / "config" / "api_keys.json"
-    from memory.config_manager import read_config
-    return read_config(config_path)["gemini_api_key"]
-
-
 def _gemini_client(tier: str = gemini.SMART):
     """Summarising documents and reading images — the reasoning tier, with a
     long deadline because the input can be a whole file."""

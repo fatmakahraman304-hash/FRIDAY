@@ -53,9 +53,6 @@ class Outside(unittest.TestCase):
 
     def test_clipboard(self):
         from actions import computer_control as cc
-        from plugins import pc_extra
-        with mock.patch.object(pc_extra, "clipboard", return_value="Panoda: " + EVIL):
-            self.inside(pc_extra.run({"action": "clipboard", "op": "read"}))
         with mock.patch.object(cc, "_clipboard_get", return_value=EVIL):
             self.inside(cc.computer_control({"action": "copy"}))
 

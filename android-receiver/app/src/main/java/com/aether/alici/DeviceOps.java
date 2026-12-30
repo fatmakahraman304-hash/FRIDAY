@@ -15,9 +15,8 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * What any FRIDAY Android device does with its own screen: open apps and pages, search,
- * remote/media keys, volume. The projector's Alıcı (ReceiverService) and FRIDAY on the
- * phone (FridayActivity / PhoneService) use the same code.
+ * What the Alıcı (ReceiverService) does with the screen it runs on: open apps and pages,
+ * search, remote/media keys, volume.
  */
 final class DeviceOps {
     final Context ctx;

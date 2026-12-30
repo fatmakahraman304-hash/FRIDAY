@@ -14,7 +14,7 @@ def _pdf_tools(tmp):
 
     from core import pdf_tools as pt
     pics = [picture(tmp / f"foto {i}.jpg", (600 + i, 400)) for i in (10, 2, 1)]
-    with patch("plugins.file_to_device.roots", lambda: [tmp]), patch("plugins.my_documents._folder", lambda _t: tmp), patch("actions.file_controller._SAFE_ROOTS", [tmp]):
+    with patch("core.my_files.roots", lambda: [tmp]), patch("plugins.my_documents._folder", lambda _t: tmp), patch("actions.file_controller._SAFE_ROOTS", [tmp]):
         said = use("pdf_tools", {"action": "merge", "folder": "x", "name": "teslim"})
         out = tmp / "teslim.pdf"
         need(out.is_file() and len(PdfReader(out).pages) == 3 and "foto 1.jpg, foto 2.jpg, foto 10.jpg" in said, f"klasörü sırasıyla birleştirmedi: {said}")
@@ -155,7 +155,7 @@ def _flashcards(tmp):
     (tmp / "ders.txt").write_text("Isı köprüsü, ısının yalıtımsız yerden kaçtığı noktadır.", encoding="utf-8")
     asked, screen = [], Screen()
     cards = [{"q": f"Soru {i}?", "a": a} for i, a in enumerate(("Isı köprüsü", "Yoğuşma", "Buhar kesici", "Işıma"))]
-    with patch.object(fc, "_path", lambda: tmp / "k.json"), patch("plugins.file_to_device.roots", lambda: [tmp]), patch.object(gemini, "as_json", lambda t, **_k: asked.append(t) or cards):
+    with patch.object(fc, "_path", lambda: tmp / "k.json"), patch("core.my_files.roots", lambda: [tmp]), patch.object(gemini, "as_json", lambda t, **_k: asked.append(t) or cards):
         use("flashcards", {"action": "make", "deck": "Yapı fiziği", "document": "ders.txt"}, player=screen)
         end = time.monotonic() + 10
         while not screen.said and time.monotonic() < end:

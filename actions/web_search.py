@@ -1,10 +1,8 @@
 #web_search.py
 import re
-import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from core import web_find
 
@@ -66,21 +64,6 @@ def _run_bounded(fn, timeout: float, label: str = "task"):
         print(f"[WebSearch] {label} exceeded {timeout:.0f}s — moving on")
     return box[0]
 
-def _get_base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
-
-
-BASE_DIR        = _get_base_dir()
-API_CONFIG_PATH = BASE_DIR / "config" / "api_keys.json"
-
-
-def _get_api_key() -> str:
-    from memory.config_manager import read_config
-    return read_config(API_CONFIG_PATH)["gemini_api_key"]
-
-
 def _gemini_search(query: str) -> str:
     if not _gemini_available():
         raise _QuotaCooldown("Gemini grounding is in quota cooldown")
@@ -127,23 +110,8 @@ def _grounds(response) -> str:
 
 
 def _get_ddgs():
-    """
-    Returns the DDGS class.  The package was renamed duckduckgo-search -> ddgs;
-    the legacy package's endpoints are now rejected by DuckDuckGo (news() gets a
-    403 Ratelimit, text() silently returns zero results), so warn loudly if we
-    end up on it instead of failing in silence.
-    """
-    try:
-        from ddgs import DDGS
-        return DDGS
-    except ImportError:
-        from duckduckgo_search import DDGS
-        print(
-            "[WebSearch] ⚠️ Using the deprecated 'duckduckgo-search' package — "
-            "DuckDuckGo blocks its endpoints, so every search will come back "
-            "empty.  Fix with:  pip install -U ddgs"
-        )
-        return DDGS
+    from ddgs import DDGS
+    return DDGS
 
 
 # Asked at the same moment, each on its own; the first proper answer wins. ddgs' own "auto" waits for whichever engine it

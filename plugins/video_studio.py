@@ -179,9 +179,9 @@ def run(parameters: dict, player=None, session_memory=None, speak=None) -> str:
                 player.show_video(str(v[0]), "VİDEO STÜDYOSU")
             return f"{v[0].name} ekranda."
         if action == "folder":
-            import webbrowser
+            from core import open_page
             vs.HOME.mkdir(parents=True, exist_ok=True)
-            webbrowser.open(vs.HOME.as_uri())
+            open_page.path(vs.HOME)
             return f"Klasörü açtım: {vs.HOME}"
         if action == "slides":
             from core import slide_film

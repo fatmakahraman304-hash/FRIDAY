@@ -257,7 +257,7 @@ class Proof:
                 from core import screenact
                 fine, why = screenact.available()
                 self._why_not = "" if fine else f"bu bilgisayarda fare ve klavye kullanılamıyor ({why})"
-            except Exception as exc:                         # noqa: BLE001 - no screen here at all
+            except (Exception, SystemExit) as exc:           # noqa: BLE001 - no screen here at all
                 self._why_not = f"ekran kullanılamıyor ({type(exc).__name__})"
         return self._why_not
 

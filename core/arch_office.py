@@ -906,7 +906,6 @@ def floor_plan(b, level, grid=None, table=None):
     name = floor_name(b, level) + " PLANI"
     d = Drawing(name)
     z = f.z - b.ts
-    inner = inset(f.poly, b.t)
     for r in f.rooms:                                             # tiles first: everything else is drawn over them
         if WET.search(str(r.get("name", ""))):
             x0, y0, x1, y1 = _room_box(r)

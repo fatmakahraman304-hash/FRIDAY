@@ -12,8 +12,10 @@ from core.trials._kit import Mock, Screen, approve, patch, use
 @trial("system_status")
 def _status(_tmp):
     from plugins import laptop_battery as lb
-    text = use("pc_extra", {"action": "info"})
-    need("çekirdek" in text and "GB" in text, f"bilgisayar bilgisi okunamadı: {text}")
+    from actions.system_monitor import get_system_status
+    got = get_system_status()
+    need(got["cores"] and got["ram_total_gb"] > 0 and got["disk_total_gb"] > 0 and got["system"], f"bilgisayar bilgisi okunamadı: {got}")
+    text = f"{got['system']}, {got['cores']} çekirdek, bellek {got['ram_total_gb']} GB, disk {got['disk_free_gb']}/{got['disk_total_gb']} GB boş"
     low, full = lb.advice(9, False, 600), lb.advice(97, True, -1)
     need(low != full and "%9" in low, f"pil önerisi yanlış: {low}")
     need(use("laptop_battery", {"action": "status"}), "pil durumu boş")

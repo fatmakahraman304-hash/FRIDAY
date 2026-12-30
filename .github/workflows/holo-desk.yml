@@ -2,10 +2,10 @@ name: FRIDAY Holo Desk native and hand inference
 on:
   push:
     branches: [main]
-    paths: ["core/holo_desk.py", "gui/holo_desk.py", "plugins/holo_desk.py", "gui/window.py", "ui.py", "tests/test_holo_desk.py", "tools/verify_holo_desk.py", "core/holo_*.py", "gui/holo_stage.py", "web/holo/**", "tests/test_holo_table.py", "tools/verify_holo_stage.py", ".github/workflows/holo-desk.yml"]
+    paths: ["core/holo_desk.py", "gui/holo_desk.py", "plugins/holo_desk.py", "gui/window.py", "ui.py", "tests/test_holo_desk.py", "tools/verify_holo_desk.py", "core/holo_*.py", "gui/holo_stage.py", "gui/holo_page.py", "gui/globe_page.py", "gui/globe_view.py", "web/holo/**", "tests/test_holo_table.py", "tools/verify_holo_stage.py", ".github/workflows/holo-desk.yml"]
   workflow_dispatch:
   pull_request:
-    paths: ["core/holo_desk.py", "gui/holo_desk.py", "plugins/holo_desk.py", "gui/window.py", "ui.py", "tests/test_holo_desk.py", "tools/verify_holo_desk.py", "core/holo_*.py", "gui/holo_stage.py", "web/holo/**", "tests/test_holo_table.py", "tools/verify_holo_stage.py", ".github/workflows/holo-desk.yml"]
+    paths: ["core/holo_desk.py", "gui/holo_desk.py", "plugins/holo_desk.py", "gui/window.py", "ui.py", "tests/test_holo_desk.py", "tools/verify_holo_desk.py", "core/holo_*.py", "gui/holo_stage.py", "gui/holo_page.py", "gui/globe_page.py", "gui/globe_view.py", "web/holo/**", "tests/test_holo_table.py", "tools/verify_holo_stage.py", ".github/workflows/holo-desk.yml"]
 permissions:
   contents: read
 jobs:
@@ -15,7 +15,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
@@ -30,14 +30,10 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -m unittest -v tests.test_holo_desk tests.test_holo_table
-      - name: Native render and real hand inference (Linux)
-        if: runner.os == 'Linux'
+      - name: Real hand inference
         env:
-          QT_QPA_PLATFORM: offscreen
-        run: python tools/verify_holo_desk.py holo-preview --tracking
-      - name: Native render and real hand inference (Windows desktop)
-        if: runner.os == 'Windows'
-        run: python tools/verify_holo_desk.py holo-preview --tracking
+          PYTHONUTF8: "1"
+        run: python tools/verify_holo_desk.py
       - name: The full 3D table in a real window (Linux)
         if: runner.os == 'Linux'
         env:

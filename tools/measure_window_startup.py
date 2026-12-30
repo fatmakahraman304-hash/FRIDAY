@@ -20,7 +20,7 @@ import time
 def source_copy(root: Path, target: Path):
     paths = subprocess.check_output(["git", "ls-files", "-z", "*.py", "requirements.txt"], cwd=root).decode().split("\0")
     for name in paths:
-        if not name or name.startswith(("tests/", "config/")):
+        if not name or name.startswith(("tests/", "config/")) and name != "config/__init__.py":
             continue
         source = root / name
         if source.is_symlink():
@@ -63,7 +63,6 @@ def measure(root: Path, interpreter: Path, output: Path, *, installed=False):
         app_root = root if installed else clean
         receipt = clean / "window-ready"
         env = {**os.environ, "FRIDAY_RESTART_RECEIPT": str(receipt), "QT_OPENGL": "software",
-               "AETHER_RESTART_RECEIPT": str(receipt),     # the baseline is a version from before the rename
                "LOCALAPPDATA": str(clean / "LocalAppData"), "APPDATA": str(clean / "AppData"),
                "XDG_DATA_HOME": str(clean / "Data")}
         for name in ("GOOGLE_API_KEY", "GEMINI_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS",

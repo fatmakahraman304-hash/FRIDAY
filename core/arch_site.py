@@ -3,7 +3,6 @@ import math
 
 from core import arch_drawings as ad
 from core import arch_office as ao
-from core import office_style as st
 from core.turkish import upper
 from plugins import _arch_campus as campus
 from plugins._arch_layout import Building

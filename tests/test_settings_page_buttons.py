@@ -35,7 +35,7 @@ class SettingsButtons(unittest.TestCase):
              patch("gui.window.MainWindow._create_desktop_shortcut") as shortcut, \
              patch("gui.window.MainWindow._toggle_autostart") as autostart, \
              patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}), \
-             patch("webbrowser.open", return_value=True) as browser, \
+             patch("core.open_page.page", return_value=True) as browser, \
              patch("core.composio.check", return_value=(True, "Anahtar geçerli")), \
              patch("core.composio.save_api_key"), \
              patch.object(smart_home, "connect", return_value=(True, "3 cihaz bulundu")), \
@@ -53,7 +53,7 @@ class SettingsButtons(unittest.TestCase):
                 self.addCleanup(own.stop)
             memory_manager.remember("deneme kaydı", "unutulacak", "notes")
             from gui.window import MainWindow
-            w = MainWindow("")
+            w = MainWindow()
 
             def _dispose():
                 w.close()

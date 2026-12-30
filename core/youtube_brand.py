@@ -54,7 +54,7 @@ def fit(got: dict, *, name: str = "") -> dict:
     return {"name": title, "handle": tag if len(tag) >= 3 else handle(title + "kanali"), "slogan": _s(got.get("slogan"), 60), "about": _about(got.get("about")), "keywords": [k for k in dict.fromkeys(_s(k, 40) for k in (got.get("keywords") or []) if isinstance(k, str)) if k][:20],
             "theme": _s(got.get("theme"), 300), "format": got["format"] if got.get("format") in yf.FORMATS else "anlatim", "kids": got.get("kids") is True, "country": got["country"].upper() if re.fullmatch(r"[A-Za-z]{2}", str(got.get("country") or "")) else "TR",
             "main": _colour(got.get("main"), "#3a2a7a"), "second": _colour(got.get("second"), "#6b4fd4"), "accent": _colour(got.get("accent"), "#ffd44f"), "place": got["place"] if got.get("place") in yf.PLACES else "", "light": got["light"] if got.get("light") in yf.LIGHTS else "day",
-            "icon": got["icon"] if got.get("icon") in yf.ICONS else "", "letters": (_s(got.get("letters"), 3) or "".join(w[0] for w in title.split()[:2])).upper(), "cast": cast[:2]}
+            "icon": got["icon"] if got.get("icon") in yf.ICONS else "", "letters": (_s(got.get("letters"), 3) or "".join(w[0] for w in title.split()[:2])).upper(), "cast": cast[:2] or ([{"kind": "fox"}] if got.get("kids") is True else [])}
 
 
 def _taken(name: str) -> bool:
@@ -70,15 +70,36 @@ def _taken(name: str) -> bool:
     return any(" ".join(str((r.get("snippet") or {}).get("title") or "").casefold().split()) == name.casefold() for r in rows)
 
 
-def design(wish: str, *, name: str = "", ask=None, taken=None, others: list[str] | None = None) -> dict:
+def words_of(accounts: list[dict], *names: str) -> set[str]:
+    """What would give the owner away: the parts of his name and of his mail addresses, folded, four letters or more."""
+    from core.turkish import fold
+    said = [str(a.get("name") or "") for a in accounts] + [str(a.get("email") or "").split("@")[0] for a in accounts] + [str(n or "") for n in names]
+    return {w for s in said for w in re.split(r"[^a-z]+", fold(s).lower()) if len(w) >= 4}
+
+
+def personal(b: dict, mine: set[str]) -> bool:
+    """Does the owner's name stand in the channel's name, handle, slogan, letters or about text?"""
+    from core.turkish import fold
+    short = re.sub(r"[^a-z]", "", fold(f"{b['name']} {b['handle']} {b['slogan']}").lower())
+    text = set(re.split(r"[^a-z]+", fold(b["about"]).lower()))
+    parts = [w for w in re.split(r"[^a-z]+", fold(f"{b['name']} {b['handle']}").lower()) if len(w) >= 4]
+    return any(w in short or w in text for w in mine) or any(p in w for p in parts for w in mine if len(w) >= 8)
+
+
+CHILDREN = ("a channel for children (about 4-10 years): cartoon friends, stories, playful true facts, riddles, songs of our own; pick ONE clear idea of these that is not full of identical channels. "
+            "Name, slogan, colours and figures are such that a child loves them: a short playful name, one or two round friendly animals or figures, bright colours")
+
+
+def design(wish: str, *, name: str = "", ask=None, taken=None, others: list[str] | None = None, mine: set[str] | None = None) -> dict:
     """One channel, thought through. `wish`: what the owner said, may be empty; `name`: when he chose it himself."""
     from core import youtube_film as yf
     ask, no = ask or yf._ask, list(others or [])
     for _turn in range(3):
         got = ask(
             "Design a new YouTube channel completely, for an owner who wants it to grow and later earn from ads.\n"
-            f"THE OWNER'S WISH: {wish or 'free choice: pick a subject that many people search for all year round, that can be told with animation or stock footage, and that is not full of identical channels'}\n"
+            f"THE OWNER'S WISH: {wish or CHILDREN}\n"
             + (f"THE NAME IS FIXED: {name}\n" if name else "") + (f"THESE NAMES ARE TAKEN OR NOT WANTED: {', '.join(no)}\n" if no else "")
+            + "Nothing personal: no name, initials, picture or trace of the owner anywhere; the channel has a character of its own.\n"
             + "Language of the channel: Turkish, unless the wish says otherwise. Original: no name, figure, slogan or look of an existing channel, brand, film or person. The about text promises nothing that is not true (no team, awards, experts, numbers).\n"
             f"FORMATS it can make: {json.dumps({k: v['name'] for k, v in yf.FORMATS.items()}, ensure_ascii=False)}\n"
             'JSON only: {"name": "1-3 words, at most 22 letters, easy to say and remember", "handle": "latin letters and digits", "slogan": "at most 45 letters", "theme": "what the channel is about, one sentence", "format": "its main format, a key from above", '
@@ -91,6 +112,9 @@ def design(wish: str, *, name: str = "", ask=None, taken=None, others: list[str]
         if not b["name"] or not b["about"]:
             continue
         if not name and (b["name"].casefold() in (x.casefold() for x in no) or (taken or _taken)(b["name"])):
+            no.append(b["name"])
+            continue
+        if mine and not name and personal(b, mine):                    # his own name must not stand on it
             no.append(b["name"])
             continue
         return b

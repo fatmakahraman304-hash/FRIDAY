@@ -935,7 +935,6 @@ def services(b, level, pieces=None) -> dict:
                 out["panel"].update(at=m.p(*out["panel"]["at"]), side=m.wall(out["panel"]["side"]))
         return out
     pieces = furniture(b, level) if pieces is None else pieces
-    f = b.levels[level]
     lights, switches, outlets, ceilings = [], [], [], []
     rooms = [r for r in b.rooms_of(level) if room_type(r.get("name")) != "shaft"]
     for room in rooms:
@@ -988,11 +987,9 @@ def services(b, level, pieces=None) -> dict:
                 own.append(("mirror", _wall_point(bs, 0.0)))
             own.append(("fan", (x1 - 0.35, y1 - 0.35)))
         elif kind == "bedroom":
-            bed = [p for p in mine if p.kind == "bed"]
             own.append(("ceiling", (cx, cy)))
             for ns in [p for p in mine if p.kind == "nightstand"]:
                 own.append(("wall", _wall_point(ns, 0.0)))
-            del bed
         elif kind == "stairs":
             own.append(("wall", (x0 + 0.1, cy)))
         elif kind == "meeting":

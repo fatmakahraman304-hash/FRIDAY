@@ -109,17 +109,13 @@ def _focus_close(_tmp):
     """The named program is found among the running ones, asked politely to close — and never FRIDAY itself."""
     from actions import computer_control as cc
     from core import appidentity as ai
-    ran = []
-
-    def run(cmd, **k):
-        ran.append((cmd, k.get("env", {}).get("FRIDAY_FOCUS_TITLE")))
-        return types.SimpleNamespace(returncode=0, stdout="True\n", stderr="")
-    with patch.object(cc, "_get_os", lambda: "windows"), patch.object(cc.subprocess, "run", run):
+    from core import this_pc
+    front = []
+    with patch.object(cc, "_get_os", lambda: "windows"), patch.object(this_pc, "_windows", lambda: [(7, "plan.txt - Not Defteri")]), \
+            patch.object(ai, "raise_window", lambda h: front.append(h) or True):
         text = use("computer_control", {"action": "focus_window", "title": "Not Defteri"})
-    need(ran and ran[0][1] == "Not Defteri" and "Not Defteri" not in " ".join(ran[0][0]) and "failed" not in text, "pencere öne istenmedi")
-    with patch.object(cc, "_get_os", lambda: "windows"), \
-            patch.object(cc.subprocess, "run", lambda *_a, **_k: types.SimpleNamespace(returncode=0, stdout="False\n", stderr="")):
         missing = use("computer_control", {"action": "focus_window", "title": "Olmayan"})
+    need(front == [7] and "failed" not in text, "pencere öne istenmedi")
     need("status=failed" in missing, f"olmayan pencere için 'öne geldi' dedi: {missing[:120]}")
     proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     try:
@@ -187,37 +183,34 @@ def _sound_light(_tmp):
 
 @trial("windows_list", "sahte pencereler")
 def _windows(_tmp):
-    from plugins import pc_extra as pc
+    from core import appidentity as ai, this_pc as pc
     shown = []
     gui = types.ModuleType("win32gui")
     gui.ShowWindow = lambda h, s: shown.append(("show", h, s))
-    gui.SetForegroundWindow = lambda h: shown.append(("front", h))
-    gui.PostMessage = lambda h, m, *_a: shown.append(("close", h, m))
     con = types.ModuleType("win32con")
-    con.SW_RESTORE, con.SW_MINIMIZE, con.SW_MAXIMIZE, con.WM_CLOSE = 9, 6, 3, 16
-    clip = types.ModuleType("win32clipboard")
-    box = {}
-    clip.CF_UNICODETEXT = 13
-    clip.OpenClipboard = clip.CloseClipboard = clip.EmptyClipboard = lambda: None
-    clip.SetClipboardText = lambda t, _f: box.update(t=t)
-    clip.GetClipboardData = lambda _f: box["t"]
-    with patch.object(pc, "WIN", True), patch.object(pc, "_windows", lambda: [(1, "Blender"), (2, "Hesap Makinesi")]), \
-            patch.dict(sys.modules, {"win32gui": gui, "win32con": con, "win32clipboard": clip}):
-        need("Blender" in use("pc_extra", {"action": "windows", "op": "list"}), "pencereler listelenmedi")
-        use("pc_extra", {"action": "windows", "op": "focus", "name": "hesap"})
+    con.SW_MINIMIZE, con.SW_MAXIMIZE = 6, 3
+    clip = types.SimpleNamespace(box="", copy=lambda t: setattr(clip, "box", t), paste=lambda: clip.box)
+    from actions import computer_control as cc
+    with patch.object(pc, "WIN", True), patch.object(pc, "_windows", lambda: [(1, "Blender"), (2, "Hesap Makinesi")]), patch.object(cc, "_get_os", lambda: "windows"), \
+            patch.object(ai, "raise_window", lambda h: shown.append(("front", h)) or True), patch.object(cc, "pyperclip", clip), patch.object(cc, "_PYPERCLIP", True), \
+            patch.dict(sys.modules, {"win32gui": gui, "win32con": con, "pyperclip": clip}):
+        need("Blender" in use("computer_settings", {"action": "list_windows"}), "pencereler listelenmedi")
+        use("computer_control", {"action": "focus_window", "title": "hesap"})
         need(("front", 2) in shown, "doğru pencere öne gelmedi")
-        need("bulamadım" in use("pc_extra", {"action": "windows", "op": "close", "name": "yok böyle"}), "olmayan pencere kapatıldı")
-        use("pc_extra", {"action": "clipboard", "op": "write", "text": "şerit çizgi"})
-        need("şerit çizgi" in use("pc_extra", {"action": "clipboard", "op": "read"}), "pano çalışmadı")
-    text = use("pc_extra", {"action": "processes"})
+        use("computer_settings", {"action": "minimize", "value": "blender"})
+        need(("show", 1, 6) in shown, "adı söylenen pencere küçülmedi")
+        need("status=failed" in use("computer_settings", {"action": "maximize", "value": "yok böyle"}) and len(shown) == 2, "olmayan pencere büyütüldü")
+        use("computer_control", {"action": "copy", "text": "şerit çizgi"})
+        need("şerit çizgi" in use("computer_control", {"action": "copy"}), "pano çalışmadı")
+    text = use("computer_control", {"action": "busiest"})
     need("MB" in text, "işlemler okunamadı")
-    need("kapatmıyorum" in use("pc_extra", {"action": "processes", "op": "kill", "name": "explorer.exe"}), "sistem işlemi kapatılabiliyor")
-    return True, "pencere listesi, öne getirme, pano ve işlem listesi; sistem işlemi korundu"
+    need("kapatmıyorum" in use("computer_control", {"action": "end_program", "app_name": "explorer.exe"}), "sistem işlemi kapatılabiliyor")
+    return True, "pencere listesi, öne getirme, küçültme, pano ve işlem listesi; sistem işlemi korundu"
 
 
 @trial("wifi_power", "sahte Windows komutu")
 def _wifi(_tmp):
-    from plugins import pc_extra as pc
+    from core import this_pc as pc
     ran, on, files = [], ["EvAgi"], []
 
     def sh(cmd, timeout=20):
@@ -237,20 +230,20 @@ def _wifi(_tmp):
             return 0, "SSID 1 : EvAgi\nSSID 2 : Ofis\n"
         return 0, ""
     with patch.object(pc, "WIN", True), patch.object(pc, "_sh", sh), patch.object(pc, "JOIN_TRIES", 1):
-        need("EvAgi (%91)" in use("pc_extra", {"action": "wifi", "op": "status"}), "bağlı ağ okunamadı")
-        need("Ofis" in use("pc_extra", {"action": "wifi", "op": "list"}), "ağlar listelenmedi")
-        need("bağlandı" in use("pc_extra", {"action": "wifi", "op": "connect", "ssid": "Ofis"}) and ["netsh", "wlan", "connect", "name=Ofis"] in ran, "ağa bağlanılmadı")
-        need("bağlanamadı" in use("pc_extra", {"action": "wifi", "op": "connect", "ssid": "Komşu", "password": "yanlisparola"}), "yanlış parolayla bağlandı dedi")
+        need("EvAgi (%91)" in use("computer_settings", {"action": "wifi_status"}), "bağlı ağ okunamadı")
+        need("Ofis" in use("computer_settings", {"action": "wifi_list"}), "ağlar listelenmedi")
+        need("bağlandı" in use("computer_settings", {"action": "wifi_connect", "value": "Ofis"}) and ["netsh", "wlan", "connect", "name=Ofis"] in ran, "ağa bağlanılmadı")
+        need("bağlanamadı" in use("computer_settings", {"action": "wifi_connect", "value": "Komşu", "password": "yanlisparola"}), "yanlış parolayla bağlandı dedi")
         need(files and "yanlisparola" in files[0][1] and not files[0][0].exists(), "parolanın yazıldığı dosya geçici klasörde kaldı")
-        need("yok" in use("pc_extra", {"action": "power", "op": "cancel"}), "olmayan kapatmayı iptal ettim dedi")
+        need("yok" in use("computer_settings", {"action": "cancel_shutdown"}), "olmayan kapatmayı iptal ettim dedi")
         ran.clear()
         with approve(False):
-            text = use("pc_extra", {"action": "power", "op": "shutdown", "minutes": 10})
+            text = use("computer_settings", {"action": "shutdown", "value": "10"})
         need(not any("shutdown" in c for c in ran), f"onaysız kapatma: {text[:100]}")
         with approve():
-            use("pc_extra", {"action": "power", "op": "shutdown", "minutes": 10})
+            use("computer_settings", {"action": "shutdown", "value": "10"})
         need(any("shutdown" in c and "600" in " ".join(c) for c in ran), f"onaylanan kapatma kurulmadı: {ran}")
-        need("iptal edildi" in use("pc_extra", {"action": "power", "op": "cancel"}), "kurulan kapatma iptal edilmedi")
+        need("iptal edildi" in use("computer_settings", {"action": "cancel_shutdown"}), "kurulan kapatma iptal edilmedi")
     return True, "ağ durumu, liste, bağlanma; yanlış parolada bağlandı demedi, parola dosyada kalmadı; kapatma ancak onayla ve 10 dakika sonraya kuruldu, iptal edildi"
 
 
@@ -293,7 +286,10 @@ def _screen(_tmp):
             return False
     with patch.object(sv, "_mss", Mss):
         got = sv.capture({"left": 0, "top": 0, "width": 64, "height": 48})
+        from actions import screen_processor
+        seen, kind = screen_processor._capture_screen()
     need(got, "ekran görüntüsü alınamadı")
+    need(len(seen) > 100 and kind == "image/jpeg", "konuşmaya giden ekran görüntüsü alınamadı")
     from PIL import Image
     import io
     blob = got[0] if isinstance(got, tuple) else got

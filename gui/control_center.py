@@ -738,7 +738,6 @@ class ControlCenter(QWidget):
         """Open the login page for one app. The network work runs on a worker
         thread; every outcome is written to the feed so a click is never silent."""
         import threading
-        import webbrowser
         label = activity.NODE_LABEL.get(key, key)
         try:
             from core import composio
@@ -766,11 +765,8 @@ class ControlCenter(QWidget):
                 if not url:
                     activity.record(key, f"{label} zaten bağlı", "ok", count=False)
                     return
-                opened = False
-                try:
-                    opened = bool(webbrowser.open(url))
-                except Exception:
-                    opened = False
+                from core import open_page
+                opened = open_page.page(url)
                 awaiting_confirmation = True
                 if opened:
                     activity.record(key, f"{label}: tarayıcıda giriş yap ve izin ver", "info", count=False)

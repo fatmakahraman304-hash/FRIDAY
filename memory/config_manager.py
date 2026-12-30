@@ -209,15 +209,6 @@ def _read_for_write() -> dict:
         return good
     return {}
 
-@_locked
-def save_api_keys(gemini_api_key: str) -> None:
-    ensure_config_dir()
-
-    data = _read_for_write()
-
-    data["gemini_api_key"] = gemini_api_key.strip()
-    _write_config(data)
-
 def normalized_assistant_name(value):
     """FRIDAY is the single assistant identity, including upgraded settings."""
     return "FRIDAY"
@@ -295,17 +286,6 @@ def get_voice() -> str:
     v = load_api_keys().get("voice_name", DEFAULT_VOICE) or DEFAULT_VOICE
     # FRIDAY always speaks in her own voice; Charon is JARVIS's (debate room).
     return v if v == FRIDAY_VOICE else DEFAULT_VOICE
-
-
-@_locked
-def save_voice(voice_name: str) -> None:
-    """Persist the chosen Live voice. Unknown names collapse to the default so a
-    bad value can never reach the API and break the session."""
-    ensure_config_dir()
-    data = _read_for_write()
-    v = (voice_name or "").strip()
-    data["voice_name"] = v if v in AVAILABLE_VOICES else DEFAULT_VOICE
-    _write_config(data)
 
 
 def get_wake_word_enabled() -> bool:
@@ -526,18 +506,31 @@ def update_config(**fields) -> None:
     _patch_config(**fields)
 
 
-def get_globe_way() -> int:
-    """Which way of drawing the globe held on this computer (gui/globe_view.py, WAYS). After a week the first one is tried
-    again: a driver may have been renewed."""
-    kept = load_api_keys().get("globe_way")
+def _way(name: str) -> int:
+    """Which way of drawing held on this computer (gui/globe_view.py, WAYS). After a week the first one is tried again: a
+    driver may have been renewed."""
+    kept = load_api_keys().get(name)
     try:
         return max(0, int(kept["way"])) if 0 <= time.time() - float(kept["at"]) < 7 * 86400 else 0
     except (TypeError, KeyError, ValueError):
         return 0
 
 
+def get_globe_way() -> int:
+    return _way("globe_way")
+
+
 def save_globe_way(way: int) -> None:
     _patch_config(globe_way={"way": int(way), "at": time.time()})
+
+
+def get_holo_way() -> int:
+    """The Holo Masa's; where the card has let the globe down, it is not asked for the table either."""
+    return max(_way("holo_way"), _way("globe_way"))
+
+
+def save_holo_way(way: int) -> None:
+    _patch_config(holo_way={"way": int(way), "at": time.time()})
 
 
 def get_hardware_model_sharing() -> bool:

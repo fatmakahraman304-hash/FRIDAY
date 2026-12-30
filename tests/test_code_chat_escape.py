@@ -16,7 +16,7 @@ class EscapeInsideFriday(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, {"HOME": home, "USERPROFILE": home, "LOCALAPPDATA": home}):
             from gui import ui_tour
             from gui.window import MainWindow
-            w = MainWindow("")
+            w = MainWindow()
             try:
                 w._ready = True
                 w.show()

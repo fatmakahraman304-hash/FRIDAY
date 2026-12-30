@@ -375,8 +375,8 @@ class SettingsPage(QWidget):
         get_btn = QPushButton('Anahtar al')
         get_btn.setAccessibleName('Composio sitesini aç')
         def open_composio():
-            import webbrowser
-            webbrowser.open('https://dashboard.composio.dev')
+            from core import open_page
+            open_page.page_soon('https://dashboard.composio.dev')
         get_btn.clicked.connect(open_composio)
         key_buttons.addWidget(get_btn)
         key_buttons.addWidget(key_state, 1)

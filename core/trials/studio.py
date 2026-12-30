@@ -474,10 +474,10 @@ def _holo(_tmp):
         need("[failed]" not in use("holo_desk", {"mode": mode, **extra}, W()), f"{mode} olmadı")
     need([g["mode"] for g in got] == ["open", "object", "reset", "close", "scan3d"] and got[1]["shape"] == "Piramit", f"giden komut: {got}")
     need("failed" in use("holo_desk", {"mode": "patlat"}, W()), "bilinmeyen işlem kabul edildi")
-    v, f = hd.mesh("Küp")
-    a, b = hd.project(v, 0, 0)[1], hd.project(v, math.pi / 2, 0)[1]
-    need(len(f) == 12 and abs(a.min() + a.max()) < 1e-6 and abs(a.max() - b.max()) < 1e-6, "küp döndürülünce bozuluyor")
-    return True, "aç, nesne, sıfırla, kapat, tara komutları doğru gitti; döndürme geometrisi doğru"
+    v, f = hd.parse_obj("v 0 0 0\nv 2 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n")
+    again, faces = hd.parse_obj(hd.obj_text(v, f))
+    need(abs(again - v).max() < 1e-5 and faces.tolist() == f.tolist(), "sözle yazılan nesne masaya bozulmuş gidiyor")
+    return True, "aç, nesne, sıfırla, kapat, tara komutları doğru gitti; yazılan nesne bozulmadan okundu"
 
 
 @trial("holo_table", "sahte pencere")
@@ -701,7 +701,7 @@ def _holo_guide(tmp):
 def _holo_files(tmp):
     """The user's own files go to the table, the page may read them and nothing else, and what cannot be opened is said."""
     from core import holo_engine as he
-    from gui import holo_stage as hs
+    from gui import holo_page as hp
     from PyQt6.QtCore import QUrl
 
     class W(Screen):
@@ -719,9 +719,9 @@ def _holo_files(tmp):
         need(False, "DWG açılmış gibi davrandı")
     except ValueError as exc:
         need("DXF" in str(exc), "ne yapılacağı söylenmedi")
-    page = Mock(_files={obj.resolve()})
-    may = lambda path: hs.HoloStage.allowed(page, QUrl.fromLocalFile(str(path)))                                              # noqa: E731
-    need(may(obj) and may(hs.HOLO_ROOT / "holo.js") and not may(dwg) and not hs.HoloStage.allowed(page, QUrl("https://example.com")), "sayfa başka dosyaya ya da internete ulaşıyor")
+    table = {obj.resolve()}
+    may = lambda path: hp.allowed(QUrl.fromLocalFile(str(path)), table)                                                       # noqa: E731
+    need(may(obj) and may(hp.HOLO_ROOT / "holo.js") and not may(dwg) and not hp.allowed(QUrl("https://example.com"), table), "sayfa başka dosyaya ya da internete ulaşıyor")
     return True, "OBJ açıldı, DWG için DXF önerildi; sayfa yalnız masadaki dosyayı okuyabiliyor"
 
 
@@ -776,9 +776,10 @@ def _holo_scan(tmp):
     with patch.object(hm, "token", lambda: "deneme"), patch.object(hm, "ask_owner", lambda *_: (True, "deneme")), patch.object(hm, "spaces", lambda *_: ["bozuk/a", "iyi/b"]), \
             patch.object(hm, "_client", lambda s, _t: Mock(view_api=lambda **_k: {})), patch.object(hm, "models_dir", lambda: tmp), \
             patch.object(hm, "_recipe", lambda s: (lambda *_a: None) if s == "bozuk/a" else (lambda *_a: str(made))):
-        out = hm.generate(tmp / "foto.png", log=lambda *_: None)
-    v, f = hm.load_glb(out)
-    need(len(v) == 3 and len(f) == 1, "model geri okunamadı")
+        out, maker = hm.build([tmp / "foto.png"], log=lambda *_: None)
+    from core import holo_glb
+    read, _binary = holo_glb._chunks(out.read_bytes())
+    need(maker == "iyi/b" and [a["count"] for a in read["accessors"]] == [3, 3], "model geri okunamadı")
     return True, "ilk servis veremeyince ikincisi verdi; model dosyası geri okundu"
 
 
@@ -881,8 +882,6 @@ def _debate(_tmp):
 @trial("drawn_apart")
 def _drawn_apart(_tmp):
     """The core comes from the drawing process, looks like the one drawn here, and the process starts again when it ends."""
-    import math
-
     import numpy as np
     from PyQt6.QtGui import QGuiApplication, QImage
 
@@ -961,7 +960,7 @@ def _debate_table(tmp):
         need(wait(lambda: room.stats()["turns"] == d.TURNS + 2), "kanıttan sonra sürdürmediler")
         proof = next(ln for ln in room.lines if ln["who"] == d.PROOF)
         need(proof["sources"] == ["https://ornek.test/a"], f"kaynak: {proof}")
-        need(wait(lambda: t.kept() and len(t.kept()[0]["lines"]) == len(room.lines)), "tartışma saklanmadı")
+        need(wait(lambda: any(len(row["lines"]) == len(room.lines) for row in t.kept())), "tartışma saklanmadı")
         got = []
         w = Mock(debate=lambda a, p: got.append((a, p)), debate_open=True)
         use("debate_room", {"action": "show", "file": str(plan)}, w)
@@ -1307,6 +1306,9 @@ class _ChannelPage:
         async def set_input_files(self, path):
             self[0]["file"] = path
 
+        async def input_value(self):
+            return self[0].get("text", "")
+
         async def click(self):
             self[0]["do"]()
 
@@ -1318,22 +1320,25 @@ class _ChannelPage:
 
     def __init__(self, new: str):
         self.url, self.open, self.made, self.new = "", False, [], new
-        self.name, self.tag, self.pic, self.box = {}, {}, {}, {}
+        self.name, self.tag, self.pic, self.box = {"text": "Fatma Kahraman"}, {}, {}, {}
+        self.session = "0"                                            # whose YouTube it is now
 
     async def goto(self, url, **_k):
-        self.url = url
+        if "/signin?" in url:
+            self.session = url.split("authuser=")[1].split("&")[0]
+        n = url.split("/u/")[1].split("/")[0] if "/u/" in url else ""
+        self.url = url.replace(f"/u/{n}/", "/u/0/") if n and int(n) > 1 else url
 
     async def content(self):
         return "UC" + "a" * 22
 
-    async def eval_on_selector_all(self, *_a):
-        return ["A@gmail.com", "b@gmail.com"]
-
-    async def evaluate(self, _js):
-        return ""
+    async def evaluate(self, js):
+        if "aria-label" in js:
+            return ["Google Hesabı: Fatma Kahraman \n(fatmakahraman@gmail.com)"] if "/u/0/" in self.url else ["Google Hesabı: Kanal \n(b@gmail.com)"]
+        return self.session if "SESSION_INDEX" in js else ""
 
     def _create(self):
-        self.made.append((self.name.get("text"), self.tag.get("text"), bool(self.pic.get("file")), self.box.get("on")))
+        self.made.append((self.session, self.name.get("text"), self.tag.get("text"), bool(self.pic.get("file")), self.box.get("on")))
         self.url = f"https://www.youtube.com/channel/{self.new}"
 
     def locator(self, css):
@@ -1378,12 +1383,16 @@ def _youtube_new_channel(tmp):
             patch.object(confirm, "request", lambda *a, **_k: asked.append(a) or "SORULDU"):
         use("youtube_studio", {"action": "new_channel", "topic": "tarih"}, scr)
         need(_until(lambda: asked) and not page.made, "onay sorulmadan kanal açtı ya da hiç sormadı")
-        need("@gmail.com" in asked[0][2] and "Zaman Kapsülü" in asked[0][2], f"hesap ve ad gösterilmedi: {asked[0]}")
+        need("b@gmail.com" in asked[0][2] and "Zaman Kapsülü" in asked[0][2], f"hesap ve ad gösterilmedi: {asked[0]}")
         asked[0][3]()
-        need(_until(lambda: len(asked) > 1) and page.made == [("Zaman Kapsülü", "zamankapsulu", True, True)], f"kanal bir kez, adı ve resmiyle açılmadı: {page.made} {ys._job}")
+        need(_until(lambda: len(asked) > 1) and page.made == [("1", "Zaman Kapsülü", "zamankapsulu", True, True)], f"kanal bir kez, adı ve resmiyle açılmadı: {page.made} {ys._job}")
         need("bağlansın" in asked[1][1], "yeni kanal için izin istenmedi")
         need(over(), "iş bitmedi")
-        use("youtube_studio", {"action": "brand", "topic": "tarih"}, scr)
+        need("dokunmuyorum" in use("youtube_studio", {"action": "brand", "topic": "tarih"}, scr), "sahibinin kendi kanalına sormadan el attı")
+        need("işaretli" in use("youtube_studio", {"action": "accounts", "account": "b@gmail.com", "mine": True}, scr), "hesap işaretlenmedi")
+        use("youtube_studio", {"action": "accounts"}, scr)
+        need(over() and "senin" in ys._job["note"], f"hesaplar okunmadı: {ys._job}")
+        use("youtube_studio", {"action": "brand", "topic": "tarih", "own": True}, scr)
         need(_until(lambda: len(asked) > 2) and not dressed, "kanalın görünümünü sormadan değiştirdi")
         asked[2][3]()
         need(over() and dressed and dressed[0]["description"] == "Tarih videoları." and "banner" in ys._job["note"], f"görünüm uygulanmadı: {ys._job}")

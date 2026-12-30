@@ -90,11 +90,6 @@ class LayoutContractTests(unittest.TestCase):
         self.assertIn("self._dock = self._build_dock()", layout)
         self.assertIn("card.setParent(central)", layout)
 
-    def test_camera_overlay_avoids_conversation_card(self):
-        self.assertEqual(
-            self.source.count("cw.width() - self._right_inset() - pw - 22"), 2,
-        )
-
     def test_floating_layer_is_laid_out_on_resize(self):
         text = self.source
         beginning = text.index("    def resizeEvent(self, event):")

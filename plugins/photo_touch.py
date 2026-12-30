@@ -45,7 +45,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         from actions.file_controller import _undo_create
         from core import photo_touch as pt, pictures
         from core.undo import push_undo
-        from plugins.file_to_device import find_file, roots
+        from core.my_files import find_file, roots
         from plugins.pdf_tools import _natural, folder_named
         p = parameters or {}
         action = str(p.get("action") or "touch").strip().lower()

@@ -160,7 +160,6 @@ def start(folder: Path, request: str, kind: str, speak=None, player=None, pid=No
         try:
             from core import sync_hub                        # the user is on the phone: tell it there too
             sync_hub.deliver_to_voice(f"Kodlama işi: {job['folder']} ({job['status']})", said)
-            sync_hub.call_when_done(f"Kodlama işi: {job['folder']}", said[:1500])
         except Exception as exc:                             # noqa: BLE001
             _swallowed(exc)
         if speak:

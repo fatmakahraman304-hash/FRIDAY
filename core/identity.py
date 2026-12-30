@@ -7,8 +7,6 @@ import os
 from pathlib import Path
 
 NAME = 'FRIDAY'
-LEGACY_UI_CLASS = 'AetherUI'
-LEGACY_LIVE_CLASS = 'AetherLive'
 LEGACY_DATA_DIR = 'AetherMurat'
 LEGACY_WORKSPACE = 'Murat'
 
@@ -71,4 +69,3 @@ BACKUP_DIR = '.friday_backup'
 BACKUP_DIRS = (BACKUP_DIR, LEGACY_BACKUP_DIR)
 # hidden working files of the coding agents, today's and those left by older versions
 HIDDEN_PREFIXES = ('.friday', '.aether')
-

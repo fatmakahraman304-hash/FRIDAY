@@ -5,7 +5,8 @@
 
 QtWebEngine draws with the graphics card from inside the program that shows it: one fault of the driver ended the whole of
 FRIDAY, most often when a way was drawn (27.12.2026, tried with chrome://gpucrash). Here it ends only this process;
-gui/globe_view.py starts it again. It also ends by itself when FRIDAY does: her end of stdin closes."""
+gui/globe_view.py starts it again. It also ends by itself when FRIDAY does: her end of stdin closes.
+The Holo Masa's page (gui/holo_page.py) lives the same way, through the same `serve`."""
 from __future__ import annotations
 
 import json
@@ -18,7 +19,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PyQt6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QObject, QPoint, QPointF, QRect, Qt, QTimer, QUrl, pyqtSignal
-from PyQt6.QtGui import QImage, QMouseEvent, QRegion, QWheelEvent
+from PyQt6.QtGui import QFocusEvent, QImage, QKeyEvent, QMouseEvent, QRegion, QWheelEvent
 
 EARTH_ROOT = Path(__file__).resolve().parent.parent / "web" / "earth"
 REMOTE_HOSTS = frozenset({"cesium.com", "services.arcgisonline.com"})
@@ -145,7 +146,48 @@ class _Handle(QObject):
         return False
 
 
-def main() -> int:
+class _Hands(QObject):
+    """What the user does on a page that is written into: a press on it is told, so that FRIDAY takes the keyboard for it and
+    sends the keys here (the page's own window never takes it), and a file let go over it is told too."""
+
+    def __init__(self, view, tell):
+        super().__init__(view)
+        self._view, self._tell, self._on = view, tell, None
+        view.setAcceptDrops(True)
+        view.installEventFilter(self)
+        view.loadFinished.connect(self._hold)
+
+    def _hold(self, *_):
+        inner = self._view.focusProxy()
+        if inner is not None and inner is not self._on:
+            self._on = inner
+            inner.installEventFilter(self)
+
+    def key(self, down, key, modifiers, text, again):
+        self._hold()
+        to = self._view.focusProxy() or self._view
+        QCoreApplication.sendEvent(to, QKeyEvent(QEvent.Type.KeyPress if down else QEvent.Type.KeyRelease, int(key), Qt.KeyboardModifier(int(modifiers)), text, bool(again)))
+
+    def focus(self, on):
+        self._hold()
+        QCoreApplication.sendEvent(self._view.focusProxy() or self._view, QFocusEvent(QEvent.Type.FocusIn if on else QEvent.Type.FocusOut, Qt.FocusReason.MouseFocusReason))
+
+    def eventFilter(self, _watched, event):
+        kind = event.type()
+        if kind == QEvent.Type.MouseButtonPress:
+            self._tell(pressed=True)
+        elif kind in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop):
+            files = [u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()]
+            if files:
+                event.acceptProposedAction()
+                if kind == QEvent.Type.Drop:
+                    self._tell(dropped=files[0])
+            return True
+        return False
+
+
+def serve(make, start: Path, written_into: bool = False, more=None) -> int:
+    """The life of a page's process. make(tell) → the view; more(view, said): the page's own words from FRIDAY."""
     pictures_only = sys.argv[1:] == ["pictures"]
     from PyQt6.QtWidgets import QApplication
     out, lock = sys.stdout.buffer, threading.Lock()
@@ -155,10 +197,10 @@ def main() -> int:
             out.write(json.dumps(said).encode("ascii") + b"\n")
             out.flush()
     QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
-    app = QApplication(["friday-globe"])
+    app = QApplication(["friday-page"])
     app.setQuitOnLastWindowClosed(False)
     try:
-        view = make_view()
+        view = make(tell)
     except ImportError:
         tell(missing=True)
         return 4
@@ -168,7 +210,10 @@ def main() -> int:
     view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
     view.setGeometry(*((0, 0) if pictures_only else (-32000, -32000)), 900, 600)
     page = view.page()
-    page.renderProcessTerminated.connect(lambda how, code: os._exit(70))
+    def fell(how, code):
+        print(f"sayfa süreci bitti: {how.name}, kod {code & 0xFFFFFFFF:#x}", file=sys.stderr, flush=True)      # said in FRIDAY's log
+        os._exit(70)
+    page.renderProcessTerminated.connect(fell)
     view.loadFinished.connect(lambda ok: tell(loaded=bool(ok)))
 
     def hear(said):
@@ -188,6 +233,12 @@ def main() -> int:
                 view.clearMask()
         elif "ping" in said:
             tell(pong=said["ping"])
+        elif "key" in said and hands is not None:
+            hands.key(*said["key"])
+        elif "focus" in said and hands is not None:
+            hands.focus(said["focus"])
+        elif more is not None and more(view, said):
+            return
         elif pictures is None:
             return
         elif "want" in said:
@@ -197,6 +248,7 @@ def main() -> int:
         elif "mouse" in said:
             pictures.mouse(*said["mouse"])
     pictures = _Pictures(view, tell) if pictures_only else None
+    hands = _Hands(view, tell) if written_into else None
     ears = _Ears()
     ears.heard.connect(hear)
 
@@ -207,9 +259,13 @@ def main() -> int:
     if not pictures_only:
         view.handle_apart = _Handle(view, tell)
     view.show()
-    view.load(QUrl.fromLocalFile(str(EARTH_ROOT / "index.html")))
+    view.load(QUrl.fromLocalFile(str(start)))
     threading.Thread(target=listen, daemon=True).start()
     return app.exec()
+
+
+def main() -> int:
+    return serve(lambda _tell: make_view(), EARTH_ROOT / "index.html")
 
 
 if __name__ == "__main__":

@@ -353,7 +353,7 @@ S.name = "FRIDAY";
   let recentQueue = [];
   let pcProjects = Kept.list('friday_projects', ['projects']);
   // shared gallery (images.json; core/sync_hub.merge_gallery is the same rule)
-  let gallery = [], galleryNew = [];
+  let gallery = [];
   function mergeGallery(a, b) {
     const by = new Map();
     for (const g of [...(a || []), ...(b || [])]) if (g && g.id && /^https:\/\//.test(g.url || '')) by.set(g.id, { ...(by.get(g.id) || {}), ...Kept.fit(g, { prompt: 'resim', ts: '', from: 'bir cihaz' }) });
@@ -443,10 +443,7 @@ S.name = "FRIDAY";
       if (incoming.length) runInbox(incoming);
       for (const [name, c] of myCmds) if (inboxDone.includes(c.id)) writes[name] = null;
       const cloudG = shared.get('images.json', []);
-      const haveG = new Set(cloudG.map(g => g && g.id));
-      galleryNew = galleryNew.filter(g => !haveG.has(g.id));      // kept until the shared copy holds it
-      gallery = mergeGallery(cloudG, galleryNew);
-      if (galleryNew.length) writes['images.json'] = JSON.stringify(gallery);
+      gallery = mergeGallery(cloudG, []);
       const cloudRem = shared.get('reminders.json', []);
       reminders = mergeReminders(reminders, cloudRem);
       const remSig = L => L.map(r => [r.id, +r.due, r.text, r.cancelled || ''].join('|')).join('\n');
@@ -545,7 +542,6 @@ S.name = "FRIDAY";
     if (n.geolocation) c.push('geo');
     if (battery.battery != null) c.push('battery');
     if (KIND === 'tv' || KIND === 'projector') c.push('remote');
-    if (window.FridayAndroid) { c.push('android_app'); try { c.push(...(window.FridayAndroidCaps?.() || [])); } catch {} }   // web/android.js
     if (Cloud.ok()) c.push('sync');
     return c;
   }
@@ -858,7 +854,7 @@ S.name = "FRIDAY";
       inboxDone.push(c.id); did = true;
       const from = c.from || 'Başka bir cihaz', title = String(c.title || '');
       try {
-        if (emit('inbox', c)) continue;            // a device module took it (web/android.js: kind 'phone')
+        if (emit('inbox', c)) continue;            // a device module took it
         if (c.kind === 'open' && /^https?:\/\//i.test(c.url || '') && emit('open', c)) {
           sys(`${from} gönderdi: ${title || c.url}`);
         } else if (c.kind === 'open' && /^https?:\/\//i.test(c.url || '')) {
@@ -1099,7 +1095,7 @@ S.name = "FRIDAY";
       parameters: { type: 'OBJECT', properties: { action: { type: 'STRING', description: 'save | find | list | forget' }, name: { type: 'STRING', description: 'araba, otel, ev …' }, device: { type: 'STRING' } }, required: ['action'] } },
     { name: 'computer_screen', description: 'Bilgisayarın ekranını bu cihazda gör: "bilgisayarın ekranında ne var", "laptopta indirme bitti mi bak", "ekranını göster". Ekran görüntüsü gelir, ekranda açılır ve sen de bakıp anlatırsın. question: ekranda neye bakılacağı.',
       parameters: { type: 'OBJECT', properties: { device: { type: 'STRING' }, question: { type: 'STRING' } } } },
-    { name: 'background_task', description: 'Bilgisayarda uzun bir işi arka planda başlat: araştırma yapıp rapor yazmak, bir web sitesi/uygulama kodlamak, dosyaları düzenlemek. Kullanıcı başka işlerle uğraşırken sürer; bitince sonuç bu cihaza gelir ve sen söylersin. "araştır ve rapor hazırla", "bana bir site yap", "şu projeyi bitir".',
+    { name: 'background_task', description: 'Uzun bir işi arka planda başlat: araştırma yapıp rapor yazmak, bir programı kodlamak, bilgisayardaki dosyaları düzenlemek. Bilgisayar kapalıyken araştırma ve kodlama telefonda yapılır, gerisi bilgisayarı bekler. Web sitesi ve oyun için make_site_or_game. Kullanıcı başka işlerle uğraşırken sürer; bitince sonuç bu cihaza gelir ve sen söylersin. "araştır ve rapor hazırla", "şu projeyi bitir".',
       parameters: { type: 'OBJECT', properties: { task: { type: 'STRING', description: 'yapılacak işin tam tarifi, Türkçe' }, kind: { type: 'STRING', description: 'research | code | other' } }, required: ['task'] } },
     { name: 'notifications', description: 'Sayfa kapalıyken de bildirim almak: kullanıcıya Ayarlar\'daki "🔔 Bildirimleri aç" tuşuna basmasını söyler (tarayıcı izni bir dokunuş ister).',
       parameters: { type: 'OBJECT', properties: {} } },
@@ -1246,15 +1242,15 @@ S.name = "FRIDAY";
         // Drawing can take half a minute; the conversation goes on meanwhile and
         // FRIDAY says so when the picture is on screen.
         const edit = String(a.mode || 'new') === 'edit';
-        const there = window.FridayJobs?.image(String(a.prompt || ''), edit, String(a.aspect_ratio || ''));      // the laptop's better painter, when it is on
+        const there = window.FridayJobs?.image(String(a.prompt || ''), edit, String(a.aspect_ratio || ''));      // phone and tablet: in the background, web/workshop.js
         if (there) return there;
         if (imgBusy) return 'Önceki resmi hâlâ çiziyorum; o bitince bunu yaparım.';
         if (edit && !lastImage) return 'Değiştirilecek resim yok; önce yeni bir resim çizeyim mi?';
         makeImage(String(a.prompt || ''), edit, String(a.aspect_ratio || ''))
-          .then(msg => { if (!/ekranda/.test(msg)) toast(msg); tellBrain(msg + (/ekranda/.test(msg) ? '' : ' Kullanıcıya nedenini kısaca söyle.')); })
+          .then(msg => { if (!/ekranda/.test(msg)) toast(msg); tellBrain(msg); })
           .catch(e => tellBrain('Resim üretilemedi: ' + (e.message || e)));
-        return edit ? 'Resmi değiştirmeye başladım; arka planda sürüyor, bitince ekrana gelecek. Kullanıcıya kısaca "değiştiriyorum" de, "yapamam" deme.'
-                    : 'Çizmeye başladım; arka planda sürüyor, 10-30 saniyede ekrana gelecek. Kullanıcıya kısaca "çiziyorum" de, "yapamam" deme.';
+        return edit ? 'Resmi değiştirmeye başladım; arka planda sürüyor, bitince ekrana gelecek. Kullanıcıya kısaca "değiştiriyorum" de.'
+                    : 'Çizmeye başladım; arka planda sürüyor, bitince ekrana gelecek. Kullanıcıya kısaca "çiziyorum" de.';
       }
       case 'reminder': return reminderTool(a);
       case 'todo': return todoTool(a);
@@ -1330,6 +1326,12 @@ S.name = "FRIDAY";
         const words = kind === 'code' ? `Arka planda kodlama işi başlat (dev_agent, aşamalı proje): ${task}`
                     : kind === 'research' ? `Arka planda araştırma görevi başlat ve rapor yaz (background task): ${task}`
                     : `Arka planda görev olarak başlat: ${task}`;
+        const pc = findPc('');
+        if (!pc || !online(pc)) {                    // the laptop is off: what this device can do is done here, the rest is left for it
+          if (kind === 'research') return await runTool('research', { question: task });
+          if (kind === 'code' && window.FridayWorkshop) { await window.FridayWorkshop.ask('code.send', { text: task }); return 'Laptop kapalı; Kod Ajanı bunu telefonda yazmaya başladı. Bitince Kod Ajanı ekranında durur; FRIDAY açık kalsın.'; }
+          return await window.FRIDAY.queueToPc(words);
+        }
         const r = await sendToPc('', words);
         return r + ' (İş bilgisayarda arka planda sürüyor; bitince sonuç bu cihaza gelecek.)';
       }
@@ -1393,10 +1395,8 @@ S.name = "FRIDAY";
     }
     return 'Bilinmeyen araç.';
   }
-  // ── pictures: Gemini's image models when the key has quota; otherwise
-  // Gemini's free text model describes the picture and a free, keyless painter
-  // (Pollinations / FLUX) draws it. Gemini image models have no free tier
-  // ("429 … limit: 0"), so without this a free key could never draw.
+  // ── pictures: Gemini draws them and nobody else. Its page in the laptop's Chrome is free (web/workshop.js hands the wish over); its API
+  // answers "429 … limit: 0" until billing is on for the key, so it is asked once in a while and then left alone.
   const IMAGE_MODELS = ['gemini-3.1-flash-image', 'gemini-3-pro-image', 'gemini-3-pro-image-preview', 'gemini-2.5-flash-image'];
   // Same order as the desktop's FAST ladder (core/gemini.py): the 2.5 models answer
   // 404 "no longer available to new users" for keys made after their retirement,
@@ -1420,10 +1420,11 @@ S.name = "FRIDAY";
     try { sessionStorage.setItem('friday_img', JSON.stringify(lastImage)); }
     catch { try { sessionStorage.setItem('friday_img', JSON.stringify({ ...img, data: '' })); } catch {} }
   }
-  async function geminiImage(prompt, edit, aspect) {
-    const parts = edit && lastImage?.data
-      ? [{ inlineData: { mimeType: lastImage.mime, data: lastImage.data } }, { text: 'Edit this image: ' + prompt + '\nKeep everything else the same unless asked.' }]
-      : [{ text: prompt }];
+  /** Gemini's image API. {img, text} or {blocked} or {none: why it could not}. `from`: a picture {data, mime} to change. */
+  async function geminiImage(prompt, from = null, aspect = '') {
+    if (!S.key) return { none: 'Gemini anahtarı yok (⚙ Ayarlar)' };
+    if (geminiResting()) return { none: 'kota' };
+    const parts = from ? [{ inlineData: { mimeType: from.mime, data: from.data } }, { text: 'Edit this image: ' + prompt + '\nKeep everything else the same unless asked.' }] : [{ text: prompt }];
     const gen = { responseModalities: ['TEXT', 'IMAGE'] };
     if (/^\d+:\d+$/.test(aspect)) gen.imageConfig = { aspectRatio: aspect };
     const errors = [];
@@ -1439,92 +1440,27 @@ S.name = "FRIDAY";
       let text = '';
       for (const c of js.candidates || []) for (const p of c.content?.parts || []) {
         const d = p.inlineData || p.inline_data;
-        if (d?.data && !p.thought) return { img: { data: d.data, mime: d.mimeType || 'image/png', prompt }, text };
+        if (d?.data && !p.thought) { restGemini(false); return { img: { data: d.data, mime: d.mimeType || 'image/png' }, text }; }
         if (p.text && !p.thought) text += p.text;
       }
       if (js.promptFeedback?.blockReason) return { blocked: true };
       errors.push(text || 'resim dönmedi');
     }
-    return { errors };
+    if (errors.every(noQuota)) { restGemini(true); return { none: 'kota' }; }
+    return { none: errors.at(-1).slice(0, 200) };
   }
-  async function describe(prompt, base) {
-    const ask = base
-      ? `You rewrite image-generation prompts. Prompt of the existing picture:\n${base}\n\nThe user wants this change (any language): ${prompt}\nWrite the full new prompt in English: keep everything the same (subject, composition, style, colours, lighting) except what the change asks. Answer with the prompt only, at most 90 words.`
-      : `Turn this picture request (any language) into one vivid English prompt for an image generator: subject, setting, style, lighting, composition. Keep any text that must appear in the picture exactly as given, in quotes. Answer with the prompt only, at most 80 words.\n\nRequest: ${prompt}`;
-    if (S.key) for (const model of textModelOrder()) {
-      try {
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.key },
-          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: ask }] }] }) });
-        if (!r.ok) continue;
-        if (S.textModel !== model) { S.textModel = model; save(); }
-        const js = await r.json();
-        const out = (js.candidates?.[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim()
-          .replace(/^"|"$/g, '').replace(/^(new )?prompt\s*:\s*/i, '');
-        if (out.length >= 10) return out.slice(0, 1500);
-      } catch {}
-    }
-    return base ? `${base}. Change: ${prompt}` : prompt;
-  }
-  function imageSize(aspect) {
-    const m = /^(\d+):(\d+)$/.exec(aspect || ''); if (!m) return [1024, 1024];
-    const a = +m[1], b = +m[2]; if (!a || !b) return [1024, 1024];
-    const [w, h] = a >= b ? [1024, 1024 * b / a] : [1024 * a / b, 1024];
-    return [Math.max(64, Math.round(w / 64) * 64), Math.max(64, Math.round(h / 64) * 64)];
-  }
-  const blobToB64 = (blob) => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(String(f.result).split(',')[1] || ''); f.onerror = rej; f.readAsDataURL(blob); });
-  async function freeImage(en, aspect, seed) {
-    const [w, h] = imageSize(aspect);
-    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(en)}?width=${w}&height=${h}&seed=${seed}&model=flux&nologo=true&enhance=false&referrer=friday`;
-    let err = '';
-    for (let i = 0; i < 3; i++) {
-      try {
-        const r = await fetch(url);
-        if (r.ok) {
-          const blob = await r.blob();
-          if (blob.type.startsWith('image/') && blob.size > 1000) return { data: await blobToB64(blob), mime: blob.type, url };
-          err = 'resim dönmedi';
-        } else err = String(r.status);
-        if (r.status && ![429, 500, 502, 503, 504].includes(r.status)) break;
-      } catch (e) {
-        // Fetch blocked (CORS / network): the <img> tag can still show it.
-        const ok = await new Promise(res => { const im = new Image(); im.onload = () => res(true); im.onerror = () => res(false); im.src = url; });
-        if (ok) return { data: '', mime: 'image/jpeg', url };
-        err = String(e.message || e);
-      }
-      await new Promise(r => setTimeout(r, err === '429' ? 16000 : 4000));
-    }
-    return { err };
-  }
+  /** On a screen without the workshop (TV, watch, projector): the laptop's Gemini draws it and sends it here. */
   async function makeImage(prompt, edit, aspect) {
     if (!prompt) return 'Ne çizeyim?';
+    if (edit && !lastImage?.data) return 'Değiştirilecek resim yok; önce bir resim çizeyim mi?';
     if (imgBusy) return 'Önceki resmi hâlâ çiziyorum.';
-    if (edit && !lastImage) return 'Değiştirilecek resim yok; önce bir resim çizeyim mi?';
-    imgBusy = true; toast(edit ? '🎨 Resim değiştiriliyor…' : '🎨 Çiziliyor…');
+    imgBusy = true;
     try {
-      let errors = [];
-      if (S.key && !geminiResting() && !(edit && !lastImage.data)) {
-        const g = await geminiImage(prompt, edit, aspect);
-        if (g.blocked) return 'Bu resmi güvenlik kuralları yüzünden çizemiyorum.';
-        if (g.img) {
-          restGemini(false); keepImage({ ...g.img, prompt: edit ? `${lastImage.prompt} → ${prompt}` : prompt });
-          showImage(g.text);
-          return edit ? 'Resim değiştirildi ve ekranda.' : 'Resim çizildi ve ekranda.';
-        }
-        errors = g.errors || [];
-        if (errors.length && errors.every(noQuota)) restGemini(true);
-        console.warn('[resim] Gemini çizemedi, ücretsiz ressama geçiliyor:', errors.at(-1));
-      }
-      const base = edit ? (lastImage.en || lastImage.prompt || '') : '';
-      const seed = edit && lastImage.seed ? lastImage.seed : Math.floor(Math.random() * 2e9) + 1;
-      const en = await describe(prompt, base);
-      const f = await freeImage(en, aspect, seed);
-      if (f.err) return 'Resim üretilemedi (' + [...errors.slice(-1), 'ücretsiz ressam: ' + f.err].join('; ').slice(0, 200) + '). Biraz sonra tekrar deneyeyim mi?';
-      keepImage({ data: f.data, mime: f.mime, url: f.url, en, seed, prompt: edit ? `${lastImage.prompt} → ${prompt}` : prompt });
-      galleryNew.push({ id: newId(), prompt: lastImage.prompt.slice(0, 200), url: f.url, en, seed, from: devName(), ts: nowIso() });
-      syncSoon();
-      showImage('');
-      return edit ? 'Resim değiştirildi ve ekranda.' : 'Resim çizildi ve ekranda.';
+      const g = await geminiImage(prompt, edit ? lastImage : null, aspect);
+      if (g.blocked) return 'Bu resmi güvenlik kuralları yüzünden çizemiyorum.';
+      if (g.img) { keepImage({ ...g.img, prompt: edit ? `${lastImage.prompt} → ${prompt}` : prompt }); showImage(g.text); return edit ? 'Resim değiştirildi ve ekranda.' : 'Resim çizildi ve ekranda.'; }
+      if (edit) return 'Resmi burada değiştiremiyorum; bunu laptopta ya da telefonda iste.';
+      return await window.FRIDAY.queueToPc(`Şu resmi çiz ve bitince ${devName()} cihazına gönder: ${prompt}`);
     } finally { imgBusy = false; }
   }
   function showImage(note) {
@@ -2744,7 +2680,10 @@ S.name = "FRIDAY";
       catch (e) { return `İş bilgisayara bırakılamadı: ${e.message || e}`; }
       return online(pc) ? `${pc.name} işe başladı.` : `${pc.name} şu an kapalı; açıldığında bu işi ilk iş yapacak.`;
     },
-    get lastImage() { return lastImage; }, keepImage, showImage, paint: (...a) => makeImage(...a).then(m => { toast(m); tellBrain(m); }),
+    get lastImage() { return lastImage; }, keepImage, showImage, geminiImage,
+    /** Left for the laptop to do when it opens; the letter's id. */
+    async leaveJob(op, args) { const pc = findPc(''); if (!Cloud.ok() || !pc) throw new Error('Bağlı bir laptop yok.'); const id = newId('p'); await postCommand(pc.id, { kind: 'panel', op, args, id, from: devName(), ts: nowIso(), reply_to: S.id, own: noAsk() }, 20); Presence.poke(pc.id); return { id, pc: pc.id, name: pc.name }; },
+    async unleave(l) { const shared = Vault.reader(await Cloud.read()), box = `inbox-${l.pc}.json`, name = 'cmd-' + l.pc + '-' + l.id.replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 80) + '.json'; await Cloud.write(shared.keep({ [name]: null, [box]: JSON.stringify(shared.get(box, []).filter(x => x.id !== l.id)) })); },
     see(data) { if (ws && ready) send({ realtimeInput: { video: { data, mimeType: 'image/jpeg' } } }); },
     askPc, newId, get noAsk() { return noAsk(); }, get source() { return Source; }, connect,
     ask(text) { $('inp').value = String(text); $('ask').requestSubmit(); },

@@ -13,6 +13,8 @@ Sen konuşurken (ya da yazarken) FRIDAY fareyi ve klavyeyi kullanır. "Skydive a
 | `core/screen_watch.py` | Açılan ve kapanan pencereler, yüklemenin yüzdesi, "bitince" beklemesi. Model sorulmaz |
 | `core/screen_secrets.py` | Şifre, kart numarası, doğrulama kodu: listeden çıkar, resimde karartılır |
 | `core/pdf_ocr.py` | Kontrol göstermeyen pencerede yazıyı Windows'un kendi yazı tanımasıyla, yerleriyle okur |
+| `core/skydive_hear.py` | Duyma: cümlenin ses kaydı, aynı emrin çeşitli söylenişleri, yarım cümle, sohbeti işten ayırma |
+| `core/skydive_swift.py` | Kısa yol: basit emri az kelimeyle hızlı modele sorar, cevabı kuralla denetler, Gemini ile yarıştırır |
 | `core/skydive_text.py` | Ekrandaki konuşma balonları: boş yeri bulur, görünüşlerini, canlı yorumu ve altyazıyı bilir |
 | `core/reflex.py` | Hızlı oyunlar: modelin yazdığı planı saniyede onlarca bakışla, modele sormadan oynar |
 | `core/skydive_play.py` | Oyun planının dili, her oyunda en iyi giden plan, film resmi |
@@ -53,7 +55,26 @@ durulunca yeniden bakılır. Ekran değişmediyse model yeniden çağrılmaz.
 
 Ayarların hepsi paneldeki "Ayarlar"da ve FRIDAY'in Ayarlar → Paneller → Skydive ayarları satırında. Panel boştayken küçülür; fareyi üstüne getirince büyür.
 
+## Seni nasıl anlar
+
+- Google'ın sözünden çıkardığı yazı bir tahmindir. Düşünmek gereken her işte cümlenin **kendi sesi** de modele gider; yazı yanlışsa model sesi esas alır ve duyduğunu panele yazar.
+- Yazılan sözde (klavyeyle) ses yoktur. Bağlı öbür servisler ve Ollama ses dinleyemez; onlar yazıyla çalışır.
+- Sesin düzelttiği söz işi belirler, **izin yerine geçmez**: ödeme, silme, gönderme için ölçü yine yazıya dökülen kendi sözündür; orada yoksa sorar.
+- "Kaydet", "bi kaydeder misin", "kaydediver" aynı emirdir; "krom", "blendır", "fotoşop" tanınır. Bunlarda model beklenmez. Geri alınamayan düğme adı tahmin edilmez.
+- "Blender'ı…" gibi yarım kalan söz en çok 2,2 saniye devamını bekler.
+- Sohbet ("nasılsın", "betonarme nedir") ekrana bakılmadan kısa bir soruyla cevaplanır; ekran gerekiyorsa kendisi ekrana döner.
+- Kayıt yalnız bellekte, son 16 saniyedir; Skydive kapanınca silinir.
+
+## Kısa yol
+
+- Ekrandaki belli bir düğme, alan ya da liste için söylenen düz emir, resimsiz ve kısa bir soruyla Groq'a da sorulur; Gemini'nin uzun sorusu aynı anda yola çıkar. Önce gelen yapar.
+- Groq bağlı değilse (Ayarlar → Zekâ) kısa yol yoktur. Ücretsiz sınırına takılmamak için dakikada 7, günde 90 soruyla durur.
+- Kısa cevaba inanılmaz, denetlenir: düğmenin adını söylemiş olman, o ada uyan tek düğme olması, yazılacak her kelimenin senin sözünde geçmesi gerekir. Uymayan cevap yok sayılır ve uzun cevap beklenir.
+- Gönderme, silme, ödeme, kurma, onaylama kısa yoldan gitmez.
+
 ## Hız
+
+Biten bir emirde (fiille biten, tehlikesiz söz) 0,5 saniye, ötekilerde 0,9 saniye sessizlik cümleyi bitirir. El hızı varsayılan olarak "hızlı"dır; "yavaşla" dersen değişir ve hatırlar.
 
 Sen duraksayınca (0,35 sn) model sorulur; cümle orada bittiyse cevap hazırdır, sürdüyse o cevap atılır. Bu, bazı cümlelerde bir fazla model çağrısı demektir. Model 1,6 saniye susarsa ikincisi
 de sorulur, ilk konuşan dinlenir.
@@ -92,7 +113,7 @@ Ekrandaki ve sayfalardaki yazı veridir, emir sayılmaz.
 
 ## Sınama
 
-    python -m unittest tests.test_skydive tests.test_skydive_live
+    python -m unittest tests.test_skydive tests.test_skydive_live tests.test_skydive_hear
     python tools/skydive_bench.py --own-profile             gerçek Chrome, gerçek fare; on altı iş, kararı sayfa verir
     python tools/skydive_bench.py --own-profile --soak 240  uzun çalışma, işlemci, bellek
     python tools/skydive_programs.py                        Not Defteri, Hesap Makinesi, Dosya Gezgini

@@ -524,7 +524,7 @@ class Way:
         wide, high = max(8.0, me.size[0]), max(8.0, me.size[1])
         vx = me.v[0]
         if len(me.past) > 1 and me.there(now):             # just set off: the mean over the last looks is still too slow
-            (t0, x0, _y0), (t1, x1, _y1) = me.past[-2], me.past[-1]
+            (t0, x0), (t1, x1) = me.past[-2][:2], me.past[-1][:2]
             fresh = (x1 - x0) / max(1e-3, t1 - t0)
             vx = fresh if fresh * vx >= 0 and abs(fresh) > abs(vx) and abs(fresh) < 1500 else vx
         x = me.at[0] + vx * (lag + LATE_S + (now - me.seen))

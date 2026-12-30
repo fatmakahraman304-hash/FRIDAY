@@ -293,9 +293,9 @@ def engine_name(engine: str) -> str:
 
 
 def make(prompt: str, *, edit_from: str | Path | None = None, aspect: str = "",
-         models=MODELS, say=None, web: bool = True) -> tuple[Path | None, str]:
+         models=MODELS, say=None, web: bool = True, free: bool = True) -> tuple[Path | None, str]:
     """Draw a new picture, or change `edit_from` as `prompt` says.
-    Returns (saved file | None, message)."""
+    Returns (saved file | None, message). free=False: Gemini or nothing (what the phone asks for)."""
     prompt = str(prompt or "").strip()
     if not prompt:
         return None, "Ne çizeyim? Bir tarif lazım."
@@ -358,7 +358,9 @@ def make(prompt: str, *, edit_from: str | Path | None = None, aspect: str = "",
             return None, "Bu resmi çizemem; isteği güvenlik kuralları engelledi. Başka türlü tarif eder misin?"
         if errors and all(_no_quota(e) for e in errors):
             _rest_gemini(True)    # "limit: 0": this key has no image quota; stop asking for a while
-        print("[Resim] Gemini çizemedi, ücretsiz ressama geçiliyor: " + last[:160].encode("ascii", "replace").decode())
+        print("[Resim] Gemini API çizemedi: " + last[:160].encode("ascii", "replace").decode())
+    if not free:
+        return None, "Gemini şu an çizemedi (" + (web_note or (errors[-1] if errors else "hesap yok"))[:200] + "). Biraz sonra yeniden dene."
 
     # ── free path: Gemini (text, free) describes, the keyless painter draws ──
     note = ""

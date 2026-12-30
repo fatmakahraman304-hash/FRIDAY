@@ -443,7 +443,7 @@ class Key(unittest.TestCase):
         from core import holo_model
         with patch.object(holo_model, "token", lambda: self.KEY), patch.object(holo_model, "ask_owner", lambda *_: (False, "kabul etmiyor")), patch.object(holo_model, "_client") as client:
             with self.assertRaisesRegex(RuntimeError, "kabul etmiyor"):
-                holo_model.generate("a.png", log=lambda *_: None)
+                holo_model.build(["a.png"], log=lambda *_: None)
             with patch.dict("sys.modules", {"gradio_client": Mock()}):
                 self.assertEqual(holo_model.check()[0], "fail")
             client.assert_not_called()
@@ -612,8 +612,9 @@ class Window(unittest.TestCase):
         from PyQt6.QtWidgets import QApplication
         app = QApplication.instance() or QApplication([])
         from gui.holo_desk import HoloDesk
-        with tempfile.TemporaryDirectory() as tmp, patch("gui.holo_stage.available", return_value=False):
-            desk = HoloDesk(notes_path=Path(tmp) / "n.json", web=True)
+        with tempfile.TemporaryDirectory() as tmp, patch("gui.globe_view.available", return_value=False):
+            desk = HoloDesk(notes_path=Path(tmp) / "n.json")
+            self.assertIn("WebEngine", desk.status.text())
             self.assertIn("WebEngine", desk.bring({"mode": "show", "query": "kalp"}))
             box = []
             desk.order({"do": "explode"}, box.append)
@@ -635,9 +636,9 @@ class Window(unittest.TestCase):
     def test_the_page_may_read_only_what_is_on_the_table(self):
         from PyQt6.QtCore import QUrl
 
-        from gui import holo_stage as hs
-        stage = type("S", (), {"_files": {Path("/tmp/model.glb").resolve()}})()
-        ok = lambda u: hs.HoloStage.allowed(stage, u)                                                                          # noqa: E731
+        from gui import holo_page as hs
+        table = {Path("/tmp/model.glb").resolve()}
+        ok = lambda u: hs.allowed(u, table)                                                                          # noqa: E731
         self.assertTrue(ok(QUrl.fromLocalFile(str(hs.HOLO_ROOT / "holo.js"))) and ok(QUrl.fromLocalFile("/tmp/model.glb")))
         for bad in (QUrl("https://example.com/a.js"), QUrl("http://127.0.0.1/"), QUrl.fromLocalFile("/tmp/other.glb"), QUrl.fromLocalFile(str(hs.HOLO_ROOT.parent.parent / "config" / "api_keys.json"))):
             self.assertFalse(ok(bad), bad.toString())

@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-454 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+461 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -41,12 +41,12 @@
 - Uygulama açma — `open_app`
 - Ses, parlaklık, medya tuşları — `computer_settings/volume_set, computer_settings/brightness_set`
 - Wi-Fi ve Bluetooth'u açma, kapama, durumunu söyleme (yönetici izni istemez; olduğunu Windows'tan okur) — `computer_settings/toggle_wifi, computer_settings/toggle_bluetooth`
-- Wi-Fi, güç, kapatma / yeniden başlatma — `pc_extra/wifi, pc_extra/power, windows_power/status`
+- Wi-Fi, güç, kapatma / yeniden başlatma — `computer_settings/wifi_connect, computer_settings/shutdown, windows_power/status`
 - Dikte: söylediğini imlecin olduğu programa yazma — `dictation/start, dictation/stop`
 - Toplantı notu: özet, karar, iş ve tarih; her madde sözüyle — `meeting_notes/start, meeting_notes/stop, meeting_notes/last, meeting_notes/add_tasks, meeting_notes/discard`
 - Eski toplantılarda arama: hangi gün, ne konuşulmuş — `meeting_notes/find`
 - MCP bağlantıları: başka programların araçları, ekranda onayla — `mcp_servers/add, mcp_servers/list, mcp_servers/call, mcp_servers/trust, mcp_servers/remove`
-- Pencere ve işlem listesi, pano — `pc_extra/windows, pc_extra/processes, pc_extra/clipboard`
+- Pencere ve işlem listesi, pano — `computer_settings/list_windows, computer_control/busiest, computer_control/copy`
 - Masaüstü düzenleme, duvar kâğıdı — `desktop_control/organize, desktop_control/wallpaper`
 - Son işlemi geri alma — `undo`
 - Kayıt noktaları: birkaç işi birden ve yeniden açıldıktan sonra da geri alma — `undo`
@@ -68,6 +68,9 @@
 - Göstererek öğretme: 'izle ve öğren'; tuşları ve parolayı kaydetmez, sonra kendisi yapar — `show_me/start, show_me/stop, show_me/list, show_me/show, show_me/forget, show_me/run`
 - Öğrendiği iş tariflerini hatırlama
 - Skydive: sen konuşurken yapar; cümlenin biten parçasına beklemeden başlar, yeni sözle yön değiştirir — `skydive/start, skydive/stop`
+- Skydive: sesini yazıyla birlikte modele dinletir: yanlış yazılan kelimeyi düzeltir, yarım cümleyi bekler
+- Skydive: basit emri nasıl söylersen söyle modele sormadan yapar (“krom'u açar mısın”, “kaydediver”, “üç kere geri al”); sohbete ekrana bakmadan hemen yazar
+- Skydive: Groq bağlıysa basit işleri Gemini'yi beklemeden yapar; yanlış cevabı kendisi eler
 - Skydive: nasıl yapıldığını ekranda daire, ok ve notla gösterir; kendisi basmaz
 - Skydive: “bunu özetle, açıkla, çevir” deyince boş bir kart açılır, cevap içine yazılır; kopyalar, imlecin yerine yazar
 - Skydive: kartı Word dosyası olarak kaydetme, önceki karta dönme
@@ -144,7 +147,7 @@
 - Öncelik matrisi, ağırlıklı seçenek karşılaştırma — `studio_utilities/priority_matrix, studio_utilities/weighted_options`
 - Bütçe özeti, birikim planı, eğilim, veri kalitesi — `studio_utilities/budget_summary, studio_utilities/savings_plan`
 - Kapasite simülasyonu — `capacity_simulation`
-- Plan ve bilişsel iş akışı — `background_tasks/plan, background_tasks/cognitive_start`
+- Plan ve bilişsel iş akışı — `background_tasks/cognitive_start`
 
 ## J. Hatırlatıcılar ve rutinler
 - Geri sayım ve kronometre: yeniden açılınca da sürer, süre dolunca çalar — `timers/start, timers/list, timers/cancel, timers/watch_start`
@@ -237,8 +240,8 @@
 - Anahtar ve şifreler günlük, rapor, geçmiş ve alt programlara yazılmaz
 - FRIDAY Everywhere: QR ile cihaz bağlama, güncelleme — `friday_everywhere/setup, friday_everywhere/link`
 - Ortak beyin ve hafıza senkronu
-- Cihaza içerik / dosya gönderme — `send_to_device, file_to_device`
-- Panoyu cihazdan alma — `clipboard_bridge`
+- Cihaza içerik / dosya gönderme — `send_to_device/file`
+- Panoyu cihazdan alma — `send_to_device/clipboard`
 
 ## O. Projeksiyon ve Android TV (HY320)
 - Ağda bulma, eşleştirme, uygulama açma, kumanda tuşları — `android_device`
@@ -260,7 +263,7 @@
 - Masadakini inceleme: parçala / birleştir, parça seç, kesit, ölç, röntgen, çalıştır — `holo_desk/explode, holo_desk/section, holo_desk/isolate, holo_desk/explain`
 - Kendi dosyan masada: GLB, OBJ, STL, FBX, Blender, DXF plan, resim — `holo_desk/file, holo_desk/blender`
 - Kameradaki nesneden 3D model — `holo_desk/scan3d`
-- OBJ aç / kaydet
+- OBJ aç
 - El hareketleri (MediaPipe)
 
 ## Q. Dünya ve harita
@@ -289,7 +292,7 @@
 - Çocuk kanalı: aynı karakterli özgün dizi, oyunla öğrenme, bölüm bölüm uzun senaryo, yarım kalana devam — `youtube_studio/series, youtube_studio/resume`
 - YouTube kanalına yükleme, her gün kendiliğinden video — `youtube_studio/connect, youtube_studio/upload, youtube_studio/daily`
 - YouTube takibi: izlenme, abone, yorumlar, yoruma cevap — `youtube_studio/stats, youtube_studio/comments, youtube_studio/reply`
-- Yeni YouTube kanalı açma: konuyu ve adı bulur, profil resmi, banner ve hakkında yazısını hazırlar, tek onayla Google hesabında açar — `youtube_studio/new_channel, youtube_studio/brand`
+- Yeni YouTube kanalı açma: konuyu ve adı bulur, profil resmi, banner ve hakkında yazısını hazırlar, tek onayla, senin kendi hesabına dokunmadan açar — `youtube_studio/new_channel, youtube_studio/accounts, youtube_studio/brand`
 - YouTube'un bütün sayıları: abone, izlenme, süre, gelir, ülkeler, yaşlar, kaynaklar, aramalar, izleyicinin bıraktığı yer — `youtube_studio/report`
 - Birden çok YouTube kanalı: hepsi bağlı kalır, her birinin kendi günlük videosu olur — `youtube_studio/channels, youtube_studio/use_channel`
 - YouTube kanalını yönetme: başlık ve açıklama düzeltme, zamanlı yayın, oynatma listesi, yeni kapak, silme, alan araştırması — `youtube_studio/edit, youtube_studio/playlist, youtube_studio/cover, youtube_studio/delete, youtube_studio/research`
@@ -406,6 +409,8 @@
 - Kod Ajanı: belli saatlerde kendiliğinden başlayan kod işleri (/schedule)
 - Kod Ajanı: günün ücretsiz kod modellerini kendi bulma (OpenRouter, Mistral, NVIDIA, Gemini)
 - Kod Ajanı: başka bir klasörü okumaya açma (/add-dir), kendi kısayolların, yenilikler
+- Kod Ajanı: iş yarım kalmaz; hatada, dolu modelde ve kesilen yanıtta sürdürür
+- Kod Ajanı: çalışan kodu silen ya da üstüne yazan değişikliği durdurur
 - Kod Ajanı: aynı işi birkaç modele yaptırıp en iyisini seçme (/race)
 - Kod Ajanı: projenin ayrı kopyasında çalışma (/worktree)
 - Kod Ajanı: yazılan dosyaya anında bakma ve projenin biçimlendiricisi
@@ -497,6 +502,8 @@
 - Telefon laptopun kamerası olur: canlı görüntü, tarama ve holo masa telefondan görür
 - Telefonla gösterilen odanın planı: fotoğraftan tahminle ya da köşeleri ölçerek; ofis standardında DXF, PDF, tefriş önerisi
 - Resim, site ve oyun telefondan istenir, laptopta arka planda yapılır, bitince telefonda öne gelir
+- Laptop kapalıyken telefonun kendi atölyesi: site, oyun, kod, fotoğraftan plan ve AutoCAD dosyası, YouTube senaryosu; resmi yalnız Gemini çizer
+- iPhone'da bütün pencerelerin çarpısı saat çubuğunun altında, kaydırınca da yerinde
 - Telefondan fotoğraf, PDF, ödev, DWG verme: FRIDAY okur ya da laptopa gönderir
 - Sayfa her cihazda: telefon, tablet, TV, projeksiyon, saat
 - İnternet yokken telefon sayfası

@@ -136,8 +136,8 @@ def run(parameters: dict, player=None, session_memory=None, speak=None) -> str:
             out = ws.pack(home, d.name)
             return f"{d.name} yüklemeye hazır ({size}). Dosya: {out}\n{said}\nHiçbir yere yüklemedim; barındırma panelinde bu .zip açılınca index.html en üstte durur."
         if action == "folder":
-            import webbrowser
-            webbrowser.open(d.as_uri())
+            from core import open_page
+            open_page.path(d)
             return f"Klasörü açtım: {d}"
         return "Bunu anlamadım; oluştur, değiştir, geri al, göster ya da listele diyebilirsin."
     except Exception as e:

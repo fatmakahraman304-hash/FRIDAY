@@ -238,6 +238,67 @@ def _draw(_tmp):
     return True, "tuvalin içinde çizdi, içini boyadı, resmi yapıştırdı; arama aracını kullandı, mesaj aracına dokunmadı"
 
 
+@trial("skydive_hearing", "sahte ses ve model")
+def _hearing(_tmp):
+    """His voice beside the words, one order said in many ways, a breath in the middle of a sentence, small talk without the screen."""
+    from core import skydive, skydive_hear
+    for text, keys in (("bi kaydeder misin", "ctrl+s"), ("geri alıversene", "ctrl+z"), ("yeni sekme açar mısın", "ctrl+t")):
+        need(skydive.quick(text) == [{"action": "press", "keys": keys}], f"'{text}' anlaşılmadı")
+    need(skydive.quick("krom'u açar mısın") == [{"action": "open_app", "text": "Google Chrome"}], "krom Chrome olarak anlaşılmadı")
+    need(not skydive.quick("kaydetme") and not skydive.quick("kaydetmez misin"), "'kaydetme' kaydet sanıldı")
+    heard = []
+
+    def brain(words, *_a, **more):
+        heard.append((words, more.get("sound")))
+        yield json.dumps({"heard": "şunu keser misin", "actions": [{"action": "click", "element": 1}, {"action": "done"}]} if len(heard) == 1 else {"actions": [{"action": "done"}]})
+    d = Desk(["Kes"], brain=brain, hears=True, talker=lambda ask, _s: iter(("İyiyim ", "patron.")) if ask.endswith("Kullanıcı: nasılsın\nFRIDAY:") else iter(()))
+    d.s.sound = lambda _now: skydive_hear.wav(b"\0\0" * 1600)
+    d.s.open()
+    d.s.ear.hear("şunu")
+    d.s.ear.turn_over("şunu")
+    need(d.idle() and not heard, "yarım cümleyi bütün sandı")
+    d.s.ear.hear("geçer misin")
+    d.s.ear.turn_over("geçer misin")
+    need(d.until(lambda: ("click", "Kes") in d.hands.did), "işi yapmadı")
+    d.idle()
+    need(len(heard) >= 1 and "şunu geçer misin" in heard[0][0] and heard[0][1][:4] == b"RIFF", "kullanıcının sesi modele gitmedi")
+    need(("heard", {"text": "şunu keser misin"}) in d.shown, "duyduğu doğru cümle panele yazılmadı")
+    n = len(heard)
+    d.s.tell("nasılsın")
+    d.idle()
+    need(len(heard) == n and any(name == "bubble" and x["text"] == "İyiyim patron." for name, x in d.shown), "sohbet için ekrana baktı ya da cevap yazmadı")
+    d.s.close()
+    return True, "sesi modelle birlikte dinledi, yanlış yazılanı düzeltti, yarım cümleyi bekledi, sohbete ekrana bakmadan cevap yazdı"
+
+
+@trial("skydive_swift", "sahte modeller")
+def _swift(_tmp):
+    """A plain order is done by the quick model before the slow answer comes; a wrong quick answer and a dangerous order do nothing."""
+    from core import skydive_swift
+    pick, asked = [2], []
+
+    def slow(*_a, **_k):
+        time.sleep(1.2)
+        yield json.dumps({"actions": [{"action": "done"}]})
+    d = Desk(["Ayarlar", "Yardım", "Gönder"], brain=slow, quick_ones=lambda: [lambda still, new: asked.append(new) or json.dumps({"actions": [{"action": "click", "element": pick[0]}, {"action": "done"}]})])
+    d.s.open()
+    began = time.monotonic()
+    d.s.tell("yardım bölümüne giriver")
+    need(d.idle() and d.hands.did == [("click", "Yardım")], f"hızlı model işi yapmadı: {d.hands.did}")
+    took = time.monotonic() - began
+    need(took < 1.1, f"yavaş cevabı bekledi: {took:.1f} sn")
+    pick[0] = 1
+    d.s.tell("yardım kısmını açıver")
+    d.idle()
+    need(len(d.hands.did) == 1 and len(asked) == 2, "yanlış düğmeyi seçen cevaba inandı")
+    d.s.tell("mesajı gönder")
+    d.idle()
+    need(len(asked) == 2, "göndermeyi kısa yoldan sordu")
+    d.s.close()
+    need(skydive_swift.sure('{"actions":[{"action":"open_app","text":"x"}]}', "yardımı aç", d.look()[0]) == [], "söylenmeyen programa inandı")
+    return True, f"basit iş {took:.1f} saniyede, yavaş cevap beklenmeden yapıldı; yanlış cevap ve gönderme emri geri çevrildi"
+
+
 @trial("skydive_voice", "sahte ses oturumu")
 def _voice(_tmp):
     """The real receiving loop: what is said while Skydive is open goes to Skydive as it is said, and the conversation neither answers nor acts."""

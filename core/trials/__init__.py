@@ -24,6 +24,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -218,6 +219,8 @@ def _guard():
     socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo = connect, connect_ex, getaddrinfo
     import webbrowser
     webbrowser.open = webbrowser.open_new = webbrowser.open_new_tab = lambda *_a, **_k: True
+    from core import open_page
+    open_page.subprocess = types.SimpleNamespace(DEVNULL=-3, Popen=lambda *_a, **_k: None)          # no program is really started
     if hasattr(os, "startfile"):
         os.startfile = lambda *_a, **_k: None
 

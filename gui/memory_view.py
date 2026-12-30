@@ -10,9 +10,6 @@ Everything is read from disk when the page opens or "Yenile" is pressed; nothing
 from __future__ import annotations
 
 import html
-import os
-import subprocess
-import sys
 import threading
 
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
@@ -324,14 +321,7 @@ class MemoryView(QWidget):
         self.refresh()
 
     def _open_folder(self):
-        try:
-            from memory.continuity import data_dir
-            path = str(data_dir())
-            if sys.platform == "win32":
-                os.startfile(path)                      # noqa: S606 — the user's own folder
-            elif sys.platform == "darwin":
-                subprocess.Popen(["open", path])
-            else:
-                subprocess.Popen(["xdg-open", path])
-        except Exception as e:
-            self.status.setText(f"Klasör açılamadı: {e}")
+        from core import open_page
+        from memory.continuity import data_dir
+        if not open_page.path(data_dir()):
+            self.status.setText("Klasör açılamadı.")

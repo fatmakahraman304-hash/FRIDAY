@@ -22,7 +22,7 @@ def _all(limit: int = 4000) -> list:
     """IFC files in the user's folders, newest first."""
     import os
 
-    from plugins.file_to_device import SKIP_DIRS, roots
+    from core.my_files import SKIP_DIRS, roots
     found = {}
     for root in roots():
         for here, dirs, files in os.walk(root):

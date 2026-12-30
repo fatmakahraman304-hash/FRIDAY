@@ -31,7 +31,7 @@ SECONDS: dict[str, float] = {
     "test_blender_arch.ShapedBuildings.test_furniture_the_model_placed_without_sides": 25, "test_web_chats.SendingToGemini": 24,
     "test_updated_hud.UpdatedHudTests": 23, "test_blender_arch.ShapedBuildings.test_site_with_parcel_kerb_and_road": 21,
     "test_blender_arch.ShapedBuildings.test_plan_with_true_false_null_reaches_blender": 20, "test_downloads_audit.NewJobs": 17,
-    "test_web_studio.GameTests": 9, "test_plugin_sandbox.Sandbox": 17, "test_phone_app.PhoneApp": 16, "test_assistant_eight.SelfCheck": 15,
+    "test_web_studio.GameTests": 9, "test_plugin_sandbox.Sandbox": 17, "test_assistant_eight.SelfCheck": 15,
     "test_feature_checks.ProbeRunner": 14, "test_learned_tools_sandbox.LearnedToolInTheSandbox": 14, "test_app_updater.GitLocalChangesTests": 14,
     "test_architect.Studio": 13, "test_smart_home.RunTest": 13, "test_pdf_ocr.RealWindows": 12, "test_talk_over.OwnVoice": 12,
     "test_interrupted_git_update.Interrupted": 11, "test_chrome_pairing.ExtensionSide": 11, "test_office_standard.Standard": 11,

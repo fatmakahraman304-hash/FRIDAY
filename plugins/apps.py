@@ -15,7 +15,6 @@ Hobby plan). Results are facts for the model (core.outcome), never prose.
 """
 from core.swallowed import note as _swallowed
 import json
-import webbrowser
 
 from core import outcome
 
@@ -107,11 +106,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             url = composio.link(toolkit)
             if not url:
                 return outcome.done("apps", toolkit=toolkit, already_connected=True)
-            opened = False
-            try:
-                opened = webbrowser.open(url)
-            except Exception:
-                opened = False
+            from core import open_page
+            opened = open_page.page(url)
             _log(player, f"SYS: {toolkit} bağlantısı için giriş sayfası açıldı — {url}")
             if not opened:
                 return outcome.unverified("apps", "could not open the browser", toolkit=toolkit,

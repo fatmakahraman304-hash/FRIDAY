@@ -43,20 +43,24 @@ class HudFrameRate(unittest.TestCase):
         from PyQt6.QtWidgets import QApplication
         app = QApplication.instance() or QApplication([])
         from gui.hud import HudCanvas
-        w = HudCanvas("")
+        w = HudCanvas()
         w.end_opening()
+        w._reactor.born, w._reactor.dying = 1.0, False                      # the opening has played, whether or not this process already showed one
         w._tmr.stop()
         w.state, w.speaking = "LISTENING", False
-        painted = []
+        painted, ordered = [], []
         with mock.patch.object(HudCanvas, "_on_screen", return_value=True), mock.patch.object(HudCanvas, "_in_front", return_value=True), \
                 mock.patch.object(HudCanvas, "update", lambda _s: painted.append(1)):
-            for battery, steps in ((True, 30), (False, 60)):                # the steps the timer makes in one second
-                with mock.patch.object(HudCanvas, "_on_battery", return_value=battery):
-                    w._step()
-                    painted.clear()
-                    for _ in range(steps):
+            for apart in (False, True):                                     # drawn here, or ordered from gui/drawn_apart.py when it is up
+                w._sheet.ask = lambda *_a, _apart=apart, **_k: _apart and not ordered.append(1)
+                for battery, steps in ((True, 30), (False, 60)):            # the steps the timer makes in one second
+                    with mock.patch.object(HudCanvas, "_on_battery", return_value=battery):
                         w._step()
-                    self.assertEqual(len(painted), 30, f"pilde: {battery}")
+                        painted.clear()
+                        ordered.clear()
+                        for _ in range(steps):
+                            w._step()
+                        self.assertEqual(len(ordered if apart else painted), 30, f"pilde: {battery}, ayrı çizilen: {apart}")
         app.processEvents()
 
     def test_a_long_answer_is_written_out_quickly(self):

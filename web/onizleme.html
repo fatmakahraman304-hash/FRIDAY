@@ -10,6 +10,11 @@ if (self.origin === 'null' && parent !== self) addEventListener('message', funct
     const kept = new Map();
     Object.defineProperty(window, name, { configurable: true, value: { getItem: k => kept.has(String(k)) ? kept.get(String(k)) : null, setItem: (k, v) => { kept.set(String(k), String(v)); }, removeItem: k => { kept.delete(String(k)); }, clear: () => kept.clear(), key: i => [...kept.keys()][i] ?? null, get length() { return kept.size; } } });
   }
-  document.open(); document.write(e.data.html); document.close();
+  // tried by the workshop before the owner sees it: what broke, and whether there is anything to see (web/workshop.js)
+  const LOOK = `(()=>{const say=(friday,more)=>parent.postMessage({friday,...more},'*');addEventListener('error',e=>say('hata',{text:e.target&&e.target!==window&&(e.target.src||e.target.href)?'Could not load '+String(e.target.src||e.target.href).slice(0,200):'JavaScript error: '+e.message+(e.lineno?' (line '+e.lineno+')':'')}),true);addEventListener('unhandledrejection',e=>say('hata',{text:'Unhandled rejection: '+(e.reason&&e.reason.message||e.reason)}));
+const was=console.error;console.error=(...a)=>{say('hata',{text:'console.error: '+a.map(String).join(' ').slice(0,250)});was(...a)};addEventListener('load',()=>setTimeout(()=>{const b=document.body,box=[...b.querySelectorAll('*')].filter(x=>{const r=x.getBoundingClientRect();return r.width>1&&r.height>1}),wide=document.documentElement.scrollWidth,dead=[...b.querySelectorAll('a[href^="#"]')].map(a=>a.getAttribute('href')).filter(h=>h.length>1&&!document.getElementById(decodeURIComponent(h.slice(1))));
+say('durum',{empty:!b.innerText.trim()&&!b.querySelector('canvas,svg,img'),wide:wide>innerWidth+4?wide:0,dead:[...new Set(dead)].slice(0,4).map(h=>'The link '+h+' leads to nothing on the page.')})},1500))})()`;
+  const page = e.data.look ? e.data.html.replace(/^(\s*<!doctype[^>]*>)?/i, d => d + '<script>' + LOOK + '<\/script>') : e.data.html;
+  document.open(); document.write(page); document.close();
 });
 </script></body></html>

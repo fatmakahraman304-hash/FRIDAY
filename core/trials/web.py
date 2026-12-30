@@ -168,11 +168,13 @@ def _chrome(_tmp):
 def _youtube(_tmp):
     from actions import youtube_video as yt
     opened = []
-    with patch.object(yt, "_scrape_first_video_url", lambda _q: "https://www.youtube.com/watch?v=abcdefghijk"), \
+    with patch("core.youtube_find.first", lambda _q: ("abcdefghijk", "Barok")), \
             patch.object(yt, "_open_url", opened.append):
         use("youtube_video", {"action": "play", "query": "barok müzik"}, Screen())
-    with patch.object(yt, "_scrape_first_video_url", lambda _q: None), patch.object(yt, "_open_url", opened.append):
+    with patch("core.youtube_find.first", lambda _q: ("", "")), patch.object(yt, "_open_url", opened.append):
         text = use("youtube_video", {"action": "play", "query": "barok müzik"}, Screen())
+    from core import youtube_find
+    need(youtube_find.first("https://youtu.be/dQw4w9WgXcQ")[0] == "dQw4w9WgXcQ" and youtube_find.first("barok müzik") == ("", ""), "bağlantı okunmadı ya da internet yokken video uyduruldu")
     need(opened[0].endswith("abcdefghijk") and "search_query=barok" in opened[1] and "manual selection" in text, f"yanlış adres: {opened}")
     return True, "video açıldı; bulunamayınca arama sayfası açıldı ve öyle söylendi"
 

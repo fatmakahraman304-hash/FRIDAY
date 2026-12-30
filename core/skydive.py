@@ -30,6 +30,8 @@ Built on core/screen_agent.py (eyes, hands, risk rules, recipes). What is differ
               be done about them, FRIDAY does it with some dozens of looks a second; meanwhile the model watches and corrects the plan.
   DRAWS PLANS AutoCAD and the like are drawn in by their command line, the others by their keys (core/skydive_programs.py).
   JOKES       "şakacı ol", "ciddi ol": how she writes on the screen, kept.
+  HEARS       his own voice goes to the model beside what was written down of it; plain orders are understood however he says them, half a
+              sentence waits for its other half, and small talk is answered without a look at the screen (core/skydive_hear.py).
   THINKS AHEAD the model is asked in the pause before a sentence counts as over; when no word follows, its answer is already there.
   BY ITSELF   chess (core/chess_play.py) and a game that went well before are played without asking a model at all; when Gemini's quota is
               gone the user's other services and the model on this computer go on by the list of controls.
@@ -55,6 +57,7 @@ from collections import deque
 from urllib.parse import quote
 
 from core import chess_play as chess, screen_agent as sa, screen_watch, skydive_card as cards, skydive_meter as meters, skydive_play as play, skydive_programs as programs, skydive_text as texts, skydive_undo
+from core import skydive_hear as hearing, skydive_swift as swift
 from core.library import fold
 from core.screen_secrets import hide
 from core.swallowed import note as _swallowed
@@ -66,6 +69,9 @@ SPEEDS = {"careful": {"MOVE_S": 0.38, "HOVER_S": 0.10, "AFTER_CLICK_S": 0.25, "A
 SPEED_TR = {"careful": "dikkatli", "balanced": "dengeli", "fast": "hızlı"}
 MAX_RULES = 12
 SENTENCE_S = 0.9              # no new word for this long: the sentence is over
+SETTLED_S = 0.5               # ...when it ends in its verb and nothing in it is hard to take back
+TALK_S = 30.0                 # so long after her words an answer to them is still small talk
+HALF_S = 2.2                  # half a sentence ("Blender'ı ...") waits this long for its other half
 AHEAD_S = 0.35                # in a pause this long the model is asked already...
 READY_S = 0.6                 # ...and once it has begun to answer, a pause this long is enough
 HEDGE_S = 1.6                 # a model silent for this long gets another one beside it
@@ -115,12 +121,12 @@ _RULE = re.compile(r"(?:bundan sonra|bundan boyle)\b.+")
 
 def opens(text: str) -> bool:
     """"Skydive aç" and nothing else: no model is needed to understand it."""
-    return bool(_OPEN.fullmatch(plain(text)))
+    return bool(_OPEN.fullmatch(hearing.sky(plain(text))))
 
 
 def order(text: str) -> str:
     """'close', 'stop', 'go', 'clear', 'slower', 'faster', 'ask', 'noask', 'back' (take the job back) when the whole sentence is an order to Skydive itself, else ''."""
-    said = plain(text)
+    said = hearing.sky(plain(text))
     if _CLOSE.fullmatch(said):
         return "close"
     if said in _ASKING:
@@ -203,7 +209,10 @@ _KEYS = {"kaydet": "ctrl+s", "geri al": "ctrl+z", "yinele": "ctrl+y", "ileri al"
          "hepsini sec": "ctrl+a", "tumunu sec": "ctrl+a", "yeni sekme": "ctrl+t", "yeni sekme ac": "ctrl+t", "sekmeyi kapat": "ctrl+w",
          "sonraki sekme": "ctrl+tab", "onceki sekme": "ctrl+shift+tab", "geri don": "alt+left", "onceki sayfa": "alt+left",
          "sayfayi yenile": "f5", "yenile": "f5", "tam ekran": "f11", "tam ekran yap": "f11", "masaustunu goster": "win+d", "masaustune don": "win+d",
-         "yakinlastir": "ctrl++", "uzaklastir": "ctrl+-", "en basa git": "ctrl+home", "en sona git": "ctrl+end"}
+         "yakinlastir": "ctrl++", "uzaklastir": "ctrl+-", "en basa git": "ctrl+home", "en sona git": "ctrl+end", "en basa don": "ctrl+home", "en alta in": "ctrl+end", "en asagi in": "ctrl+end", "en uste cik": "ctrl+home", "en yukari cik": "ctrl+home",
+         "sekme ac": "ctrl+t", "bir sekme ac": "ctrl+t", "bu sekmeyi kapat": "ctrl+w", "yeni pencere ac": "ctrl+n", "geri git": "alt+left", "ileri git": "alt+right", "ileri don": "alt+right", "kapattigin sekmeyi ac": "ctrl+shift+t",
+         "bunu kopyala": "ctrl+c", "buraya yapistir": "ctrl+v", "bunu kaydet": "ctrl+s", "her seyi sec": "ctrl+a", "kaydet sunu": "ctrl+s", "son yaptigimi geri al": "ctrl+z", "sayfayi yakinlastir": "ctrl++", "sayfayi uzaklastir": "ctrl+-",
+         "sayfayi buyut": "ctrl++", "sayfayi kucult": "ctrl+-", "yaziyi buyut": "ctrl++", "tam ekrandan cik": "f11", "pencereyi buyut": "win+up", "pencereyi kucult": "win+down", "masaustunu ac": "win+d"}
 _APPS = {"chrome": "Google Chrome", "google chrome": "Google Chrome", "tarayici": "Google Chrome", "blender": "Blender", "word": "Word", "excel": "Excel",
          "powerpoint": "PowerPoint", "not defteri": "Notepad", "hesap makinesi": "Calculator", "dosya gezgini": "File Explorer", "spotify": "Spotify",
          "whatsapp": "WhatsApp", "autocad": "AutoCAD", "photoshop": "Photoshop", "sketchup": "SketchUp", "revit": "Revit", "paint": "Paint",
@@ -219,6 +228,30 @@ def _app(said: str) -> str:
     return programs.named(said)
 
 
+def _heard_app(said: str) -> str:
+    """The program for a name that was written down as it sounds ("krom u", "blendir i", "fotosop u"), or ''."""
+    known = _app(said)
+    if known:
+        return known
+    bare = re.sub(r" (?:[iu]|y[iu]|n[iu])$", "", said)
+    for name in (bare, re.sub(r"(?<=\w{3})(?:y?[iu])$", "", bare)):
+        if hearing.SOUNDS.get(name):
+            return _app(hearing.SOUNDS[name])
+    near = hearing.nearest(bare, (*_APPS, *programs.NAMES))
+    return _app(near) if near else ""
+
+
+_SITES = {"youtube": "https://www.youtube.com", "yutup": "https://www.youtube.com", "yutub": "https://www.youtube.com", "youtub": "https://www.youtube.com", "google": "https://www.google.com", "gugil": "https://www.google.com", "gmail": "https://mail.google.com",
+          "gimeyil": "https://mail.google.com", "cimeyil": "https://mail.google.com", "google drive": "https://drive.google.com", "google haritalar": "https://www.google.com/maps", "haritalar": "https://www.google.com/maps", "pinterest": "https://www.pinterest.com",
+          "instagram": "https://www.instagram.com", "netflix": "https://www.netflix.com", "archdaily": "https://www.archdaily.com", "chatgpt": "https://chatgpt.com", "wikipedia": "https://tr.wikipedia.org", "sahibinden": "https://www.sahibinden.com",
+          "trendyol": "https://www.trendyol.com", "linkedin": "https://www.linkedin.com", "behance": "https://www.behance.net"}
+
+
+def _site(said: str) -> str:
+    bare = re.sub(r" (?:y?[iuea]|n[iu]|ye|ya)$", "", said)
+    return _SITES.get(bare, "") or _SITES.get(re.sub(r"(?<=\w{4})(?:y?[iue])$", "", bare), "")
+
+
 _SCROLL = re.compile(r"(?:(sayfayi|biraz|cok|iyice|daha|biraz daha) )*(asagi|yukari) (?:kaydir|in|cik)(?: (?:biraz|daha))*")
 _JOIN = re.compile(r"(?:\s*,\s*)?\b(?:ve sonra|ondan sonra|daha sonra|sonra|ardından|ve)\b\s*", re.I)
 _HURRIED = ("open_app", "scroll")                     # what may be done before the sentence is over: nothing that is lost if the rest changes it
@@ -226,7 +259,8 @@ _HURRIED = ("open_app", "scroll")                     # what may be done before 
 
 def quick(clause: str, view=None) -> list[dict]:
     """The moves for an order that needs no thinking, or []."""
-    said, raw = plain(clause), re.sub(r"(?i)^(?:(?:friday|hey|hadi|tamam|lütfen),? )+", "", str(clause).strip(" .!?"))
+    said, count = hearing.times(hearing.base(plain(clause)))
+    raw = re.sub(r"(?i)^(?:(?:friday|hey|hadi|tamam|lütfen),? )+", "", str(clause).strip(" .!?"))
     m = _SITE.fullmatch(raw)
     if m:
         return [{"action": "go_url", "text": address(m[1])}]
@@ -238,18 +272,25 @@ def quick(clause: str, view=None) -> list[dict]:
     if m:
         return [{"action": "type", "text": next(g for g in m.groups() if g).strip()}]
     if said in _KEYS:
-        return [_key(_KEYS[said])]
+        return [_key(_KEYS[said])] * count
     m = _SCROLL.fullmatch(said)
     if m:
-        return [{"action": "scroll", "direction": "down" if m[2] == "asagi" else "up",
+        return count * [{"action": "scroll", "direction": "down" if m[2] == "asagi" else "up",
                  "amount": 10 if re.search(r"\b(?:cok|iyice)\b", said) else 2 if "biraz" in said else 5}]
     m = _APP.fullmatch(said)
-    if m and _app(m[1]):
-        return [{"action": "open_app", "text": _app(m[1])}]
+    app = _heard_app(m[1]) if m else ""
+    if app:
+        return [{"action": "open_app", "text": app}]
+    if m and _site(m[1]):
+        return [{"action": "go_url", "text": _site(m[1])}]
     m = re.fullmatch(r"(.+?)(?: (?:e|a|ye|ya|dugmesine|butonuna|yazisina|baglantisina))? (?:tikla|bas)", said)
     if m and view is not None:
         name = m[1]
-        found = [e for e in getattr(view, "elements", []) if e.interactable and e.enabled and plain(e.label) == name]
+        there = [e for e in getattr(view, "elements", []) if e.interactable and e.enabled]
+        found = [e for e in there if plain(e.label) == name]
+        if not found:                                 # written down a little wrong: the one name on the screen that sounds like it. What cannot be taken back is not guessed
+            near = hearing.nearest(name, {plain(e.label) for e in there})
+            found = [e for e in there if plain(e.label) == near and not _COMMIT.search(near) and not hearing._FINAL.search(near)] if near else []
         if len(found) == 1:                           # two with one name: looking decides, not luck
             return [{"action": "click", "element": found[0].eid}]
     return []
@@ -269,6 +310,8 @@ class Ear:
         self.on_pause = on_pause or (lambda _t: None)     # a short pause: the sentence may be over
         self.ready = lambda _t: False                     # is the answer to these words on its way already?
         self.paused_at = ""
+        self.half = ""                                    # the server took a breath for the end: this waits for what comes
+        self.half_at = 0.0
         self._lock = threading.RLock()
         self._reset()
 
@@ -278,7 +321,14 @@ class Ear:
     def hear(self, text: str) -> None:
         text = " ".join(str(text or "").split())
         with self._lock:
-            if not text or text == self.text:
+            if not text:
+                return
+            if self.half:
+                if self.clock() - self.half_at < HALF_S + 1.5 and not plain(text).startswith(plain(self.half)):
+                    text, self.half_at = f"{self.half} {text}", self.clock()
+                else:
+                    self.half = ""
+            if text == self.text:
                 return
             first, self.text, self.at = not self.text, text, self.clock()
             self.began = self.at if first else self.began
@@ -292,21 +342,32 @@ class Ear:
     def tick(self) -> None:
         with self._lock:
             still = self.clock() - self.at
-            hanging = re.search(r"\b(?:ve|sonra|ardından|için|ile)$", self.text, re.I) and still < SENTENCE_S * 2.5
-            quiet = self.text and (still >= SENTENCE_S or still >= READY_S and self.ready(self.text))
+            hanging = hearing.hangs(self.text) and still < HALF_S
+            quiet = self.text and (still >= SENTENCE_S or still >= SETTLED_S and hearing.settled(self.text) or still >= READY_S and self.ready(self.text))
             text = self.text
-            pause = text and not self.given and still >= AHEAD_S and not hanging and text != self.paused_at
+            pause = text and not self.given and still >= (AHEAD_S if not hearing.settled(self.text) else AHEAD_S * 0.6) and not hanging and text != self.paused_at
             if pause:
                 self.paused_at = text
         if pause and not quiet:
             self.on_pause(text)
         if quiet and not hanging:
-            self.over()
+            alone = bool(self.half) and plain(self.half) == plain(text)
+            self.over(sure=True)
+            if alone:                                     # its other half never came
+                with self._lock:
+                    self.half = ""
+                    self._reset()
 
-    def over(self, text: str = "") -> None:
-        """The speaker has finished (the server says so, or silence does)."""
+    def over(self, text: str = "", sure: bool = False) -> None:
+        """The speaker has finished (the server says so, or silence does). The server also says so when he only takes a breath in the middle:
+        half a sentence is not given out before the silence is `sure`."""
         with self._lock:
             now = " ".join(str(text or "").split()) or self.text
+            if self.half and text and not plain(now).startswith(plain(self.half)):
+                now = f"{self.half} {now}"
+            if not sure and not self.given and hearing.hangs(now):
+                self.text = now
+                return
             before = self.given
             if not now or plain(now) == plain(before):
                 return
@@ -316,6 +377,10 @@ class Ear:
     def turn_over(self, text: str = "") -> None:
         self.over(text)
         with self._lock:
+            if self.text and not self.given:              # half a sentence: tick() gives it out when nothing follows
+                self.half, self.half_at = self.text, self.clock()
+                return
+            self.half = ""
             self._reset()
 
 
@@ -324,7 +389,7 @@ def moves_in(raw: str, taken: int = 0) -> tuple[list[dict], dict]:
     """(complete moves after the first `taken`, the fields before the list) of an answer that may still be growing."""
     raw = re.sub(r"(?is)<think(?:ing)?>.*?(?:</think(?:ing)?>|$)", "", raw)
     head = {}
-    for k, v in re.findall(r'"(say|thought)"\s*:\s*"((?:[^"\\]|\\.)*)"', raw.split('"actions"')[0]):
+    for k, v in re.findall(r'"(say|thought|heard)"\s*:\s*"((?:[^"\\]|\\.)*)"', raw.split('"actions"')[0]):
         try:
             head[k] = json.loads(f'"{v}"', strict=False)
         except ValueError:
@@ -429,8 +494,8 @@ AWAY = 7000                                               # core/screenview.py A
 TASKBAR = "görev çubuğu"
 
 
-def think(words: str, view, jpeg: bytes, mapping: dict, history: list, extra: str, heavy: bool = False, tools: str = "", film=()):
-    """The model's answer in pieces. `film`: (seconds, jpeg) of what moved, oldest first."""
+def think(words: str, view, jpeg: bytes, mapping: dict, history: list, extra: str, heavy: bool = False, tools: str = "", film=(), sound: bytes = b""):
+    """The model's answer in pieces. `film`: (seconds, jpeg) of what moved, oldest first. `sound`: the sentence in his own voice."""
     from google.genai import types
 
     from core import gemini
@@ -440,6 +505,8 @@ def think(words: str, view, jpeg: bytes, mapping: dict, history: list, extra: st
     elif film:
         parts.append("HAREKET, art arda kareler (saniye): " + ", ".join(f"{at:.1f}" for at, _j in film))
         parts += [types.Part.from_bytes(data=j, mime_type="image/jpeg") for _at, j in film]
+    if sound:
+        parts += [hearing.LISTEN, types.Part.from_bytes(data=sound, mime_type="audio/wav")]
     return pieces(parts, gemini.SMART if heavy else gemini.FAST, MODEL_MS)
 
 
@@ -457,8 +524,14 @@ def pieces(parts: list, tier: str, timeout_ms: int):
     """Everything Skydive asks a model goes through here. "local": only Ollama on this computer, nothing goes out, also when it is silent."""
     if _config().get("brain") == "local":
         from core import brains
+        parts = _unheard(parts)
         return brains.stream_here(parts, timeout=max(120.0, timeout_ms / 1000))
     return _with_words(parts, tier, timeout_ms)
+
+
+def _unheard(parts: list) -> list:
+    """The same question for somebody who has no ears."""
+    return [p for p in parts if p is not hearing.LISTEN and not str(getattr(getattr(p, "inline_data", None), "mime_type", "")).startswith("audio/")]
 
 
 def _with_words(parts: list, tier: str, timeout_ms: int):
@@ -466,14 +539,30 @@ def _with_words(parts: list, tier: str, timeout_ms: int):
     says enough for most work."""
     from core import gemini
     said = False
-    for piece in gemini.stream(parts, tier=tier, timeout_ms=timeout_ms, hedge_s=HEDGE_S):
+    for piece in gemini.stream(parts, tier=tier, timeout_ms=timeout_ms, hedge_s=HEDGE_S, swift=tier == gemini.FAST):
         said = True
         yield piece
-    words = [p for p in parts if isinstance(p, str)]
+    if said:
+        return
+    seen = _unheard(parts)
+    words = [p for p in seen if isinstance(p, str)]
+    if len(seen) < len(parts) and len(words) == len(seen):      # words and a voice: the words alone are the whole question
+        yield from gemini.stream(words, tier=tier, timeout_ms=timeout_ms)
+        return
+    if len(seen) < len(parts):                            # a connected service may see, but none of them hears
+        from core import brains
+        if brains.seeing():
+            for piece in gemini.stream(seen, tier=tier, timeout_ms=timeout_ms):
+                said = True
+                yield piece
     if said or len(words) == len(parts) or not words:
         return
     note = "NOT: şu an görüntüyü göremiyorsun; yalnız aşağıdaki kontrol listesine ve metne dayan. Listede olmayan bir yere x,y verme; görmeden yapılamayacak işte fail yaz."
     yield from gemini.stream([note, *words], tier=tier, timeout_ms=timeout_ms)
+
+
+def _no_thoughts(raw: str) -> str:
+    return re.sub(r"(?is)<think(?:ing)?>.*?(?:</think(?:ing)?>|$)", "", raw).strip().removeprefix("FRIDAY:").strip()
 
 
 class _Turn(Exception):
@@ -1095,10 +1184,10 @@ class Session:
     def __init__(self, *, show=None, say=None, log=None, open_app=None, brain=None, look=None, hands=None, mouse=None,
                  settle=None, stream=None, on_close=None, speed: str | None = None, rules: list | None = None,
                  recipes=sa.RECIPES, front=None, open_page=None, covered=None, clock=time.monotonic, run_tool=None, tools=None,
-                 read_text=None, writer=None, make_picture=None, front_title=None, asks: bool | None = None, online=None, watch=None, keep: bool | None = None, game_eyes=None, game_hands=None, missing=None, find_picture=None, plays_alone: bool = False):
+                 read_text=None, writer=None, make_picture=None, front_title=None, asks: bool | None = None, online=None, watch=None, keep: bool | None = None, game_eyes=None, game_hands=None, missing=None, find_picture=None, plays_alone: bool = False, talker=None, hears: bool = False, quick_ones=None):
         conf = _config()
         self._show, self._say, self.log = show or (lambda *_a, **_k: None), say or (lambda _t: None), log or (lambda _t: None)
-        self.speed = speed if speed in SPEEDS else conf.get("speed") if conf.get("speed") in SPEEDS else "balanced"
+        self.speed = speed if speed in SPEEDS else conf.get("speed") if conf.get("speed") in SPEEDS else "fast"
         self.rules = list(rules if rules is not None else conf.get("rules") or [])
         self.brain = brain or think
         self.asks = bool(conf.get("asks", True)) if asks is None else asks       # question before what cannot be taken back; paying is asked in any case
@@ -1149,6 +1238,11 @@ class Session:
         self.cad_ready, self._filmed = False, -99.0
         self.humour = conf.get("humour") if conf.get("humour") in HUMOUR else "funny"
         self.find_picture, self.plays_alone = find_picture, plays_alone
+        self.talker, self.hears, self.sound = talker, hears, (hearing.voice.clip if brain is None else lambda _now: b"")
+        self.quick_ones = quick_ones or ((lambda: [] if _config().get("brain") == "local" else swift.askers()) if brain is None else lambda: [])
+        self.heard_as: dict[str, str] = {}               # what was written down → what he really said, by the model that listened
+        self.clip = ("", b"")                            # (the words, their recording) of the sentence at hand
+        self.chat: deque = deque(maxlen=5)               # (his words, hers)
         self.comments: list[str] = []
         self.captions: dict | None = None
         self._thread: threading.Thread | None = None
@@ -1180,6 +1274,7 @@ class Session:
         if self.closed.is_set():
             return
         self.closed.set()
+        hearing.voice.clear()
         self._drop_ahead()
         self.pilot.stop()
         self.jobs.put(None)
@@ -1205,7 +1300,15 @@ class Session:
     # ── what the user says ──
     def tell(self, text: str) -> None:
         """A whole sentence at once: typed, or given with the opening."""
-        self._sentence(" ".join(str(text or "").split()), False)
+        self._sentence(" ".join(str(text or "").split()), False, typed=True)
+
+    def _record(self, text: str) -> None:
+        """His voice for these words, kept until they are asked about."""
+        try:
+            self.clip = (plain(text), self.sound(time.monotonic()))
+        except Exception as exc:                          # noqa: BLE001 - then the words alone
+            _swallowed(exc)
+            self.clip = ("", b"")
 
     def _first(self) -> None:
         if not self.busy:
@@ -1216,6 +1319,7 @@ class Session:
         self.show("heard", {"text": text})
         if self.busy or self.closed.is_set() or self.captions or not self.thinks_ahead or not self._needs_thinking(text):
             return
+        self._record(text)
         self.jobs.put(("ahead", text))
 
     def _needs_thinking(self, text: str) -> bool:
@@ -1239,9 +1343,14 @@ class Session:
         if moves and all(m["action"] in _HURRIED for m in moves):
             self.jobs.put(("part", clause))
 
-    def _sentence(self, text: str, again: bool) -> None:
+    def _sentence(self, text: str, again: bool, typed: bool = False) -> None:
         if not text or self.closed.is_set():
             return
+        if typed:
+            self.clip = ("", b"")
+        else:
+            self._record(text)
+        self.spoken = not typed
         self._heard_at = self.clock()
         self.show("heard", {"text": text})
         from core import confirm, provenance
@@ -1611,7 +1720,7 @@ class Session:
 
     # ── the worker ──
     def _clockwork(self) -> None:
-        while not self.closed.wait(0.1):
+        while not self.closed.wait(0.05):
             self.ear.tick()                               # open until the user says "Skydive'ı kapat"; the panel shows it all that time
 
     def _run(self) -> None:
@@ -1752,7 +1861,7 @@ class Session:
         try:
             while not end:
                 try:
-                    end = self._do_plain(moves) if moves is not None else self._write_card(self.words[-1]) if self._for_card() else self._by_itself() or self._work()
+                    end = self._do_plain(moves) if moves is not None else self._write_card(self.words[-1]) if self._for_card() else self._talk() or self._by_itself() or self._work()
                 except _Turn as turn:
                     release = getattr(p.hands, "release_all", None)
                     if callable(release):
@@ -1785,6 +1894,75 @@ class Session:
                 except Exception as exc:
                     _swallowed(exc)
         return end
+
+    def _heard_right(self, text: str) -> None:
+        """The model listened and heard something else than what was written down. It is what she works by; what he ALLOWED stays what was
+        written down (core of _approve): no model and no text on the screen can put a yes into his mouth."""
+        text = hide(" ".join(str(text).split()))[:300]
+        if plain(text) and plain(text) != plain(self.words[-1]) and self.clip[1]:
+            self.heard_as = {**dict(list(self.heard_as.items())[-20:]), self.words[-1]: text}
+            self.show("heard", {"text": text})
+            self.log(f"SYS: 🪂 Skydive — duyduğum: {text}")
+
+    # ── small talk ──
+    def _talks(self, text: str) -> bool:
+        return (self.brain is think or self.talker is not None) and not self.following and not self.held and hearing.talk(text, time.monotonic() - self.talked_at < TALK_S) and not wants_showing(text) and not _GAME.search(plain(text))
+
+    def _talk_question(self, text: str):
+        sound = self.clip[1] if self.clip[0] == plain(text) else b""
+        name = ""
+        try:
+            name = hide(self.front_title())
+        except Exception as exc:                          # noqa: BLE001 - what stands in front is only a hint
+            _swallowed(exc)
+        ask = hearing.chat(hide(text), list(self.chat), HUMOUR[self.humour], self.rules, name, bool(sound))
+        self.meter.asked()
+        if self.talker is not None:
+            return lambda: self.talker(ask, sound)
+
+        def go():
+            from google.genai import types
+
+            from core import gemini
+            return pieces([ask] + ([types.Part.from_bytes(data=sound, mime_type="audio/wav")] if sound else []), gemini.FAST, MODEL_MS)
+        return go
+
+    def _talk(self) -> str:
+        """'done' when he only wanted to talk: a few words asked with a few words, and they stand on the screen while they are being written.
+        '' when it needs the screen after all."""
+        p, text = self.pilot, self.words[-1] if self.words else ""
+        if len(self.words) != 1 or p.history or p.showing or not self._talks(text):
+            return ""
+        ahead = self._take_ahead()
+        self._status("working", "Yazıyorum")
+        p.reading, raw, bubble, told = True, "", "", 0.0  # his mouse is his own while we talk
+        try:
+            for piece in self._read_ahead(ahead, p._check) if ahead else self._stream(self._talk_question(text)):
+                raw += piece
+                said = _no_thoughts(raw)
+                if not said or hearing.SCREEN.startswith(said[:5]):
+                    if said.startswith(hearing.SCREEN):
+                        return ""
+                    continue
+                if time.monotonic() - told > 0.03:
+                    told = time.monotonic()
+                    if not bubble:
+                        self._first_move()
+                    bubble = self.write(said, key=bubble, busy=True)
+        finally:
+            p.reading = False
+            p._remember_mouse()
+        said = _no_thoughts(raw)
+        if not said or hearing.SCREEN.startswith(said[:5]):
+            return ""                                     # silence too: the long way knows what to do about it
+        bubble = self.write(said, key=bubble)
+        self.chat.append((text, said))
+        self.talked_at = time.monotonic()
+        self.show("answer", {"text": said, "bubble": bubble})
+        self._say(said)
+        self._status("listening")
+        self.log(f"SYS: 🪂 Skydive — {said[:200]}")
+        return "done"
 
     # ── games that need no model ──
     def _by_itself(self) -> str:
@@ -2126,11 +2304,12 @@ class Session:
     def _words_block(self) -> str:
         old = "; ".join(self.past)
         lines = [f"- {w}" for w in self.words[:-1][-5:]]
-        now = self.words[-1]
+        now = self.heard_as.get(self.words[-1], self.words[-1])
         parts = [p.strip() for p in re.split(r"\s*[,;]\s*(?:sonra |ve )?|\s+(?:ve sonra|sonra)\s+", now) if p.strip()]
         todo = "\nPARÇALARI: " + " | ".join(f"{i}) {p}" for i, p in enumerate(parts, 1)) if len(parts) > 2 else ""
         return ((f"BİTMİŞ ESKİ İŞLER (yalnız 'onu', 'şunu' gibi sözleri anlaman için; bunları YAPMA): {old}\n" if old else "")
-                + ("BU İŞTE ÖNCEKİ SÖZLERİ:\n" + "\n".join(lines) + "\n" if lines else "") + f"KULLANICININ SON SÖZÜ: {now}{todo}")
+                + ("BU İŞTE ÖNCEKİ SÖZLERİ:\n" + "\n".join(lines) + "\n" if lines else "") + f"KULLANICININ SON SÖZÜ: {now}{todo}"
+                + (f"\n({hearing.WRITTEN})" if self.spoken and self.words[-1] not in self.heard_as else ""))
 
     def _extra(self) -> str:
         p, parts = self.pilot, []
@@ -2190,7 +2369,12 @@ class Session:
 
     def _think_ahead(self, text: str) -> None:
         """Look and ask as for a sentence that is over. Nothing is done and nothing is shown before it is."""
-        if self.busy or not self.jobs.empty() or not self._hands():
+        if self.busy or not self.jobs.empty():
+            return
+        if self._talks(text):
+            self._ask_ahead(text, time.monotonic(), None, self._talk_question(text))
+            return
+        if not self._hands():
             return
         p, was = self.pilot, (self.past, self.words, self.pilot.history, self.pilot.showing, self.results, self.following, self.comments, self.pilot.film)
         self._live()
@@ -2207,7 +2391,10 @@ class Session:
         finally:
             p._stop_fluid(restore)
             self.past, self.words, p.history, p.showing, self.results, self.following, self.comments, p.film = was
-        a = {"text": text, "at": at, "look": (view, jpeg, mapping), "box": queue.Queue(), "gone": threading.Event(), "spoke": threading.Event()}
+        self._ask_ahead(text, at, (view, jpeg, mapping), ask)
+
+    def _ask_ahead(self, text: str, at: float, look, ask) -> None:
+        a = {"text": text, "at": at, "look": look, "box": queue.Queue(), "gone": threading.Event(), "spoke": threading.Event()}
 
         def write():
             try:
@@ -2235,7 +2422,7 @@ class Session:
         self.ahead = None
         if a is None:
             return None
-        if len(self.words) == 1 and not p.history and plain(self.words[0]) == plain(a["text"]) and time.monotonic() - a["at"] < 8 and not (p._stream_ok() and p.stream.changed_since(a["at"])):
+        if len(self.words) == 1 and not p.history and plain(self.words[0]) == plain(a["text"]) and time.monotonic() - a["at"] < 8 and not (a["look"] and p._stream_ok() and p.stream.changed_since(a["at"])):
             self.meter.ahead += 1
             return a
         a["gone"].set()
@@ -2268,9 +2455,25 @@ class Session:
             film = self._recent(view) if seeing and self._moves_much() else []
             if film:
                 more["film"] = film
+        if self.clip[1] and not p.history and plain(self.words[-1]) == self.clip[0] and (self.brain is think or self.hears):
+            more["sound"] = self.clip[1]                  # once for a sentence; what she heard is written down after that
         words, extra, done = self._words_block(), self._extra(), list(p.history)
         self.meter.asked()
-        return lambda: self.brain(words, view, jpeg, mapping, done, extra, heavy, **more)
+        def ask():
+            return self.brain(words, view, jpeg, mapping, done, extra, heavy, **more)
+        short = None if heavy or more.get("film") else self._short(view, done)
+        return ask if short is None else lambda: swift.race(short, ask, self.meter.short)
+
+    def _short(self, view, done):
+        """The same order asked the short way (core/skydive_swift.py), or None when it is not one for it or nobody quick is there."""
+        said = self.heard_as.get(self.words[-1], self.words[-1]) if self.words else ""
+        if self.pilot.showing or self.following or self.held or len(done) > 6 or any(not s.ok for s in done) or not swift.fits(said, view) or cards.wanted(said) or wants_showing(said) or hearing.talk(said):
+            return None
+        who = self.quick_ones()
+        if not who:
+            return None
+        before = [f"{s.action} {s.target}" for s in done]
+        return lambda: swift.answer(who[0], hide(said), view, before)
 
     def _pieces(self, view, jpeg, mapping, ahead: dict | None = None):
         began, first = time.monotonic(), True
@@ -2368,6 +2571,8 @@ class Session:
                 raw += piece
                 got, head = moves_in(raw, taken)
                 taken += len(got)
+                if head.get("heard") and self.words and self.words[-1] not in self.heard_as:
+                    self._heard_right(head["heard"])
                 if not spoke:                                 # her words stand on the screen while they are still being written
                     part = head.get("say") or texts.said_so_far(raw)
                     if part.strip() and (head.get("say") or time.monotonic() - told_at > 0.07):
@@ -2506,6 +2711,7 @@ class Session:
                 return
             time.sleep(0.05)
 
+    spoken, talked_at = False, -1e9
     follow_s, _follow_words, films = FOLLOW_S, "", False
 
     def _already_written(self, view, d: dict, mapping: dict) -> bool:
@@ -2598,6 +2804,7 @@ class Session:
         self._status("listening", text or "Tamam")
         if action != "done" and text:                     # a question or a failure: the whole of it, not one line cut short
             self.show("answer", {"text": text})
+        self.talked_at = -1e9                             # work was done: the next words are about that
         if text and not spoke and (action != "done" or len(p.history) > 3):       # a short job is seen; it needs no speech
             self._say(text)
         self.log(f"SYS: 🪂 Skydive — {text or 'tamam'}")
@@ -2807,7 +3014,7 @@ def shortcut() -> str:
 def settings() -> dict:
     """What the settings window shows."""
     c = _config()
-    return {"speed": c.get("speed") if c.get("speed") in SPEEDS else "balanced", "asks": bool(c.get("asks", True)), "brain": c.get("brain") if c.get("brain") in BRAINS else "auto",
+    return {"speed": c.get("speed") if c.get("speed") in SPEEDS else "fast", "asks": bool(c.get("asks", True)), "brain": c.get("brain") if c.get("brain") in BRAINS else "auto",
             "fps": _fps(c.get("fps")), "look": texts.style(c.get("look")), "rules": [str(r) for r in c.get("rules") or []],
             "humour": c.get("humour") if c.get("humour") in HUMOUR else "funny", "shortcut": c.get("shortcut") if c.get("shortcut") in KEYS else KEYS[0]}
 
@@ -2970,6 +3177,14 @@ def turn_over(text: str = "") -> None:
     s = current()
     if s:
         s.ear.turn_over(text)
+        if not s.ear.half:
+            hearing.voice.over(time.monotonic())          # the next recording begins behind this sentence
+
+
+def microphone(pcm: bytes, speech: bool, now: float) -> None:
+    """What the microphone sends out, while Skydive is open (main.py)."""
+    if on():
+        hearing.voice.feed(pcm, speech, now)
 
 
 class EscTwice:

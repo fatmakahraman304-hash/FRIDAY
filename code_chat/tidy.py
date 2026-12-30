@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import unquote
 
 from core.swallowed import note as _swallowed
 
@@ -75,8 +76,10 @@ def _script(text: str, module: bool, name: str, above: int) -> list[str]:
         return []
     what = re.search(r"^(\w*Error: .*)$", said, re.M)
     line = re.search(r"a\.[mc]js:(\d+)", said)
-    if what and re.search(r"Cannot use import statement|Unexpected token 'export'|await is only valid", what[1]) and not module:
+    if what and re.search(r"Cannot use (?:'import\.meta'|import statement)|Unexpected token 'export'|await is only valid", what[1]) and not module:
         return _script(text, True, name, above)              # written as a module: read as one
+    if what and "Unexpected token '<'" in what[1] and re.search(r"</?[A-Za-z][\w.]*[\s/>]", text) and re.search(r"\bfrom\s+['\"](?:react|preact|solid-js)|require\(['\"]react", text):
+        return []                                            # JSX in a .js file: a build step reads that, node does not
     return [f"{name}:{int(line[1]) + above if line else '?'}: {what[1] if what else said[:200]}"]
 
 
@@ -100,7 +103,8 @@ def problems(folder: Path, rel: str) -> list[str]:
             rows = re.findall(r":(\d+):\d+: ([A-Z]\d+)(?: \[\*\])? (.+)", said) if code == 1 else []
             return [f"{rel}:{n}: {what} ({rule})" for n, rule, what in rows[:8]]
         if end == ".json" and p.name not in ("tsconfig.json", "jsconfig.json") and ".vscode" not in p.parts:
-            json.loads(text)
+            if not re.search(r"^\s*(?://|/\*)", text, re.M):   # with comments it is a settings file whose program allows them
+                json.loads(text)
         elif end == ".toml":
             import tomllib
             tomllib.loads(text)
@@ -110,11 +114,50 @@ def problems(folder: Path, rel: str) -> list[str]:
             reader = _Scripts()
             reader.feed(text)
             return [x for line, kind, script in reader.found[:12] for x in _script(script, kind == "module", rel, line - 1)][:6]
+    except RecursionError:
+        return []
     except SyntaxError as exc:
         return [f"{rel}:{exc.lineno}: {exc.msg}"]
     except ValueError as exc:
         return [f"{rel}: {str(exc)[:200]}"]
     return []
+
+
+class _Links(html.parser.HTMLParser):
+    """The files a page needs from beside it."""
+
+    def __init__(self):
+        super().__init__()
+        self.found: list[tuple[int, str]] = []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        want = a.get("src") if tag in ("script", "img", "audio", "video", "source", "iframe") else a.get("href") if tag == "link" and "stylesheet" in (a.get("rel") or "") else a.get("href") if tag == "a" else None
+        if want:
+            self.found.append((self.getpos()[0], want))
+
+
+def missing(folder: Path, rel: str) -> list[str]:
+    """What this page loads or leads to that is not in the project. Asked when the work is done: before that a file may simply not be written yet."""
+    page = Path(folder) / rel
+    if page.suffix.lower() not in (".html", ".htm") or not page.is_file() or page.stat().st_size > 1_500_000:
+        return []
+    text = page.read_text(encoding="utf-8", errors="replace")
+    if "{%" in text or "{{" in text or (Path(folder) / "package.json").is_file():       # a template, or a page that a build puts together
+        return []
+    reader = _Links()
+    reader.feed(text)
+    out = []
+    for line, want in reader.found:
+        name = unquote(want.split("#")[0].split("?")[0]).strip()
+        if not name or re.match(r"[a-z][a-z0-9+.-]*:|//|/", name, re.I) or not re.search(r"\.\w{1,8}$", name):
+            continue
+        p = page.parent / name
+        if not p.exists():
+            out.append(f"{rel}:{line}: {name} diye bir dosya yok")
+        elif p.name not in {x.name for x in p.parent.iterdir()}:                         # Windows opens it, the internet does not
+            out.append(f"{rel}:{line}: {name} adının büyük ve küçük harfleri dosyanınkiyle aynı değil")
+    return list(dict.fromkeys(out))[:8]
 
 
 def former(folder: Path, rel: str, own: bool) -> list[str]:
@@ -159,4 +202,4 @@ def shape(folder: Path, rel: str, own: bool) -> bool:
     return after != before
 
 
-__all__ = ["former", "problems", "shape"]
+__all__ = ["former", "missing", "problems", "shape"]

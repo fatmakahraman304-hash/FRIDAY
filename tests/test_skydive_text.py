@@ -197,9 +197,9 @@ class Ahead(Case):
     def test_a_sentence_that_goes_on_is_asked_anew(self):
         d = self.desk(["A", "B"], click(1), click(2))
         d.s.ahead_too = True
-        d.s.ear.hear("şu düğmeye bir")
+        d.s.ear.hear("şu düğmeyi dener misin")                # ("şu düğmeye bir" is half a sentence: nobody is asked about it)
         self.assertTrue(d.until(lambda: d.s.ahead is not None))
-        d.s.ear.hear("şu düğmeye bir basma, öbürüne basıver")
+        d.s.ear.hear("şu düğmeyi dener misin yok yok, öbürüne basıver")
         d.s.ear.over()
         d.idle()
         self.assertTrue(d.until(lambda: d.hands.did))

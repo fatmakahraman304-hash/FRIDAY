@@ -111,7 +111,7 @@ class Control:
         args = args if isinstance(args, dict) else {}
         p = self.project
         if p is None:
-            return self._step(ws, name, args)
+            return self._safely(ws, name, args)
         tool, target = self._names(name, args)
         says = p.verdict(tool, target)
         if name == "shell" and says == "allow" and re.search(r"[`$(){}<>]", target):
@@ -135,7 +135,7 @@ class Control:
                 if not self._allowed(item, "look"):
                     return "Kullanıcı buna izin vermedi." + self._reason(), not self._why
                 self._update(item, status="ok")
-            result, ok = self._step(ws, name, args)
+            result, ok = self._safely(ws, name, args)
             if name == "search" and p.rules["deny"]:         # a closed folder is not read through the search either
                 result = "\n".join(r for r in result.split("\n") if p.verdict("Read", self._plain(r.split(":", 1)[0])) != "deny") or "Bulunamadı."
         finally:
@@ -146,6 +146,22 @@ class Control:
             why, words = self._beside(lambda: p.fire("PostToolUse", {**data, "tool_response": result[:20_000]}, tool, self._check))
             result += self._safe((f"\n[Kanca: {why}]" if why else "") + (f"\n{words}" if words else ""))
         return result, ok
+
+    def _safely(self, ws, name: str, args: dict) -> tuple[str, bool]:
+        """The step; whatever goes wrong in it is a result the model reads, never the end of the work, and no step stays open."""
+        first = len(self.items)
+        try:
+            return self._step(ws, name, args)
+        except (Exception, SystemExit) as exc:               # noqa: BLE001 - see above; Durdur alone passes
+            if type(exc).__name__ in ("Stopped", "AgentCancelled"):
+                raise
+            _swallowed(exc)
+            said = f"Hata: {type(exc).__name__}: {str(exc)[:300]}"
+        finally:
+            for i in self.items[first:]:
+                if i["kind"] == "tool" and i.get("status") in ("run", "ask") and not self._stop.is_set():
+                    self._update(i, status="fail", output=str(i.get("output") or "Bu adım tamamlanamadı."))
+        return said, True
 
     def _reason(self) -> str:
         return f"\nKullanıcı bunun yerine şunu istedi: {self._why}" if self._why else ""

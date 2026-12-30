@@ -163,7 +163,7 @@ class SwitchTests(unittest.TestCase):
         from gui.hud import HudCanvas
         from gui.theme import C
         app = QApplication.instance() or QApplication([])
-        w = HudCanvas("")
+        w = HudCanvas()
         w.resize(900, 600)
         with On():
             img = w.grab().toImage()

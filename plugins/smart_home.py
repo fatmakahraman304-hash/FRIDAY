@@ -194,7 +194,6 @@ def match(target: str, entities: list[dict], domains: tuple[str, ...] = CONTROLL
     if not words:
         return []
     only_on = "acik" in words and ("kalan" in words or "olan" in words) or "left on" in norm(target)
-    every = _all_said(target)                    # 'açık kalan ışıklar' = every light that is on
     doms = wanted_domains(target) & set(domains)
     content = [w for w in words if w not in ALL_WORDS and w not in _FILLER and not _HOME.fullmatch(w) and (not _is_type_word(w) or _weak(w) and w != "ac")]
     pool = [e for e in entities if domain_of(e) in domains and (not doms or domain_of(e) in doms)

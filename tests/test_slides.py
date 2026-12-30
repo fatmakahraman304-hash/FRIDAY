@@ -18,7 +18,7 @@ class Base(unittest.TestCase):
         d = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(d.cleanup)
         self.tmp = Path(d.name)
-        for p in (patch("plugins.file_to_device.roots", lambda: [self.tmp]), patch("actions.file_controller._SAFE_ROOTS", [self.tmp]),
+        for p in (patch("core.my_files.roots", lambda: [self.tmp]), patch("actions.file_controller._SAFE_ROOTS", [self.tmp]),
                   patch("actions.file_controller._get_documents", lambda: self.tmp), patch("plugins.my_documents._folder", lambda t: self.tmp / t)):
             p.start()
             self.addCleanup(p.stop)

@@ -21,6 +21,8 @@ MARK = "FRIDAY Kod Ajanı ile yayınlandı"
 KINDS = {".html", ".htm", ".css", ".js", ".mjs", ".json", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".avif", ".woff", ".woff2", ".ttf", ".otf", ".mp3", ".ogg", ".wav", ".mp4", ".webm", ".pdf", ".txt",
          ".xml", ".webmanifest", ".glb", ".gltf", ".wasm", ".csv", ".map"}
 TOLD = {".txt", ".csv", ".json", ".pdf", ".xml", ".map"}      # may be the owner's own papers: they go only when the page names them
+WORDS = {".html", ".htm", ".js", ".mjs", ".css", ".json", ".txt", ".xml", ".csv", ".map", ".webmanifest", ".svg"}
+KEYS = re.compile(r"\bsk-[A-Za-z0-9_-]{20,}|\bnvapi-[A-Za-z0-9_-]{20,}|\bgsk_[A-Za-z0-9]{20,}|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_\w{30,}|\bAKIA[0-9A-Z]{16}\b|\bxox[abprs]-[\w-]{10,}|\bAIza[\w-]{35}\b|-----BEGIN [A-Z ]*PRIVATE KEY-----")
 MOST_FILES, MOST_BYTES = 2000, 200_000_000
 NAME = "publish_site"
 TOOL = _tool(NAME, "Bitmiş siteyi ya da oyunu kullanıcının GitHub Pages hesabında yayınla ve herkese açık adresini ver. Yalnız kullanıcı yayınlamanı, link vermeni ya da internete koymanı istediyse. Sunucu gerektiren uygulama için uygun değil.",
@@ -42,15 +44,25 @@ def gathered(folder: Path, path: str) -> list[tuple[Path, str]]:
             raise ValueError("Tek dosya olarak yalnız .html yayınlanır.")
         text = p.read_text(encoding="utf-8", errors="replace")
         near = [f for f, _rel in studio.carried(p.parent) if f != p and f.suffix.lower() in KINDS and f.name in text]
-        return [(p, "index.html"), *((f, f.relative_to(p.parent).as_posix()) for f in near)]
+        rows = [(p, "index.html"), *((f, f.relative_to(p.parent).as_posix()) for f in near if f.relative_to(p.parent).as_posix() != "index.html")]
+        _no_keys(rows)
+        return rows
     rows = [(f, rel) for f, rel in studio.carried(p) if f.suffix.lower() in KINDS] if p.is_dir() else []
     if not any(rel == "index.html" for _f, rel in rows):
         raise ValueError("Bu klasörde index.html yok; derlenen bir projeyse önce derle ve çıkan klasörü (dist, build) ver.")
     named = "\n".join(f.read_text(encoding="utf-8", errors="replace")[:2_000_000] for f, _r in rows if f.suffix.lower() in (".html", ".htm", ".js", ".mjs", ".css", ".webmanifest"))
     rows = [(f, rel) for f, rel in rows if f.suffix.lower() not in TOLD or f.name in named or rel in ("robots.txt", "sitemap.xml")]
+    _no_keys(rows)
     if len(rows) > MOST_FILES or sum(f.stat().st_size for f, _r in rows) > MOST_BYTES:
         raise ValueError("Site çok büyük (en çok 2000 dosya, 200 MB).")
     return rows
+
+
+def _no_keys(rows: list[tuple[Path, str]]) -> None:
+    """A key inside a page is in everybody's hands the moment it is published."""
+    for f, rel in rows:
+        if f.suffix.lower() in WORDS and f.stat().st_size < 5_000_000 and KEYS.search(f.read_text(encoding="utf-8", errors="replace")):
+            raise ValueError(f"{rel} içinde bir API anahtarı ya da şifre görünüyor. Yayınlanırsa herkes onu kullanabilir; önce koddan çıkar (gerekirse sunucu tarafına al), sonra yeniden dene.")
 
 
 def publish(rows: list[tuple[Path, str]], name: str, tell=lambda _t: None, check=lambda: None) -> tuple[str, bool]:
@@ -94,7 +106,7 @@ def publish(rows: list[tuple[Path, str]], name: str, tell=lambda _t: None, check
         tell("Dosyalar gönderiliyor")
         github._run([git, "add", "-A"], cwd=site)
         if github._run([git, "status", "--porcelain"], cwd=site):
-            github._run([git, "-c", f"user.name={who['user']}", "-c", f"user.email={who['user']}@users.noreply.github.com", "commit", "--quiet", "-m", "Yayın " + time.strftime("%Y-%m-%d %H:%M")], cwd=site)
+            github._run([git, "-c", f"user.name={who['user']}", "-c", f"user.email={who['user']}@users.noreply.github.com", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Yayın " + time.strftime("%Y-%m-%d %H:%M")], cwd=site)
         check()
         github._run([git, "push", "--quiet", "origin", "gh-pages"], cwd=site, timeout=900)
     try:

@@ -137,7 +137,7 @@ def _whole_exchange(_tmp):
         need("makarna" in left and "çay" not in left, f"yanlış sayaç durdu: {left}")
         need("no step called" in turn("kim yazmış", "whatsapp", action="who_wrote"), "olmayan adım 'soru sordun' diye geri çevrildi")
         n = len(shown)
-        need("PENDING" in turn("bilgisayarı kapat", "pc_extra", action="power", op="shutdown") and len(shown) == n + 1 and confirm.hear("evet", time.monotonic()) == "", "bilgisayar sözle kapanabiliyor")
+        need("PENDING" in turn("bilgisayarı kapat", "computer_settings", action="shutdown") and len(shown) == n + 1 and confirm.hear("evet", time.monotonic()) == "", "bilgisayar sözle kapanabiliyor")
         told.clear()
         confirm.resolve(False, shown[-1][2])
         need(_until(lambda: told and "said no" in told[0], 3), "ekranda hayır denince konuşma bilmiyor")
@@ -657,6 +657,48 @@ def _code_proof(tmp):
     return True, ("bu bilgisayarda tarayıcı açılamadı, bunu sonuçta açıkça yazdı" if blind else "sayfayı kendiliğinden gerçek tarayıcıda açıp düğmeye bastı, çıkan hatayı düzeltip yeniden denedi") + "; zamanlanmış iş bir kez başladı, ücretli model listeye girmedi"
 
 
+@trial("code_sturdy", "sahte kodlama modeli")
+def _code_sturdy(tmp):
+    """Everything a weak model does wrong, in one job: a broken path, code left out, a file written over unread, an answer cut short, wrong indentation, a file the page needs and nobody wrote, half an emoji. The work ends whole."""
+    from code_chat import engine
+    proj = tmp / "is"
+    proj.mkdir()
+    (proj / "hesap.py").write_text("def topla(a, b):\n    if a:\n        return a - b\n    return b\n", encoding="utf-8")
+    c = lambda n, **a: {"id": f"{n}{len(str(a))}", "name": n, "args": a}                                     # noqa: E731
+    end = ("Hesap düzeldi ve sayfası hazır. Toplama artık doğru sonucu veriyor; dosyaların hepsi yerinde.", [], None)
+    s = engine.Session(proj, None, tmp / "kod" / "sohbetler", lambda: [brain])
+    s.settings.set(own_test="kapali", second_look=False)
+    cut = s._ready_agent().BrainError("yanıt token sınırında kesildi.")
+    turns = [("\ud83d Bakıyorum", [c("read_file", path="x" * 4000), c("write_file", path="hesap.py", content="print(1)\n" * 9)], None), cut,
+             ("", [c("read_file", path="hesap.py"), c("write_file", path="hesap.py", content="import os\n# ... existing code ...\n" + "x = 1\n" * 9)], None),
+             ("", [c("edit_file", path="hesap.py", edits=[{"old": "if a:\n    return a - b", "new": "if a:\n    return a + b"}])], None),
+             ("", [c("write_file", path="index.html", content="<html><head><link rel='stylesheet' href='stil.css'></head><body>x</body></html>")], None), end, end,
+             ("", [c("write_file", path="stil.css", content="a{}\n"), c("write_file", path="stil.css", content="b{}\n", append=True)], None)]
+    seen, ended = [], []
+
+    def turn(h):
+        seen.append(json.dumps(h, ensure_ascii=False, default=str))
+        got = turns.pop(0) if turns else end
+        if isinstance(got, Exception):
+            raise got
+        return got
+    brain = Mock(turn=turn)
+    brain.name = "deneme"
+    s.done.append(ended.append)
+    s.send("hesabı düzelt, sayfasını yap")
+    need(_until(lambda: ended, 60), "iş bitmedi, dondu")
+    need(not [i for i in s.items if i["kind"] == "error"], "iş hatayla bırakıldı: " + str([i["text"] for i in s.items if i["kind"] == "error"])[:200])
+    need((proj / "hesap.py").read_text(encoding="utf-8") == "def topla(a, b):\n    if a:\n        return a + b\n    return b\n", "kod bozuldu")
+    need((proj / "stil.css").read_text(encoding="utf-8") == "a{}\nb{}\n", "sayfanın istediği dosya tamamlanmadı")
+    said = " ".join(seen)
+    for words in ("okumadın", "yazılmayan kodun yerini", "append=true", "stil.css diye bir dosya yok"):
+        need(words in said, f"modele söylenmedi: {words}")
+    need(next(i for i in reversed(s.items) if i["kind"] == "end")["untried"] == "", "düzelen iş bozuk diye yazıldı")
+    need(engine.Session.load(s.store / f"{s.id}.json", None, None).items, "sohbet kaydedilmedi")
+    s.delete()
+    return True, "zayıf modelin yedi yanlışından sonra iş bütün bitti: kod silinmedi, eksik dosya tamamlandı, sohbet donmadı"
+
+
 @trial("code_beyond", "sahte kodlama modelleri, GitHub ve ses")
 def _code_beyond(tmp):
     """The same page by two models in copies of their own, one taken and taken back; a copy of the project and its way home; a fault told as it is written; a note in the code; what a page takes to the internet; a wish made clear, a voice written down."""
@@ -1002,7 +1044,7 @@ def _composio_run(_tmp):
     need(ok["ok"] and ok["data"] == {"id": 7} and got[0][1] == "/execute" and got[0][2]["arguments"] == {"n": 1}, f"istek: {ok} {got}")
     need(not bad["ok"] and "izin yok" in bad["error"], f"başarısız iş başarılı sayıldı: {bad}")
     scr = Screen()
-    with patch.object(c, "is_configured", lambda: True), patch.object(c, "link", lambda t: f"https://giris.test/{t}"), patch("webbrowser.open", lambda *_a, **_k: True):
+    with patch.object(c, "is_configured", lambda: True), patch.object(c, "link", lambda t: f"https://giris.test/{t}"), patch("core.open_page.page", lambda *_a, **_k: True):
         text = use("apps", {"action": "connect", "toolkit": "gmail"}, scr)
     need("giris.test/gmail" in text + str(scr.shown) + str(scr.other) + str(scr.logs), f"giriş sayfası gösterilmedi: {text[:160]}")
     return True, "iş doğru gönderildi, hata hata olarak döndü, bağlanma sayfası verildi"
@@ -1491,10 +1533,11 @@ def _ifc_model(tmp):
     from openpyxl import load_workbook
 
     from core.arch_exchange import write_ifc
-    from plugins import architect as ar, file_to_device
+    from core import my_files
+    from plugins import architect as ar
     inbox = tmp / "gelen"
     inbox.mkdir()
-    with patch.object(file_to_device, "roots", lambda: [inbox]), patch("actions.file_controller._get_documents", lambda: tmp):
+    with patch.object(my_files, "roots", lambda: [inbox]), patch("actions.file_controller._get_documents", lambda: tmp):
         need("IFC dosyası yok" in use("ifc_model", {"action": "report"}), "olmayan modeli anlattı")
         old = write_ifc(ar.SAMPLE, inbox / "villa v1.ifc", "Deneme")
         plan = copy.deepcopy(ar.SAMPLE)
@@ -1547,7 +1590,7 @@ def _doc_compare(tmp):
     """Two versions of a contract in Word: the moved figure, the new clause, the dropped one; the same text laid out differently is no change."""
     from docx import Document
 
-    from plugins import file_to_device
+    from core import my_files
     box = tmp / "belge"
     box.mkdir()
 
@@ -1560,7 +1603,7 @@ def _doc_compare(tmp):
     write("sozlesme v1.docx", same, "İşin süresi 120 gündür.", "Gecikme cezası günlük binde 3 oranındadır.", "Uyuşmazlıkta Ankara mahkemeleri yetkilidir.")
     write("sozlesme v2.docx", same, "İşin süresi 90 gündür.", "Gecikme cezası günlük binde 3 oranındadır.", "Alt yüklenici ancak yazılı izinle çalıştırılır.")
     write("sozlesme v2 kopya.docx", same + " İşin süresi 90 gündür. Gecikme cezası günlük binde 3 oranındadır.", "Alt yüklenici ancak yazılı izinle çalıştırılır.")
-    with patch.object(file_to_device, "roots", lambda: [box]), patch("actions.file_controller._get_documents", lambda: tmp):
+    with patch.object(my_files, "roots", lambda: [box]), patch("actions.file_controller._get_documents", lambda: tmp):
         scr = Screen()
         said = use("doc_compare", {"action": "compare", "old": "sozlesme v1", "new": "sozlesme v2.docx"}, scr)
         need("120 gün → 90 gün" in said, f"rakam değişikliğini görmedi: {said[:400]}")

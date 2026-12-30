@@ -23,7 +23,7 @@ class Voice(unittest.TestCase):
         self.player = SimpleNamespace(code_chat=lambda *a: self.shown.append(a))
         for p in (mock.patch.object(engine, "data_dir", lambda: self.root / "kod"), mock.patch.object(engine.Session, "_pool", lambda _s: [self.brain]),
                   mock.patch.object(da, "PROJECTS_DIR", self.root / "projeler"), mock.patch("memory.continuity.project_start", return_value=7),
-                  mock.patch("memory.continuity.project_update"), mock.patch("core.sync_hub.deliver_to_voice"), mock.patch("core.sync_hub.call_when_done"),
+                  mock.patch("memory.continuity.project_update"), mock.patch("core.sync_hub.deliver_to_voice"),
                   mock.patch("core.full_authority.enabled", return_value=False)):
             started = p.start()
             self.addCleanup(p.stop)

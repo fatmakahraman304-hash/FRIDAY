@@ -130,7 +130,7 @@ class Centre(unittest.TestCase):
 
     def hud(self):
         from gui.hud import HudCanvas
-        w = HudCanvas("")
+        w = HudCanvas()
         w.hud_style = "core"
         w.resize(1200, 700)
         w._tmr.stop()

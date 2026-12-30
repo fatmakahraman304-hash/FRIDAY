@@ -38,15 +38,6 @@ class FridayIdentity(unittest.TestCase):
             self.assertEqual(identity.artifact_home(base), old)
             self.assertEqual(file.read_text(encoding='utf-8'), 'fixture')
 
-    def test_legacy_class_imports_resolve_to_friday_classes(self):
-        from tests._main_import import load_main
-        import ui
-        main = load_main()
-        self.assertIs(getattr(ui, identity.LEGACY_UI_CLASS), ui.FridayUI)
-        self.assertIs(getattr(main, identity.LEGACY_LIVE_CLASS), main.FridayLive)
-        self.assertEqual(ui.FridayUI.__name__, 'FridayUI')
-        self.assertEqual(main.FridayLive.__name__, 'FridayLive')
-
     def test_browser_labels_and_manifest_only_use_friday(self):
         for name in ('web/index.html',):
             text = (ROOT / name).read_text(encoding='utf-8')
@@ -112,7 +103,7 @@ class FridayIdentity(unittest.TestCase):
     def test_qt_visible_literals_and_title_do_not_use_legacy_branding(self):
         import ast
         from gui.window import MainWindow
-        for value in ('FRIDAY', 'custom', identity.LEGACY_UI_CLASS):
+        for value in ('FRIDAY', 'custom', 'eski ad'):
             self.assertEqual(MainWindow._wordmark(value), 'FRIDAY')
         calls = {'QLabel', 'QPushButton', 'setText', 'setWindowTitle', 'setPlaceholderText'}
         for file in (ROOT / 'gui').glob('*.py'):

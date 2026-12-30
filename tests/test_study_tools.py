@@ -18,7 +18,7 @@ class Base(unittest.TestCase):
         self.addCleanup(d.cleanup)
         self.tmp = Path(d.name)
         for p in (patch.object(fc, "_path", lambda: self.tmp / "k.json"), patch.object(so, "_path", lambda: self.tmp / "s.json"), patch.object(hb, "_path", lambda: self.tmp / "h.json"),
-                  patch("actions.file_controller._get_documents", lambda: self.tmp), patch("plugins.file_to_device.roots", lambda: [self.tmp])):
+                  patch("actions.file_controller._get_documents", lambda: self.tmp), patch("core.my_files.roots", lambda: [self.tmp])):
             p.start()
             self.addCleanup(p.stop)
 

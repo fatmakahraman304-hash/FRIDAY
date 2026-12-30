@@ -76,7 +76,7 @@ def _apply_ui_scale() -> None:
 
 
 class FridayUI:
-    def __init__(self, face_path: str, size=None):
+    def __init__(self):
         _apply_ui_scale()
         if QApplication.instance() is None:
             QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
@@ -91,7 +91,7 @@ class FridayUI:
         self._app.setStyle("Fusion")
         from gui.style import px_font
         self._app.setFont(px_font(13))
-        self._win = MainWindow(face_path)
+        self._win = MainWindow()
         try:                                   # SİSTEM DENETİMİ opens and closes panels through this object
             from core import function_tests
             function_tests.set_player(self)
@@ -101,8 +101,6 @@ class FridayUI:
         self.root = _RootShim(self._app)
         self._win.show()
         receipt = os.environ.pop("FRIDAY_RESTART_RECEIPT", "")
-        old = os.environ.pop("AETHER_RESTART_RECEIPT", "")   # set by a launcher from before the rename
-        receipt = receipt or old
         if receipt:
             def acknowledge():
                 try:
@@ -425,10 +423,6 @@ class FridayUI:
         self._win._ready = False
         self._win._reconfig_sig.emit()
 
-    def show_camera_frame(self, img_bytes: bytes):
-        """Thread-safe: show a webcam frame in the small overlay (screen captures)."""
-        self._win._camera_sig.emit(img_bytes)
-
     def show_video(self, source: str, title: str = "", muted: bool = True,
                    audio_source: str = "") -> None:
         """Thread-safe: play a video where the avatar normally is.
@@ -519,10 +513,3 @@ class FridayUI:
     @property
     def assistant_name(self) -> str:
         return self._win._assistant_name
-
-# Compatibility with installed third-party plugins.
-def __getattr__(name):
-    from core.identity import LEGACY_UI_CLASS
-    if name == LEGACY_UI_CLASS:
-        return FridayUI
-    raise AttributeError(name)

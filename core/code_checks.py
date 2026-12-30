@@ -407,13 +407,6 @@ class _FridayProfile:
     name = "friday"
     _WIDGETS = ("PyQt6.QtWidgets", "PyQt6.QtGui")
     _TOOL_DIRS = ("plugins/", "actions/")
-    # run() is only called when nothing in the plugin can act on the world:
-    # smoke-testing "send a message" with made-up arguments would send it.
-    _SIDE_EFFECTS = re.compile(
-        r"subprocess|os\.system|os\.remove|os\.unlink|os\.rmdir|shutil\.(rmtree|move)|"
-        r"\.unlink\(|send_message|smtplib|requests\.(post|put|delete)|"
-        r"httpx\.(post|put|delete)|webbrowser|pyautogui|keyboard\.|mouse\.|win32api|"
-        r"ctypes\.windll|\.write_text\(|open\([^)]*['\"][wa]")
 
     def detect(self, folder: Path) -> bool:
         return (folder / "core" / "plugin_loader.py").is_file() and (folder / "ui.py").is_file()
@@ -491,44 +484,6 @@ class _FridayProfile:
                     add(rel, "A plugin needs a module-level PLUGIN dict and a module-level "
                              "def run(parameters, player=None, session_memory=None) -> str. "
                              "See plugins/_template.py.")
-        return out
-
-    def runnable(self, written: dict[str, str], log=None) -> list[str]:
-        """Changed plugins safe to call with made-up arguments."""
-        run, skipped = [], []
-        for rel, text in written.items():
-            if rel.startswith("plugins/") and rel.endswith(".py") \
-                    and not Path(rel).name.startswith("_"):
-                (skipped if self._SIDE_EFFECTS.search(text) else run).append(rel)
-        if skipped and log:
-            log("Not running " + ", ".join(skipped) + " — it can act on your computer, "
-                "so it was only loaded and checked, not called.")
-        return run
-
-    @staticmethod
-    def read_report(report: dict) -> dict[str, str]:
-        out: dict[str, str] = {}
-        for rel, res in (report.get("plugins") or {}).items():
-            problems = []
-            if res.get("error"):
-                problems.append(res["error"])
-            threaded = [w for w in res.get("warnings") or []
-                        if "thread" in w.lower() or "parent" in w.lower()]
-            if threaded:
-                problems.append(
-                    "Called from a worker thread, as the app calls it, Qt reported: "
-                    + " | ".join(threaded[:3]) + " — it builds widgets off the Qt thread, "
-                    "so nothing appears. Use the thread-safe player methods (AGENTS.md).")
-            if "show_quiz:BAD_QUESTIONS" in (res.get("calls") or []):
-                problems.append("player.show_quiz was given questions in the wrong shape; "
-                                "it needs a non-empty list of {'question','options','answer'} dicts.")
-            if not res.get("error") and not isinstance(res.get("returned"), str):
-                problems.append(f"run() returned {type(res.get('returned')).__name__}, "
-                                f"not the short string the assistant speaks.")
-            if problems:
-                params = json.dumps(res.get("params") or {})
-                out[rel] = (f"Test: run({params}) on a worker thread with every model call "
-                            f"returning nothing. " + " ".join(problems))
         return out
 
 
