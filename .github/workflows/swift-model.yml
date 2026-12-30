@@ -1,0 +1,58 @@
+name: Yerel model sınavı
+
+# A real model, no key needed: does the short way understand plain Turkish orders, and does nothing wrong get past the filter?
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "core/skydive_swift.py"
+      - "core/local_brain.py"
+      - "tools/swift_exam.py"
+      - ".github/workflows/swift-model.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swift-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - name: Yer aç
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h / ; free -g ; nproc
+      - name: llama.cpp (kendi yayını)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/llama" && cd "$RUNNER_TEMP/llama"
+          gh release view -R ggml-org/llama.cpp --json tagName,assets --jq '.tagName, (.assets[]|select(.name|test("ubuntu-x64|win-vulkan|win-cuda"))|.name)'
+          gh release download -R ggml-org/llama.cpp --pattern '*bin-ubuntu-x64.tar.gz'
+          tar xzf *.tar.gz
+          dirname "$(find "$PWD" -name llama-server -type f | head -1)" >> "$GITHUB_PATH"
+      - name: Seçenekler
+        run: |
+          llama-server --version
+          llama-server --help | grep -A3 -e '--fit' -e '--load-mode' -e '--lazy-mode' -e '--reasoning ' -e '--no-webui' -e '--cache-reuse' -e '--no-mmproj ' || true
+      - run: python -m pip install httpx psutil numpy
+      - name: Sınav
+        run: python tools/swift_exam.py --model unsloth/Qwen4-35B-A3B-GGUF:UD-IQ2_XXS
+      - name: Sunucunun günlüğü
+        if: always()
+        run: |
+          find ~ -name yerel_model.log -exec tail -60 {} \; | cut -c1-220
+          du -ch ~/.cache/huggingface ~/.cache/llama.cpp 2>/dev/null | tail -3
