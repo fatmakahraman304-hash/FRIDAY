@@ -2,9 +2,6 @@ from core import outcome
 from core.swallowed import note as _swallowed
 #youtube_video.py
 import re
-import sys
-import subprocess
-from pathlib import Path
 from datetime import datetime
 from urllib.parse import quote_plus
 
@@ -20,17 +17,8 @@ try:
 except ImportError:
     _TRANSCRIPT_OK = False
 
-from config import is_windows, is_mac, is_linux
+from core import youtube_find
 
-
-def _get_base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
-
-
-BASE_DIR        = _get_base_dir()
-API_CONFIG_PATH = BASE_DIR / "config" / "api_keys.json"
 
 HEADERS = {
     "User-Agent": (
@@ -44,62 +32,9 @@ HEADERS = {
 _YT_VIDEO_FILTER = "EgIQAQ%3D%3D"
 
 
-def _get_api_key() -> str:
-    from memory.config_manager import read_config
-    return read_config(API_CONFIG_PATH)["gemini_api_key"]
-
-
 def _open_url(url: str) -> None:
-    from core import chrome_bridge
-    if chrome_bridge.show_page(url):                 # in the Chrome window that is open, in the YouTube tab when there is one
-        return
-    try:
-        if is_mac():
-            subprocess.Popen(["open", url])
-        elif is_linux():
-            subprocess.Popen(["xdg-open", url])
-        else:
-            subprocess.Popen(["cmd", "/c", "start", "", url], shell=False)
-    except Exception as e:
-        print(f"[YouTube] ⚠️ open_url failed: {e}")
-
-def _scrape_first_video_url(query: str) -> str | None:
-
-    if not _REQUESTS_OK:
-        return None
-
-    search_url = (
-        f"https://www.youtube.com/results"
-        f"?search_query={quote_plus(query)}"
-        f"&sp={_YT_VIDEO_FILTER}"
-    )
-
-    try:
-        r    = requests.get(search_url, headers=HEADERS, timeout=10)
-        html = r.text
-
-        video_ids = re.findall(r'"videoId":"([A-Za-z0-9_-]{11})"', html)
-
-        seen = set()
-        for vid in video_ids:
-            if vid in seen:
-                continue
-            seen.add(vid)
-
-            if f'/shorts/{vid}' in html:
-                continue
-            return f"https://www.youtube.com/watch?v={vid}"
-
-    except Exception as e:
-        print(f"[YouTube] ⚠️ scrape_first_video_url failed: {e}")
-
-    return None
-
-def _extract_video_id(url: str) -> str | None:
-    match = re.search(
-        r"(?:v=|\/v\/|youtu\.be\/|\/embed\/|\/shorts\/)([A-Za-z0-9_-]{11})", url
-    )
-    return match.group(1) if match else None
+    from core import open_page
+    open_page.page(url)
 
 
 def _is_valid_youtube_url(url: str) -> bool:
@@ -119,7 +54,7 @@ def _ask_for_url(prompt_text: str = "YouTube video URL:", parameters: dict | Non
     try:
         import pyperclip
         clip = (pyperclip.paste() or "").strip()
-        if _is_valid_youtube_url(clip) and _extract_video_id(clip):
+        if _is_valid_youtube_url(clip) and youtube_find.id_in(clip):
             return clip
     except Exception as _swallowed_exc:
         _swallowed(_swallowed_exc)
@@ -198,15 +133,8 @@ def _save_summary(content: str, video_url: str) -> str:
     )
     filepath.write_text(header + content, encoding="utf-8")
 
-    try:
-        if is_windows():
-            subprocess.Popen(["notepad.exe", str(filepath)])
-        elif is_mac():
-            subprocess.Popen(["open", "-t", str(filepath)])
-        else:
-            subprocess.Popen(["xdg-open", str(filepath)])
-    except Exception as e:
-        print(f"[YouTube] ⚠️ Could not open text editor: {e}")
+    from core import open_page
+    open_page.path(filepath)
 
     return str(filepath)
 
@@ -280,16 +208,14 @@ def _handle_play(parameters: dict, player) -> str:
     if player:
         player.write_log(f"▶ YouTube’da arıyorum: {query}")
 
-    print(f"[YouTube] 🔍 Scraping first non-Shorts video for: {query}")
-
-    video_url = _scrape_first_video_url(query)
-
-    if video_url:
+    video, _title = youtube_find.first(query)
+    if video:
+        video_url = youtube_find.link(video)
         print(f"[YouTube] ▶️ Opening: {video_url}")
         _open_url(video_url)
         return f"Playing: {query}"
 
-    print(f"[YouTube] ⚠️ Scrape failed, opening filtered search page")
+    print("[YouTube] ⚠️ Nothing found, opening filtered search page")
     fallback_url = (
         f"https://www.youtube.com/results"
         f"?search_query={quote_plus(query)}"
@@ -310,7 +236,7 @@ def _handle_summarize(parameters: dict, player, speak) -> str:
     if not _is_valid_youtube_url(url):
         return "That doesn't appear to be a valid YouTube URL."
 
-    video_id = _extract_video_id(url)
+    video_id = youtube_find.id_in(url)
     if not video_id:
         return "Could not extract video ID from that URL."
 
@@ -375,7 +301,7 @@ def _handle_find(parameters: dict, player, speak) -> str:
     if not asked:
         return "What should I look for in the video? Ask the user."
     url = _ask_for_url("Please paste the YouTube video URL:", parameters)
-    video_id = _extract_video_id(url or "")
+    video_id = youtube_find.id_in(url or "")
     if not video_id:
         return "I need the video's link: ask the user for it, or have them copy it and ask again."
     try:
@@ -398,7 +324,7 @@ def _handle_get_info(parameters: dict, player, speak) -> str:
     if not url or not _is_valid_youtube_url(url):
         return "Please provide a valid YouTube URL."
 
-    video_id = _extract_video_id(url)
+    video_id = youtube_find.id_in(url)
     if not video_id:
         return "Could not extract video ID."
 

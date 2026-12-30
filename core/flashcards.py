@@ -16,7 +16,7 @@ from difflib import SequenceMatcher
 from core.library import fold
 
 STEPS = (0, 1, 3, 7, 16, 35, 90, 180)                # days until a card in this box is asked again
-MOST_DECKS, MOST_CARDS, ROUND = 60, 2000, 12
+MOST_DECKS, MOST_CARDS = 60, 2000
 _lock = threading.RLock()
 
 

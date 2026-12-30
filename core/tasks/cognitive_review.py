@@ -9,6 +9,7 @@ import hashlib
 import json
 
 from core import outcome
+from core.tasks.artifacts import written
 from core.tasks.store import write_json
 
 
@@ -54,7 +55,7 @@ def review_node(engine, ident, node_id, ask=None):
         instruction = node["task"] if not attempt else node["alternatives"][attempt - 1]
         result = str(child.get("result") or "")
         digest = hashlib.sha256(result.encode("utf-8")).hexdigest()
-        evidence = engine.plans._artifacts(child)
+        evidence = written(engine, child)
         before = _fingerprint(evidence)
         task_id = node["task_id"]
     counts = {key: sum(1 for row in evidence if row.get("status") == key)
@@ -86,7 +87,7 @@ def review_node(engine, ident, node_id, ask=None):
         doc, node, current = _completed_node(engine, ident, node_id)
         if node["task_id"] != task_id or hashlib.sha256(str(current.get("result") or "").encode("utf-8")).hexdigest() != digest:
             raise ValueError("task changed during review; no review was saved")
-        current_evidence = engine.plans._artifacts(current)
+        current_evidence = written(engine, current)
         if _fingerprint(current_evidence) != before:
             raise ValueError("file evidence changed during review; no review was saved")
         review = {"task_id": task_id, "checked_at": engine._clock(), "opinion": value["verdict"],

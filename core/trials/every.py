@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 import time
 import types
 from pathlib import Path
@@ -27,7 +26,7 @@ def _every_key(_tmp):
             "new_tab": "ctrl+t", "next_tab": "ctrl+tab", "prev_tab": "ctrl+shift+tab", "go_back": "alt+left", "go_forward": "alt+right", "zoom_in": "ctrl+equal",
             "zoom_out": "ctrl+minus", "zoom_reset": "ctrl+0", "find_on_page": "ctrl+f", "scroll_top": "ctrl+home", "scroll_bottom": "ctrl+end", "page_up": "pageup",
             "page_down": "pagedown", "copy": "ctrl+c", "paste": "ctrl+v", "cut": "ctrl+x", "undo": "ctrl+z", "redo": "ctrl+y", "select_all": "ctrl+a", "save": "ctrl+s",
-            "enter": "enter", "escape": "escape", "screenshot": "win+shift+s", "lock_screen": "win+l", "open_settings": "win+i", "file_explorer": "win+e", "open_run": "win+r",
+            "enter": "enter", "escape": "escape", "open_settings": "win+i", "file_explorer": "win+e", "open_run": "win+r",
             "pause_video": "space", "media_play_pause": "playpause", "media_previous": "prevtrack", "media_stop": "stop"}
     sent, ran, wrong = [], [], []
     gui = Mock(press=lambda k, **_k: sent.append(k), hotkey=lambda *k: sent.append("+".join(k)), scroll=lambda n: sent.append(n), write=lambda t, **_k: sent.append(t))
@@ -45,9 +44,14 @@ def _every_key(_tmp):
         need(not wrong, "yanlış tuş: " + "; ".join(wrong))
         sent.clear()
         use("computer_settings", {"action": "zoom_in", "times": 3})
-        use("computer_settings", {"action": "press_key", "value": "f2"})
-        use("computer_settings", {"action": "type_text", "value": "olcu 5.20"})
-        need(sent[:4] == ["ctrl+equal"] * 3 + ["f2"] and "olcu 5.20" in sent, f"tekrar, tuş ya da yazı gitmedi: {sent}")
+        need(sent == ["ctrl+equal"] * 3, f"tekrar gitmedi: {sent}")
+        from actions import computer_control as cc
+        asked = []
+        with patch.object(cc, "computer_control", lambda p, *_a: asked.append(p) or "status=done"):
+            use("computer_settings", {"action": "press_key", "value": "f2"})
+            use("computer_settings", {"action": "type_text", "value": "olcu 5.20"})
+            use("computer_settings", {"action": "screenshot"})
+        need(asked == [{"action": "press", "key": "f2"}, {"action": "type", "text": "olcu 5.20"}, {"action": "screenshot"}], f"yazma, tuş ve görüntü kendi yolundan gitmedi: {asked}")
         sent.clear()
         use("computer_settings", {"action": "scroll_up", "value": "4"})
         use("computer_settings", {"action": "scroll_down", "value": "4"})
@@ -90,6 +94,12 @@ def _every_key(_tmp):
             stubborn.append("bluetooth")
             need("status=failed" in use("computer_settings", {"action": "toggle_bluetooth", "value": "off"}), "Windows kabul etmediği hâlde kapattım dedi")
         ran.clear()
+        from core import this_pc
+        pc = [patch.object(this_pc, "WIN", True), patch.object(this_pc, "_sh", lambda c, *_a: ran.append(c) or (0, ""))]
+        for p in pc:
+            p.start()
+        use("computer_settings", {"action": "lock_screen"})
+        need(ran.pop()[-1] == "user32.dll,LockWorkStation", "kilitleme istenmedi")
         for a in ("restart", "shutdown"):
             n = len(ran)
             with approve(False) as asked:
@@ -97,6 +107,11 @@ def _every_key(_tmp):
             need(asked and len(ran) == n, f"{a}: sorulmadan yapıldı")
             with approve():
                 use("computer_settings", {"action": a})
+        with approve(False) as asked, patch.object(this_pc.subprocess, "Popen", lambda c, **_k: ran.append(c)):
+            use("computer_settings", {"action": "sleep"})
+        need(asked and len(ran) == 2, "sorulmadan uyudu")
+        for p in pc:
+            p.stop()
         need([c[1] for c in ran] == ["/r", "/s"], f"yeniden başlatma / kapatma komutu yanlış: {ran}")
     return True, f"{len(keys)} işlem kendi tuşuna bastı; ses, parlaklık, sarma doğru yönde; kapatma ancak 'evet' ile"
 
@@ -104,6 +119,8 @@ def _every_key(_tmp):
 @trial("control_rest", "sahte fare ve klavye")
 def _control(tmp):
     """Writing into a field, finding a thing on the screen, copy and paste, waiting, made-up form data, the user's own data."""
+    from PIL import Image
+
     from actions import computer_control as cc
     hands, slept = Hands(), []
     ps = _hands(cc, hands)
@@ -134,9 +151,9 @@ def _control(tmp):
         with patch.object(cc, "_user_profile", lambda: {"name": "Deneme Kişi"}):
             need("Deneme Kişi" in use("computer_control", {"action": "user_data", "field": "name"}), "kullanıcının adı gelmedi")
         shot = tmp / "ekran.png"
-        hands.screenshot = lambda *a, **_k: types.SimpleNamespace(save=lambda p, *_a, **_k: picture(shot) and None)
-        said = use("computer_control", {"action": "screenshot"})
-        need("failed" not in said, f"ekran görüntüsü: {said}")
+        with patch("core.this_pc.picture", lambda: Image.new("RGB", (64, 36), "white")), patch.object(cc, "_SAFE_SCREENSHOT_ROOTS", (tmp,)):
+            said = use("computer_control", {"action": "screenshot", "path": str(shot)})
+        need("failed" not in said and shot.is_file(), f"ekran görüntüsü: {said}")
     finally:
         for p in ps:
             p.stop()
@@ -207,8 +224,6 @@ def _desk(tmp):
         need("buyuk.bin" in big and big.find("buyuk.bin") < (big.find("kucuk.txt") if "kucuk.txt" in big else 10 ** 6), f"en büyük dosya yanlış: {big}")
         need("GB" in use("file_controller", {"action": "disk_usage", "path": str(home)}), "disk okunmadı")
         need("kucuk" in use("file_controller", {"action": "info", "path": str(home / "kucuk.txt")}), "dosya bilgisi okunmadı")
-        with patch.object(fc, "_get_desktop", lambda: desk, create=True):
-            use("file_controller", {"action": "organize_desktop"})
     need(wall.is_file(), "deneme resmi kayboldu")
     return True, "listeledi, saydı, en büyüğü ve boş yeri buldu, klasör açtı; hiçbir dosya kaybolmadı"
 

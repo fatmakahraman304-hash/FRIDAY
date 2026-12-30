@@ -413,12 +413,6 @@ def hearing(text: str) -> None:
         room.hearing(text)
 
 
-def mic(level: float) -> None:
-    room = _on_screen[0]
-    if room is not None:
-        room.mic_level = float(level)
-
-
 def said_so_far(limit: int = 30) -> str:
     """The debate for FRIDAY, when she is asked about it."""
     for room in [_on_screen[0], *list(_rooms)]:
@@ -532,7 +526,6 @@ class DebateRoom:
         self.consensus: int | None = None
         self.voice = None              # a Voice, or None: they write
         self.turns, self.pace = TURNS, PACE_S
-        self.mic_level = 0.0
         self.busy = False
         self._jobs: queue.Queue = queue.Queue()
         self._cancel = threading.Event()        # belongs to the work under way; a new one for each word of the user

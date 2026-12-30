@@ -71,26 +71,25 @@ class AdbTest(unittest.TestCase):
         pr.assert_called_once_with("up", "")
 
 
-class PcExtraTest(unittest.TestCase):
+class ThisPcTest(unittest.TestCase):
     def test_power_needs_confirmation(self):
-        from plugins import pc_extra
-        from core import confirm
+        from actions import computer_settings as cs
+        from core import confirm, this_pc
         asked, ran = [], []
         with mock.patch.object(confirm, "request", lambda k, t, d, run, risk=None: asked.append(risk.kind) or "soruldu"), \
-                mock.patch.object(pc_extra, "_sh", lambda c, *a: ran.append(c) or (0, "")), \
-                mock.patch.object(pc_extra.subprocess, "Popen", lambda *a, **k: ran.append(a)):
-            for op in ("shutdown", "restart", "sleep"):
-                pc_extra.run({"action": "power", "op": op, "confirm": True})      # the model's word is not a yes
+                mock.patch.object(this_pc, "_sh", lambda c, *a: ran.append(c) or (0, "")), \
+                mock.patch.object(this_pc.subprocess, "Popen", lambda *a, **k: ran.append(a)):
+            for action in ("shutdown", "restart", "sleep"):
+                cs.computer_settings({"action": action, "confirm": True})      # the model's word is not a yes
         self.assertEqual((asked, ran), (["sistem"] * 3, []))
 
     def test_protected_processes_are_not_killed(self):
-        from plugins import pc_extra
-        self.assertIn("kapatmıyorum", pc_extra.run({"action": "processes", "op": "kill", "name": "explorer.exe"}))
+        from actions import computer_control as cc
+        self.assertIn("kapatmıyorum", cc.computer_control({"action": "end_program", "app_name": "explorer.exe"}))
 
-    def test_info_and_top(self):
-        from plugins import pc_extra
-        self.assertIn("çekirdek", pc_extra.run({"action": "info"}))
-        self.assertIn("En çok işlemci", pc_extra.run({"action": "processes", "op": "top"}))
+    def test_busiest(self):
+        from core import this_pc
+        self.assertIn("En çok işlemci", this_pc.busiest())
 
 
 if __name__ == "__main__":

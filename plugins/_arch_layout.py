@@ -201,24 +201,6 @@ def triangulate(poly):
     return tris
 
 
-def rect_cells(poly):
-    """Disjoint axis-aligned rectangles that tile a rectilinear polygon (grid cells merged along x)."""
-    xs = sorted({round(p[0], 4) for p in poly})
-    ys = sorted({round(p[1], 4) for p in poly})
-    out = []
-    for j in range(len(ys) - 1):
-        run = None
-        for i in range(len(xs) - 1):
-            ok = inside(poly, ((xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2))
-            if ok and run is None:
-                run = xs[i]
-            if (not ok or i == len(xs) - 2) and run is not None:
-                end = xs[i + 1] if ok else xs[i]
-                out.append((run, ys[j], end, ys[j + 1]))
-                run = None
-    return out
-
-
 def union(polys):
     """The outline of right-angled polygons put together (they touch or overlap); None when they are apart or leave a hole."""
     xs = sorted({round(x, 4) for p in polys for x, _y in p})

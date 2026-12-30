@@ -152,15 +152,11 @@ def t_open_close():
 
 
 def t_windows_list():
-    return judge(call("pc_extra", {"action": "windows", "op": "list"}), "Açık pencereleri listeleme")
+    return judge(call("computer_settings", {"action": "list_windows"}), "Açık pencereleri listeleme")
 
 
 def t_processes():
-    return judge(call("pc_extra", {"action": "processes", "op": "top"}), "En çok kaynak kullanan programlar")
-
-
-def t_pc_info():
-    return judge(call("pc_extra", {"action": "info"}), "Bilgisayar bilgisi")
+    return judge(call("computer_control", {"action": "busiest"}), "En çok kaynak kullanan programlar")
 
 
 def t_clipboard():
@@ -175,8 +171,8 @@ def t_clipboard():
         except Exception as exc:
             return _r(SKIP, f"Bu oturumda pano okunamıyor: {str(exc)[:80]}")
         try:
-            wrote = call("pc_extra", {"action": "clipboard", "op": "write", "text": mark})
-            read = call("pc_extra", {"action": "clipboard", "op": "read"})
+            wrote = call("computer_control", {"action": "copy", "text": mark})
+            read = call("computer_control", {"action": "copy"})
         finally:
             try:
                 pyperclip.copy(saved)
@@ -565,13 +561,14 @@ def t_youtube():
     if _offline():
         return NO_NET
     from actions import youtube_video as yt
-    url = yt._scrape_first_video_url("NASA uzay")
-    if not url:
+    from core import youtube_find
+    video, _name = youtube_find.first("NASA uzay")
+    if not video:
         return _r(FAIL, "YouTube'da video bulunamadı", "YouTube sayfa yapısı değişmiş olabilir; 'pip install -U yt-dlp'.")
-    info = yt._scrape_video_info(yt._extract_video_id(url) or "")
+    info = yt._scrape_video_info(video)
     title = (info or {}).get("title", "")
     try:
-        yt._get_transcript(yt._extract_video_id(url) or "")          # no captions is fine; not being able to ask is not
+        yt._get_transcript(video)          # no captions is fine; not being able to ask is not
     except ConnectionError as exc:
         return _r(WARN, f"YouTube'da video bulundu ama altyazı alınamadı, özetleme çalışmayabilir ({exc})")
     return _r(OK if title else WARN, f"YouTube'da video bulundu{': ' + title[:60] if title else ' ama bilgisi okunamadı'}"
@@ -781,9 +778,9 @@ def t_blender():
 
 def t_holo():
     import numpy as np
-    from core.holo_desk import mesh, obj_text, parse_obj
-    v, f = mesh("Küp")
-    v1, f1 = parse_obj(obj_text(v, f))
+    from core.holo_desk import obj_text, parse_obj
+    f = [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]]
+    v1, f1 = parse_obj(obj_text(np.array([[0, 0, 0], [2, 0, 0], [0, 1, 0], [0, 0, 1]], float), np.array(f)))
     v2, f2 = parse_obj(obj_text(v1, f1))
     if not np.allclose(v1, v2, atol=1e-5) or len(f1) != len(f) or len(f2) != len(f1):
         return _r(FAIL, "Holo Masa modeli dışa/içe aktarımda bozuldu")
@@ -854,7 +851,6 @@ def tests():
         ("Uygulama aç ve kapat", "Bilgisayar kontrolü", t_open_close),
         ("Açık pencereleri listele", "Bilgisayar kontrolü", t_windows_list),
         ("Çalışan programlar", "Bilgisayar kontrolü", t_processes),
-        ("Bilgisayar bilgisi", "Bilgisayar kontrolü", t_pc_info),
         ("Pano (kopyala/yapıştır)", "Bilgisayar kontrolü", t_clipboard),
         ("Ses aç/kıs", "Bilgisayar kontrolü", t_volume),
         ("Ekrana bakma", "Bilgisayar kontrolü", t_screenshot),

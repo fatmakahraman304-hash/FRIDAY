@@ -209,7 +209,7 @@ def deep_search():
 
 def executable():
     from memory.config_manager import get_plugin_setting
-    override = get_plugin_setting("blender_studio", "executable") or (os.environ.get("FRIDAY_BLENDER_EXE") or os.environ.get("AETHER_BLENDER_EXE"))
+    override = get_plugin_setting("blender_studio", "executable") or os.environ.get("FRIDAY_BLENDER_EXE")
     if override:
         path = Path(override.strip('"')).expanduser()
         if path.is_file() and (os.name != "nt" or path.name.lower() == "blender.exe"):

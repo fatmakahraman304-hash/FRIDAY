@@ -440,8 +440,11 @@ class ComputerReceivesTest(unittest.TestCase):
         self.assertIn("gönderildi", sync_hub._state["pending"][-1]["reply"])
 
     def test_link_opens_in_browser(self):
-        with mock.patch("webbrowser.open") as op:
+        import threading
+        opened = threading.Event()
+        with mock.patch("core.open_page.page", side_effect=lambda _u: opened.set() or True) as op:
             sync_hub._receive_item("o1", {"kind": "open", "url": "https://maps.google.com"}, "Telefon")
+            self.assertTrue(opened.wait(5))
             op.assert_called_once_with("https://maps.google.com")
             sync_hub._receive_item("o2", {"kind": "open", "url": "file:///etc/passwd"}, "Telefon")
             self.assertEqual(op.call_count, 1)

@@ -25,7 +25,6 @@ _ready: set[str] = set()
 # slow Windows disk with many threads writing at once: "database is locked"
 # lost the event. Within one process a lock costs nothing and never loses one.
 _write_lock = threading.Lock()
-_BACKUP_TIMEOUT = 30.0  # Bound SQLite's internal busy/restart loop, not just connect().
 
 
 def _prepare(db, key):

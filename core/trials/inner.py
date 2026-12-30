@@ -165,7 +165,7 @@ def _looks(_tmp):
     app = QApplication.instance() or QApplication(["friday-deneme"])
     was = cm.get_core_style()
     with patch("core.wake_word.is_ready", return_value=False), patch.object(MainWindow, "_check_config", lambda self: True):
-        w = MainWindow("")
+        w = MainWindow()
         w.resize(1366, 768)
         w.show()
         w._open_settings_page()
@@ -333,21 +333,18 @@ def _shown(tmp):
     from ui import FridayUI
     app = QApplication.instance() or QApplication(["friday-deneme"])
     pic = picture(tmp / "resim.png")
-    jpg = tmp / "resim.jpg"
-    from PIL import Image
-    Image.open(pic).convert("RGB").save(jpg)
     html = tmp / "sayfa.html"
     html.write_text("<!doctype html><title>x</title><p>deneme</p>", encoding="utf-8")
     calls = (("show_content", ("BAŞLIK", "metin")), ("show_image", (str(pic), "Resim")), ("show_control_center", (True,)), ("show_audit", (False,)),
              ("show_world_map", (True,)),
              ("show_quiz", ("Deneme", [{"question": "2+2?", "options": ["3", "4"], "answer": "4"}])),
-             ("show_confirm", ("Onay", "deneme", "jeton")), ("show_camera_frame", (jpg.read_bytes(),)),
+             ("show_confirm", ("Onay", "deneme", "jeton")),
              ("code_chat", ("open",)),
              ("show_hud", ({"id": "1", "kind": "action", "title": "DENEME", "state": "running", "icon": "◎", "detail": "x"},)),
              ("agent_overlay", ("status", {"text": "çalışıyorum"})), ("agent_overlay", ("hide",)))
     wrong = []
     with patch("core.wake_word.is_ready", return_value=False):
-        ui = FridayUI("")                                     # the whole of it, as it starts at home
+        ui = FridayUI()                                     # the whole of it, as it starts at home
         w = ui._win
         need(w.isVisible(), "pencere açılmadı")
         w._ready = True
@@ -360,7 +357,7 @@ def _shown(tmp):
             errors = [e for e in caught.items if "OpenGL" not in e]
             if errors:
                 wrong.append(f"{name}: {errors[0][:120]}")
-            elif name not in ("show_hud", "agent_overlay", "show_camera_frame") and not ui_tour.changes(base, ui_tour.snapshot(w)):
+            elif name not in ("show_hud", "agent_overlay") and not ui_tour.changes(base, ui_tour.snapshot(w)):
                 wrong.append(f"{name}: hiçbir şey görünmedi")
             ui.hide_quiz()
             w.close_all()

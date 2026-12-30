@@ -20,7 +20,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
     try:
         from core import doc_compare as dc, outcome
         from core.library import KINDS
-        from plugins.file_to_device import find_file, roots
+        from core.my_files import find_file, roots
         p = parameters or {}
         action = str(p.get("action") or "compare").strip().lower()
         if action not in ("compare", "word"):

@@ -19,14 +19,14 @@ class InterfaceTour(unittest.TestCase):
         # QWebEngine page left behind by a test crashes the whole test process at exit, and those
         # pages have their own lifecycle tests. Opening and closing them is what is tried here.
         cls.patches = [patch.dict(os.environ, {"HOME": cls.home.name, "USERPROFILE": cls.home.name}),
-                       patch("webbrowser.open", return_value=True),
+                       patch("core.open_page.page", return_value=True),
                        patch.dict(sys.modules, {"PyQt6.QtWebEngineWidgets": None})]
         for p in cls.patches:
             p.start()
         from gui.window import MainWindow
         from gui import ui_tour
         cls.tour = ui_tour
-        cls.w = MainWindow("")
+        cls.w = MainWindow()
         cls.w._ready = True
         cls.w.resize(1600, 1000)
         cls.w.show()

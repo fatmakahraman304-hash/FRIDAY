@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import create_autospec, patch
 
 from actions import youtube_video as yt
+from core import youtube_find
 from core import outcome
 
 URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
@@ -13,8 +14,8 @@ class YouTubeVideo(unittest.TestCase):
     def test_video_id_forms(self):
         for url in (URL, "https://youtu.be/dQw4w9WgXcQ?t=3", "https://youtube.com/shorts/dQw4w9WgXcQ",
                     "https://www.youtube.com/embed/dQw4w9WgXcQ"):
-            self.assertEqual(yt._extract_video_id(url), "dQw4w9WgXcQ")
-        self.assertIsNone(yt._extract_video_id("https://example.com"))
+            self.assertEqual(youtube_find.id_in(url), "dQw4w9WgXcQ")
+        self.assertEqual(youtube_find.id_in("https://example.com"), "")
 
     def test_url_comes_from_argument_or_clipboard_never_a_window(self):
         self.assertEqual(yt._ask_for_url("x", {"url": URL}), URL)
@@ -43,7 +44,7 @@ class YouTubeVideo(unittest.TestCase):
 
     def test_play_falls_back_to_search_page(self):
         opened = []
-        with patch.object(yt, "_scrape_first_video_url", return_value=None), \
+        with patch("core.youtube_find.first", return_value=("", "")), \
              patch.object(yt, "_open_url", opened.append):
             got = yt.youtube_video({"action": "play", "query": "lo-fi müzik"})
         self.assertIn("search", got)

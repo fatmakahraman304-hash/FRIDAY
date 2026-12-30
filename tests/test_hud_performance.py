@@ -15,7 +15,7 @@ class HudPerformance(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(HudCanvas, "paintEvent", lambda *_: None))
         self.enterContext(patch("memory.config_manager.get_hud_style", return_value="face"))
-        self.widget = HudCanvas("")
+        self.widget = HudCanvas()
         self.widget._avatar = Mock()
         self.addCleanup(self.widget.close)
         self.addCleanup(self.widget._tmr.stop)

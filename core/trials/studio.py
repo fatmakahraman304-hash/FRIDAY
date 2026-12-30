@@ -474,10 +474,10 @@ def _holo(_tmp):
         need("[failed]" not in use("holo_desk", {"mode": mode, **extra}, W()), f"{mode} olmadı")
     need([g["mode"] for g in got] == ["open", "object", "reset", "close", "scan3d"] and got[1]["shape"] == "Piramit", f"giden komut: {got}")
     need("failed" in use("holo_desk", {"mode": "patlat"}, W()), "bilinmeyen işlem kabul edildi")
-    v, f = hd.mesh("Küp")
-    a, b = hd.project(v, 0, 0)[1], hd.project(v, math.pi / 2, 0)[1]
-    need(len(f) == 12 and abs(a.min() + a.max()) < 1e-6 and abs(a.max() - b.max()) < 1e-6, "küp döndürülünce bozuluyor")
-    return True, "aç, nesne, sıfırla, kapat, tara komutları doğru gitti; döndürme geometrisi doğru"
+    v, f = hd.parse_obj("v 0 0 0\nv 2 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n")
+    again, faces = hd.parse_obj(hd.obj_text(v, f))
+    need(abs(again - v).max() < 1e-5 and faces.tolist() == f.tolist(), "sözle yazılan nesne masaya bozulmuş gidiyor")
+    return True, "aç, nesne, sıfırla, kapat, tara komutları doğru gitti; yazılan nesne bozulmadan okundu"
 
 
 @trial("holo_table", "sahte pencere")
@@ -701,7 +701,7 @@ def _holo_guide(tmp):
 def _holo_files(tmp):
     """The user's own files go to the table, the page may read them and nothing else, and what cannot be opened is said."""
     from core import holo_engine as he
-    from gui import holo_stage as hs
+    from gui import holo_page as hp
     from PyQt6.QtCore import QUrl
 
     class W(Screen):
@@ -719,9 +719,9 @@ def _holo_files(tmp):
         need(False, "DWG açılmış gibi davrandı")
     except ValueError as exc:
         need("DXF" in str(exc), "ne yapılacağı söylenmedi")
-    page = Mock(_files={obj.resolve()})
-    may = lambda path: hs.HoloStage.allowed(page, QUrl.fromLocalFile(str(path)))                                              # noqa: E731
-    need(may(obj) and may(hs.HOLO_ROOT / "holo.js") and not may(dwg) and not hs.HoloStage.allowed(page, QUrl("https://example.com")), "sayfa başka dosyaya ya da internete ulaşıyor")
+    table = {obj.resolve()}
+    may = lambda path: hp.allowed(QUrl.fromLocalFile(str(path)), table)                                                       # noqa: E731
+    need(may(obj) and may(hp.HOLO_ROOT / "holo.js") and not may(dwg) and not hp.allowed(QUrl("https://example.com"), table), "sayfa başka dosyaya ya da internete ulaşıyor")
     return True, "OBJ açıldı, DWG için DXF önerildi; sayfa yalnız masadaki dosyayı okuyabiliyor"
 
 
@@ -776,9 +776,10 @@ def _holo_scan(tmp):
     with patch.object(hm, "token", lambda: "deneme"), patch.object(hm, "ask_owner", lambda *_: (True, "deneme")), patch.object(hm, "spaces", lambda *_: ["bozuk/a", "iyi/b"]), \
             patch.object(hm, "_client", lambda s, _t: Mock(view_api=lambda **_k: {})), patch.object(hm, "models_dir", lambda: tmp), \
             patch.object(hm, "_recipe", lambda s: (lambda *_a: None) if s == "bozuk/a" else (lambda *_a: str(made))):
-        out = hm.generate(tmp / "foto.png", log=lambda *_: None)
-    v, f = hm.load_glb(out)
-    need(len(v) == 3 and len(f) == 1, "model geri okunamadı")
+        out, maker = hm.build([tmp / "foto.png"], log=lambda *_: None)
+    from core import holo_glb
+    read, _binary = holo_glb._chunks(out.read_bytes())
+    need(maker == "iyi/b" and [a["count"] for a in read["accessors"]] == [3, 3], "model geri okunamadı")
     return True, "ilk servis veremeyince ikincisi verdi; model dosyası geri okundu"
 
 
@@ -881,8 +882,6 @@ def _debate(_tmp):
 @trial("drawn_apart")
 def _drawn_apart(_tmp):
     """The core comes from the drawing process, looks like the one drawn here, and the process starts again when it ends."""
-    import math
-
     import numpy as np
     from PyQt6.QtGui import QGuiApplication, QImage
 
@@ -961,7 +960,7 @@ def _debate_table(tmp):
         need(wait(lambda: room.stats()["turns"] == d.TURNS + 2), "kanıttan sonra sürdürmediler")
         proof = next(ln for ln in room.lines if ln["who"] == d.PROOF)
         need(proof["sources"] == ["https://ornek.test/a"], f"kaynak: {proof}")
-        need(wait(lambda: t.kept() and len(t.kept()[0]["lines"]) == len(room.lines)), "tartışma saklanmadı")
+        need(wait(lambda: any(len(row["lines"]) == len(room.lines) for row in t.kept())), "tartışma saklanmadı")
         got = []
         w = Mock(debate=lambda a, p: got.append((a, p)), debate_open=True)
         use("debate_room", {"action": "show", "file": str(plan)}, w)

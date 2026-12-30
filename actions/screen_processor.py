@@ -9,8 +9,6 @@ main Gemini Live session; there is no separate vision session here.
 from __future__ import annotations
 
 import io
-import sys
-from pathlib import Path
 
 import numpy as np
 
@@ -25,35 +23,13 @@ _CV2 = installed("cv2")
 cv2 = LazyModule("cv2")
 
 try:
-    import mss
-    import mss.tools
-    _MSS = True
-except ImportError:
-    _MSS = False
-
-try:
     import PIL.Image
     _PIL = True
 except ImportError:
     _PIL = False
 
 
-def _base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
-
-
-_BASE        = _base_dir()
-_CONFIG_PATH = _BASE / "config" / "api_keys.json"
-
-
-def _load_config() -> dict:
-    try:
-        from memory.config_manager import read_config
-        return read_config(_CONFIG_PATH)
-    except Exception:
-        return {}
+from config import get_os as _get_os
 
 
 def _save_config_key(key: str, value) -> None:
@@ -62,10 +38,6 @@ def _save_config_key(key: str, value) -> None:
         _patch_config(**{key: value})
     except Exception as e:
         print(f"[Vision] ⚠️  Could not save config key '{key}': {e}")
-
-
-def _get_os() -> str:
-    return _load_config().get("os_system", "windows").lower()
 
 
 _IMG_MAX_W = 1280
@@ -90,16 +62,10 @@ def _compress(img_bytes: bytes, source_format: str = "PNG") -> tuple[bytes, str]
 
 def _capture_screen() -> tuple[bytes, str]:
 
-    if not _MSS:
-        raise RuntimeError("mss is not installed. Run: pip install mss")
-
-    with mss.mss() as sct:
-        monitors = sct.monitors          # [0] = all combined, [1..n] = real screens
-        target   = monitors[1] if len(monitors) > 1 else monitors[0]
-        shot     = sct.grab(target)
-        png      = mss.tools.to_png(shot.rgb, shot.size)
-
-    return _compress(png, "PNG")
+    from core import this_pc
+    out = io.BytesIO()
+    this_pc.picture().save(out, format="BMP")            # kept whole; _compress makes the JPEG
+    return _compress(out.getvalue(), "BMP")
 
 
 def _cv2_backend() -> int:
@@ -156,7 +122,8 @@ def _detect_camera_index() -> int:
 
 
 def _get_camera_index() -> int:
-    cfg = _load_config()
+    from config import get_config
+    cfg = get_config()
     if "camera_index" in cfg:
         return int(cfg["camera_index"])
     return _detect_camera_index()

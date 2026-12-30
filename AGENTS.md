@@ -112,7 +112,7 @@ a small built-in fallback — instead of crashing.
 
 - Python's collector runs only on the window's thread (`gui/collector.py`); never `gc.enable()` or `gc.collect()` elsewhere.
 - No lambda or partial on `destroyed`: use `weakref.finalize`.
-- What draws with the graphics card for long (the globe) runs in a process of its own (`gui/globe_page.py`, `gui/globe_view.py`), and has ways without the card (`WAYS`), the last without a window of its own.
+- What draws with the graphics card for long (the globe, the Holo Masa) runs in a process of its own (`gui/globe_page.py`, `gui/globe_view.py`; `gui/holo_page.py`, `gui/holo_stage.py`), and has ways without the card (`WAYS`), the last without a window of its own.
 
 ## What made FRIDAY stutter (28.12.2026)
 
@@ -123,6 +123,15 @@ a small built-in fallback — instead of crashing.
 - `gui/pulse.py` writes down what held the window up; the audit shows it.
 - `tools/measure_smoothness.py` opens every screen and says how long the window waits and what it costs while nobody touches it. A new
   screen should need less than a fifth of the window's thread at rest. The debate room has nothing that moves by itself: keep it so.
+
+## One way for each thing
+
+The same thing is done by one piece of code, whoever asks (a sentence, the phone, a button); `tests/test_one_way.py` holds some of it.
+
+- This computer (windows, programs, clipboard, Wi-Fi, power, lock, a picture of the screen): `core/this_pc.py`. Typing, keys and clicks: `actions/computer_control.py`, with its approval.
+- Opening a page, a folder or a file for the owner: `core/open_page.py` (their Chrome, never Edge first).
+- Sending to another device: the `send_to_device` tool and `sync_hub.send_to_device`. A file by its name: `core/my_files.py`. A YouTube video by its name: `core/youtube_find.py`.
+- Several steps in the background: `core/tasks/cognitive.py`. The program folder: `memory.config_manager.BASE_DIR`; the operating system: `config.get_os`; Turkish-aware comparing: `core.turkish.fold`.
 
 ## General
 

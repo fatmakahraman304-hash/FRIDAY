@@ -18,12 +18,13 @@ def measure(root: Path, out: Path):
     from PyQt6.QtWidgets import QApplication
     from gui.hud import HudCanvas
     from unittest.mock import patch
+    import inspect
     import psutil
     import_ms = (time.perf_counter() - started) * 1000
     app = QApplication.instance() or QApplication([])
     with patch("memory.config_manager.get_hud_style", return_value="face"):
         started = time.perf_counter()
-        widget = HudCanvas("")
+        widget = HudCanvas(*([""] if "face_path" in inspect.signature(HudCanvas.__init__).parameters else []))      # the baseline still asked for a picture
         construct_ms = (time.perf_counter() - started) * 1000
     callbacks = []
     widget._tmr.timeout.connect(lambda: callbacks.append(time.monotonic()))

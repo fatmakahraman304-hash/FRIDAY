@@ -8,8 +8,6 @@ import os
 import platform
 import re
 import subprocess
-import sys
-from pathlib import Path
 
 
 from core import look
@@ -53,12 +51,7 @@ except Exception:      # pragma: no cover — HUD must never die over cosmetics
     HoloAvatar = None
 
 
-def _base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
-
-BASE_DIR   = _base_dir()
+from memory.config_manager import BASE_DIR
 CONFIG_DIR = BASE_DIR / "config"
 def _read_full_config() -> dict:
     """Read api_keys.json config dict. Returns {} on any error."""

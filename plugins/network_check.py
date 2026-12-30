@@ -114,7 +114,7 @@ def wifi_line() -> str:
     if os.name != "nt":
         return ""
     try:
-        from plugins.pc_extra import _on_air
+        from core.this_pc import _on_air
         name, signal = _on_air()
         n = int("".join(c for c in signal if c.isdigit()) or -1)
     except Exception:                     # by cable, or no wireless in this computer

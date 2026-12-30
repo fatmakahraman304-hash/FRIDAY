@@ -37,12 +37,6 @@ class OneName(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             self.assertFalse([n for n in former if n in text], path.name)
 
-    def test_the_receiver_trusts_only_its_own_page(self):
-        bridge = self.text("android-receiver/app/src/main/java/com/aether/alici/Bridge.java")
-        self.assertIn('path.startsWith("/" + ReceiverService.REPO + "/")', bridge)
-        self.assertIn("ReceiverService.HOST.equalsIgnoreCase(origin.getHost())", bridge)
-
-
 class AnOlderInstallation(unittest.TestCase):
     def test_it_still_counts_as_friday(self):
         from plugins import github_develop as g

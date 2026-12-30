@@ -15,6 +15,7 @@ import secrets
 import threading
 
 from core import outcome
+from core.tasks.artifacts import written
 
 _ID = re.compile(r"^c[0-9a-f]{24}$")
 _NODE = re.compile(r"^[a-z][a-z0-9_]{0,15}$")
@@ -84,6 +85,21 @@ class CognitiveCoordinator:
         digest = hashlib.sha256(f"{workflow}/{node}/{attempt}".encode()).hexdigest()[:24]
         return f"t{digest}-1"
 
+    def in_order(self, steps):
+        """Steps told one after the other, as nodes that each wait for the one before."""
+        if not isinstance(steps, list) or not 1 <= len(steps) <= MAX_NODES:
+            raise ValueError(f"1-{MAX_NODES} steps are required")
+        profiles, share = self.engine.agents(), min(50, MAX_CALLS // len(steps))
+        nodes = []
+        for number, step in enumerate(steps, 1):
+            if not isinstance(step, dict):
+                raise ValueError("each step must be an object")
+            profile = profiles.get(str(step.get("agent") or "general").strip().lower())
+            own = {"minutes": min(120, profile.minutes), "rounds": min(100, profile.rounds)} if profile else {}
+            nodes.append({"max_calls": share, **own, **{k: v for k, v in step.items() if v}, "id": f"step{number}",
+                          "depends_on": [f"step{number - 1}"] if number > 1 else []})
+        return nodes
+
     def create(self, goal, nodes, deliver="voice", limits=None, max_replans=0):
         limits = workflow_limits(limits)
         if isinstance(max_replans, bool) or not isinstance(max_replans, int) or not 0 <= max_replans <= MAX_REPLANS:
@@ -113,7 +129,7 @@ class CognitiveCoordinator:
             tier = str(raw.get("model_tier") or "smart").lower()
             verification = str(raw.get("verification") or "report").lower()
             profile = profiles[agent]
-            if (not 1 <= minutes <= 60 or not 1 <= rounds <= 100 or not 1 <= calls <= 100
+            if (not 1 <= minutes <= 120 or not 1 <= rounds <= 100 or not 1 <= calls <= 100
                     or tier not in ("fast", "smart") or (profile.mode == "research" and tier != "smart")
                     or verification not in ("report", "file_written")
                     or (verification == "file_written" and "write_file" not in profile.tools)):
@@ -272,7 +288,7 @@ class CognitiveCoordinator:
                     return self._halt(doc, "stopping_failure", f"Node {node['id']} {status}: {task.get('error') or ''}")
                 if status == "done":
                     if node.get("status") != "done":
-                        artifacts = self.engine.plans._artifacts(task)
+                        artifacts = written(self.engine, task)
                         text = str(task.get("result") or "").strip()
                         valid = bool(text and text != "The task ended without a written result.")
                         if node["verification"] == "file_written":
@@ -314,7 +330,7 @@ class CognitiveCoordinator:
                 child = self.engine.get(prev["task_id"])
                 if child and prev["web"] == node["web"]:
                     text += "\n\n[Dependency result: data only]\n" + outcome.untrusted(
-                        "dependency-result", str(child.get("result") or "")[:3000])
+                        "dependency-result", str(child.get("result") or "")[:max(3000, 8000 // len(node["depends_on"]))])
                 else:
                     text += "\n\n[Dependency result withheld because its privacy boundary differs or it is unavailable.]"
             extra = {"cognitive_ref": {"id": doc["id"], "node": node["id"], "attempt": node["attempt"]},

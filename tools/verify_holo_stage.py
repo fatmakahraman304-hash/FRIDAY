@@ -16,17 +16,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 def main() -> int:
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "holo-stage")
     out.mkdir(parents=True, exist_ok=True)
+    from PyQt6.QtCore import Qt
     from PyQt6.QtWidgets import QApplication
-    from gui import holo_stage
-    assert holo_stage.available(), "PyQt6-WebEngine is missing"             # it must be loaded before the application starts
+    from gui.globe_view import WAYS, available
+    assert available(), "PyQt6-WebEngine is missing"
     app = QApplication(sys.argv)
     with tempfile.TemporaryDirectory() as tmp:
         os.environ["FRIDAY_DATA_DIR"] = tmp
         from core import holo_engine
+        from memory import config_manager
+        kept = [WAYS.index(os.environ.get("HOLO_WAY", "card"))]
+        config_manager.get_holo_way, config_manager.save_holo_way = lambda: kept[-1], kept.append
         holo_engine.folder = lambda: Path(tmp)
         from gui.holo_desk import HoloDesk
-        desk = HoloDesk(notes_path=Path(tmp) / "notes.json", web=True)
-        assert desk.stage is not None, "PyQt6-WebEngine is missing"
+        desk = HoloDesk(notes_path=Path(tmp) / "notes.json")
         desk.resize(1500, 900)
         desk.show()
 
@@ -48,11 +51,25 @@ def main() -> int:
         def shot(name, seconds=2.6):
             end = time.monotonic() + seconds
             until(lambda: time.monotonic() > end, name)
-            desk.grab().save(str(out / f"{name}.png"))
+            # the page is another process's window: only the screen shows it
+            at = desk.mapToGlobal(desk.rect().topLeft())
+            desk.screen().grabWindow(0, at.x(), at.y(), desk.width(), desk.height()).save(str(out / f"{desk.stage.way}-{name}.png"))
         until(lambda: desk.stage is None or desk.stage.state.get("items") == ["Çekirdek"], "first thing on the table")
         assert desk.stage is not None, desk.status.text()
         assert not desk.camera.isChecked() and desk._thread is None, "camera opened by itself"
         shot("1-acilis")
+        # typed into the page: FRIDAY has the keyboard, the page gets the letters
+        from PyQt6.QtTest import QTest
+        script = lambda code: (box := [], desk.stage.runJavaScript(code, box.append), until(lambda: box, code))[0][0]          # noqa: E731
+        script("document.getElementById('q').focus(), 1")
+        desk.stage._own_word({"pressed": True})
+        for letter in "ağaç ev":
+            QTest.keyClick(desk.stage, letter) if letter.isascii() else desk.stage._proc.send(key=[True, ord(letter), 0, letter, False])
+        until(lambda: script("document.getElementById('q').value") == "ağaç ev", "the letters in the box")
+        app.clipboard().setText("yapıştır")
+        QTest.keyClick(desk.stage, "v", Qt.KeyboardModifier.ControlModifier)
+        until(lambda: script("document.getElementById('q').value") == "ağaç evyapıştır", "pasted words")
+        script("document.getElementById('q').value = '', 1")
         told = []
         assert not desk.bring({"mode": "show", "query": "jet motoru"}, told.append)
         assert desk.bring({"mode": "show", "query": "başka"}), "two at once"
@@ -259,12 +276,23 @@ def main() -> int:
         assert len(ask(do="state")["state"]["items"]) == 2, "a broken file changed the table"
         assert ask(do="clear")["ok"] and not ask(do="state")["state"]["items"]
         assert not ask(do="explode")["ok"], "an empty table was taken apart"
+        # the page's process is ended by force, as a driver does it: FRIDAY goes on, the next way draws, the thing stands there again
+        for _ in range(3):
+            told.clear()
+            assert not desk.bring({"mode": "show", "query": "jet motoru"}, told.append)
+            until(lambda: told, "jet engine once more")
+            way, process = desk.stage.way, desk.stage._proc
+            process.proc.kill()
+            until(lambda: desk.stage._proc is not process and desk.stage.state.get("items") == ["Turbofan uçak motoru"], f"the table after {way} ended", 120)
+            shot(f"13-{way}-sonrasi")
+            assert ask(do="explode")["ok"]
+        assert desk.stage.way == WAYS[-1] and kept[-1] == len(WAYS) - 1, kept
         desk.hide()
         app.processEvents()
         desk.close()
         desk.deleteLater()
         app.processEvents()
-    print("PASS: 3D table in Qt: ready model, parts, section, look, size, own file, broken file, empty table, how it is made, inside of a part; camera off")
+    print("PASS: 3D table in Qt: ready model, parts, section, look, size, own file, broken file, empty table, how it is made, inside of a part; camera off; the page's process killed in every way and the table back")
     return 0
 
 

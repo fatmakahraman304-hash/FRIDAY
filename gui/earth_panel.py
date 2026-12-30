@@ -57,7 +57,7 @@ class EarthPanel(QWidget):
         self._layers = {name: {"on": False, "turn": 0, "due": 0.0, "busy": False} for name in LAYERS}
         self._said = {}
         self._light = False
-        self._drawn_route = self._route = None
+        self._drawn_route = None
         self._no_globe = ""
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 8, 14, 10)
@@ -348,7 +348,7 @@ class EarthPanel(QWidget):
         self.route_row.setVisible(on)
         self.route_button.setStyleSheet(btn_css("on" if on else "dim", align="center"))
         if not on:
-            self._drawn_route = self._route = None
+            self._drawn_route = None
             self._js("draw", "route", None)
 
     def find_way(self):
@@ -392,7 +392,7 @@ class EarthPanel(QWidget):
         self.start.setText(got["start"])
         self.end.setText(got["end"])
         self.how.setCurrentIndex(max(0, self.how.findData(got["way"])))
-        self._pending, self._route = None, got
+        self._pending = None
         self._drawn_route = {"points": got["points"], "start": got["start"], "end": got["end"], "metres": got["distance"], "far": distance(got["distance"]), "long": duration(got["duration"]),
                              "how": f"{WAYS[got['way']][0].capitalize()}, canlı trafik hesaba katılmadan"}
         self._js("draw", "route", self._drawn_route)

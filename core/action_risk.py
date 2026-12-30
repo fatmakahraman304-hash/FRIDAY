@@ -67,14 +67,7 @@ class Risk:
 
 SAFE_RISK = Risk(SAFE, "")
 
-_FOLD = str.maketrans({"ç": "c", "ğ": "g", "ı": "i", "ö": "o", "ş": "s", "ü": "u", "â": "a", "î": "i", "û": "u",
-                       "\u0307": ""})
-
-
-def fold(text) -> str:
-    """Turkish-aware lower case without diacritics: 'SİPARİŞİ Onayla' → 'siparisi onayla'."""
-    s = str(text or "").replace("İ", "i").replace("I", "ı").lower().translate(_FOLD)
-    return re.sub(r"\s+", " ", s).strip()
+from core.turkish import fold
 
 
 def _rx(*parts: str) -> re.Pattern:

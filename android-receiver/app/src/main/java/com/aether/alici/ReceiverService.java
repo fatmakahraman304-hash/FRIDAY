@@ -59,8 +59,7 @@ public class ReceiverService extends Service {
     private final java.util.concurrent.ConcurrentLinkedQueue<String[]> results = new java.util.concurrent.ConcurrentLinkedQueue<>();
 
     static void start(Context ctx) {
-        // On a phone the Alıcı is needed only when linked as a remote-controlled device;
-        // FRIDAY herself runs there as FridayActivity + PhoneService.
+        // On a phone the Alıcı is needed only when linked as a remote-controlled device.
         if (DeviceOps.isPhone(ctx) && ReceiverTokenStore.getToken(ctx).isEmpty()) return;
         Intent i = new Intent(ctx, ReceiverService.class);
         if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i); else ctx.startService(i);

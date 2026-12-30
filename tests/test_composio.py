@@ -161,7 +161,7 @@ class ComposioTests(_Setup, unittest.TestCase):
         with patch("core.confirm.request", side_effect=lambda key, title, detail, run, risk=None: run()):
             self.assertIn("status=failed", apps.run({"action": "run", "tool_slug": "GMAIL_X", "arguments": "{}"}))
         self.httpx.routes[("POST", "/trs_1/link")] = _Resp(201, {"redirect_url": "https://login"})
-        with patch("webbrowser.open", return_value=True) as wb:
+        with patch("core.open_page.page", return_value=True) as wb:
             out = apps.run({"action": "connect", "toolkit": "Gmail"})
         wb.assert_called_once_with("https://login")
         self.assertIn("login_page_opened=true", out.lower())

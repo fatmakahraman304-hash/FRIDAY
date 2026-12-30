@@ -154,7 +154,7 @@ def _devices():
 
 @trial("send_device", "sahte telefon")
 def _send(tmp):
-    from plugins import clipboard_bridge as cb, file_to_device as fd
+    from core import my_files, this_pc
     _hub, sent, _dev, ps = _devices()
     doc = tmp / "sözleşme.txt"
     doc.write_text("madde 1", encoding="utf-8")
@@ -165,11 +165,11 @@ def _send(tmp):
         need("Telefonum" in text and sent[0][0] == "tel1" and sent[0][1]["url"] == "https://ornek.test", f"bağlantı gitmedi: {text}")
         need("bulamadım" in use("send_to_device", {"device": "buzdolabı", "what": "say", "text": "merhaba"}), "olmayan cihaza gönderdi")
         need("geçerli bir adres" in use("send_to_device", {"device": "telefon", "what": "open", "url": "javascript:alert(1)"}), "zararlı adres kabul edildi")
-        with patch.object(fd, "roots", lambda: [tmp]):
-            use("file_to_device", {"name": "sözleşme", "device": "telefon"})
+        with patch.object(my_files, "roots", lambda: [tmp]):
+            use("send_to_device", {"what": "file", "name": "sözleşme", "device": "telefon"})
         need("sözleşme" in json.dumps(sent[-1][1], ensure_ascii=False), "dosya gitmedi")
-        with patch.object(cb, "read_clipboard", lambda: "https://pano.test/x"):
-            use("clipboard_bridge", {"device": "telefon"})
+        with patch.object(this_pc, "clipboard_read", lambda: "https://pano.test/x"):
+            use("send_to_device", {"what": "clipboard"})
         need(sent[-1][1]["kind"] == "open" and "pano.test" in sent[-1][1]["url"], "pano gitmedi")
     finally:
         for p in ps:
@@ -258,14 +258,14 @@ def _projector(tmp):
 
 @trial("remote_control", "sahte tuşlar")
 def _remote(_tmp):
-    from core import remote_control as rc
-    pressed = []
-    with patch.object(rc, "_press", lambda k, times=1: pressed.append((k, times))), patch.object(rc, "_linux_key", lambda a, t: pressed.append((a, t)) or True), \
-            patch.object(rc, "_run", lambda c: pressed.append(c) or True):
-        out = rc.perform("volume_up", 3)
+    from actions import computer_settings as cs
+    from core import remote_control as rc, this_pc
+    did = []
+    with patch.object(cs, "_volume_step", lambda d: did.append(d)), patch.object(cs, "media_next", lambda: did.append("sonraki")), patch.object(this_pc, "lock", lambda: did.append("kilit") or True):
+        done = [rc.perform("volume_up", 3)[0], rc.perform("next")[0], rc.perform("lock")[0]]
         bad = rc.perform("format_c", 1)
-    need(pressed, f"tuş gitmedi: {out}")
-    need(len(pressed) <= 3 and "format" not in str(pressed), f"bilinmeyen komut çalıştı: {bad}")
+    need(all(done) and did == [6, "sonraki", "kilit"], f"tuşlar gitmedi: {did}")
+    need(not bad[0], f"bilinmeyen komut çalıştı: {bad}")
     return True, "başka cihazdan ses tuşu geldi; bilinmeyen komut çalışmadı"
 
 
@@ -288,7 +288,7 @@ def _tv(_tmp):
     sent, opened = [], []
     with patch.object(sync_hub, "send_to_device", lambda d, c: sent.append((d, c)) or (True, "gitti")), \
             patch.object(sync_hub, "web_url", lambda: "https://ornek.test/"), \
-            patch.object(remote_control, "youtube_id", lambda q: ("abcdefghijk", "Boğaz") if "boğaz" in q else ("", "")), \
+            patch("core.youtube_find.first", lambda q: ("abcdefghijk", "Boğaz") if "boğaz" in q else ("", "")), \
             patch.object(remote_control, "open_screen_page", lambda u: opened.append(u) or (True, "Ekran sayfası açıldı")):
         use("send_to_device", {"device": "tv", "what": "video", "text": "boğaz manzarası"}, Screen())
         use("send_to_device", {"device": "tv", "what": "text", "text": "Yemek hazır"}, Screen())

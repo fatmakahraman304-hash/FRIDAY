@@ -24,7 +24,6 @@ class _Row:
 @trial("autocad_measure", "sahte AutoCAD")
 def _acad(tmp):
     from core import com_apps
-    from plugins import autocad_live as al
 
     class E:
         def __init__(self, kind, layer, **a):

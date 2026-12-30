@@ -164,9 +164,8 @@ def _place(work: Path, name: str, source: Path | None) -> tuple[Path, dict, str]
 
 
 def _blender(env: dict) -> None:
-    for key in ("FRIDAY_BLENDER_EXE", "AETHER_BLENDER_EXE"):   # keep Blender if the user pointed at it
-        if os.environ.get(key):
-            env[key] = os.environ[key]
+    if os.environ.get("FRIDAY_BLENDER_EXE"):    # keep Blender if the user pointed at it
+        env["FRIDAY_BLENDER_EXE"] = os.environ["FRIDAY_BLENDER_EXE"]
     try:                                        # the Blender tests look for `blender` on PATH; on Windows the
         from plugins import blender_studio      # installer does not put it there, so they were all skipped
         exe = Path(blender_studio.executable())

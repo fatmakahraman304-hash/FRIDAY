@@ -18,7 +18,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -374,7 +373,6 @@ def draw(plan: dict, folder: Path, architect: str = "") -> dict:
     from core import arch_drawings as ad
     from core import arch_exchange as ax
     from core import arch_office as ao, arch_site, office_sheets as sheet
-    from plugins import _arch_campus as campus
     folder.mkdir(parents=True, exist_ok=True)
     for name in FOLDERS:
         (folder / name).mkdir(exist_ok=True)
@@ -411,7 +409,6 @@ def draw(plan: dict, folder: Path, architect: str = "") -> dict:
     files["obj"] = ax.write_obj(plan, fresh(sub["06_Render"] / f"{base}_model.obj"))
     files["rb"] = ax.write_sketchup_rb(plan, fresh(sub["05_SketchUp"] / f"{base}_kur.rb"),
                                        skp_out=sub["05_SketchUp"] / f"{base}.skp")
-    b = ad.Building(plan)
     files["areas"] = areas_text(plan)
     fresh(sub["02_Konsept"] / f"{base}_alan-tablosu.txt").write_text(files["areas"], encoding="utf-8")
     notes = check(plan)
@@ -985,15 +982,10 @@ def open_in_autocad(path: Path) -> str:
     if acad:
         subprocess.Popen([str(acad), str(path)])
         return f"AutoCAD'de açılıyor: {path.name}"
-    try:
-        if os.name == "nt":
-            os.startfile(str(path))  # noqa: S606 — the user's own file, their default CAD program
-            return f"AutoCAD bulunamadı; {path.name} varsayılan CAD programında açılıyor."
-        opener = "open" if sys.platform == "darwin" else "xdg-open"
-        subprocess.Popen([opener, str(path)])
-        return f"{path.name} varsayılan programda açılıyor."
-    except Exception as exc:
-        return f"AutoCAD bulunamadı ve dosya açılamadı ({exc}). Dosya: {path}"
+    from core import open_page
+    if open_page.path(path):
+        return f"AutoCAD bulunamadı; {path.name} varsayılan CAD programında açılıyor."
+    return f"AutoCAD bulunamadı ve dosya açılamadı. Dosya: {path}"
 
 
 ACAD_EXPERT = (
@@ -1338,7 +1330,6 @@ def _short_error(exc) -> str:
 
 def _background(player, title, work):
     """Long work off the voice thread; the result is shown and spoken when it is done."""
-    global _status
     if not _busy.acquire(blocking=False):
         return "Bir önceki mimari işi hâlâ çiziyorum; bitince bunu da yaparım."
 
@@ -1542,11 +1533,5 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
 
 
 def _open_file(path: Path) -> str:
-    try:
-        if os.name == "nt":
-            os.startfile(str(path))  # noqa: S606
-        else:
-            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)])
-        return f"Pafta seti açılıyor: {path.name}"
-    except Exception as exc:
-        return f"Pafta seti açılamadı ({exc}): {path}"
+    from core import open_page
+    return f"Pafta seti açılıyor: {path.name}" if open_page.path(path) else f"Pafta seti açılamadı: {path}"

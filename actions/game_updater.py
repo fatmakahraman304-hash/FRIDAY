@@ -11,6 +11,7 @@ from pathlib import Path
 from datetime import datetime
 
 from config import is_windows, is_mac, is_linux
+from core import this_pc
 
 _CNW: dict = (
     {"creationflags": subprocess.CREATE_NO_WINDOW}
@@ -631,15 +632,6 @@ def _get_download_status(steam_path: Path) -> str:
     return " ".join(lines) if lines else "No active downloads or pending updates."
 
 
-def _system_shutdown() -> None:
-    if is_windows():
-        subprocess.run(["shutdown", "/s", "/t", "10"], **_CNW)
-    elif is_mac():
-        subprocess.run(["osascript", "-e", 'tell app "System Events" to shut down'])
-    else:
-        subprocess.run(["systemctl", "poweroff"])
-
-
 def _watch_and_shutdown(steam_path: Path, speak=None,
                         check_interval: int = 30, timeout_hours: int = 12):
     print("[GameUpdater]...")
@@ -662,7 +654,7 @@ def _watch_and_shutdown(steam_path: Path, speak=None,
             if speak:
                 speak("Download complete. Shutting down now.")
             time.sleep(5)
-            _system_shutdown()
+            this_pc.power_now("shutdown")
             return
 
     if speak:

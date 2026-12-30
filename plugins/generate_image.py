@@ -58,7 +58,6 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if mode == "download":
             import shutil
             from pathlib import Path
-            from core import image_studio
             src = str(p.get("image_path") or "").strip() or str(image_studio.last_image() or "")
             if not src or not Path(src).is_file():
                 return "İndirilecek bir resim yok; önce bir resim yapayım mı?"

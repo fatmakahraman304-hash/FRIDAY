@@ -37,46 +37,6 @@ class SecureTaskCheckpointTests(unittest.TestCase):
         (work / "inputs" / "in.txt").write_text("EXCLUDED INPUT", encoding="utf-8")
         self.backup = self.engine.store.root / "_encrypted_checkpoint"
 
-    def test_migration_preflight_is_read_only_and_blocks_unfinished_tasks(self):
-        root = self.engine.store.root
-        before = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
-        result = checkpoint.migration_preflight(self.engine)
-        self.assertEqual(result["tasks"], 1)
-        self.assertEqual(result["turns"], 1)
-        self.assertEqual(result["workspace_files"], 4)
-        self.assertEqual(result["blockers"]["unfinished_task"], 1)
-        self.assertNotIn("PRIVATE", json.dumps(result))
-        self.assertEqual({p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}, before)
-        self.assertFalse(self.backup.exists())
-        self.engine.store.update(self.tid, status="done")
-        self.assertEqual(checkpoint.migration_preflight(self.engine)["blockers"], {})
-
-    def test_migration_preflight_detects_orphans_bad_json_and_memory_mismatch(self):
-        root = self.engine.store.root
-        self.engine.store.update(self.tid, status="done")
-        (root / "tabcdef.turns.json").write_text("[]", encoding="utf-8")
-        (root / "t123456").mkdir()
-        path = self.engine.store._path(self.tid)
-        doc = json.loads(path.read_text(encoding="utf-8"))
-        doc["title"] = "EXTERNAL UPDATE"
-        path.write_text(json.dumps(doc), encoding="utf-8")
-        blockers = checkpoint.migration_preflight(self.engine)["blockers"]
-        for reason in ("orphan_turns", "orphan_workspace", "memory_disk_mismatch"):
-            self.assertIn(reason, blockers)
-        (root / "broken.json").write_text("{invalid", encoding="utf-8")
-        self.assertIn("source_validation_failed", checkpoint.migration_preflight(self.engine)["blockers"])
-
-    def test_migration_preflight_requires_local_panel_and_never_starts_engine(self):
-        with patch("core.tasks.desktop.engine", return_value=self.engine), \
-             patch("core.tasks.desktop.ensure") as ensure:
-            result = background_tasks.background_tasks({"action": "task_migration_preflight"})
-            self.assertIn("status=failed", result)
-            display = Mock()
-            result = background_tasks.background_tasks({"action": "task_migration_preflight"}, display)
-            self.assertIn("status=done", result)
-            self.assertNotIn("PRIVATE", result + str(display.show_content.call_args))
-            ensure.assert_not_called()
-
     def test_personal_agenda_persists_and_completes_through_desktop_tool(self):
         display = Mock()
         def invoke(action, **args):
@@ -403,75 +363,23 @@ class LiveEncryptedRecordTests(unittest.TestCase):
         engine._agents = {"general": AgentProfile("general", tools=["notes"], minutes=1)}
         return engine
 
-    def test_atomic_import_rolls_back_and_refuses_overwrite(self):
-        from core.tasks.encrypted_records import EncryptedRecords
-        records = EncryptedRecords(self.root)
-        self.addCleanup(records.close)
-        a = self.root / "t123.json"
-        b = self.root / "t456.json"
-        value = {"id": "t123", "status": "done", "title": "PRIVATE IMPORT"}
-        for batch in ([(a, value), (b, value)], [(a, value), (a, value)]):
-            with self.assertRaises((ValueError, JournalError)):
-                records.import_empty(batch)
-            self.assertFalse(records.exists(a))
-            self.assertFalse(records.exists(b))
-        def interrupted():
-            yield a, value
-            raise OSError("interrupted source")
-        with self.assertRaises(OSError):
-            records.import_empty(interrupted())
-        self.assertFalse(records.exists(a))
-        self.assertEqual(records.import_empty([(a, value), (b, {"id": "t456"})]), 2)
-        with self.assertRaises(JournalError):
-            records.import_empty([(a, {"id": "t123"})])
-        records.close()
-        reopened = EncryptedRecords(self.root)
-        self.addCleanup(reopened.close)
-        self.assertEqual(reopened.read(a, None), value)
-        self.assertEqual(reopened.read(b, None), {"id": "t456"})
-        self.assertNotIn(b"PRIVATE IMPORT", (self.root / "_live_records" / "neural_sync.sqlite3").read_bytes())
-
-    def test_atomic_import_rejects_authenticated_but_changed_content(self):
-        from core.tasks.encrypted_records import EncryptedRecords, _AAD
-        records = EncryptedRecords(self.root)
-        self.addCleanup(records.close)
-        a = self.root / "t123.json"
-        b = self.root / "t456.json"
-        value = {"id": "t123", "title": "original"}
-        nonce = b"\x01" * 12
-        changed = nonce + records.cipher.encrypt(
-            nonce, b'{"id":"t123","title":"changed"}', _AAD + b"t123.json")
-
-        def source():
-            yield a, value
-            records.db.execute("UPDATE live_records SET data=? WHERE name=?",
-                               (changed, "t123.json"))
-            yield b, {"id": "t456"}
-
-        with self.assertRaisesRegex(JournalError, "content verification"):
-            records.import_empty(source())
-        self.assertFalse(records.exists(a))
-        self.assertFalse(records.exists(b))
-        self.assertEqual(records.import_empty([(a, value)]), 1)
-        self.assertEqual(records.read(a, None), value)
-
     def test_real_engine_plan_graph_and_turns_persist_as_ciphertext(self):
         from core.tasks.store import TaskStore
         engine = self.engine()
         standalone = engine.start("PRIVATE STANDALONE", deliver="silent")
-        plan = engine.plans.create("PRIVATE PLAN", [{"task": "PRIVATE STEP"}], deliver="silent")
+        plan = engine.cognitive.create("PRIVATE PLAN", engine.cognitive.in_order([{"task": "PRIVATE STEP"}]), deliver="silent")
         graph = engine.cognitive.create("PRIVATE GRAPH", [{"id": "a", "task": "PRIVATE NODE"}], deliver="silent")
         engine.store.save_turns(standalone["id"], [{"role": "user", "text": "PRIVATE TURN"}])
         engine.start_scheduler()
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             if (engine.get(standalone["id"])["status"] == "done"
-                    and engine.plans.get(plan["id"])["status"] == "finished_unverified"
+                    and engine.cognitive.get(plan["id"])["status"] == "finished_unverified"
                     and engine.cognitive.get(graph["id"])["status"] == "finished_unverified"):
                 break
             time.sleep(0.02)
         self.assertEqual(engine.get(standalone["id"])["status"], "done")
-        self.assertEqual(engine.plans.get(plan["id"])["status"], "finished_unverified")
+        self.assertEqual(engine.cognitive.get(plan["id"])["status"], "finished_unverified")
         self.assertEqual(engine.cognitive.get(graph["id"])["status"], "finished_unverified")
         engine.close()
         db = self.root / "_live_records" / "neural_sync.sqlite3"
@@ -486,7 +394,7 @@ class LiveEncryptedRecordTests(unittest.TestCase):
         recovered = self.engine()
         self.assertEqual(recovered.get(standalone["id"])["result"], "PRIVATE MODEL RESULT")
         self.assertEqual(recovered.store.load_turns(standalone["id"])[0]["text"], "PRIVATE TURN")
-        self.assertEqual(recovered.plans.get(plan["id"])["status"], "finished_unverified")
+        self.assertEqual(recovered.cognitive.get(plan["id"])["status"], "finished_unverified")
         self.assertEqual(recovered.cognitive.get(graph["id"])["status"], "finished_unverified")
         self.assertEqual(len(recovered.store.all()), 3)
         info = checkpoint.checkpoint(recovered)
@@ -497,8 +405,8 @@ class LiveEncryptedRecordTests(unittest.TestCase):
             folder = checkpoint.recover_to_isolated_folder(recovered)
         self.assertEqual(json.loads((folder / (standalone["id"] + ".json")).read_text(encoding="utf-8")),
                          recovered.get(standalone["id"]))
-        self.assertEqual(json.loads((folder / "plans" / (plan["id"] + ".json")).read_text(encoding="utf-8")),
-                         recovered.plans.get(plan["id"]))
+        self.assertEqual(json.loads((folder / "cognitive" / (plan["id"] + ".json")).read_text(encoding="utf-8")),
+                         recovered.cognitive.get(plan["id"]))
         self.assertEqual(json.loads((folder / "cognitive" / (graph["id"] + ".json")).read_text(encoding="utf-8")),
                          recovered.cognitive.get(graph["id"]))
         self.assertEqual(json.loads((folder / (standalone["id"] + ".turns.json")).read_text(encoding="utf-8")),

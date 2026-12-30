@@ -312,7 +312,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             threading.Thread(target=_look, args=(dev, str(p.get("question") or ""), player), daemon=True,
                              name="adb-look").start()
             return "Projeksiyonun ekranına bakıyorum; görüntü birazdan ekranda, ne olduğunu söyleyeceğim."
-        if act in ("friday", "aether"):     # the old action name still works
+        if act == "friday":
             from core import sync_hub
             key = ""
             try:

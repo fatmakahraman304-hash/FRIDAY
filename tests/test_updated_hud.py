@@ -99,7 +99,7 @@ class UpdatedHudTests(unittest.TestCase):
                     "from PyQt6.QtCore import QTimer\n"
                     "from PyQt6.QtWidgets import QTextEdit\n"
                     "from core import confirm\n"
-                    "ui = FridayUI('')\n"
+                    "ui = FridayUI()\n"
                     "assert ui._win._assistant_name == 'FRIDAY'\n"
                     "confirm.bind(ui.show_confirm, ui.hide_confirm)\n"
                     "detail = '<b>literal</b>' * 60\n"

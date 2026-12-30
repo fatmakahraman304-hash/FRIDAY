@@ -22,13 +22,7 @@ def _log(message):
         _swallowed(_swallowed_exc)
 
 
-def get_base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
-
-
-BASE_DIR         = get_base_dir()
+from memory.config_manager import BASE_DIR
 from memory.continuity import data_dir, memory_words, recall_terms, related_word
 from memory import fact_history
 from memory.process_lock import FileRLock

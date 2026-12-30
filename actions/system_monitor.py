@@ -6,6 +6,7 @@ from core.swallowed import note as _swallowed
 import ctypes
 import platform
 import time
+from pathlib import Path
 
 import psutil
 
@@ -133,7 +134,21 @@ def get_system_status() -> dict:
     uptime_h    = int(uptime_secs // 3600)
     uptime_m    = int((uptime_secs % 3600) // 60)
 
+    from plugins._pc_kit import battery
+    bat = battery()
+    try:
+        disk = psutil.disk_usage(Path.home().anchor)
+    except OSError:
+        disk = None
+
     return {
+        "system":        f"{platform.system()} {platform.release()}",
+        "processor":     platform.processor() or platform.machine(),
+        "cores":         psutil.cpu_count(),
+        "disk_free_gb":  round(disk.free  / 1024 ** 3, 1) if disk else None,
+        "disk_total_gb": round(disk.total / 1024 ** 3, 1) if disk else None,
+        "battery_percent": round(bat.percent) if bat else None,
+        "charging":      bool(bat.power_plugged) if bat else None,
         "cpu_percent":   round(cpu, 1),
         "ram_percent":   round(ram.percent, 1),
         "ram_used_gb":   round(ram.used   / 1024 ** 3, 1),

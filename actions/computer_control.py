@@ -2,7 +2,6 @@ from core.swallowed import note as _swallowed
 #computer_control.py
 import io
 import copy
-import os
 import json
 import platform
 import re
@@ -37,33 +36,8 @@ def _configure_pyautogui(module) -> None:
 pyautogui = LazyModule("pyautogui", _configure_pyautogui)
 pyperclip = LazyModule("pyperclip")
 
-def _base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
+from config import get_os as _get_os
 
-
-_BASE         = _base_dir()
-_CONFIG_PATH  = _BASE / "config" / "api_keys.json"
-
-def _load_config() -> dict:
-    try:
-        from memory.config_manager import read_config
-        return read_config(_CONFIG_PATH)
-    except Exception:
-        return {}
-
-def _platform_os() -> str:
-    return {"Windows": "windows", "Darwin": "mac", "Linux": "linux"}.get(
-        platform.system(), "linux"
-    )
-
-def _get_os() -> str:
-    return _load_config().get("os_system", _platform_os()).lower()
-
-
-def _get_api_key() -> str:
-    return _load_config().get("gemini_api_key", "")
 
 _SAFE_SCREENSHOT_ROOTS = (
     Path.home(),
@@ -282,10 +256,9 @@ def _clipboard_paste(text: str) -> str:
 
 
 def _screenshot(save_path: str | None = None) -> str:
-    _require_pyautogui()
     path = _safe_screenshot_path(save_path)
-    img  = pyautogui.screenshot()
-    img.save(str(path))
+    from core import this_pc
+    this_pc.picture().save(str(path))
     return f"Screenshot saved: {path}"
 
 
@@ -301,22 +274,11 @@ def _focus_window(title: str) -> str:
     os_name = _get_os()
 
     if os_name == "windows":
-        try:
-            # Titles are untrusted data, never PowerShell source. Quoting an
-            # interpolated title is insufficient: it can contain quotes/$().
-            script = '(New-Object -ComObject WScript.Shell).AppActivate($env:FRIDAY_FOCUS_TITLE)'
-            r = subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-                env={**os.environ, "FRIDAY_FOCUS_TITLE": title},
-                capture_output=True, timeout=5, **_WIN_HIDE,
-            )
-            said = r.stdout.decode("utf-8", "replace") if isinstance(r.stdout, bytes) else str(r.stdout or "")
-            if said.strip().lower() == "false":            # AppActivate's own answer: no window has that title
-                return outcome.failed("focus_window", "no open window has that title", title=title)
-            time.sleep(0.3)
-            return f"Focused window: {title}"
-        except Exception as e:
-            return f"focus_window (Windows) failed: {e}"
+        from core import this_pc
+        came = this_pc.show_window(title, "front")
+        if came is None:
+            return outcome.failed("focus_window", "no open window has that title", title=title)
+        return f"Focused window: {title}" if came else outcome.failed("focus_window", "Windows did not bring it to the front", title=title)
 
     if os_name == "mac":
         script = ('on run argv\n'
@@ -496,8 +458,8 @@ def _close_app(app_name: str, confirmed_index: int | None = None) -> str:
 
 
 def _screen_find(description: str) -> tuple[int, int] | None:
-    api_key = _get_api_key()
-    if not api_key:
+    from core import gemini
+    if not gemini.api_key():
         print("[ComputerControl] ⚠️ No API key for screen_find")
         return None
 
@@ -518,7 +480,6 @@ def _screen_find(description: str) -> tuple[int, int] | None:
             f"If the element is not visible, reply: NOT_FOUND"
         )
 
-        from core import gemini
         response = gemini.call(
             [gtypes.Part.from_bytes(data=image_bytes, mime_type="image/png"), prompt],
             tier=gemini.FAST, timeout_ms=20_000,
@@ -649,7 +610,19 @@ def _computer_control(
             )
 
         if action == "copy":
+            if params.get("text"):
+                from core import this_pc
+                this_pc.clipboard_write(params["text"])
+                return outcome.done("computer_control", operation="copy", on_clipboard=str(params["text"])[:60])
             return _clipboard_get()
+
+        if action == "busiest":
+            from core import this_pc
+            return this_pc.busiest()
+
+        if action == "end_program":
+            from core import this_pc
+            return this_pc.end_program(params.get("app_name") or "")
 
         if action == "paste":
             return _clipboard_paste(params.get("text", ""))
@@ -795,7 +768,7 @@ def computer_control(parameters: dict = None, response=None, player=None, sessio
             return _request_desktop_input(params, response, player, session_memory)
         result = _computer_control(params, response, player, session_memory)
         action = params.get("action", "").lower().strip()
-        if action == "copy":
+        if action == "copy" and not params.get("text"):
             return outcome.untrusted("clipboard", result)
         if action in ("move", "scroll", "focus_window") and not str(result).startswith("status="):
             return outcome.unverified("computer_control", "request returned; actual desktop result needs inspection", operation=action)
@@ -810,11 +783,13 @@ TOOL = {
     "description": (
         "Generic keyboard/mouse input requires a matching HUD approval bound to the observed window. Model flags cannot authorize it. "
         "Direct computer control: type, click, hotkeys, scroll, move mouse, "
-        "screenshots, find elements on screen, and CLOSE an application. "
+        "screenshots, find elements on screen, the clipboard, and CLOSE an application. "
         "Use action='close_app' with 'app_name' whenever the user asks to "
         "close, quit or exit a program - 'close Spotify', 'quit Chrome'. "
         "Always name the application in 'app_name'; there is no action that "
         "closes 'whatever is in front', because that is usually the assistant. "
+        "end_program ends one that no longer answers (asked on the screen; unsaved work is lost); busiest tells which programs use "
+        "the processor and the memory most. copy tells what is on the clipboard; copy with text puts that text there. "
         "To OPEN an application use the open_app tool instead. "
         "Read the status the tool returns: 'done' means it was confirmed, "
         "'unverified' means it was requested and could NOT be confirmed - say "
@@ -826,12 +801,12 @@ TOOL = {
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "type | smart_type | click | double_click | right_click | hotkey | press | scroll | move | copy | paste | screenshot | wait | clear_field | focus_window | close_app | screen_find | screen_click | random_data | user_data"
+                "description": "type | smart_type | click | double_click | right_click | hotkey | press | scroll | move | copy | paste | screenshot | wait | clear_field | focus_window | close_app | end_program | busiest | screen_find | screen_click | random_data | user_data"
             },
             "app_name": {
                 "type": "STRING",
                 "description": (
-                    "For close_app: the application to close, named as the "
+                    "For close_app and end_program: the application to close, named as the "
                     "user said it. Any application running on the machine "
                     "works - there is no fixed list. Never leave this empty."
                 )
@@ -846,7 +821,7 @@ TOOL = {
             },
             "text": {
                 "type": "STRING",
-                "description": "Text to type or paste"
+                "description": "Text to type, paste or put on the clipboard (copy)"
             },
             "x": {
                 "type": "INTEGER",

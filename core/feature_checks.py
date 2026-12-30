@@ -141,8 +141,9 @@ def _automation():
 
 def _integrations():
     import numpy as np
-    from core.holo_desk import mesh, obj_text, parse_obj
-    vertices, faces = mesh("Küp")
+    from core.holo_desk import obj_text, parse_obj
+    vertices = np.array([[0, 0, 0], [2, 0, 0], [0, 1, 0], [0, 0, 1]], float)
+    faces = np.array([[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]])
     restored, triangles = parse_obj(obj_text(vertices, faces))
     again, _ = parse_obj(obj_text(restored, triangles))
     _expect(np.allclose(again, restored, atol=1e-5), 'OBJ tekrar aktarımda değişti.')

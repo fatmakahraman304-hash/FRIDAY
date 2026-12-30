@@ -30,8 +30,8 @@ ASKED = [
     ("bu video neyi anlatıyor", "youtube_video", {"action": "summarize"}),
     ("youtubeda ne trend", "youtube_video", {"action": "trending"}),
     ("en çok hangi program bellek yiyor", "native_diagnostics", {"view": "memory_processes"}),
-    ("hangi programlar çalışıyor", "pc_extra", {"action": "processes"}),
-    ("wifi şifresi ne", "pc_extra", {"action": "wifi"}),
+    ("hangi programlar çalışıyor", "computer_control", {"action": "busiest"}),
+    ("wifi şifresi ne", "computer_settings", {"action": "wifi_status"}),
     ("bu şifre güçlü mü", "pc_security", {"action": "password_check"}),
     ("ışıklar ne zaman kapanacak", "smart_home", {"action": "timers"}),
     ("bugün ajandamda ne var", "background_tasks", {"action": "agenda_day"}),
@@ -69,8 +69,8 @@ ASKED = [
     ("Girne nerede", "normal_map", {"place": "Girne"}),
     ("buradan havaalanına nasıl gidilir", "normal_map", {"action": "route"}),
 ]
-CHANGES = [("send_message", {}), ("file_controller", {"action": "delete"}), ("expenses", {"action": "remove"}), ("smart_home", {"action": "off"}), ("pc_extra", {"action": "windows", "op": "close"}),
-           ("pc_extra", {"action": "processes", "op": "kill"}), ("pc_extra", {"action": "power", "op": "shutdown"}), ("apps", {"action": "run", "tool_slug": "GMAIL_SEND_EMAIL"}),
+CHANGES = [("send_message", {}), ("file_controller", {"action": "delete"}), ("expenses", {"action": "remove"}), ("smart_home", {"action": "off"}), ("computer_control", {"action": "close_app"}),
+           ("computer_control", {"action": "end_program"}), ("computer_settings", {"action": "shutdown"}), ("apps", {"action": "run", "tool_slug": "GMAIL_SEND_EMAIL"}),
            ("apps", {"action": "run", "tool_slug": "GMAIL_GET_AND_DELETE"}), ("disk_cleanup", {"action": "clean"}), ("architect", {"action": "edit"}), ("timers", {"action": "cancel"})]
 WRITTEN = {"Ahmet'e yaz geç kalıyorum": True, "anneme mesaj at akşam geliyorum": True, "Ahmet'e yaz yarın geliyor mu": True, "friday Ayşe'ye söyle toplantı iptal oldu": True,
            "babama whatsapptan yaz ekmek alacağım": True, "gruba yaz yarın ders yok": True, "Ahmet'e yaz dedim ama yazmadın": False, "anneme yaz demiştim": False, "Ahmet'e yaz mı dedin": False,
@@ -113,7 +113,7 @@ class SaidSoftlyOrNot(unittest.TestCase):
             self.assertNotEqual(intent.kind(said), "task", said)
 
     def test_what_he_said_not_to_do_is_not_done(self):
-        for said, tool, step in (("sakın silme", "file_controller", "delete"), ("hayır, gönderme", "send_message", ""), ("bilgisayarı kapatma", "pc_extra", "shutdown"), ("Mehmet'i arama", "whatsapp_call", "call"),
+        for said, tool, step in (("sakın silme", "file_controller", "delete"), ("hayır, gönderme", "send_message", ""), ("bilgisayarı kapatma", "computer_settings", "shutdown"), ("Mehmet'i arama", "whatsapp_call", "call"),
                                  ("yayınlama daha", "github_develop", "publish"), ("açma", "open_app", "")):
             self.assertIn("said NOT to", intent.guard(tool, {"action": step}, said), said)
         for said, tool, step in (("silme, taşı", "file_controller", "move"), ("onu silme bunu sil", "file_controller", "delete"), ("müziği çalma artık", "video_player", "stop"),

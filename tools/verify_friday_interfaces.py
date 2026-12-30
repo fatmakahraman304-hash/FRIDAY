@@ -111,7 +111,7 @@ def qt_preview(output):
     app = QApplication.instance() or QApplication([])
     with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'LOCALAPPDATA': directory, 'XDG_DATA_HOME': directory}), \
          patch.object(config_manager, 'CONFIG_FILE', Path(directory) / 'config.json'):
-        window = MainWindow('')
+        window = MainWindow()
         try:
             window.resize(1366, 900)
             window.show()

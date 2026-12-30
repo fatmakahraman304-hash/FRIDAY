@@ -1,4 +1,6 @@
-"""The Holo Masa's 3D picture: web/holo in a window of its own, closed to everything but its files and the model it is given.
+"""The Holo Masa's 3D picture (web/holo): the page lives in a process of its own (gui/holo_page.py), closed to everything but its
+files and the models it is given. When a way of drawing brings it down (gui/globe_view.py, WAYS) the next one takes over, the way
+that held is remembered, and what stood on the table is put there again.
 
 The page has no bridge to Python. FRIDAY calls window.holo; the page answers with console lines that begin "HOLO:". Qt thread only.
 """
@@ -6,89 +8,156 @@ from __future__ import annotations
 
 import base64
 import json
+import time
 from pathlib import Path
 
-from PyQt6.QtCore import QTimer, QUrl, pyqtSignal
-from PyQt6.QtWidgets import QVBoxLayout, QWidget
+from PyQt6.QtCore import QEvent, QTimer, QUrl, Qt, pyqtSignal
+from PyQt6.QtGui import QGuiApplication, QKeySequence
 
+from gui.globe_view import WAYS, GlobeView
 from gui.theme import C
 
-HOLO_ROOT = Path(__file__).resolve().parent.parent / "web" / "holo"
-PAGE = frozenset(HOLO_ROOT / n for n in ("index.html", "holo.css", "three.bundle.js", "build.js", "holo.js"))
 EVENTS = frozenset({"ready", "broken", "added", "state", "ask", "file", "shelf", "own", "other", "note", "change", "undo", "adjust", "save", "packed", "find_parts", "name_parts", "again", "dress", "engines", "engine", "page", "guide", "inside", "outside", "thumb", "shot", "error"})
+FELL = "3D görüntü çöktü; masa yeniden açılıyor."
+_EDITING = (Qt.Key.Key_A, Qt.Key.Key_C, Qt.Key.Key_V, Qt.Key.Key_X, Qt.Key.Key_Y, Qt.Key.Key_Z)
 
 
-def available() -> bool:
-    try:
-        from PyQt6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
-    except ImportError:
-        return False
-    return True
+def _log(line: str) -> None:
+    import logging
+    logging.getLogger("friday.holo").warning(line)
 
 
-class HoloStage(QWidget):
+class HoloStage(GlobeView):
+    PAGE = "gui.holo_page"
     said = pyqtSignal(str, dict)                       # what the page says
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, first: bool = False):
+        """first: the user asked to try again, so from the first way on."""
         super().__init__(parent)
-        from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings, QWebEngineUrlRequestInterceptor
-        from PyQt6.QtWebEngineWidgets import QWebEngineView
-        self._files: set[Path] = set()                  # the user's files the page may read: those put on the table
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.live, self.state, self._wait, self._token, self._done = False, {}, [], 0, {}
         self._frame_busy = False
-        stage = self
+        self._files: set[Path] = set()                  # the user's files the page may read: those put on the table
+        self._coming: dict[int, dict] = {}              # what is being put on the table: {token: {"thing", "done", "tries"}}
+        self._stands: dict | None = None                # what was put there last and stood
+        self._fell_at, self._tries, self._asleep = 0.0, 0, False
+        from memory.config_manager import get_holo_way
+        self._way = 0 if first else min(get_holo_way(), len(WAYS) - 1)
+        self.died.connect(self._fell)
+        self.missing.connect(lambda: self.said.emit("broken", {"text": "PyQt6-WebEngine kurulu değil"}))
+        self.start(WAYS[self._way])
 
-        class Resources(QWebEngineUrlRequestInterceptor):
-            def interceptRequest(self, request):
-                request.block(not stage.allowed(request.requestUrl()))
+    # ── the page's life ──
+    def _forget(self):
+        asked = list(self._asked.values())
+        super()._forget()
+        self.live = self._frame_busy = False
+        for then in asked:                              # whoever waits for an answer is not left waiting
+            then(None)
 
-        class Page(QWebEnginePage):
-            def acceptNavigationRequest(self, url, kind, main_frame):
-                return main_frame and url.isLocalFile() and Path(url.toLocalFile()).resolve() == HOLO_ROOT / "index.html"
+    def _fell(self, why: str = "") -> None:
+        """The page's process ended (a driver, memory): the next way draws it, and the table is laid again."""
+        now, before = time.monotonic(), self._fell_at
+        self._fell_at, self.state = now, {}
+        _log(f"HOLO MASA: “{WAYS[self._way]}” yolu bitti: {why}")
+        for done in list(self._done.values()):
+            done({"error": FELL})
+        self._done.clear()
+        self._lay_again()
+        self._tries = self._tries + 1 if now - before < 1800 else 1
+        if self._way + 1 < len(WAYS):
+            self._way += 1
+        elif self._tries > len(WAYS):                   # the last way gets a second chance
+            self.said.emit("broken", {"text": why})
+            return
+        from memory.config_manager import save_holo_way
+        save_holo_way(self._way)
+        QTimer.singleShot(400, self._start_again)
 
-            def chooseFiles(self, mode, old_files, accepted_types):
-                return []
+    def _start_again(self):
+        if not self.running() and not self._asleep:
+            self.start(WAYS[self._way])
 
-            def createWindow(self, kind):
-                return None
+    def _lay_again(self) -> None:
+        """What stood on the table and what was on its way wait for the page to come back."""
+        self._wait = [w for w in self._wait if w[0] not in ("add", "others", "pack")]
+        coming, self._coming = list(self._coming.values()), {}
+        if self._stands and not any(c["thing"] is self._stands for c in coming):
+            coming.insert(0, {"thing": self._stands, "done": None, "tries": 1})
+        for c in coming:
+            if c["tries"] < len(WAYS):
+                self._put(c["thing"], c["done"], c["tries"] + 1)
+            elif c["done"]:                             # no way could show it: it is the model itself
+                c["done"]({"error": "Bu model 3D görüntüyü çökertti; masaya konmadı."})
 
-            def javaScriptConsoleMessage(self, level, message, line, source):
-                stage._heard(level, message, line)
-        self.profile = QWebEngineProfile(self)
-        self.interceptor = Resources(self.profile)
-        self.profile.setUrlRequestInterceptor(self.interceptor)
-        self.view = QWebEngineView(self)
-        page = Page(self.profile, self.view)
-        page.setBackgroundColor(page.backgroundColor().fromString(C.BG))
-        A = QWebEngineSettings.WebAttribute
-        page.settings().setAttribute(A.LocalContentCanAccessFileUrls, True)       # the interceptor decides which
-        for off in (A.LocalContentCanAccessRemoteUrls, A.JavascriptCanOpenWindows, A.LocalStorageEnabled, A.ScreenCaptureEnabled):
-            page.settings().setAttribute(off, False)
-        page.featurePermissionRequested.connect(lambda origin, feature: page.setFeaturePermission(origin, feature, QWebEnginePage.PermissionPolicy.PermissionDeniedByUser))
-        self.view.setPage(page)
-        self.view.renderProcessTerminated.connect(self._fell)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.view)
-        self.view.load(QUrl.fromLocalFile(str(HOLO_ROOT / "index.html")))
-        self.profile.setParent(None)                    # the profile must outlive the page (as in gui/earth_panel.py)
-        self.destroyed.connect(page.deleteLater)
-        self.destroyed.connect(self.profile.deleteLater)
-        self._falls = 0
+    def rest(self) -> None:
+        """Not on the screen and the card is wanted elsewhere: the page's process goes, and comes back when the table is opened."""
+        if self.isVisible() or not self.running() or self._coming or self._done:
+            return
+        self._asleep = True
+        self.stop()
+        self._lay_again()
 
-    def allowed(self, url: QUrl) -> bool:
-        if url.scheme() in ("data", "blob"):
-            return True
-        if not url.isLocalFile():
-            return False
-        path = Path(url.toLocalFile()).resolve()
-        return path in PAGE or path in self._files
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._asleep:
+            self._asleep = False
+            self._start_again()
+
+    def _own_word(self, value: dict) -> None:
+        if "console" in value:
+            self._heard_page(value["console"], value.get("line"))
+        elif "pressed" in value:
+            self.window().activateWindow()
+            self.setFocus(Qt.FocusReason.MouseFocusReason)
+        elif "dropped" in value:
+            self.said.emit("dropped", {"path": str(value["dropped"])})
+
+    # ── the keyboard: FRIDAY has it, the page gets the keys ──
+    def event(self, event):
+        if event.type() == QEvent.Type.ShortcutOverride:
+            ctrl = event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
+            if not ctrl or event.text().isprintable() and event.text() or event.key() in _EDITING:
+                event.accept()
+                return True
+        return super().event(event)
+
+    def focusNextPrevChild(self, _next):
+        return False                                    # Tab goes to the page
+
+    def _key(self, down, event):
+        if down and event.matches(QKeySequence.StandardKey.Paste):
+            self.runJavaScript(f"document.execCommand('insertText',false,{json.dumps(QGuiApplication.clipboard().text()[:20000])})")
+        elif self._proc is not None:
+            self._proc.send(key=[down, event.key(), event.modifiers().value, event.text(), event.isAutoRepeat()])
+        event.accept()
+
+    def keyPressEvent(self, event):
+        self._key(True, event)
+
+    def keyReleaseEvent(self, event):
+        self._key(False, event)
+
+    def _focus(self, on):
+        if self._proc is not None:
+            self._proc.send(focus=on)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self._focus(True)
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self._focus(False)
+
+    def mousePressEvent(self, event):
+        self.setFocus(Qt.FocusReason.MouseFocusReason)
+        super().mousePressEvent(event)
 
     # ── the page speaks ──
-    def _heard(self, level, message: str, line: int) -> None:
+    def _heard_page(self, message: str, line) -> None:
         if not message.startswith("HOLO:"):
-            if getattr(level, "value", 0) == 2:
-                print(f"[Holo Masa] sayfa {line}: {message[:300]}")
+            _log(f"HOLO MASA: sayfa {line}: {message[:300]}")
             return
         try:
             words = json.loads(message[5:])
@@ -99,30 +168,33 @@ class HoloStage(QWidget):
             return
         if isinstance(words.get("state"), dict):
             self.state = words["state"]
+        if name == "broken":                            # it could not draw at all: this way does not hold here
+            self.stop()
+            self._fell(str(words.get("text", "")))
+            return
         if name == "ready":
             self.live = True
+            if self.way != "card":
+                self._js("light")
             self.recolour()
+            self.active(self.isVisible())
             waiting, self._wait = self._wait, []
             for call, args in waiting:
                 self._js(call, *args)
-        elif name in ("added", "packed"):
+        elif name == "added":
+            come = self._coming.pop(words.get("token"), None)
+            if come and not words.get("error"):
+                self._stands = come["thing"]
+            if come and come["done"]:
+                come["done"](words)
+        elif name == "packed":
             done = self._done.pop(words.get("token"), None)
             if done:
                 done(words)
+        if name == "state" and not self.state.get("items") and not self._coming:
+            self._stands = None
         # out of the page's own call before anything opens a dialog
         QTimer.singleShot(0, lambda: self.said.emit(name, words))
-
-    def _fell(self, *_):
-        """The page's process died (a driver, memory): it is loaded again, the table is empty."""
-        self.live, self.state = False, {}
-        for done in list(self._done.values()):
-            done({"error": "3D görüntü çöktü; masa yeniden açılıyor."})
-        self._done.clear()
-        self._falls += 1
-        if self._falls <= 3:
-            QTimer.singleShot(400, self.view.reload)
-        else:
-            self.said.emit("broken", {"text": "3D görüntü üst üste çöktü."})
 
     # ── FRIDAY speaks ──
     def _js(self, call: str, *args, back=None) -> None:
@@ -130,9 +202,7 @@ class HoloStage(QWidget):
             if call not in ("hands", "frame"):
                 self._wait.append((call, args))
             return
-        code = f"window.holo.{call}({','.join(json.dumps(a) for a in args)})"
-        page = self.view.page()
-        page.runJavaScript(code, back) if back else page.runJavaScript(code)
+        self.runJavaScript(f"window.holo.{call}({','.join(json.dumps(a) for a in args)})", back)
 
     def command(self, order: dict, back) -> None:
         """back(result) is called with the page's answer; at once when the page is not there yet."""
@@ -141,16 +211,30 @@ class HoloStage(QWidget):
             return
         self._js("cmd", order, back=lambda r: back(r if isinstance(r, dict) else {"ok": False, "error": "Masa yanıt vermedi."}))
 
+    def _read(self, file) -> str:
+        """The address of a file the page may now read."""
+        path = Path(file).resolve()
+        self._files.add(path)
+        if self._proc is not None:
+            self._proc.send(allow=str(path))
+        return QUrl.fromLocalFile(str(path)).toString(QUrl.ComponentFormattingOption.FullyEncoded)
+
+    def start(self, way="card"):
+        super().start(way)
+        for path in self._files:
+            self._proc.send(allow=str(path))
+
     def put(self, thing: dict, done=None) -> None:
+        """done(what the page says) when it stands there."""
+        self._put(thing, done, 1)
+
+    def _put(self, thing: dict, done, tries: int) -> None:
         self._token += 1
         d = {k: v for k, v in thing.items() if k not in ("file", "others", "n", "look_again", "did", "name_parts", "src", "space", "show", "open")}
         d["again"] = bool(thing.get("src"))
         if thing.get("file"):
-            path = Path(thing["file"]).resolve()
-            self._files.add(path)
-            d["url"] = QUrl.fromLocalFile(str(path)).toString(QUrl.ComponentFormattingOption.FullyEncoded)
-        if done:
-            self._done[self._token] = done
+            d["url"] = self._read(thing["file"])
+        self._coming[self._token] = {"thing": thing, "done": done, "tries": tries}
         self._js("add", d, self._token)
         if "others" in thing:
             self._js("others", thing["others"])
@@ -190,9 +274,7 @@ class HoloStage(QWidget):
         for r in own:
             img = ""
             if r.get("thumb"):
-                path = Path(r["thumb"]).resolve()
-                self._files.add(path)
-                img = QUrl.fromLocalFile(str(path)).toString(QUrl.ComponentFormattingOption.FullyEncoded)
+                img = self._read(r["thumb"])
             rows.append({"key": r["key"], "title": r["title"], "img": img})
         self._js("shelf", {"ready": ready, "own": rows})
 

@@ -17,7 +17,7 @@ APP = QApplication.instance() or QApplication([])
 class LongUse(unittest.TestCase):
     def test_closed_panels_do_not_pile_up(self):
         with mock.patch("core.wake_word.is_ready", return_value=False), mock.patch.object(MainWindow, "_check_config", lambda self: True):
-            window = MainWindow("")
+            window = MainWindow()
             self.addCleanup(window.deleteLater)
             window._ready = True
             window.resize(1366, 728)

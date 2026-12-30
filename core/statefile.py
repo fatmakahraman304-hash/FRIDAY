@@ -150,8 +150,16 @@ def _read(path, default):
         return _parse(path, kind)
     except FileNotFoundError:
         return default                                       # never written, or removed on purpose
-    except OSError as e:
-        _note(path, f"okunamadı ({type(e).__name__})")       # locked for a moment: not damaged, nothing is moved
+    except OSError as e:                                     # Windows: just being replaced, or a virus scanner looks at it. An empty
+        for wait in (.01, .03, .1, .3):                      # answer here is written back by whoever wanted to add a line
+            time.sleep(wait)
+            try:
+                return _parse(path, kind)
+            except FileNotFoundError:
+                return default
+            except (OSError, ValueError, RecursionError):
+                continue
+        _note(path, f"okunamadı ({type(e).__name__})")       # still locked: not damaged, nothing is moved
         return default
     except (ValueError, RecursionError) as e:
         with _lock(path):

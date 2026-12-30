@@ -2,27 +2,9 @@ from core import flight_page, outcome
 #flight_finder.py
 import json
 import re
-import subprocess
-import sys
 import time
 from datetime import datetime, timedelta
-from pathlib import Path
 
-from config import is_windows, is_mac
-
-def _get_base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
-
-
-BASE_DIR        = _get_base_dir()
-API_CONFIG_PATH = BASE_DIR / "config" / "api_keys.json"
-
-
-def _get_api_key() -> str:
-    from memory.config_manager import read_config
-    return read_config(API_CONFIG_PATH)["gemini_api_key"]
 
 _MONTH_MAP: dict[str, int] = {
 
@@ -311,15 +293,8 @@ def _save_to_desktop(content: str, origin: str, destination: str) -> str:
     filepath.write_text(content, encoding="utf-8")
     print(f"[FlightFinder] 💾 Saved: {filepath}")
 
-    try:
-        if is_windows():
-            subprocess.Popen(["notepad.exe", str(filepath)])
-        elif is_mac():
-            subprocess.Popen(["open", "-t", str(filepath)])
-        else:
-            subprocess.Popen(["xdg-open", str(filepath)])
-    except Exception as e:
-        print(f"[FlightFinder] ⚠️ Could not open text editor: {e}")
+    from core import open_page
+    open_page.path(filepath)
 
     return str(filepath)
 

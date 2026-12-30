@@ -6,13 +6,12 @@ Gemini's own text models, which answer when the others cannot. A row opens for i
 from __future__ import annotations
 
 import threading
-import webbrowser
 
 from PyQt6.QtCore import QPointF, Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QPainter, QPen
 from PyQt6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
-from core import brains
+from core import brains, open_page
 from core.swallowed import note as _swallowed
 from gui.style import px_font, with_alpha
 from gui.theme import C, qcol
@@ -121,7 +120,7 @@ class ServiceNode(Node):
         row.setSpacing(8)
         self.save_btn = self._button("Kaydet ve dene", self.save)
         self.get_btn = self._button("Programı indir" if service.local or service.id == "freellmapi" else "Ücretsiz anahtar al",
-                                    lambda: webbrowser.open(service.key_page))
+                                    lambda: open_page.page_soon(service.key_page))
         self.up_btn = self._button("Öne al", lambda: self.moved.emit(service.id, -1))
         self.down_btn = self._button("Arkaya al", lambda: self.moved.emit(service.id, 1))
         self.drop_btn = self._button("Anahtarı sil", self.forget)

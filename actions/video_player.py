@@ -176,7 +176,13 @@ def _resolve_youtube(url_or_query: str) -> tuple[str, str, str, str]:
                             "cannot be played inside the HUD. "
                             "Run: pip install yt-dlp")
 
-    query = url_or_query if _YT.search(url_or_query) else f"ytsearch1:{url_or_query}"
+    query = url_or_query
+    if not _YT.search(query):
+        from core import youtube_find
+        video, _name = youtube_find.first(query)
+        if not video:
+            return "", "", "", "nothing was found for that."
+        query = youtube_find.link(video)
     # No "format" here on purpose: ask for everything and choose below, so a
     # video that lacks whatever was requested cannot fail outright.
     opts = {"quiet": True, "no_warnings": True, "skip_download": True,
@@ -184,7 +190,7 @@ def _resolve_youtube(url_or_query: str) -> tuple[str, str, str, str]:
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(query, download=False)
-        if info and info.get("entries"):
+        if info and info.get("entries"):                 # a link to a list: its first video
             info = info["entries"][0]
         if not info:
             return "", "", "", "nothing was found for that."

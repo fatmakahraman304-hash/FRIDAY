@@ -112,10 +112,8 @@ class Workspace:
         self.changed: set[str] = set()
         self.dirty_since_test = False
         self.test_passed = False
-        self.last_run_result = ""
         self.originals: dict[str, str | None] = {}   # file -> content before this task touched it
         self.plan_steps: list[str] = []
-        self.reviewed = False             # review_changes read since the last edit
         from core.code_checks import Protection
         self.protection = Protection(self.root)
 
@@ -260,7 +258,6 @@ class Workspace:
         return "\n".join(hits) or "Eşleşme bulunamadı."
 
     def _remember_original(self, p: Path) -> None:
-        self.reviewed = False
         rel = p.relative_to(self.root).as_posix()
         if rel not in self.originals:
             try:
@@ -280,7 +277,6 @@ class Workspace:
 
     def t_review_changes(self, max_chars=60000):
         import difflib
-        self.reviewed = True
         if not self.originals:
             return "Bu görevde henüz hiçbir dosya değiştirilmedi."
         parts = []
@@ -489,7 +485,6 @@ class Workspace:
             _check_cancel()
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                self.last_run_result = "timeout"
                 self.test_passed = False
                 return "\n".join(outputs + ["exit code timeout: süre sınırı doldu"])
             argv = [self._resolve_python(tokens[0]), *tokens[1:]]
@@ -499,12 +494,10 @@ class Workspace:
                     cancel_check=_check_cancel, env=env,
                 )
             except (CommandTimedOut, CommandOutputLimit) as exc:
-                self.last_run_result = type(exc).__name__
                 self.test_passed = False
                 return "\n".join(outputs + [
                     f"exit code timeout/limit: {str(exc)[:600]}"])[-MAX_OUTPUT:]
             except OSError as exc:
-                self.last_run_result = "start failed"
                 self.test_passed = False
                 return "\n".join(outputs + [
                     f"exit code unavailable: Komut başlatılamadı: "
@@ -512,7 +505,6 @@ class Workspace:
             details = stdout + ("\n[stderr]\n" + stderr if stderr else "")
             outputs.append(f"$ {tokens[0]} {' '.join(tokens[1:])}\n"
                            f"exit code {code}\n{details}")
-            self.last_run_result = f"exit code {code}"
             _check_cancel()
             if code:
                 self.test_passed = False

@@ -106,7 +106,7 @@ class HudCanvas(QWidget):
     covered = staticmethod(lambda: False)  # does a screen lie over the whole window? The window says (gui/window.py). Every picture
     #                                        of the core painted all of the YouTube studio and of Kod Ajanı again, thirty times a second
 
-    def __init__(self, face_path: str, assistant_name: str = "FRIDAY", parent=None):
+    def __init__(self, parent=None):
         super().__init__(parent)
         self.setMinimumSize(300, 300)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -115,7 +115,6 @@ class HudCanvas(QWidget):
         self.speaking = False
         self.state    = "INITIALISING"
         self.sleep_hint = ""
-        self._assistant_name = assistant_name
 
         # Her hologram. If it cannot be imported or its artwork is unreadable the core stands in,
         # so the middle of the screen is never empty.
@@ -143,7 +142,6 @@ class HudCanvas(QWidget):
             self.hud_style = get_hud_style()
         except Exception:
             self.hud_style = "core"
-        self._core_phase = 0.0
 
         self._sheet = Sheet(self)
         self._sheet.arrived.connect(self._arrived)
@@ -418,7 +416,6 @@ class HudCanvas(QWidget):
         # Integrated, not derived from absolute time: multiplying wall-clock by
         # a rate that changes with state jumps the rings the instant FRIDAY
         # starts talking. Same lesson the head's sway taught.
-        self._core_phase += min(0.10, max(0.0, dt))
 
         if self._face_shown():
             self._avatar.step(dt, amp, speaking=self.speaking,
@@ -564,7 +561,7 @@ class HudCanvas(QWidget):
         k = self._reactor.progress or 0.0
         p.setFont(px_font(max(26.0, min(50.0, W * .034)), QFont.Weight.Light))
         p.setPen(QPen(with_alpha(C.TEXT, min(1.0, k * 6))))
-        p.drawText(QRectF(0, H - 112, W, 62), Qt.AlignmentFlag.AlignCenter, f"{self._assistant_name} açılıyor")
+        p.drawText(QRectF(0, H - 112, W, 62), Qt.AlignmentFlag.AlignCenter, "FRIDAY açılıyor")
         p.setFont(px_font(16))
         p.setPen(QPen(with_alpha(C.PRI_DIM, min(1.0, k * 6))))
         p.drawText(QRectF(0, H - 48, W, 26), Qt.AlignmentFlag.AlignCenter,
@@ -612,7 +609,7 @@ class SideCore(HudCanvas):
     """The core at the left while a page is open: the same core and the same face as in the middle, only elsewhere."""
 
     def __init__(self, main: HudCanvas, parent=None):
-        super().__init__("", main._assistant_name, parent)
+        super().__init__(parent)
         self._main = main
         self._reactor, self._avatar = main._reactor, main._avatar
         self.setMinimumSize(120, 120)

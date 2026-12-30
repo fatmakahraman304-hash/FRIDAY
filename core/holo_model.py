@@ -17,11 +17,9 @@ from core.swallowed import note as _swallowed
 import inspect
 import json
 import shutil
-import struct
 import time
 from pathlib import Path
 
-import numpy as np
 
 from core import holo_engines
 
@@ -30,7 +28,6 @@ SPACES = tuple(e["space"] for e in holo_engines.MAKERS if e["auto"])
 # a Space's own trouble (paused, broken build, waking up) — not the owner's key or setup
 SPACE_DOWN = ("invalid state", "runtime_error", "config_error", "build_error", "timed out", "timeout",
               "sleeping", "paused", "503", "502", "queue is full")
-PREVIEW_FACES = 9000            # Holo Masa draws at most 10000 triangles
 NAMESPACE = "hologram"
 
 
@@ -296,11 +293,6 @@ def build(images, log=print, engine: str = "", quality: str = "") -> tuple[Path,
     raise RuntimeError("Hiçbir 3D motoru model üretemedi — " + " | ".join(reasons))
 
 
-def generate(image_path: str | Path, log=print) -> Path:
-    """Image → textured GLB in FRIDAY's data folder. Raises with every Space's reason."""
-    return build([image_path], log)[0]
-
-
 def dress(model: str | Path, picture: str | Path, log=print, quality: str = "") -> Path:
     """The same shape with a new surface, as the picture shows it."""
     space = holo_engines.DRESSER["space"]
@@ -351,101 +343,3 @@ def check(timeout: float = 15.0) -> tuple[str, str]:
         return "warn", (f"{owner} ama Hugging Face'teki 3D motorlarının hepsi şu an kapalı ya da bozuk "
                         "(sahiplerinin sorunu) — " + " | ".join(e[:70] for e in errors))
     return "fail", "3D motorlarına ulaşılamadı — " + " | ".join(errors)
-
-
-# ── GLB → light mesh for the Holo Masa ────────────────────────────────────────
-_COMPONENT = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
-_WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
-
-
-def _accessor(doc, binary, index):
-    acc = doc["accessors"][index]
-    view = doc["bufferViews"][acc["bufferView"]]
-    dtype = np.dtype(_COMPONENT[acc["componentType"]])
-    width = _WIDTH[acc["type"]]
-    start = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
-    stride = view.get("byteStride") or dtype.itemsize * width
-    count = acc["count"]
-    if stride == dtype.itemsize * width:
-        data = np.frombuffer(binary, dtype, count * width, start)
-    else:
-        rows = [np.frombuffer(binary, dtype, width, start + i * stride) for i in range(count)]
-        data = np.concatenate(rows) if rows else np.zeros(0, dtype)
-    return data.reshape(count, width) if width > 1 else data
-
-
-def load_glb(path: str | Path) -> tuple[np.ndarray, np.ndarray]:
-    raw = Path(path).read_bytes()
-    if len(raw) < 20 or raw[:4] != b"glTF":
-        raise ValueError("GLB dosyası değil")
-    offset, doc, binary = 12, None, b""
-    while offset + 8 <= len(raw):
-        length, kind = struct.unpack_from("<II", raw, offset)
-        chunk = raw[offset + 8: offset + 8 + length]
-        if kind == 0x4E4F534A:
-            doc = json.loads(chunk.decode("utf-8"))
-        elif kind == 0x004E4942:
-            binary = chunk
-        offset += 8 + length
-    if not doc:
-        raise ValueError("GLB içinde sahne bilgisi yok")
-    verts, faces = [], []
-    for mesh in doc.get("meshes", []):
-        for prim in mesh.get("primitives", []):
-            if prim.get("mode", 4) != 4 or "POSITION" not in prim.get("attributes", {}):
-                continue
-            v = _accessor(doc, binary, prim["attributes"]["POSITION"]).astype(float)
-            idx = (_accessor(doc, binary, prim["indices"]).astype(np.int64)
-                   if "indices" in prim else np.arange(len(v)))
-            faces.append(idx.reshape(-1, 3) + sum(len(x) for x in verts))
-            verts.append(v)
-    if not verts:
-        raise ValueError("GLB içinde üçgen ağ yok")
-    return np.concatenate(verts), np.concatenate(faces)
-
-
-def load_any(path: str | Path) -> tuple[np.ndarray, np.ndarray]:
-    path = Path(path)
-    if path.suffix.lower() == ".obj":
-        verts, faces = [], []
-        for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
-            parts = line.split()
-            if parts[:1] == ["v"] and len(parts) >= 4:
-                verts.append([float(x) for x in parts[1:4]])
-            elif parts[:1] == ["f"] and len(parts) >= 4:
-                ids = [int(p.split("/")[0]) - 1 for p in parts[1:]]
-                faces.extend([[ids[0], ids[j], ids[j + 1]] for j in range(1, len(ids) - 1)])
-        return np.array(verts, float), np.array(faces, np.int64)
-    return load_glb(path)
-
-
-def simplify(vertices: np.ndarray, faces: np.ndarray, target: int = PREVIEW_FACES):
-    """Vertex clustering: the shape stays, the triangle count fits the Holo Masa.
-    Returns centred vertices scaled like core.holo_desk.parse_obj does."""
-    v = np.asarray(vertices, float)
-    f = np.asarray(faces, np.int64)
-    if not len(v) or not len(f):
-        raise ValueError("Boş model")
-    v = v - (v.max(0) + v.min(0)) / 2
-    span = float(np.max(np.linalg.norm(v, axis=1))) or 1.0
-    v = v / span * 1.25
-    grid = 160
-    while len(f) > target and grid >= 8:
-        cells = np.floor((v + 1.3) / 2.6 * grid).astype(np.int64)
-        key = (cells[:, 0] * grid + cells[:, 1]) * grid + cells[:, 2]
-        uniq, inverse = np.unique(key, return_inverse=True)
-        counts = np.bincount(inverse)
-        merged = np.zeros((len(uniq), 3))
-        np.add.at(merged, inverse, v)
-        merged /= counts[:, None]
-        nf = inverse[f]
-        nf = nf[(nf[:, 0] != nf[:, 1]) & (nf[:, 1] != nf[:, 2]) & (nf[:, 0] != nf[:, 2])]
-        if len(nf):                       # drop duplicates, keep each face's winding
-            _, first = np.unique(np.sort(nf, axis=1), axis=0, return_index=True)
-            nf = nf[np.sort(first)]
-        if len(nf) <= target:
-            return merged, nf
-        grid = int(grid * 0.8)
-    if len(f) > target:
-        f = f[np.linspace(0, len(f) - 1, target).astype(np.int64)]
-    return v, f
