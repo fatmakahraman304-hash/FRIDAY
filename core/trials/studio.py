@@ -1279,6 +1279,7 @@ class _ChannelPage:
 
     def __init__(self, new: str):
         self.url, self.open, self.made, self.new, self.session, self.box, self.windows = "", False, [], new, "0", {"name": "Fatma Kahraman"}, 0
+        self.published = False
 
     async def acall(self, op, _seconds, kind="", what="", url="", text="", **_k):
         if op == "youtube":
@@ -1296,9 +1297,13 @@ class _ChannelPage:
     def _step(self, kind, what, text):
         if kind == "look":
             who = "Google Hesabı: Fatma Kahraman \n(fatmakahraman@gmail.com)" if "/u/0/" in self.url else "Google Hesabı: Kanal \n(b@gmail.com)"
-            return {"ready": True, "url": self.url, "session": self.session, "who": [who], "channels": ["UC" + "a" * 22], "title": self.made[-1][1] if self.made and "/channel/" in self.url else ""}
+            return {"ready": True, "url": self.url, "session": self.session, "who": [who], "channels": ["UC" + "a" * 22], "face": "yeni" if self.published else "hesap fotoğrafı", "title": self.made[-1][1] if self.made and "/channel/" in self.url else ""}
         if kind == "has":
+            if what == "publish":
+                return bool(self.box.get("put")) and not self.published
             return self.open if what in ("name", "handle", "make") else what == "new"
+        if kind == "press" and what == "publish":
+            self.published = True
         if kind == "press" and what == "new":
             self.open = True
         if kind == "press" and what == "make":
@@ -1342,7 +1347,7 @@ def _youtube_new_channel(tmp):
         need(_until(lambda: asked) and not page.made, "onay sorulmadan kanal açtı ya da hiç sormadı")
         need("b@gmail.com" in asked[0][2] and "Zaman Kapsülü" in asked[0][2], f"hesap ve ad gösterilmedi: {asked[0]}")
         asked[0][3]()
-        need(_until(lambda: len(asked) > 1) and page.made == [("1", "Zaman Kapsülü", "zamankapsulu", True, True)], f"kanal bir kez, adı ve resmiyle açılmadı: {page.made} {ys._job}")
+        need(_until(lambda: len(asked) > 1) and page.made == [("1", "Zaman Kapsülü", "zamankapsulu", False, True)] and page.published, f"kanal bir kez, adı ve resmiyle açılmadı: {page.made} {ys._job}")
         need("bağlansın" in asked[1][1], "yeni kanal için izin istenmedi")
         need(page.session == "0" and not page.windows, "sahibinin YouTube'u yeni hesapta kaldı ya da pencere açık kaldı")
         need(over(), "iş bitmedi")

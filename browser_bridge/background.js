@@ -1283,6 +1283,14 @@ function opYoutube(kind, a) {
     const hit = all.find(e => of(e).some(t => LABELS[what].test(t.trim().toLowerCase()) || LABELS[what].test(t.trim().toLocaleLowerCase('tr'))));
     return hit || (f ? all[what === 'name' ? 0 : 1] : null) || null; };
   const value = e => (e.isContentEditable ? e.innerText : e.value).replace(/\s+/g, ' ').trim();
+  // Which file box is the round picture's is told by its own part of the page: YouTube's search has one too (search by picture),
+  // Studio has one each for banner and watermark. The first box found is never simply taken.
+  const round = e => { for (let x = e; x; x = x.parentElement || (x.getRootNode() || {}).host) {
+      const t = x.tagName.toLowerCase(), s = String(x.innerText || '').trim();
+      if (/profile-image|avatar/.test(t)) return true;
+      if (/banner|watermark/.test(t)) return false;
+      if (s.length > 12) return /profil|foto|picture|resim/i.test(s) && !/banner|filigran|watermark/i.test(s);
+    } return false; };
   const here = document.documentElement;
   if (kind === 'mark') { here.setAttribute('data-friday-left', '1'); return true; }
   if (kind === 'look') {
@@ -1296,9 +1304,17 @@ function opYoutube(kind, a) {
       who: deep('a[aria-label*="@"], [data-email], [aria-label*="@"]').map(e => e.getAttribute('aria-label') || e.getAttribute('data-email') || '').slice(0, 20),
       session: cfg('SESSION_INDEX'), brand: cfg('DELEGATED_SESSION_ID'), channel: cfg('CHANNEL_ID'),
       channels: [...new Set(html.match(/UC[\w-]{22}/g) || [])], mails: google ? [] : [...new Set((html.toLowerCase().match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g) || []))].slice(0, 50),
-      title: (document.querySelector('meta[property="og:title"]') || {}).content || '', text: google ? text.slice(0, 3000) : ''};
+      title: (document.querySelector('meta[property="og:title"]') || {}).content || '', face: (document.querySelector('meta[property="og:image"]') || {}).content || '',
+      denied: /izniniz yok|don.t have permission|do not have permission/i.test(document.title + ' ' + text.slice(0, 1500)), text: google ? text.slice(0, 3000) : ''};
   }
   if (kind === 'has') return !!(a.what in NAMES ? button(a.what) : a.what in LABELS && field(a.what));
+  if (kind === 'channel') {                                                                    // on the list of an account's channels: the only one of this name
+    const same = t => String(t || '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('tr'), all = deep('ytd-account-item-renderer')
+      .filter(e => seen(e) && same(String(e.innerText || '').trim().split('\n')[0]) === same(a.text));
+    if (all.length !== 1) return false;
+    (all[0].querySelector('tp-yt-paper-icon-item, a, button') || all[0]).click();
+    return true;
+  }
   if (kind === 'press') {
     const b = a.what in NAMES ? button(a.what) : null;
     if (!b) return {ok: false};
@@ -1325,7 +1341,7 @@ function opYoutube(kind, a) {
     return n;
   }
   if (kind === 'put') {
-    const box = deep('input[type="file"]').pop();
+    const box = deep('input[type="file"]').find(e => ours(e) && round(e));
     if (!box) return false;
     const bin = atob(a.data), u = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);

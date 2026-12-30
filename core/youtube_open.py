@@ -2,7 +2,7 @@
 
     accounts    which Google accounts are signed in there, each with the number Google gives it
     _enter      YouTube with exactly that account; the page itself says whose session it is, and when it is another one nothing is done
-    open        account → channel list → "Kanal oluştur" → name, handle, picture → create → the new channel's id, read from the page
+    open        account → channel list → "Kanal oluştur" → name, handle → create → the new channel's id, read from the page → its picture in Studio
     dress       name and round picture of a channel that is already there (YouTube Studio)
     _back       YouTube is left with the account and channel the owner had been using, for it is his own Chrome
 
@@ -271,7 +271,7 @@ class ChannelOpener(BgWindow):
             if (await self._look()).get("refused"):                     # that @name is somebody's
                 await self._step("write", what="handle", text=f"{brand['handle'][:24]}{time.strftime('%d%H%M')}")
                 await self._rest(2.5)
-        put = await self._put(picture) if picture else False
+        put = False
         await self._step("tick")                                        # "yeni bir Google hesabı oluşturduğumu anlıyorum": in the question the owner said yes to
         say("Kanal oluşturuluyor")
         await self._has("make", say, "Oluştur düğmesi açılmıyor; açtığım pencerede YouTube'un ne istediğine bak ve kendin bas.")
@@ -283,10 +283,10 @@ class ChannelOpener(BgWindow):
         shown = await self._shown(cid)
         if shown and shown.casefold() != brand["name"].casefold():     # it must not be dressed as the new one
             raise PageError(f"YouTube yeni kanal yerine '{shown}' kanalını gösteriyor; hiçbir kanalın adına ya da resmine dokunmadım. youtube.com/channel_switcher sayfasında '{brand['name']}' var mı bak")
-        if picture and not put:                                        # otherwise the channel would show the account's own picture
+        if picture:                                                    # otherwise the channel would show the account's own picture
             say("Profil resmi Studio'dan konuyor")
             try:
-                put = "profil resmi" in await self._studio(cid, "", picture, say)
+                put = "profil resmi" in await self._dressed(cid, "", picture, say)
             except PageError as exc:
                 _swallowed(exc)
         return {"id": cid, "name": shown or brand["name"], "right": True, "account": account, "picture": put}
@@ -295,17 +295,25 @@ class ChannelOpener(BgWindow):
         """The name everybody sees on the channel's page now."""
         return " ".join(str((await self._go(f"{self.switcher.rsplit('/', 1)[0]}/channel/{cid}")).get("title") or "").split())
 
+    async def _face(self, cid: str) -> str:
+        """The address of the round picture everybody sees now, "" when the page does not say."""
+        return str((await self._go(f"{self.switcher.rsplit('/', 1)[0]}/channel/{cid}")).get("face") or "").split("=")[0]
+
     async def _put(self, picture: Path) -> bool:
         try:
             data = await asyncio.to_thread(picture.read_bytes)
         except OSError as exc:
             _swallowed(exc)
             return False
-        if not await self._step("put", name=picture.name, mime=mimetypes.guess_type(picture.name)[0] or "image/png", data=base64.b64encode(data).decode()):
-            return False
-        await self._rest(3)
-        if await self._press("done"):
-            await self._rest(2)
+        end = time.monotonic() + max(1.0, 20 * self.pace)
+        while not await self._step("put", name=picture.name, mime=mimetypes.guess_type(picture.name)[0] or "image/png", data=base64.b64encode(data).decode()):
+            if time.monotonic() >= end:
+                return False
+            await asyncio.sleep(0.5)
+        end = time.monotonic() + max(1.0, 15 * self.pace)              # the window in which it is cut round
+        while not await self._press("done") and time.monotonic() < end:
+            await asyncio.sleep(0.4)
+        await self._rest(2)
         return True
 
     async def _fresh(self, before: set[str]) -> str:
@@ -326,17 +334,35 @@ class ChannelOpener(BgWindow):
             raise PageError("Kanalın numarası bilinmiyor")
         await self.ensure()
         if account:
-            await self._enter(account, say, f"{self.studio}/channel/{cid}/editing/profile")
-        return await self._studio(cid, name, picture, say)
+            now = await self._shown(cid)
+            await self._enter(account, say)
+            if now and await self._step("channel", text=now):          # Studio opens only for the channel that is chosen
+                await self._rest(4)
+        return await self._dressed(cid, name, picture, say)
+
+    async def _dressed(self, cid: str, name: str, picture: Path | None, say) -> list[str]:
+        """_studio, and the round picture only counts once everybody sees another one."""
+        old = await self._face(cid) if picture else ""
+        took = await self._studio(cid, name, picture, say)
+        if "profil resmi" in took:
+            say("Profil resmi YouTube'da görünüyor mu bakılıyor")
+            end = time.monotonic() + max(3.0, 60 * self.pace)
+            while await self._face(cid) in ("", old):
+                if time.monotonic() >= end:
+                    took.remove("profil resmi")
+                    break
+                await self._rest(6)
+        return took
 
     async def _studio(self, cid: str, name: str, picture: Path | None, say) -> list[str]:
         await self._go(f"{self.studio}/channel/{cid}/editing/profile")
         await self.show()
 
         async def right():                                             # Studio sends one who may not edit this channel to his own
-            url = (await self._look()).get("url", "")
-            return f"/channel/{cid}/" in url and "accounts.google." not in url
-        await self._until(right, say, "Studio başka bir kanalı açtı; açtığım pencerede sağ üstten doğru kanala geç. Yanlış kanala dokunmuyorum, beklerim.")
+            now = await self._look()
+            url = now.get("url", "")
+            return f"/channel/{cid}/" in url and "accounts.google." not in url and not now.get("denied")      # the address stays the same on "izniniz yok"
+        await self._until(right, say, "Studio bu kanalı açmadı; açtığım pencerede 'Hesap değiştir'e basıp bu kanalı seç. Yanlış kanala dokunmuyorum, beklerim.")
         took = []
         if name:
             got = await self._write("name", name, say, "Studio'da kanal adı kutusunu bulamadım; açtığım pencerede bu kanalın 'Özelleştirme' sayfasını aç.")

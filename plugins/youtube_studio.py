@@ -755,7 +755,7 @@ def _new_channel(p: dict, player, speak) -> str:
                 _plan(got["id"], brand, account)
                 threading.Timer(0.5, lambda: _ask_when_free(lambda: _connect_new(got["id"], brand["name"], account, player, speak), player, speak)).start()
                 notes = "" if got["right"] else f" YouTube kanalın adını '{got['name']}' gösteriyor, istenen bu değildi; Studio'dan kontrol et."
-                notes += "" if got["picture"] else " Profil resmini sayfa almadı; bağlandıktan sonra 'kanalın görünümünü uygula' dersen yeniden denerim."
+                notes += "" if got["picture"] else f" DİKKAT: profil resmi değişmedi, şimdilik Google hesabının kendi fotoğrafı görünüyor olabilir. Bağlandıktan sonra 'Seçili kanalı tasarla'ya bas ya da şu resmi Studio → Özelleştirme'de kendin koy: {pics['round']}."
                 return (f"'{brand['name']}' kanalı açıldı: https://www.youtube.com/channel/{got['id']} ({account}).{notes} "
                         "Şimdi Google'ın izin sayfasında bu yeni kanalı seçip izin vermen gerekiyor; banner, hakkında yazısı ve videolar ondan sonra bende")
             return "Kanalı açıyorum; bitince söylerim." if _begin(work, player, speak, "youtube-open", brand["name"]) else busy
@@ -819,7 +819,9 @@ def _put_look_on(player) -> str:
         took = yc.dress(description=plan["about"], keywords=plan["keywords"], country=plan["country"], banner=Path(plan["banner"]))
     except yc.ChannelError as exc:
         return f" Görünümü koyamadım: {exc}. 'Kanalın görünümünü uygula' dersen yeniden denerim."
-    return f" Konanlar: {', '.join(took) or 'hiçbiri'}. Konusu: {plan['theme']}. Her gün kendiliğinden video yapıp yükleyeyim mi diye sor."
+    left = [w for w, want in (("hakkında yazısı", plan["about"]), ("anahtar kelimeler", plan["keywords"]), ("banner", True)) if want and w not in took]
+    return (f" Konanlar: {', '.join(took) or 'henüz görünen yok'}." + (f" YouTube'da henüz görünmeyenler: {', '.join(left)}; birkaç dakika sonra kanalına bak, yoksa 'Seçili kanalı tasarla'ya bas." if left else "")
+            + f" Konusu: {plan['theme'].rstrip('. ')}. İstersen her gün kendiliğinden video yapıp yüklerim; 'bu kanala her gün video yap' demen yeterli.")
 
 
 def _tell(player, speak, text: str) -> None:
@@ -876,6 +878,8 @@ def _dress(p: dict, player, speak) -> str:
                 except Exception as exc:
                     print(f"[YouTube] Studio: {type(exc).__name__}: {exc}")
                     note = f". Profil resmini{' ve adı' if name else ''} Studio sayfasında değiştiremedim; resim burada: {pics['round']}"
+                if not note and "profil resmi" not in took:
+                    note = f". Profil resmi YouTube'da henüz değişmiş görünmüyor; birkaç dakika sonra bak, olmadıysa bu resmi Studio → Özelleştirme'de kendin koy: {pics['round']}"
                 return f"{yc.channel_name()} kanalında değişenler: {', '.join(took) or 'hiçbiri'}{note}"
             return "Uyguluyorum; bitince söylerim." if _begin(work, player, speak, "youtube-brand", brand["name"], cid) else busy
         threading.Timer(0.5, lambda: _ask_when_free(lambda: confirm.request("youtube-brand", f"'{now['title']}' kanalının görünümü değişsin mi?",
