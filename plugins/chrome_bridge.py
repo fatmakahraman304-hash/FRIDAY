@@ -27,9 +27,9 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if chrome_bridge.available():
             return "FRIDAY Köprüsü zaten bağlı."
         import subprocess
-        from core import friday_chrome, open_page
+        from core import open_page
         open_page.path(chrome_bridge.FOLDER)
-        exe = friday_chrome.chrome_exe()
+        exe = chrome_bridge.chrome_exe()
         if exe:
             subprocess.Popen([exe, "chrome://extensions/"])     # the owner's everyday profile
         return ("Chrome'un uzantılar sayfasını ve uzantı klasörünü açtım. Sağ üstten 'Geliştirici modu'nu aç, "

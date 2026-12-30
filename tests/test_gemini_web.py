@@ -2,7 +2,7 @@
 
 The driver runs against a small local copy of Gemini's page (no internet, no
 Google account): /u/0 answers "limit reached", /u/1 draws a picture, any other
-number is sent back to /u/0 like Google does. Playwright's own Chromium is used.
+number is sent back to /u/0 like Google does. It is opened in a Chromium with the real extension.
 """
 import asyncio
 import http.server
@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from core import gemini_web
+from tests import own_chrome
 
 _PAGE = r"""<!doctype html><html><body>
 <rich-textarea style="display:none"><div class="ql-editor" contenteditable="true" role="textbox"></div></rich-textarea>
@@ -183,35 +184,15 @@ class AccountRotationTests(unittest.TestCase):
 class ImitationPageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        try:
-            import playwright.async_api  # noqa: F401
-        except ImportError:
-            raise unittest.SkipTest("playwright yok")
+        chrome = own_chrome.of(cls)
         _Handler.png = _png()
         cls.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        cls.addClassCleanup(cls.srv.server_close)
+        cls.addClassCleanup(cls.srv.shutdown)
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
         cls.home = f"http://127.0.0.1:{cls.srv.server_port}"
-        cls.drv = gemini_web.GeminiWeb(home=cls.home)
-
-        async def setup():
-            from playwright.async_api import async_playwright
-            cls.pw = await async_playwright().start()
-            try:
-                cls.browser = await cls.pw.chromium.launch()
-            except Exception as e:
-                raise unittest.SkipTest(f"chromium yok: {e}")
-            cls.drv.use_page(await cls.browser.new_page())
-        cls.drv.call(setup(), 60)
-
-    @classmethod
-    def tearDownClass(cls):
-        async def down():
-            await cls.browser.close()
-            await cls.pw.stop()
-        try:
-            cls.drv.call(down(), 30)
-        finally:
-            cls.srv.shutdown()
+        cls.drv = gemini_web.GeminiWeb(chrome.bridge, home=cls.home)
+        cls.addClassCleanup(lambda: cls.drv.call(cls.drv.close(), 20))
 
     def setUp(self):
         self.d = tempfile.TemporaryDirectory()
@@ -257,6 +238,18 @@ class ImitationPageTests(unittest.TestCase):
         with self.assertRaises(gemini_web.PageError) as c:
             self.drv.call(self.drv.draw("x"), 90)
         self.assertIn("reddetti", str(c.exception))
+
+    def test_cross_origin_picture_is_downloaded(self):
+        other = self.home.replace("127.0.0.1", "localhost")      # a different origin, no CORS headers
+        data, mime = self.drv.call(self.drv.fetch_image(other + "/pic.png"), 30)
+        self.assertEqual(data, _Handler.png)
+        self.assertEqual(mime, "image/png")
+
+    def test_scan_stops_at_a_repeated_account(self):
+        gemini_web.set_accounts([0])
+        with mock.patch.object(gemini_web.GeminiWeb, "_open",
+                               new=lambda self, a: asyncio.sleep(0, {"account": "ayni@gmail.com", "editor": True})):
+            self.assertEqual(self.drv.call(self.drv.scan(), 30), [0])
 
 
 class ImageStudioUsesWebFirst(unittest.TestCase):
@@ -306,22 +299,6 @@ class HonestRouteTests(unittest.TestCase):
         self.assertIn("anahtarı yok", r["api"])
         self.assertIn("pollinations", image_studio.engine_name("free"))
         self.assertEqual(image_studio.engine_name("gemini-web/u2"), "Gemini sayfası, hesap 3")
-
-
-class ImageDownloadTests(ImitationPageTests):
-    """Pictures on another origin (googleusercontent) are fetched with the browser's cookies, not from the page."""
-
-    def test_cross_origin_picture_is_downloaded(self):
-        other = self.home.replace("127.0.0.1", "localhost")      # a different origin, no CORS headers
-        data, mime = self.drv.call(self.drv.fetch_image(other + "/pic.png"), 30)
-        self.assertEqual(data, _Handler.png)
-        self.assertEqual(mime, "image/png")
-
-    def test_scan_stops_at_a_repeated_account(self):
-        gemini_web.set_accounts([0])
-        with mock.patch.object(gemini_web.GeminiWeb, "_open",
-                               new=lambda self, a: asyncio.sleep(0, {"account": "ayni@gmail.com", "editor": True})):
-            self.assertEqual(self.drv.call(self.drv.scan(), 30), [0])
 
 
 class WordsBeforeThePicture(unittest.TestCase):

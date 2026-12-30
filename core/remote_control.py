@@ -95,8 +95,8 @@ def open_screen_page(url: str, monitor: int = 0) -> tuple[bool, str]:
         _swallowed(_swallowed_exc)
     flags = [f"--app={url}", "--start-fullscreen", f"--window-position={left},{top}",
              "--autoplay-policy=no-user-gesture-required", "--new-window"]
-    from core import friday_chrome, open_page
-    exe = friday_chrome.chrome_exe()
+    from core import chrome_bridge, open_page
+    exe = chrome_bridge.chrome_exe()
     if exe:
         try:
             subprocess.Popen([exe, *flags])

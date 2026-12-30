@@ -6,14 +6,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from core import chrome_bridge, friday_chrome, open_page, statefile, youtube_find
+from core import chrome_bridge, open_page, statefile, youtube_find
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 class OneWay(unittest.TestCase):
     def test_a_page_opens_in_the_owners_chrome_and_edge_is_never_asked_first(self):
-        with mock.patch.object(friday_chrome, "chrome_exe", return_value="chrome.exe"), mock.patch.object(open_page.subprocess, "Popen") as start, \
+        with mock.patch.object(chrome_bridge, "chrome_exe", return_value="chrome.exe"), mock.patch.object(open_page.subprocess, "Popen") as start, \
                 mock.patch("webbrowser.open") as system:
             with mock.patch.object(chrome_bridge, "show_page", return_value={"url": "x"}):
                 self.assertTrue(open_page.page("https://a.test"))
@@ -35,6 +35,10 @@ class OneWay(unittest.TestCase):
                     found.append(f"{name}: shutdown → core/this_pc.py")
                 if "ytsearch" in text and name != "core/youtube_find.py":
                     found.append(f"{name}: ytsearch → core/youtube_find.py")
+                if re.search(r"launch_persistent_context|connect_over_cdp|remote-debugging-port|headless=False", text):
+                    found.append(f"{name}: başka bir Chrome → core/chrome_bridge.py (yalnız sahibinin Chrome'u)")
+                if "--user-data-dir" in text and name != "core/skydive_exam.py":       # its examination, only on a machine without the owner
+                    found.append(f"{name}: ayrı Chrome profili")
         self.assertEqual(found, [])
 
     def test_a_youtube_link_needs_no_search(self):

@@ -1,6 +1,5 @@
 """FRIDAY Köprüsü: the real extension, loaded into Chromium, drives an imitation Gemini page."""
 import http.server
-import socket
 import tempfile
 import threading
 import time
@@ -9,53 +8,8 @@ from pathlib import Path
 from unittest import mock
 
 from core import chrome_bridge, gemini_web
+from tests import own_chrome
 from tests.test_gemini_web import _Handler, _png
-
-
-def _port_free(port):
-    s = socket.socket()
-    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)     # a just-closed test server lingers in TIME_WAIT
-    try:
-        s.bind(("127.0.0.1", port))
-        return True
-    except OSError:
-        return False
-    finally:
-        s.close()
-
-
-def _https(server, home):
-    """Put a server behind https with a certificate of its own: the browser of the test takes it for every site."""
-    import datetime
-    import ssl
-
-    from cryptography import x509
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import ec
-    key = ec.generate_private_key(ec.SECP256R1())
-    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "deneme")])
-    now = datetime.datetime.now(datetime.timezone.utc)
-    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key()).serial_number(1)
-            .not_valid_before(now - datetime.timedelta(days=1)).not_valid_after(now + datetime.timedelta(days=2)).sign(key, hashes.SHA256()))
-    pem = Path(home) / "deneme.pem"
-    pem.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
-                    + cert.public_bytes(serialization.Encoding.PEM))
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(pem)
-    server.socket = context.wrap_socket(server.socket, server_side=True)
-
-
-class _Site(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        body = b"<title>sayfa</title><p>merhaba</p>"
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def log_message(self, *_a):
-        pass
 
 
 class StaticTests(unittest.TestCase):
@@ -75,61 +29,17 @@ class StaticTests(unittest.TestCase):
         self.assertIn("127.0.0.1:47115", js)
 
 
-@unittest.skipUnless(_port_free(chrome_bridge.PORT), "port 47115 in use")
 class LiveTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        try:
-            from playwright.sync_api import sync_playwright
-        except ImportError:
-            raise unittest.SkipTest("playwright yok")
+        cls.chrome = own_chrome.of(cls)
+        cls.bridge, cls.ctx = cls.chrome.bridge, cls.chrome.ctx
         _Handler.png = _png()
         cls.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        cls.addClassCleanup(cls.srv.server_close)
+        cls.addClassCleanup(cls.srv.shutdown)
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
         cls.home = f"http://127.0.0.1:{cls.srv.server_port}"
-        cls.secret = "ab" * 32                              # the pairing the owner would have confirmed
-        cls.pair = mock.patch.object(chrome_bridge, "_saved_secret", return_value=cls.secret)
-        cls.pair.start()
-        chrome_bridge.pairing_secret()                      # writes browser_bridge/pairing.json (git-ignored)
-        cls.bridge = chrome_bridge.Bridge().start()
-        cls.pw = sync_playwright().start()
-        cls.profile = tempfile.TemporaryDirectory()
-        cls.keys = tempfile.TemporaryDirectory()            # youtube.com and WhatsApp stand on this computer
-        cls.site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Site)
-        _https(cls.site, cls.keys.name)
-        threading.Thread(target=cls.site.serve_forever, daemon=True).start()
-        here = f"127.0.0.1:{cls.site.server_port}"
-        ext = str(chrome_bridge.FOLDER)
-        try:
-            cls.ctx = cls.pw.chromium.launch_persistent_context(
-                cls.profile.name, channel="chromium", headless=True,
-                args=[f"--disable-extensions-except={ext}", f"--load-extension={ext}", "--ignore-certificate-errors", "--no-proxy-server",
-                      f"--host-resolver-rules=MAP www.youtube.com:443 {here}, MAP web.whatsapp.com:443 {here}"])
-        except Exception as e:
-            cls.pw.stop()
-            cls.bridge.stop()
-            raise unittest.SkipTest(f"chromium uzantıyla açılamadı: {e}")
-        end = time.monotonic() + 30
-        while time.monotonic() < end and not cls.bridge.connected():
-            time.sleep(0.2)
-        if not cls.bridge.connected():
-            cls.tearDownClass()
-            raise unittest.SkipTest("uzantı bağlanmadı")
-
-    @classmethod
-    def tearDownClass(cls):
-        try:
-            cls.ctx.close()
-        finally:
-            cls.pw.stop()
-            cls.bridge.stop()
-            cls.srv.shutdown()
-            cls.site.shutdown()
-            cls.site.server_close()
-            cls.keys.cleanup()
-            cls.profile.cleanup()
-            cls.pair.stop()
-            chrome_bridge.PAIRING_FILE.unlink(missing_ok=True)
 
     def setUp(self):
         self.d = tempfile.TemporaryDirectory()
@@ -159,7 +69,7 @@ class LiveTests(unittest.TestCase):
 
     def test_gemini_draws_through_the_owners_chrome(self):
         gemini_web.set_accounts([0, 1])
-        drv = gemini_web.GeminiBridge(bridge=self.bridge, home=self.home)
+        drv = gemini_web.GeminiWeb(bridge=self.bridge, home=self.home)
         said = []
         data, mime, note = drv.call(drv.draw("a blue square", say=said.append), 120)
         self.assertEqual(data, _Handler.png)
@@ -171,7 +81,7 @@ class LiveTests(unittest.TestCase):
     def test_gemini_writes_code_through_the_owners_chrome(self):
         _Handler.modes = {0: "limit", 1: "code"}
         gemini_web.set_accounts([0, 1])
-        drv = gemini_web.GeminiBridge(bridge=self.bridge, home=self.home)
+        drv = gemini_web.GeminiWeb(bridge=self.bridge, home=self.home)
         ans = drv.call(drv.ask_text("uzay oyunu yap"), 120)
         self.assertEqual(ans["account"], 1)
         self.assertEqual(len(ans["codes"]), 1)
@@ -182,7 +92,7 @@ class LiveTests(unittest.TestCase):
     def test_a_picture_is_uploaded_to_gemini_for_editing(self):
         _Handler.modes = {0: "draw"}
         gemini_web.set_accounts([0])
-        drv = gemini_web.GeminiBridge(bridge=self.bridge, home=self.home)
+        drv = gemini_web.GeminiWeb(bridge=self.bridge, home=self.home)
         with tempfile.TemporaryDirectory() as t:
             src = Path(t) / "ofis.png"
             src.write_bytes(_png())
@@ -197,23 +107,38 @@ class LiveTests(unittest.TestCase):
         page.goto(self.home + "/form")
         page.bring_to_front()
         time.sleep(0.5)
-        with mock.patch.object(chrome_bridge.Bridge, "get", return_value=self.bridge), \
-                mock.patch.object(chrome_bridge, "available", return_value=True):
-            self.assertTrue(bc._bridge_ok(None))
-            self.assertFalse(bc._bridge_ok("firefox"))
-            out = bc._via_bridge("type", {"selector": "#ad", "text": "Murat"})
-            self.assertIn("status=done", out)
-            out = bc._via_bridge("click", {"text": "Yükle"})
-            self.assertIn("status=done", out)
-            text = bc._via_bridge("get_text", {})
+        asked = []
+        with mock.patch.object(chrome_bridge.Bridge, "get", return_value=self.bridge), mock.patch.object(chrome_bridge, "ready", return_value=""), \
+                mock.patch("core.confirm.request", lambda _k, _t, detail, run, **_kw: asked.append(detail) or run()):
+            self.assertIn("yalnız senin Chrome'un", bc.browser_control({"action": "get_text", "browser": "firefox"}))
+            self.assertIn("status=done", bc.browser_control({"action": "smart_type", "description": "Ad", "text": "Murat"}))
+            self.assertIn("bulunamadı", bc.browser_control({"action": "smart_click", "description": "Böyle bir düğme yok"}))
+            self.assertIn("Yükle", bc.browser_control({"action": "smart_click", "description": "Yükle"}))
+            text = bc.browser_control({"action": "get_text"})
+        self.assertEqual(len(asked), 2)
+        self.assertIn("/form", asked[0])                               # he sees which page it is about
         self.assertIn("Gönderildi: Murat", text)
         self.assertIn("Ödev", text)
         page.close()
 
+    def test_a_page_that_changed_after_the_question_is_left_alone(self):
+        from actions import browser_control as bc
+        page = self.ctx.new_page()
+        page.goto(self.home + "/form")
+        page.bring_to_front()
+        time.sleep(0.5)
+
+        def later(_k, _t, _d, run, **_kw):
+            page.fill("#ad", "başkası yazdı")
+            return run()
+        with mock.patch.object(chrome_bridge.Bridge, "get", return_value=self.bridge), mock.patch.object(chrome_bridge, "ready", return_value=""), \
+                mock.patch("core.confirm.request", later):
+            self.assertIn("page changed", bc.browser_control({"action": "smart_click", "description": "Yükle"}))
+        self.assertNotIn("Gönderildi", page.inner_text("body"))
+        page.close()
+
     def _windows(self):
-        """{window id: [addresses]} as Chrome itself says it."""
-        worker = self.ctx.service_workers[0]
-        return worker.evaluate("async () => Object.fromEntries((await chrome.windows.getAll({populate: true})).map(w => [w.id, w.tabs.map(t => t.url)]))")
+        return self.chrome.windows()
 
     def _go(self, action, **kw):
         from actions import browser_control as bc
@@ -281,19 +206,11 @@ class LiveTests(unittest.TestCase):
             return {"steps": [{"action": "type", "index": box["i"], "text": "Murat", "note": "adı yazdım"},
                               {"action": "click", "index": btn["i"], "note": "Yükle'ye bastım"}]}
         sess = wa.BridgeSession(bridge=self.bridge)
-        out = wa.run_task("ödevi yükle", self.home + "/form", "", None, session=sess, decide_fn=decide,
+        out = wa.run_task("ödevi yükle", self.home + "/form", None, session=sess, decide_fn=decide,
                           ask_fn=lambda t, d: True)
         self.assertEqual(out, "Ödev yüklendi.")
         self.assertIn("/form", seen[0]["url"])
         self.bridge.call("close", 10, job=wa.BridgeSession.JOB)
-
-    def test_web_agent_picks_the_bridge_when_connected(self):
-        from plugins import web_agent as wa
-        with mock.patch.object(chrome_bridge, "available", return_value=True), \
-                mock.patch.object(chrome_bridge.Bridge, "get", return_value=self.bridge):
-            self.assertIsInstance(wa.bridge_session(), wa.BridgeSession)
-        with mock.patch.object(chrome_bridge, "available", return_value=False):
-            self.assertIsNone(wa.bridge_session())
 
     def test_arena_builds_and_hands_back_both_previews(self):
         from core import arena_web
@@ -313,51 +230,40 @@ class LiveTests(unittest.TestCase):
         self.assertTrue(res2["previews"]["A"].endswith("/pa"))
         self.bridge.call("close", 10, job=arena_web.JOB)
 
-    def test_driver_prefers_the_bridge(self):
-        with mock.patch.object(chrome_bridge, "available", return_value=True):
-            self.assertIsInstance(gemini_web.driver(), gemini_web.GeminiBridge)
-        with mock.patch.object(chrome_bridge, "available", return_value=False):
-            self.assertNotIsInstance(gemini_web.driver(), gemini_web.GeminiBridge)
 
+class NoOtherChrome(unittest.TestCase):
+    """Without the extension he is told how to connect it. Nothing is done in another browser instead."""
 
-if __name__ == "__main__":
-    unittest.main()
+    def setUp(self):
+        self.enterContext(mock.patch.object(chrome_bridge, "ready", return_value="uzantı bağlı değil."))
 
-
-class OwnChromeOnlyTests(unittest.TestCase):
-    def test_web_agent_never_opens_the_separate_window(self):
+    def test_web_agent(self):
         from plugins import web_agent as wa
-        from actions import browser_control as bc
-        with mock.patch.object(chrome_bridge, "available", return_value=False), \
-                mock.patch.object(chrome_bridge, "own_only", return_value=True), \
-                mock.patch.object(chrome_bridge, "why_not", return_value="uzantı bağlı değil."), \
-                mock.patch.object(bc._registry, "get") as guest:
-            out = wa.run_task("youtube'da müzik aç", "", "", None, decide_fn=lambda *a: {"action": "done"})
-        guest.assert_not_called()
-        self.assertIn("uzantı bağlı değil", out)
+        self.assertEqual(wa.run_task("youtube'da müzik aç", "", None, decide_fn=lambda *a: {"action": "done"}), "uzantı bağlı değil.")
 
-    def test_browser_steps_refuse_instead_of_the_separate_window(self):
+    def test_a_step_on_a_page(self):
         from actions import browser_control as bc
-        with mock.patch.object(chrome_bridge, "available", return_value=False), \
-                mock.patch.object(chrome_bridge, "own_only", return_value=True), \
-                mock.patch.object(bc._registry, "get") as guest:
-            out = bc._browser_control({"action": "get_text"}, None, None)
-        guest.assert_not_called()
-        self.assertIn("status=failed", out)
+        for action in ("get_text", "click", "type"):
+            said = bc.browser_control({"action": action})
+            self.assertTrue(said.startswith("status=failed ") and "uzantı bağlı değil" in said, said)
 
-    def test_gemini_does_not_fall_back_to_the_separate_window(self):
-        with mock.patch.dict("os.environ", {"FRIDAY_GEMINI_WEB_IN_TESTS": "1"}), \
-                mock.patch.object(chrome_bridge, "available", return_value=False), \
-                mock.patch.object(chrome_bridge, "own_only", return_value=True), \
-                mock.patch.object(gemini_web, "order", return_value=[0]), \
-                mock.patch.object(gemini_web.GeminiWeb, "get") as guest:
+    def test_gemini(self):
+        with mock.patch.dict("os.environ", {"FRIDAY_GEMINI_WEB_IN_TESTS": "1"}), mock.patch.object(gemini_web, "order", return_value=[0]):
             data, _, why = gemini_web.draw("kale")
         self.assertIsNone(data)
-        self.assertIn("Gemini", why)
-        guest.return_value.call.assert_not_called()
+        self.assertIn("Gemini: uzantı bağlı değil", why)
+
+    def test_youtube(self):
+        from core import youtube_open as yo
+        with self.assertRaisesRegex(yo.PageError, "uzantı bağlı değil"):
+            yo.accounts()
 
     def test_shipped_version_matches_the_folder(self):
         import json
         v = json.loads((chrome_bridge.FOLDER / "manifest.json").read_text("utf-8"))["version"]
         self.assertEqual(chrome_bridge.shipped_version(), v)
         self.assertFalse(chrome_bridge.outdated(v))
+
+
+if __name__ == "__main__":
+    unittest.main()

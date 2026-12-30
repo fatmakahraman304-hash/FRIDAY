@@ -733,7 +733,7 @@ def _new_channel(p: dict, player, speak) -> str:
         rows = _seen(yo.accounts(tell))
         own = _own(rows)
         if wanted and wanted not in [r["email"] for r in rows]:
-            raise yb.BrandError(f"{wanted} FRIDAY'in Chrome'unda açık değil; açık olanlar: {', '.join(r['email'] for r in rows)}")
+            raise yb.BrandError(f"{wanted} Chrome'unda açık değil; açık olanlar: {', '.join(r['email'] for r in rows)}")
         free = [r["email"] for r in rows if r["email"] not in own]
         if not wanted and not free:                                    # only his own is there: another one is signed in to, his is left alone
             rows = _seen(yo.another([r["email"] for r in rows], tell))
@@ -773,11 +773,11 @@ def _owner() -> str:
 
 
 def _seen(rows: list[dict]) -> list[dict]:
-    """The accounts just read, kept for the screen; the first time, the first one of FRIDAY's Chrome counts as the owner's own."""
+    """The accounts just read, kept for the screen. When none of them is marked as the owner's own, the first one of his Chrome is."""
     def go(b):
         b["accounts"] = [r["email"] for r in rows]
-        if not any(b["mine"]) and rows:
-            b["mine"] = [next((r["email"] for r in rows if r.get("n") == 0), rows[0]["email"])]
+        if rows and not any(r["email"] in b["mine"] for r in rows):
+            b["mine"] = [m for m in b["mine"] if m] + [next((r["email"] for r in rows if r.get("n") == 0), rows[0]["email"])]
     _change(go)
     return rows
 
@@ -788,7 +788,7 @@ def _own(rows: list[dict]) -> list[str]:
 
 
 def _connect_new(cid: str, name: str, account: str, player, speak, turn: int = 0) -> str:
-    """Leave for exactly the channel that was opened, asked for in FRIDAY's own Chrome, where its account is signed in. Another channel is not taken."""
+    """Leave for exactly the channel that was opened, asked for in his own Chrome, where its account is signed in. Another channel is not taken."""
     from core import confirm, youtube_channel as yc, youtube_open as yo
 
     def go():
@@ -804,7 +804,7 @@ def _connect_new(cid: str, name: str, account: str, player, speak, turn: int = 0
                 yo.put_away()
             return f"YouTube kanalın bağlandı: {name}.{_put_look_on(player)}"
         return f"İzin sayfasını açtım: '{name}' kanalını seç ve izin ver." if _begin(work, player, speak, "youtube-connect") else "Bir YouTube işi hâlâ sürüyor; bitince söylerim."
-    return confirm.request("youtube-connect", f"'{name}' kanalı FRIDAY'e bağlansın mı?", f"Hesap: {account}\nFRIDAY'in Chrome'unda Google izin sayfası açılacak; listeden '{name}' kanalını seçip izin ver. Yanlış kanal seçilirse hiçbir şey değişmez.\n"
+    return confirm.request("youtube-connect", f"'{name}' kanalı FRIDAY'e bağlansın mı?", f"Hesap: {account}\nSenin Chrome'unda Google izin sayfası açılacak; listeden '{name}' kanalını seçip izin ver. Yanlış kanal seçilirse hiçbir şey değişmez.\n"
                            "FRIDAY bu kanala video yükleyebilir, bilgilerini değiştirebilir, sayılarını okuyabilir ve yorumlara cevap yazabilir.", go)
 
 
@@ -873,7 +873,7 @@ def _dress(p: dict, player, speak) -> str:
                 took = yc.dress(description=brand["about"], keywords=brand["keywords"], country=brand["country"], banner=pics["banner"])
                 _plan(cid, brand)
                 note = ""
-                try:                                                   # these two have no door in Google's interface: the page in FRIDAY's Chrome
+                try:                                                   # these two have no door in Google's interface: the page in his own Chrome
                     took += yo.dress(cid, name=name if name and name != now["title"] else "", picture=pics["round"], account=str((plan or {}).get("account") or ""), say=lambda t: _tell(player, speak, t))
                 except Exception as exc:
                     print(f"[YouTube] Studio: {type(exc).__name__}: {exc}")
@@ -1072,8 +1072,8 @@ def _run(p: dict, player, speak) -> str:
         def work():
             rows = _seen(yo.accounts(lambda t: _tell(player, speak, t)))
             own = _own(rows)
-            return "Chrome'umda açık hesaplar: " + ", ".join(r["email"] + (" (senin, dokunmam)" if r["email"] in own else "") for r in rows) + ("" if len(rows) > len(own) else ". Kanal açmak için başka bir hesap yok; 'yeni kanal aç' dersen giriş penceresini açarım")
-        return "[STARTED] FRIDAY'in Chrome'undaki Google hesaplarına bakıyorum." if _begin(work, player, speak, "youtube-accounts", "Google hesapları") else busy
+            return "Chrome'unda açık hesaplar: " + ", ".join(r["email"] + (" (senin, dokunmam)" if r["email"] in own else "") for r in rows) + ("" if len(rows) > len(own) else ". Kanal açmak için başka bir hesap yok; 'yeni kanal aç' dersen giriş penceresini açarım")
+        return "[STARTED] Chrome'undaki Google hesaplarına bakıyorum." if _begin(work, player, speak, "youtube-accounts", "Google hesapları") else busy
     if action == "channels":
         rows = yc.channels()
         return "Bağlı kanalların: " + ", ".join(c["name"] + (" (seçili)" if c["chosen"] else "") for c in rows) + "." if rows else "Henüz bağlı kanal yok."

@@ -1275,101 +1275,46 @@ def _channels_vault(names=("Deneme", "İkinci")):
 
 
 class _ChannelPage:
-    """YouTube's pages for a new channel as far as FRIDAY touches them: two accounts, a button, a form, the new channel."""
-
-    class Bits(list):
-        """What a locator found; the same word for all of it and for one of it."""
-
-        async def count(self):
-            return len(self)
-
-        async def all(self):
-            return [type(self)([x]) for x in self]
-
-        def nth(self, i):
-            return type(self)(self[i:i + 1])
-        first, last = property(lambda self: self.nth(0)), property(lambda self: type(self)(self[-1:]))
-
-        async def is_visible(self, **_k):
-            return True
-        is_enabled = is_editable = is_visible
-
-        async def is_checked(self):
-            return self[0].get("on", False)
-
-        async def check(self, **_k):
-            self[0]["on"] = True
-
-        async def fill(self, text):
-            self[0]["text"] = text
-
-        async def set_input_files(self, path):
-            self[0]["file"] = path
-
-        async def evaluate(self, _js, **_k):
-            return True                                               # nothing of it stands at the top of the page
-
-        async def input_value(self):
-            return self[0].get("text", "")
-
-        async def click(self, **_k):
-            self[0]["do"]()
-
-        def locator(self, _css):
-            return self
-
-        def get_by_role(self, role, name=None):
-            return self[0]["page"].get_by_role(role, name) if self else self
-
-        def get_by_label(self, name):
-            return self[0]["page"].get_by_label(name) if self else self
+    """YouTube's pages for a new channel as the extension tells FRIDAY of them: two accounts, a button, a form, the new channel."""
 
     def __init__(self, new: str):
-        self.url, self.open, self.made, self.new = "", False, [], new
-        self.name, self.tag, self.pic, self.box = {"text": "Fatma Kahraman"}, {}, {}, {}
+        self.url, self.open, self.made, self.new, self.session, self.box, self.windows = "", False, [], new, "0", {"name": "Fatma Kahraman"}, 0
         self.published = False
-        self.session = "0"                                            # whose YouTube it is now
 
-    async def goto(self, url, **_k):
-        if "/signin?" in url:
-            self.session = url.split("authuser=")[1].split("&")[0]
-        n = url.split("/u/")[1].split("/")[0] if "/u/" in url else ""
-        self.url = url.replace(f"/u/{n}/", "/u/0/") if n and int(n) > 1 else url
+    async def acall(self, op, _seconds, kind="", what="", url="", text="", **_k):
+        if op == "youtube":
+            return self._step(kind, what, text)
+        if op == "open":
+            self.windows = 1
+            if "/signin?" in url:
+                self.session = url.split("authuser=")[1].split("&")[0]
+            n = url.split("/u/")[1].split("/")[0] if "/u/" in url else ""
+            self.url, self.open = url.replace(f"/u/{n}/", "/u/0/") if n and int(n) > 1 else url, False
+        if op == "close":
+            self.windows = 0
+        return True
 
-    async def content(self):
-        return "UC" + "a" * 22
-
-    async def evaluate(self, js):
-        if "aria-label" in js:
-            return ["Google Hesabı: Fatma Kahraman \n(fatmakahraman@gmail.com)"] if "/u/0/" in self.url else ["Google Hesabı: Kanal \n(b@gmail.com)"]
-        if "og:image" in js:                                          # the account's own photo until the drawn one is published
-            return "yeni" if self.published else "hesap fotoğrafı"
-        return self.session if "SESSION_INDEX" in js else ""
-
-    def _publish(self):
-        self.published = True
-
-    def _create(self):
-        self.made.append((self.session, self.name.get("text"), self.tag.get("text"), bool(self.pic.get("file")), self.box.get("on")))
-        self.url = f"https://www.youtube.com/channel/{self.new}"
-
-    def locator(self, css):
-        return self.Bits([{"do": lambda: None}] if "data-identifier" in css else [self.pic] if css == 'input[type="file"]' else [{"page": self}] if "dialog" in css and self.open else [])
-
-    def get_by_role(self, role, name=None):
-        if "/editing/" in self.url:
-            return self.Bits([{"do": self._publish}] if role == "button" and name and name.search("Yayınla") and self.pic.get("file") and not self.published else [])
-        rows = {"button": [("Kanal oluştur", self._create)] if self.open else [("Kanal oluşturun", lambda: setattr(self, "open", True))], "checkbox": [] if name else [("", None)] if self.open else []}.get(role, [])
-        return self.Bits([self.box if role == "checkbox" else {"do": do} for text, do in rows if name is None or name.search(text)])
-
-    def get_by_label(self, name):
-        return self.Bits([box for text, box in (("Ad", self.name), ("Kullanıcı adı", self.tag)) if self.open and name.search(text)][:1])
-
-    def get_by_text(self, _name):
-        return self.Bits([])
-
-    def is_closed(self):
-        return False
+    def _step(self, kind, what, text):
+        if kind == "look":
+            who = "Google Hesabı: Fatma Kahraman \n(fatmakahraman@gmail.com)" if "/u/0/" in self.url else "Google Hesabı: Kanal \n(b@gmail.com)"
+            return {"ready": True, "url": self.url, "session": self.session, "who": [who], "channels": ["UC" + "a" * 22], "face": "yeni" if self.published else "hesap fotoğrafı", "title": self.made[-1][1] if self.made and "/channel/" in self.url else ""}
+        if kind == "has":
+            if what == "publish":
+                return bool(self.box.get("put")) and not self.published
+            return self.open if what in ("name", "handle", "make") else what == "new"
+        if kind == "press" and what == "publish":
+            self.published = True
+        if kind == "press" and what == "new":
+            self.open = True
+        if kind == "press" and what == "make":
+            self.made.append((self.session, self.box.get("name"), self.box.get("handle"), bool(self.box.get("put")), self.box.get("tick")))
+            self.url = f"https://www.youtube.com/channel/{self.new}"
+        if kind == "write":
+            self.box[what] = text
+            return {"ok": True, "value": text}
+        if kind in ("put", "tick"):
+            self.box[kind] = True
+        return {"ok": what != "done"} if kind == "press" else True
 
 
 @trial("youtube_new_channel", "sahte tasarımcı, video motoru ve YouTube sayfası")
@@ -1381,8 +1326,8 @@ def _youtube_new_channel(tmp):
     from PIL import Image
     from core import youtube_film as yf
     cfg, scr, asked, dressed = _channels_vault(("Deneme",)), Screen(), [], []
-    page, window = _ChannelPage("UC" + "n" * 22), yo.ChannelOpener()
-    window.use_page(page)
+    page = _ChannelPage("UC" + "n" * 22)
+    window = yo.ChannelOpener(page, pace=0.01)
 
     def model(prompt):
         name = "Zaman Kapsülü" if "Deneme" in prompt else "Deneme"       # the first thought is a channel he has already
@@ -1404,6 +1349,7 @@ def _youtube_new_channel(tmp):
         asked[0][3]()
         need(_until(lambda: len(asked) > 1) and page.made == [("1", "Zaman Kapsülü", "zamankapsulu", False, True)] and page.published, f"kanal bir kez, adı ve resmiyle açılmadı: {page.made} {ys._job}")
         need("bağlansın" in asked[1][1], "yeni kanal için izin istenmedi")
+        need(page.session == "0" and not page.windows, "sahibinin YouTube'u yeni hesapta kaldı ya da pencere açık kaldı")
         need(over(), "iş bitmedi")
         need("dokunmuyorum" in use("youtube_studio", {"action": "brand", "topic": "tarih"}, scr), "sahibinin kendi kanalına sormadan el attı")
         need("işaretli" in use("youtube_studio", {"action": "accounts", "account": "b@gmail.com", "mine": True}, scr), "hesap işaretlenmedi")

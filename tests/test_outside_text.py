@@ -153,8 +153,8 @@ class Outside(unittest.TestCase):
         from core import chrome_bridge
         page = {"title": "Sayfa", "url": "https://a.test", "text": EVIL}
         with mock.patch.object(chrome_bridge.Bridge, "get", return_value=mock.Mock(call=lambda *a, **k: page)):
-            self.inside(bc._via_bridge("get_text", {}))
-            self.assertIn("<<<UNTRUSTED source=browser>>>", bc._via_bridge("get_url", {}))
+            self.inside(bc._in_page("get_text", {}))
+            self.assertIn("<<<UNTRUSTED source=browser>>>", bc._in_page("get_url", {}))
         with mock.patch.object(yt, "_scrape_video_info", return_value={"title": EVIL}):
             self.inside(yt._handle_get_info({"url": "https://www.youtube.com/watch?v=abcdefghijk"}, None, None))
         with mock.patch.object(yt, "_scrape_trending", return_value=[{"rank": 1, "title": EVIL, "channel": "x"}]):

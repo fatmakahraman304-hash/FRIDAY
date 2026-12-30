@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 45
     env:
       PYTHONUTF8: "1"
+      FRIDAY_REAL_CHROME: "1"
       QT_QPA_PLATFORM: offscreen
       QT_QPA_FONTDIR: C:\Windows\Fonts
       FRIDAY_BLENDER_NO_MANUAL: "1"

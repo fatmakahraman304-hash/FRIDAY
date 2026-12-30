@@ -369,100 +369,6 @@ def t_update_security():
     return _r(OK, st["label"])
 
 
-# ── FRIDAY'in kendi Chrome'u ve Gemini ──────────────────────────────────────────
-def _chrome_google_account() -> str:
-    """The Google account FRIDAY's Chrome profile is signed in to ('' when none), masked."""
-    import json as _json
-    from core import friday_chrome
-    try:
-        prefs = _json.loads((friday_chrome.PROFILE / "Default" / "Preferences").read_text(encoding="utf-8"))
-    except Exception:
-        return ""
-    for acc in prefs.get("account_info") or []:
-        mail = str(acc.get("email") or "")
-        if "@" in mail:
-            name, dom = mail.split("@", 1)
-            return f"{name[:2]}…@{dom}"
-    return ""
-
-
-def t_friday_chrome():
-    """FRIDAY's own Chrome: started out of sight (or the running one), a page opened in it, read and closed."""
-    from core import friday_chrome, function_tests_session as fts
-    if fts.own_only():
-        return _r(SKIP, fts.SEPARATE_CHROME_OFF)
-    if not friday_chrome.chrome_exe():
-        return _r(SKIP, "Google Chrome kurulu değil; FRIDAY'in tarayıcı işleri onu kullanır", "Chrome'u kur.")
-    import asyncio
-
-    async def go():
-        from playwright.async_api import async_playwright
-        async with async_playwright() as pw:
-            browser, context = await friday_chrome.attach(pw)
-            page = await context.new_page()
-            try:
-                await friday_chrome.set_window(context, page, "hidden")
-                await page.goto("data:text/html,<title>FRIDAY denetim</title><p>ok</p>", timeout=20_000)
-                return await page.title()
-            finally:
-                await page.close()
-    was_running = bool(friday_chrome.endpoint_if_running())
-    try:
-        title = asyncio.run(go())
-    except ImportError:
-        return _r(FAIL, "Playwright kurulu değil; FRIDAY'in Chrome'una bağlanılamadı", "Eksik paket kurma: 'playwright kur' de.")
-    except Exception as exc:
-        return _r(FAIL, f"FRIDAY'in Chrome'u çalışmadı: {str(exc)[:160]}",
-                  "FRIDAY profiliyle açık eski bir Chrome penceresi varsa kapat; sonra yeniden denetle.")
-    if title != "FRIDAY denetim":
-        return _r(FAIL, f"Chrome'da sayfa açıldı ama okunamadı (başlık: {title!r})")
-    account = _chrome_google_account()
-    how = "zaten açıktı" if was_running else "görünmeden başlatıldı"
-    if not account:
-        return _r(WARN, f"FRIDAY'in Chrome'u {how}, sayfa açıp okudu ve kapattı; ama Chrome'da Google hesabı açık değil",
-                  "FRIDAY'e 'Chrome'unu göster' de ve Chrome'a bir kez Google hesabınla giriş yap: yer imleri, "
-                  "şifreler ve site oturumları her özellikte kullanılır.")
-    return _r(OK, f"FRIDAY'in Chrome'u {how}, sayfa açıp okudu ve kapattı; Google hesabı: {account}")
-
-
-def t_gemini_page():
-    """Gemini opens in FRIDAY's Chrome, out of sight, signed in, with its prompt box — nothing is generated."""
-    from core import friday_chrome, function_tests_session as fts
-    if fts.own_only():
-        return _r(SKIP, fts.SEPARATE_CHROME_OFF)
-    if not friday_chrome.chrome_exe():
-        return _r(SKIP, "Google Chrome kurulu değil; Gemini resimleri onunla çalışır")
-    if _offline():
-        return NO_NET
-    import asyncio
-    from core import gemini_web
-
-    async def go():
-        from playwright.async_api import async_playwright
-        async with async_playwright() as pw:
-            browser, context = await friday_chrome.attach(pw)
-            page = await context.new_page()
-            try:
-                await friday_chrome.set_window(context, page, "hidden")
-                await page.goto(gemini_web.account_url(0), timeout=45_000, wait_until="domcontentloaded")
-                await page.wait_for_timeout(5000)
-                return await page.evaluate(gemini_web._JS_STATE)
-            finally:
-                await page.close()
-    try:
-        state = asyncio.run(go())
-    except Exception as exc:
-        return _r(FAIL, f"Gemini açılamadı: {str(exc)[:160]}", "İnternet bağlantısını kontrol et.")
-    if state.get("captcha") or state.get("login"):
-        return _r(WARN, "Gemini açıldı ama Google girişi istiyor; resimler API ya da ücretsiz ressamla yapılır",
-                  "FRIDAY'e 'Gemini'ye giriş yap' de; pencere öne gelir, hesaplarınla bir kez giriş yap.")
-    if not state.get("editor"):
-        return _r(WARN, "Gemini açıldı ama yazı kutusu bulunamadı (sayfa değişmiş olabilir)",
-                  "Ekran görüntüsünü gönder; Gemini sürücüsü yeni sayfaya uyarlanır.")
-    return _r(OK, "Gemini FRIDAY'in Chrome'unda görünmeden açıldı, oturum açık, yazı kutusu hazır (hiçbir şey üretilmedi); "
-              + gemini_web.summary())
-
-
 # ── kamera ────────────────────────────────────────────────────────────────────
 def t_camera():
     try:
@@ -1196,8 +1102,6 @@ def tests():
         ("Eksik paket kurma", "Sistem sağlığı", t_install),
         ("Gece mesaisi", "Arka plan görevleri", t_night_shift),
         ("Uygulama öğrenme", "Kod ajanı", t_app_learning),
-        ("FRIDAY'in kendi Chrome'u (görünmez)", "Tarayıcı ve Gemini", t_friday_chrome),
-        ("Gemini açılıyor, oturum açık", "Tarayıcı ve Gemini", t_gemini_page),
         ("Mimari çizim seti", "Mimari ve AutoCAD", _apart("t_architect")),
         ("L / U / eğri binalar, teras, U merdiven", "Mimari ve AutoCAD", _apart("t_architect_shapes")),
         ("Proje klasörü, sürümler, vaziyet / mobilya / tavan / elektrik paftaları", "Mimari ve AutoCAD", _apart("t_arch_project")),

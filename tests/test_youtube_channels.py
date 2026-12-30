@@ -15,8 +15,10 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
+from core.chrome_bridge import BridgeError
 from core import youtube_brand as yb, youtube_channel as yc, youtube_cut as cut, youtube_film as yf, youtube_numbers as yn, youtube_open as yo
 from plugins import youtube_studio as ys
+from tests import own_chrome
 
 A, B, NEW = "UC" + "a" * 22, "UC" + "b" * 22, "UC" + "n" * 22
 
@@ -165,7 +167,7 @@ class Cutting(Kept):
 # what stands over every page of YouTube: a search box in a form of its own, and a button "Oluştur"
 HEAD = """<div id=masthead-container><form action="/results"><input class="ytSearchboxComponentInput" name="search_query" role=combobox type=text placeholder="Ara"><button type=submit>Ara</button></form><div role=search><input type=file onchange="fetch('/searched')"></div>
 <button aria-label="Oluştur" onclick="fetch('/masthead')">Oluştur</button><a role=button href="#">Bildirimler</a></div>"""
-PAGE = """<!doctype html><meta charset=utf-8><body><script>window.ytcfg={d:{CHANNEL_ID:"%s",SESSION_INDEX:"@@"},get(k){return this.d[k]}}</script>%s</body>"""
+PAGE = """<!doctype html><meta charset=utf-8><body><script>window.ytcfg={d:{CHANNEL_ID:"%s",SESSION_INDEX:"@@",DELEGATED_SESSION_ID:"123"},get(k){return this.d[k]}}</script>%s</body>"""
 FORM = """<button onclick="document.getElementById('d').hidden=false">Kanal oluşturun</button><input type=checkbox id=other>
 <div role=dialog id=d hidden><label>Ad <input type=text id=n value="Fatma Kahraman"></label><label>Kullanıcı adı <input type=text id=h oninput="document.getElementById('x').hidden=this.value!=='dolu'"></label><p id=x hidden>Bu kullanıcı adı kullanılamıyor</p>
 <input type=file id=f><label><input type=checkbox id=c onchange="document.getElementById('m').disabled=!this.checked"> Yeni bir kanal oluşturduğumu anlıyorum</label>
@@ -215,36 +217,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def _chromium():
-    try:
-        from playwright.sync_api import sync_playwright
-        with sync_playwright() as p:
-            return Path(p.chromium.executable_path).is_file()
-    except Exception:
-        return False
-
-
-@unittest.skipUnless(_chromium(), "Playwright Chromium yok")
 class Opening(unittest.TestCase):
+    """The whole way in a real Chromium with the real extension, on an imitation of Google's and YouTube's pages."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.chrome = own_chrome.of(cls)
+
     def go(self, work, form=FORM, obeys=True, shows="", locked=False):
-        from playwright.async_api import async_playwright
+        chrome = self.chrome
         srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         srv.seen, srv.form, srv.session, srv.obeys, srv.shows, srv.locked = [], form, "0", obeys, shows, locked
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         at = f"http://127.0.0.1:{srv.server_port}"
-
-        async def run():
-            async with async_playwright() as p:
-                b = await p.chromium.launch()
-                try:
-                    o = yo.ChannelOpener(at + "/chooser", at + "/switcher", at + "/studio", at + "/me/u/{n}/", at + "/signin?authuser={n}&next={next}", at + "/add")
-                    o.use_page(await b.new_page())
-                    return await work(o)
-                finally:
-                    await b.close()
-        return asyncio.run(run()), srv.seen
+        o = yo.ChannelOpener(chrome.bridge, switcher=at + "/switcher", studio=at + "/studio", me=at + "/me/u/{n}/", signin=at + "/signin?authuser={n}{brand}&next={next}", add=at + "/add", pace=0.02)
+        before = chrome.windows()
+        try:
+            return o.call(work(o), 120), srv.seen
+        finally:
+            o.call(o.end(), 60)
+            self.assertEqual(srv.session, "0")                         # his own YouTube is with his own account again
+            ins = [p for p in srv.seen if p.startswith("/signin")]
+            self.assertTrue(not ins or "authuser=0&pageid=123&" in ins[-1], ins)      # and with the channel he had chosen there
+            self.assertEqual(chrome.windows(), before)                 # and no window is left
 
     def test_a_new_channel(self):
         pic = Path(tempfile.mkdtemp()) / "p.png"
@@ -279,7 +276,7 @@ class Opening(unittest.TestCase):
         self.assertFalse([p for p in seen if p.startswith(("/made", "/saved"))])
 
     def test_a_button_that_takes_no_click(self):
-        """Something lies over the buttons for good, as in a window that is not painted: the channel is opened all the same, once."""
+        """Something lies over the buttons for good: the channel is opened all the same, once."""
         over = FORM + '<div style="position:fixed;inset:0;z-index:9999"></div>'
         got, seen = self.go(lambda o: o.open("oteki@gmail.com", {"name": "Zaman", "handle": "zaman"}, None), over)
         self.assertEqual((got["id"], len([p for p in seen if p.startswith("/made")])), (NEW, 1))
@@ -463,7 +460,6 @@ class Look(unittest.TestCase):
 class Stuck(unittest.TestCase):
     """What the owner reads when a page does not answer."""
     def job(self, *ends):
-        from playwright.async_api import TimeoutError as Gone
         turns, new = iter(ends), []
 
         async def work(_o, told):
@@ -472,20 +468,26 @@ class Stuck(unittest.TestCase):
             if end == "slow":
                 await asyncio.sleep(30)
             if end == "gone":
-                raise Gone("Page.goto: Timeout 40000ms exceeded.")
+                raise BridgeError("Chrome 'open' işlemine zamanında cevap vermedi.")
             return end
-        with mock.patch.object(yo, "_new_window", lambda _o: new.append(1)):
+        with mock.patch.object(yo, "_leave", lambda _o: new.append(1)):
             return yo._do(work, 0.3, "bakma", turns=len(ends)), new
 
     def test_tried_once_more(self):
         for bad in ("slow", "gone"):
-            self.assertEqual(self.job(bad, "tamam"), ("tamam", [1]))
+            self.assertEqual(self.job(bad, "tamam"), ("tamam", [1, 1]))      # put away after each try
 
     def test_the_step_is_named(self):
         for bad in ("slow", "gone"):
             with self.assertRaisesRegex(yo.PageError, "'Google hesaplarına bakılıyor' adımında durdum: sayfa zamanında cevap vermedi"):
                 self.job(bad)
         self.assertFalse(yo.opener().busy.locked())
+
+    def test_a_closed_window_is_said(self):
+        async def work(_o, _told):
+            raise BridgeError("Chrome: pencere yok: youtube-channel")
+        with mock.patch.object(yo, "_leave"), self.assertRaisesRegex(yo.PageError, "Chrome penceresi kapandı"):
+            yo._do(work, 5, "bakma")
 
     def test_a_deaf_page_is_no_error_while_waiting(self):
         async def deaf(_o):

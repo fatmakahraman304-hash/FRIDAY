@@ -436,7 +436,7 @@ def _one_answer(_tmp):
     import asyncio
     import time
 
-    from core import friday_chrome, whatsapp_call
+    from core import whatsapp_call
     from core.trials.deep import _session
     _main, live = _session()
     sent, answers, ran = [], [], []
@@ -476,14 +476,14 @@ def _one_answer(_tmp):
     asyncio.run(drain())
     need(len(sent) == 1 and all(f"bilgi {n}" in sent[0] for n in range(5)), f"beş bilgi {len(sent)} ayrı cevap oldu")
     hushed = []
-    with patch.object(friday_chrome, "hush", lambda: hushed.append("chrome")), patch.object(whatsapp_call, "leave", lambda: hushed.append("arama")):
+    with patch.object(whatsapp_call, "leave", lambda: hushed.append("arama")):
         live.leave()
         live._silenced.join(5)
     live.plugin_say("geç kalan")
     live.audio_in_queue, live._interrupted = asyncio.Queue(), False
     asyncio.run(live._queue_playback_audio(b"\0" * 4800))
-    need(not live._say_queue and live.audio_in_queue.empty() and sorted(hushed) == ["arama", "chrome"], "kapandıktan sonra ses kaldı")
-    return True, "beş bilgi tek cevap oldu; üç kez sorulan tek kez yapıldı; kapanınca söz, arama ve Chrome sustu"
+    need(not live._say_queue and live.audio_in_queue.empty() and hushed == ["arama"], "kapandıktan sonra ses kaldı")
+    return True, "beş bilgi tek cevap oldu; üç kez sorulan tek kez yapıldı; kapanınca söz ve arama sustu"
 
 
 @trial("own_names", "geçici ayar")
