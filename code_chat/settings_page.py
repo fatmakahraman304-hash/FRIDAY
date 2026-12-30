@@ -137,8 +137,8 @@ class SettingsPage(QWidget):
 
     # ── pieces ────────────────────────────────────────────────────────────
     def beside(self, work, then) -> None:
-        """Do `work` off the window's thread; then(result) back on it, if the page is still there. A failure arrives as the exception."""
-        here = self.section
+        """Do `work` off the window's thread; then(result) back on it, if the page is still as it was. A failure arrives as the exception."""
+        here = self._stop                                    # a new one each time a section is laid: the same section opened anew has other rows
 
         def go():
             try:
@@ -146,7 +146,7 @@ class SettingsPage(QWidget):
             except Exception as exc:                         # noqa: BLE001 - shown on the page
                 got = exc
             try:
-                self.done.emit(lambda g: then(g) if self.section == here else None, got)
+                self.done.emit(lambda g: then(g) if self._stop is here else None, got)
             except RuntimeError:                             # the page was closed meanwhile
                 print("[KodAjani] ayarlar sayfası kapandı")
         threading.Thread(target=go, daemon=True, name="kod-ayar").start()
@@ -590,14 +590,12 @@ class SettingsPage(QWidget):
         stop = self._stop
 
         def tell(code, address):
-            self.done.emit(lambda _g: self._code(code, address), None)
+            self.done.emit(lambda _g: self._code(code, address) if self._stop is stop else None, None)
         self.connect_btn.setEnabled(False)
         self.link_note.setText("GitHub'dan kod isteniyor…")
         self.beside(lambda: github.connect(tell, stop), self._connected)
 
     def _code(self, code, address):
-        if self.section != "github":
-            return
         QApplication.clipboard().setText(code)
         self.link_note.setText(f"Açılan GitHub sayfasına şu kodu yaz: {code}\nKod kopyalandı, yapıştırman yeter. Onaylayınca burası kendiliğinden bağlanır.")
         QDesktopServices.openUrl(QUrl(address))
