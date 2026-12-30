@@ -796,6 +796,11 @@ class YoutubePage(QWidget):
             self._sample.play()
         self._later(lambda: ys.sample(voice), play)
 
+    def silence(self) -> None:
+        for player in (self.player._player, self._sample):
+            if player is not None:
+                player.stop()
+
     def _upload(self) -> None:
         if not self._film:
             return

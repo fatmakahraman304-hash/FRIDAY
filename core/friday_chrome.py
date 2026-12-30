@@ -154,6 +154,28 @@ def ensure(start_url: str = "") -> str:
             "penceresi varsa kapatıp tekrar dene (ayrıntı: " + str(_LOG) + ").")
 
 
+def hush() -> int:
+    """FRIDAY closes: her own Chrome stays for the next time, but nothing in it plays on. → pages that were asked."""
+    import json
+    import urllib.request
+
+    from websockets.sync.client import connect
+    here = endpoint_if_running()
+    if not here:
+        return 0
+    with urllib.request.urlopen(here + "/json/list", timeout=1) as answer:      # noqa: S310 - this computer's own port
+        pages = [p for p in json.load(answer) if p.get("type") == "page" and p.get("webSocketDebuggerUrl")]
+    for page in pages:
+        try:
+            with connect(page["webSocketDebuggerUrl"], open_timeout=1, close_timeout=.2, max_size=None) as line:
+                line.send(json.dumps({"id": 1, "method": "Runtime.evaluate",
+                                      "params": {"expression": "document.querySelectorAll('video,audio').forEach(e => e.pause())"}}))
+                line.recv(timeout=1)
+        except Exception as exc:                                              # noqa: BLE001 - a page that is just closing
+            _swallowed(exc)
+    return len(pages)
+
+
 async def attach(pw):
     """Connect a Playwright instance to FRIDAY's Chrome: (browser, context)."""
     import asyncio

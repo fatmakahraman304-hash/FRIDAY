@@ -50,6 +50,9 @@ if __name__ == "__main__":
     from pathlib import Path as _StartupPath
     from core.startup_guard import preflight as _startup_preflight
     _startup_preflight(_StartupPath(__file__).resolve().parent)
+    from core import one_friday as _one_friday
+    if not _one_friday.enter(_StartupPath(__file__).resolve().parent):
+        raise SystemExit(0)                      # FRIDAY is open already and has come forward
 
 # ── HTTPS trusts the system's roots AND certifi's ────────────────────────────
 # A Windows store that never fetched a root failed every urllib call to that
@@ -623,6 +626,15 @@ def _cut_speaker(stream) -> None:
     stream.start()
 
 
+def _told_together(notes: list[str]) -> str:
+    """Several things to say become one turn: a turn each was a spoken answer each, one after the other."""
+    notes = list(dict.fromkeys(notes))
+    if len(notes) == 1:
+        return notes[0]
+    return (f"[SEVERAL NOTES] {len(notes)} things came up together. Give ONE reply that covers all of them in this order, a short sentence each, "
+            "and nothing twice; never a reply per note.\n\n" + "\n\n".join(f"({i}) {note}" for i, note in enumerate(notes, 1)))
+
+
 class _ReconnectSignal(Exception):
     """Raised inside the session TaskGroup to force a clean, voluntary reconnect
     (e.g. the user picked a new voice — the voice is fixed at connect time, so
@@ -939,7 +951,7 @@ class FridayLive:
         self.wake(reason="wake word")
 
     def wake(self, reason: str = "wake word") -> None:
-        if self._awake:
+        if self._awake or self._leaving:
             return
         self._awake = True
         ear, self._snap_detector = self._snap_detector, None
@@ -1135,9 +1147,32 @@ class FridayLive:
         except Exception as e:
             print(f"[Tasks] shutdown: {e}")
 
+    _leaving = False
+
+    def leave(self) -> None:
+        """The window begins to close: from here on not a word. Everything that has a voice of its own stops too. Any thread, once."""
+        if self._leaving:
+            return
+        self._leaving, self._awake = True, False
+        self._say_queue.clear()
+        self._outbox.clear()
+        self.interrupt()
+
+        def others():
+            from core import friday_chrome, whatsapp_call
+            for stop in (self._sky_leave, whatsapp_call.leave, friday_chrome.hush):
+                try:
+                    stop()
+                except Exception as exc:
+                    _swallowed(exc)
+        self._silenced = threading.Thread(target=others, daemon=True, name="friday-hush")
+        self._silenced.start()
+
     def finish(self) -> None:
         """Called on the Qt thread after the window has closed."""
+        self.leave()
         self._stop_engines()
+        self._silenced.join(3.0)
 
     # ── Routines (core/routines) ─────────────────────────────────────────────────
     # The engine runs on its own thread and asks through these: can something be
@@ -1210,10 +1245,7 @@ class FridayLive:
                 recent_turns = recent_turns or None,
                 focuses      = [str(f) for f in (options.get("focuses") or []) if str(f).strip()] or None,
             )
-            await self.session.send_client_content(
-                turns={"role": "user", "parts": [{"text": prompt}]},
-                turn_complete=True,
-            )
+            self._say_queue.append((time.monotonic(), prompt))
             print("[FRIDAY] Proactive check-in.")
         except Exception as e:
             print(f"[Proactive] ⚠️ {e}")
@@ -1246,6 +1278,8 @@ class FridayLive:
         exactly like a proactive check-in; Gemini phrases it naturally in the
         user's language. Silently a no-op when no session is connected.
         """
+        if self._leaving:
+            return
         if self._hold_for_later(instruction):
             return                                    # nobody would hear it: told when they are back
         loop = getattr(self, "_loop", None)
@@ -1255,8 +1289,11 @@ class FridayLive:
         # Never cut into a sentence: a user turn injected while FRIDAY is talking (or while
         # the user is) interrupts the reply. Queue it; _drain_say sends it at the next calm
         # moment, one at a time, a few seconds apart.
-        self._say_queue.append((time.monotonic(), instruction))
+        if all(text != instruction for _at, text in list(self._say_queue)):
+            self._say_queue.append((time.monotonic(), instruction))
 
+    _turn_open = 0.0        # since when a question is being answered (words, tools and all); 0: nobody waits for an answer
+    _TURN_LIMIT = 60.0      # an answer that never comes holds nothing back for longer
     _SAY_GAP = 6.0          # seconds between two volunteered sentences
     _SAY_CALM = 2.5         # the user's own words must have ended this long ago
     _SAY_MAX_WAIT = 120.0   # past this it is said anyway — late beats never
@@ -1271,10 +1308,12 @@ class FridayLive:
             return False
         if now - (self._last_user_speech or 0.0) < self._SAY_CALM:
             return False
+        if self._turn_open and now - self._turn_open < self._TURN_LIMIT:
+            return False                                # a note now would cut into the answer, or be answered on top of it
         return now - self._last_said_at >= self._SAY_GAP
 
     async def _drain_say(self) -> None:
-        """Send queued plugin/background sentences one by one, each at a calm moment."""
+        """Send what plugins and the background want said, at a calm moment and all of it in one reply."""
         from core import heartbeat
         while True:
             await asyncio.sleep(0.4)
@@ -1282,10 +1321,10 @@ class FridayLive:
             if not self._say_queue or not self.session or skydive.on() or _debate_room():
                 continue
             now = time.monotonic()
-            queued_at, text = self._say_queue[0]
+            queued_at = self._say_queue[0][0]
             if not self._calm_for_say(now) and now - queued_at < self._SAY_MAX_WAIT:
                 continue
-            self._say_queue.popleft()
+            text = _told_together([self._say_queue.popleft()[1] for _ in range(min(6, len(self._say_queue)))])
             self._last_said_at = now
             try:
                 await self.session.send_client_content(
@@ -1746,23 +1785,6 @@ class FridayLive:
         if self._turn_done_event:
             self._turn_done_event.clear()
         self.ui.write_log("SYS: Interrupted — listening...")
-
-    def speak(self, text: str):
-        if not self._loop or not self.session:
-            return
-        asyncio.run_coroutine_threadsafe(
-            self.session.send_client_content(
-                turns={"role": "user", "parts": [{"text": text}]},
-                turn_complete=True
-            ),
-            self._loop
-        )
-
-    def speak_error(self, tool_name: str, error: str):
-        short = str(error)[:120]
-        self.ui.write_log(f"ERR: {tool_name} — {short}")
-        self.speak(f"[TOOL_ERROR] The tool {tool_name} broke off with an error ({short}). Say it to the user in one plain sentence in their language, "
-                   "without the tool's name or the error's own words, and offer to try again. Do not claim that anything was done.")
 
     def _build_config(self) -> types.LiveConnectConfig:
         from datetime import datetime
@@ -2393,12 +2415,7 @@ class FridayLive:
                     text = away.greeting_instruction(gone, datetime.now().hour)
                 else:
                     continue
-                try:
-                    await self.session.send_client_content(
-                        turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True)
-                except Exception as exc:                    # the line broke under it: said when it is back
-                    print(f"[Away] {exc}")
-                    self._outbox.append(text)
+                self._say_queue.append((time.monotonic(), text))
             except Exception as exc:
                 print(f"[Away] {exc}")
 
@@ -2428,9 +2445,7 @@ class FridayLive:
         items = away.take()
         if items:
             self.ui.write_log(f"SYS: Sessiz mod bitti — bu arada {len(items)} gelişme oldu.")
-            await self.session.send_client_content(
-                turns={"role": "user", "parts": [{"text": quiet_mode.ended_instruction(items, away.describe)}]},
-                turn_complete=True)
+            self._say_queue.append((time.monotonic(), quiet_mode.ended_instruction(items, away.describe)))
         return True
 
     def _start_watchers(self) -> None:
@@ -2799,19 +2814,19 @@ class FridayLive:
             await asyncio.sleep(1200)
 
     async def _flush_outbox(self) -> None:
-        """Send what waited while the connection was down, in the order it came."""
+        """Send what waited while the connection was down, in the order it came and as one turn: one reply, not one for each."""
         await asyncio.sleep(1.5)                    # let the session settle (greeting, wake state)
         while skydive.on() or _debate_room():
             await asyncio.sleep(0.5)
         pending, self._outbox = list(self._outbox), []
-        for text in pending:
-            try:
-                await self.session.send_client_content(
-                    turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True)
-                await asyncio.sleep(0.5)
-            except Exception as exc:
-                print(f"[Outbox] {exc}")
-                self._outbox.append(text)
+        if not pending:
+            return
+        try:
+            await self.session.send_client_content(
+                turns={"role": "user", "parts": [{"text": _told_together(pending)}]}, turn_complete=True)
+        except Exception as exc:
+            print(f"[Outbox] {exc}")
+            self._outbox[:0] = pending
 
     async def _run_blocking(self, name: str, fn):
         """A tool on a worker thread, but never longer than its wait: past that it finishes in the
@@ -3064,7 +3079,7 @@ class FridayLive:
                     if _open[0]:
                         self.ui.write_log(f"{_name}: {str(text)[:300]}")
                     else:
-                        self.speak(text)
+                        self.plugin_say(text)
                 _ctx = {"player": self.ui, "speak": _tool_speak,
                         "response": None, "session_memory": None}
                 def _call(_open=_open):
@@ -3101,7 +3116,7 @@ class FridayLive:
         except Exception as e:
             result = outcome.crashed(name, e)
             traceback.print_exc()
-            self.speak_error(name, e)
+            self.ui.write_log(f"ERR: {name} — {str(e)[:120]}")        # told by the result below: a turn of its own was a second answer
 
         if not self.ui.muted:
             self.ui.set_state("LISTENING")
@@ -3140,7 +3155,7 @@ class FridayLive:
         queue = self.audio_in_queue
         epoch = getattr(self, "_playback_epoch", 0)
         for offset in range(0, len(data), 2400):
-            while (queue is self.audio_in_queue and self._awake
+            while (queue is self.audio_in_queue and self._awake and not self._leaving
                    and not self._interrupted
                    and epoch == getattr(self, "_playback_epoch", 0)):
                 try:
@@ -3426,6 +3441,67 @@ class FridayLive:
             print(f"[FRIDAY] ❌ Mic: {e}")
             raise
 
+    def _calls_cancelled(self, ids) -> None:
+        """The user spoke meanwhile: the server waits for these answers no longer."""
+        self.__dict__.setdefault("_calls_off", deque(maxlen=64)).extend(ids)
+        for one in ids:
+            call = self.__dict__.setdefault("_calls", {}).get(one)
+            if call is not None:
+                call["off"] = True
+
+    async def _answer_calls(self, session, calls) -> None:
+        """Runs what the model asked for and sends the answers back. A call the server has given up is not answered; the same one asked for
+        again while it still works joins it: nothing is done twice, and one question has one answer."""
+        running, answers = self.__dict__.setdefault("_calls", {}), []
+        for fc in calls:
+            ident = getattr(fc, "id", None) or f"{fc.name}:{id(fc)}"
+            if ident in self.__dict__.get("_calls_off", ()):
+                continue
+            print(f"[FRIDAY] 📞 {fc.name}")
+            key = (fc.name, repr(sorted((getattr(fc, "args", None) or {}).items(), key=str)))
+            old = next((c for c in running.values() if c["off"] and not c["joined"] and c["key"] == key), None)
+            if old is not None:
+                old["joined"] = True
+            call = running[ident] = {"key": key, "off": False, "joined": False, "work": old["work"] if old is not None else asyncio.Task(
+                self._execute_tool(fc), loop=asyncio.get_running_loop(), eager_start=True)}
+            try:
+                answer = await asyncio.shield(call["work"])
+                if old is not None:
+                    answer = answer.model_copy(update={"id": getattr(fc, "id", None)})
+            except Exception as exc:
+                traceback.print_exc()
+                answer = types.FunctionResponse(id=getattr(fc, "id", None), name=fc.name, response={"result": outcome.crashed(fc.name, exc)})
+            finally:
+                running.pop(ident, None)
+            if not call["off"]:
+                answers.append((fc, answer))
+            elif not call["joined"]:
+                self._nobody_waits(fc, answer)
+        if not answers:
+            return
+        if self.session is not session:                       # the line was made again under the tool
+            for fc, answer in answers:
+                self._nobody_waits(fc, answer)
+            return
+        try:
+            await session.send_tool_response(function_responses=[answer for _fc, answer in answers])
+        except Exception as exc:                              # the receiving side sees the broken line itself and makes a new one
+            print(f"[FRIDAY] Tool answer not sent: {exc}")
+            for fc, answer in answers:
+                self._nobody_waits(fc, answer)
+            return
+        self._turn_open = time.monotonic()
+        await self._flush_pending_vision()
+
+    def _nobody_waits(self, fc, answer) -> None:
+        """Done, but the question is over. What was only looked up is let go; what was changed is told."""
+        from core import intent
+        result = str((getattr(answer, "response", None) or {}).get("result", ""))
+        if result.startswith(("NOT EXECUTED", "STILL RUNNING", "Asleep")) or intent.is_read_only(fc.name, getattr(fc, "args", None) or {}):
+            self.ui.write_log(f"SYS: {fc.name}: {result[:160]}")
+        else:
+            self._late_result(fc.name, result[:1500])
+
     async def _flush_pending_vision(self) -> bool:
         """Send a captured frame immediately after its tool response.
 
@@ -3541,8 +3617,9 @@ class FridayLive:
                             self.interrupt()
                         out_buf.clear()
 
-                    if response.data or response.tool_call or (response.server_content and response.server_content.turn_complete):
+                    if response.data or response.tool_call or (sc and sc.turn_complete):
                         self._last_sound.answered()
+                        self._turn_open = 0.0 if sc and sc.turn_complete else time.monotonic()
 
                     if (response.data or response.tool_call) and in_buf and self._room_turn and self._awake and not self._room_told and not dictation.on():
                         await self._tell_room(my_words.fix(" ".join(in_buf).strip()))     # the sentence is over: they need not wait for the turn's end
@@ -3596,7 +3673,7 @@ class FridayLive:
                                     self._sky_turn = skydive.on()
                                     self._room_turn = bool(_debate_room()) and not self._sky_turn
                                 in_buf = merge_input_chunk(in_buf, txt)
-                                self._last_user_speech = time.monotonic()
+                                self._last_user_speech = self._turn_open = time.monotonic()
                                 # Niyet koruması, tekrarsız konuşma metnini kullanır.
                                 # The server may end a turn while the user is still talking: the rest belongs to its beginning.
                                 begun, at = self._unanswered
@@ -3749,15 +3826,13 @@ class FridayLive:
                     if response.tool_call:
                         self._unanswered = ("", 0.0)
                         core_pace.mine().worked()
-                        fn_responses = []
-                        for fc in response.tool_call.function_calls:
-                            print(f"[FRIDAY] 📞 {fc.name}")
-                            fr = await self._execute_tool(fc)
-                            fn_responses.append(fr)
-                        await self.session.send_tool_response(
-                            function_responses=fn_responses
-                        )
-                        await self._flush_pending_vision()
+                        # Beside the listening, not in its place: while a tool worked she heard nothing, and a question asked again
+                        # and again meanwhile was answered as often once it was done.
+                        self._keep_task(asyncio.Task(self._answer_calls(self.session, response.tool_call.function_calls),
+                                                     loop=asyncio.get_running_loop(), eager_start=True))
+                    gone = getattr(response, "tool_call_cancellation", None)
+                    if gone is not None:
+                        self._calls_cancelled(gone.ids or [])
         except Exception as e:
             print(f"[FRIDAY] ❌ Recv: {e}")
             traceback.print_exc()
@@ -4151,10 +4226,7 @@ class FridayLive:
                     speaking = self._is_speaking
                 if not speaking and (time.monotonic() - self._last_user_speech) >= 10:
                     async def send(message):
-                        await self.session.send_client_content(
-                            turns={"role": "user", "parts": [{"text": message}]},
-                            turn_complete=True,
-                        )
+                        self._say_queue.append((time.monotonic(), message))
             try:
                 await route_monitor_alert(alert, self.ui, send)
             except Exception as e:
@@ -4211,10 +4283,7 @@ class FridayLive:
                     monitors     = monitors or None,
                     recent_turns = recent_turns or None,
                 )
-                await self.session.send_client_content(
-                    turns={"role": "user", "parts": [{"text": prompt}]},
-                    turn_complete=True,
-                )
+                self._say_queue.append((time.monotonic(), prompt))
                 print("[FRIDAY] Proactive check-in.")
             except Exception as e:
                 print(f"[Proactive] ⚠️ {e}")
@@ -4373,7 +4442,7 @@ class FridayLive:
                     ui.write_log(f"SYS: Yeni cihaz bağlandı — {who}. Yapabildikleri: {caps}.")
                     if not getattr(self, "_yield_voice", False):
                         try:
-                            _inject_remote(f"[Sistem notu, kullanıcı söylemedi] Yeni cihaz bağlandı: {who}. "
+                            self.plugin_say(f"[Sistem notu, kullanıcı söylemedi] Yeni cihaz bağlandı: {who}. "
                                            f"Yapabildikleri: {caps}. Kullanıcıya tek kısa cümleyle söyle.")
                         except Exception as _swallowed_exc:
                             _swallowed(_swallowed_exc)
@@ -4477,6 +4546,7 @@ class FridayLive:
                         # another device) get no answer by design: no stall clock
                         if kw.get("turn_complete", True) is not False:
                             self._arm_stall()
+                            self._last_said_at = self._turn_open = time.monotonic()      # whoever sent it: the next note waits for its answer
                         return result
 
                     session.send_client_content = _send_and_arm
@@ -4493,6 +4563,7 @@ class FridayLive:
                     self._vision_busy          = False
                     self._vision_last_time     = 0.0
                     self._interrupted          = False
+                    self._turn_open            = 0.0
                     self._goaway_pending       = False
 
                     lifecycle_phase = "ready"
@@ -4819,6 +4890,22 @@ def main():
         except KeyboardInterrupt:
             print("\n🔴 Shutting down...")
 
+    # One goodbye for every way out: the window's ✕, "kapan", an update's restart, Windows shutting down.
+    def leave():
+        one_friday.stage("closing")
+        friday = holder.get("friday")
+        if friday is not None:
+            friday.leave()
+    ui._win.leaving.connect(leave)
+    ui._app.aboutToQuit.connect(leave)
+    ui._win.gone.connect(ui._app.quit)     # another window still open (the live plan) kept a FRIDAY without a face running, and talking
+    from core import one_friday
+    from PyQt6.QtCore import QTimer
+    asked = QTimer(ui._win)
+    asked.timeout.connect(lambda: one_friday.called() and ui._win.come_forward())
+    asked.start(500)
+    one_friday.stage("open")
+    one_friday.end_the_others_soon(root, ui.write_log)
     threading.Thread(target=runner, daemon=True).start()
     session_record.event("system", "Pencere ve arayüz hazır · ses oturumu başlatılıyor", "ok", kind="startup")
     ui.root.mainloop()
@@ -4830,7 +4917,12 @@ def main():
     if worker is not None:
         worker.join()
 
-    # The window is closed: write the session summary, stop the engines, go.
+    # The window is closed: write the session summary, stop the engines, go. Whatever hangs in it does not keep her here.
+    code = 75 if getattr(ui._win, "_restart_requested", False) else 0
+    import os
+    late = threading.Timer(15.0, os._exit, args=(code,))
+    late.daemon = True
+    late.start()
     friday = holder.get("friday")
     if friday is not None:
         try:
@@ -4840,7 +4932,6 @@ def main():
             print(f"[FRIDAY] finish: {e!r}")
     stayed.cancel()
     boot_watch.closed(root)
-    code = 75 if getattr(ui._win, "_restart_requested", False) else 0
     session_record.end(code)
     _exit_process(code)
 

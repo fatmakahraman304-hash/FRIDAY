@@ -1,4 +1,4 @@
-"""Volunteered sentences never cut into a reply: queued, sent one at a time at calm moments."""
+"""Volunteered sentences never cut into a reply: queued, sent together at a calm moment."""
 import asyncio
 import threading
 import time
@@ -91,7 +91,7 @@ class SayQueueTest(unittest.TestCase):
             _say_queue=deque(), _last_said_at=float("-inf"), _is_speaking=speaking,
             _speaking_lock=threading.Lock(), audio_in_queue=None, session=Session(),
             _last_user_speech=time.monotonic() + last_user, _outbox=[],
-            _SAY_GAP=0.3, _SAY_CALM=main.FridayLive._SAY_CALM, _SAY_MAX_WAIT=60.0)
+            _SAY_GAP=0.3, _SAY_CALM=main.FridayLive._SAY_CALM, _SAY_MAX_WAIT=60.0, _turn_open=0.0, _TURN_LIMIT=60.0, _leaving=False)
         fake._calm_for_say = lambda now: main.FridayLive._calm_for_say(fake, now)
         return fake, sent
 
@@ -109,10 +109,16 @@ class SayQueueTest(unittest.TestCase):
         self.run_drain(main, fake, 1.0)
         self.assertEqual(sent, [])
 
-    def test_sends_one_at_a_time_spaced(self):
+    def test_a_later_one_keeps_its_distance(self):
         main = _main()
         fake, sent = self.make(main)
-        fake._say_queue.extend([(time.monotonic(), "a"), (time.monotonic(), "b")])
+        fake._say_queue.append((time.monotonic(), "a"))
+
+        async def session(turns, turn_complete):
+            sent.append(turns["parts"][0]["text"])
+            if len(sent) == 1:
+                fake._say_queue.append((time.monotonic(), "b"))
+        fake.session.send_client_content = session
         self.run_drain(main, fake, 0.6)
         self.assertEqual(sent, ["a"])                       # the gap holds the second one back
         self.run_drain(main, fake, 0.9)
