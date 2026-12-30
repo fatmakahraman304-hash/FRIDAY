@@ -288,8 +288,8 @@ def _holo_screen(tmp):
         try:
             desk.set_shape("yok böyle")
             need(False, "olmayan şekli kabul etti")
-        except ValueError:
-            pass
+        except ValueError as exc:
+            need("Bilinmeyen" in str(exc), "olmayan şeklin nedeni söylenmedi")
         desk.reset_view()
         desk.ask_tencent(True)
         need("tencent True" in opened, "Tencent izni sorulup kaydedilmedi")

@@ -224,7 +224,7 @@ def _one_brain_live(_tmp):
         if method == "DELETE":
             return 204, ""
         return 200, {"id": "ortak", "files": {n: {"filename": n, "content": t, "truncated": False, "size": len(t)} for n, t in store.items()}}
-    conf = {}
+    conf, before = {}, {k: v.copy() if isinstance(v, (list, dict, set)) else v for k, v in sh._state.items()}
     with server(answer) as (url, _seen), patch.object(sh, "API", url), patch.object(sh, "PRESENCE_ROOT", url + "/bildirim/"), patch.object(sh, "settings", lambda: dict(conf)), patch.object(sh, "memory_key", lambda *_a: ""), \
             patch.object(sh, "POLL_SECONDS", 0.2), patch.object(sh, "IDLE_POLL_SECONDS", 0.2):
         need(not sh.start(lambda _t: None) and sh._state["status"] == "kurulmadı", "kurulmadan çalıştı")
@@ -243,9 +243,9 @@ def _one_brain_live(_tmp):
             need(sh.request_update_all() and "update.json" in store, "öteki cihazlara güncelleme gitmedi")
             for hook, fn in ((sh.on_update, lambda: None), (sh.on_owner_change, lambda *_a: None), (sh.on_item, lambda *_a: None)):
                 hook(fn)
-            before = sh._poll_delay()
+            usual = sh._poll_delay()
             sh._state["rate_reset"] = time.time() + 300
-            need(sh._limited() and sh._poll_delay() > 200 > before, "saatlik sınırda beklemedi")
+            need(sh._limited() and sh._poll_delay() > 200 > usual, "saatlik sınırda beklemedi")
             sh._state["rate_reset"] = 0
             sh.say_goodbye()
             mine = json.loads(next(t for n, t in store.items() if n.startswith("device-") and n != "device-tel.json"))
@@ -256,7 +256,7 @@ def _one_brain_live(_tmp):
             journal = sh._state.get("journal")
             if journal is not None:
                 journal.close()
-                sh._state["journal"] = None
+            sh._state.update({k: v for k, v in before.items() if k != "stop"})          # "stop" stays set, so that the trial's own threads end
     return True, "ortak hafıza kuruldu, laptop ve telefon birbirini gördü, güncelleme duyuruldu, sınırda yavaşladı, kapanırken haber verdi"
 
 

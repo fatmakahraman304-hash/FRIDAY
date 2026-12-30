@@ -179,7 +179,11 @@ def touch_all(again, seconds: float = 30.0) -> tuple[int, list[str]]:
                 send(QEnterEvent(QPointF(mid), QPointF(mid), QPointF(widget.mapToGlobal(mid))))
                 _event(widget, QEvent.Type.MouseMove, mid)
                 for turn in (120, -120):
+                    if sip.isdeleted(widget):                # a screen that has just been drawn anew
+                        break
                     send(QWheelEvent(QPointF(mid), QPointF(widget.mapToGlobal(mid)), QPoint(0, 0), QPoint(0, turn), Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False))
+                if sip.isdeleted(widget):
+                    continue
                 if isinstance(widget, (QLineEdit, QTextEdit, QPlainTextEdit)) and not widget.isReadOnly():
                     QTest.keyClicks(widget, "deneme 12")
                     QTest.keyClick(widget, Qt.Key.Key_Return)
