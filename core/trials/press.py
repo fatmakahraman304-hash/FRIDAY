@@ -116,7 +116,7 @@ def closed_off(real=(), yes: Path | None = None):
                 __import__(module)
             except Exception:                                # noqa: BLE001 - not on this computer: then nothing opens it either
                 continue
-            all_of.enter_context(patch.object(sys.modules[module], name, value))
+            all_of.enter_context(patch.object(sys.modules[module], name, value, create=True))      # another trial may have put a bare stand-in there
         yield started
         beside = [b for b in beside if "has been deleted" not in b]         # the screen was closed while its helper was still at work
         need(not beside, f"yan işte hata: {'; '.join(dict.fromkeys(beside))}"[:390])

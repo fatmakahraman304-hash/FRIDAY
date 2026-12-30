@@ -26,7 +26,7 @@ IN_SESSION = {"save_memory": "live_session", "recall_memory": "live_session", "s
 _BLENDER = "Blender'ın kendi içinde çalışır; Blender kuruluysa Blender denemeleri kullanır"
 _AUDIT = "denetimin kendi parçası; denetim çalışırken çalışır"
 NOT_HERE: dict[str, str] = {
-    "core/audit_cover.py": _AUDIT, "core/audit_apart.py": _AUDIT, "core/feature_checks.py": _AUDIT, "core/function_tests_real.py": _AUDIT,
+    "core/audit_cover.py": _AUDIT, "core/everything.py": _AUDIT, "core/audit_apart.py": _AUDIT, "core/feature_checks.py": _AUDIT, "core/function_tests_real.py": _AUDIT,
     "core/function_tests_session.py": _AUDIT, "core/self_tests.py": _AUDIT, "core/testing.py": _AUDIT,
     "core/sandbox/windows.py": "yalnız Windows'ta ayrı süreçte çalışır",
     **({"core/sandbox/posix.py": "yalnız Linux ve macOS'ta çalışır"} if sys.platform == "win32" else {}), "core/sandbox/worker.py": "yalıtılmış ayrı süreçte çalışır",

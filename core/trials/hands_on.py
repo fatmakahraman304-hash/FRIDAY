@@ -12,7 +12,7 @@ import types
 from pathlib import Path
 
 from core.trials import need, trial
-from core.trials._kit import Mock, approve, patch, picture
+from core.trials._kit import Mock, patch, picture
 
 
 def _wait(ready, seconds=10.0) -> bool:
@@ -254,7 +254,7 @@ def _call_line(tmp):
 def _phone_answers(tmp):
     """What the phone's screens ask of the laptop, all the way: a job written, answered, stopped and judged; a film's text, a change, its files; and what is refused."""
     from code_chat import engine, hub
-    from core import phone_camera, phone_panel as pp, sync_hub
+    from core import confirm, phone_camera, phone_panel as pp, sync_hub
     from plugins import youtube_studio as ys
     proj = tmp / "kafe"
     proj.mkdir()
@@ -267,14 +267,14 @@ def _phone_answers(tmp):
     brain = Mock(turn=turn)
     brain.name = "deneme"
     ask = lambda op, **a: pp.handle(op, a)                                                                       # noqa: E731
-    with patch.object(engine, "data_dir", lambda: tmp / "kod"), patch.object(engine.Session, "_pool", lambda _s: [brain]), approve(True):
+    with patch.object(engine, "data_dir", lambda: tmp / "kod"), patch.object(engine.Session, "_pool", lambda _s: [brain]), patch.object(confirm, "ask_and_wait", lambda *_a, stop=None, **_k: bool(stop and stop.wait(20)) and False):      # the same question stands on the laptop, and nobody is there
         s = hub.start(proj)
         s._item("user", text="site yap", files=[])
         s.save()
         need(ask("code.send", id=s.id)["ok"] is False, "boş istek kabul edildi")
         need(ask("code.send", id=s.id, text="başlığı büyüt")["ok"], "telefondan yazılan iş başlamadı")
         go.set()
-        need(_wait(lambda: any(i.get("status") == "ask" for i in s.items), 20), f"komuttan önce sorulmadı: {s.mode} {[(i['kind'], i.get('status')) for i in s.items]}")
+        need(_wait(lambda: any(i.get("status") == "ask" for i in s.items), 20), "komuttan önce sorulmadı")
         item = next(i for i in s.items if i.get("status") == "ask")
         need(not ask("code.answer", id=s.id, item=item["id"], choice="belki")["ok"], "belirsiz yanıt kabul edildi")
         need(ask("code.answer", id=s.id, item=item["id"], choice="no")["ok"] and _wait(lambda: not s.busy, 20), "telefondan verilen yanıt işlemedi")
