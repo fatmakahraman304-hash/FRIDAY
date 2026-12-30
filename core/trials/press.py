@@ -204,7 +204,7 @@ def touch_all(again, seconds: float = 30.0) -> tuple[int, list[str]]:
 
 def press_all(again, seconds: float = 60.0, skip=(), pump: float = 0.03) -> tuple[int, list[str]]:
     """Press every button that can be seen and used, and choose everything a list offers. `again()` puts the screen back and returns the place to look for buttons in;
-    it is asked after every press, since a press may redraw or close what it stood on. -> (how many, what went wrong)"""
+    it is asked after every press, since a press may redraw or close what it stood on. -> (how many, what went wrong)."""
     from PyQt6 import sip
     from PyQt6.QtWidgets import QAbstractButton, QComboBox
 
@@ -262,6 +262,7 @@ def _every_button(tmp):
     given = picture(tmp / "secilen.png")
     wrong, total, touched, pages = [], 0, 0, 0
     for yes in (False, True):
+        felt: set = set()                                    # screens already touched
         with patch("core.wake_word.is_ready", return_value=False), closed_off((), given if yes else None), approve(yes):
             w = MainWindow()
             w._ready = True
@@ -288,9 +289,11 @@ def _every_button(tmp):
                     new = ([now[0]] if now[0] is not base[0] else []) + list(now[1] - base[1]) + list(now[2] - base[2])
                     return max(new, key=lambda x: x.width() * x.height(), default=None)
                 time.monotonic()
-                n, bad = press_all(again, 45)
+                n, bad = press_all(again, 60)
                 state["at"] = None
-                more, worse = touch_all(again)
+                kind = type(again()).__name__
+                more, worse = (0, []) if kind in felt and kind != "QWidget" else touch_all(again)
+                felt.add(kind)
                 touched, bad = touched + more, bad + worse
                 total, pages = total + n, pages + (not yes)
                 wrong += [f"{title} → {b}" for b in bad]

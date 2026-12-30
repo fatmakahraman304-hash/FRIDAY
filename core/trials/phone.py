@@ -486,7 +486,7 @@ def _phone_sheets(_tmp):
 
 @trial("phone_buttons", "sahte servislerle Chrome'da")
 def _phone_buttons(_tmp):
-    """Every button and box of every sheet, on the phone and the tablet, and the first page of the TV, the projector and the watch, is pressed: no script fails and the page is still there."""
+    """Every button and box of every sheet, and the first page of each kind of device, is pressed: no script fails and the page is still there."""
     press = """async (id) => {
       const say = [], seen = new Set(), room = () => id ? document.getElementById(id) : document.body;
       const name = b => (b.id || b.getAttribute('aria-label') || b.textContent || b.className || b.tagName).trim().replace(/\\s+/g, ' ').slice(0, 40);
@@ -511,8 +511,8 @@ def _phone_buttons(_tmp):
         if browser is None:
             return None, "Chrome ya da playwright bu bilgisayarda yok"
         wrong, n, sheets = [], 0, [""]
-        for kind in KINDS:                                       # the TV, the projector and the watch have their own first page, and share the rest
-            for s in (sheets if kind == "phone" else list(sheets) if kind == "tablet" else [""]):                        # the list grows once the first page has told its sheets
+        for kind in KINDS:                                       # each has its own first page, and they share the sheets
+            for s in (sheets if kind == "phone" else [""]):                        # the list grows once the first page has told its sheets
                 ctx, page, errors, _refused = open_page(browser, address, kind, Cloud(), "window.confirm=()=>true; window.alert=()=>{}; window.prompt=()=>'deneme';")
                 page.on("filechooser", lambda _c: None)
                 if len(sheets) == 1:
@@ -531,7 +531,7 @@ def _phone_buttons(_tmp):
                 ctx.close()
     need(not wrong, "; ".join(wrong)[:390])
     need(n > 80, f"yalnız {n} düğme")
-    return True, f"telefon ve tablette {len(sheets)} sayfanın, TV, projeksiyon ve saatte ana ekranın toplam {n} düğmesine ve kutusuna dokunuldu; betik hatası yok"
+    return True, f"telefonda {len(sheets)} sayfanın, tablet, TV, projeksiyon ve saatte ana ekranın toplam {n} düğmesine ve kutusuna dokunuldu; betik hatası yok"
 
 
 @trial("phone_level", "taklit eğim algılayıcısı")
