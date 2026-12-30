@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-465 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+466 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -513,6 +513,7 @@
 - İnternet yokken telefon sayfası
 - Çekim zayıfken telefon sayfası birkaç saniyede açılır; yeni sürüm ancak tamamı gelince gösterilir
 - Cevap gelmeyen istekte telefonun beklemede kalmaması, bozuk ya da dolu depoyla da açılması
+- Telefonda da tek soruya tek cevap; sayfa iki sekmede açıksa yalnız konuşan sekme bağlı kalır
 - Kapalı telefona şifreli bildirim
 - Penceredeki bütün düğmeler ve sayfalar: açılır, hata vermez, kapanır
 - FRIDAY'in gösterebildiği her şey: metin, resim, harita, soru, inceleme, kamera, web

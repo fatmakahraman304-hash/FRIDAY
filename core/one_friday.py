@@ -129,12 +129,17 @@ def _end(pid: int) -> bool:
             return False
         for one in (*process.children(recursive=True), process) if sys.platform == "win32" else (process,):
             if one is process or "python" in one.name().lower():       # the programs it opened for the owner stay open
-                one.kill()
+                try:
+                    one.kill()
+                except psutil.NoSuchProcess:                       # it went with the one before
+                    continue
         try:
             process.wait(5)
         except psutil.TimeoutExpired:
             return process.status() == psutil.STATUS_ZOMBIE       # dead; whoever started it has not looked yet
         return True
+    except psutil.NoSuchProcess:
+        return False
     except (psutil.Error, OSError, ValueError) as exc:
         _swallowed(exc)
         return False

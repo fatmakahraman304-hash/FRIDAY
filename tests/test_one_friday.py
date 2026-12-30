@@ -90,8 +90,9 @@ class Processes(unittest.TestCase):
         time.sleep(.1)
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from core import one_friday as o; print(o.enter('.'), o.end_the_others({str(self.dir / 'eski')!r}))"
         got = subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, text=True, timeout=60)
-        self.assertEqual(got.stdout.strip().split()[0], "True", got.stderr)
-        self.assertGreaterEqual(int(got.stdout.split()[1]), 1)
+        entered, ended = got.stdout.strip().splitlines()[-1].split()
+        self.assertEqual(entered, "True", got.stderr)
+        self.assertGreaterEqual(int(ended), 1)
         self.assertIsNotNone(old.wait(5))
         self.assertIsNone(other.poll())
 
@@ -246,6 +247,21 @@ class WhileAToolWorks(unittest.TestCase):
             yield 0.02, self.off(t, "k0")
         self.assertEqual(self.run_script(script, change=True)[1:3], ([], ["18 derece"]))
         self.assertEqual(self.run_script(script)[1:3], ([], []))
+
+    def test_a_line_made_again_under_a_tool_keeps_its_result(self):
+        from google.genai import types as t
+        main = load_main()
+        live, told = main.FridayLive.__new__(main.FridayLive), []
+        old = mock.Mock(send_tool_response=mock.AsyncMock())
+
+        async def execute(fc):
+            live.session = mock.Mock()                       # the reconnect
+            return t.FunctionResponse(id=fc.id, name=fc.name, response={"result": "kaydedildi"})
+        live.ui, live.session, live._execute_tool, live._late_result = mock.Mock(), old, execute, lambda _n, r: told.append(r)
+        with mock.patch("core.intent.is_read_only", return_value=False):
+            asyncio.run(live._answer_calls(old, [t.FunctionCall(id="1", name="file_controller", args={})]))
+        self.assertEqual(told, ["kaydedildi"])
+        old.send_tool_response.assert_not_called()
 
     def test_she_hears_while_a_tool_works(self):
         def script(t):
