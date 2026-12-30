@@ -110,7 +110,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 return "auto ya da local."
             if name == "local":
                 from core import brains
-                if not brains.connected("ollama") and not brains.is_on("yerel"):
+                if not brains.connected("ollama"):
                     return "Bu bilgisayarda Ollama modeli seçili değil. Ayarlar → Zekâ → Beyinler'den Ollama'yı bağla, sonra yine söyle."
             skydive._save(brain=name)
             return "Skydive bu bilgisayardaki modelle çalışacak; ekran görüntüsü dışarı çıkmaz, ama yavaş olabilir." if name == "local" else "Skydive yine en hızlı modelle çalışacak."
