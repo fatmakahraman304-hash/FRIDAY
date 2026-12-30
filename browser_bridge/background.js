@@ -3,7 +3,8 @@
 // It connects to ws://127.0.0.1:47115/bridge, where FRIDAY listens, and does a
 // small, FIXED set of things it is asked: open a page in a minimised window of
 // its own, read a page's state, type into the visible text box, press send,
-// fetch a picture with the owner's cookies, close the window. It never runs
+// fetch a picture with the owner's cookies, open and dress a YouTube channel in
+// YouTube's own form, close the window. It never runs
 // code it is sent: every operation is written out below, so a compromised
 // FRIDAY message cannot make it do anything else.
 //
@@ -183,6 +184,7 @@ function allowedUrl(u) {
 // 'answer' may work in. Anything else is refused even if FRIDAY asks.
 const COOKIE_HOSTS = /(^|\.)(googleusercontent\.com|gstatic\.com|ggpht\.com|google\.com|gemini\.google\.com)$|^(127\.0\.0\.1|localhost)$/;
 const ATTACH_HOSTS = /(^|\.)(gemini\.google\.com|aistudio\.google\.com)$|^(127\.0\.0\.1|localhost)$/;   // + FRIDAY's own test pages
+const YOUTUBE_HOSTS = /(^|\.)youtube\.com$|^(127\.0\.0\.1|localhost)$/;                   // + FRIDAY's own test pages
 function hostOf(u) { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } }
 async function attachTab(job) {
   const t = await tabOf(job);
@@ -410,10 +412,20 @@ async function handle(msg) {
     case 'page_text':
       return inPage((await tabOf(job)).id, opPageText, []);
     case 'click':
-      return inPage((await tabOf(job)).id, opClick, [String(msg.selector || ''), String(msg.text || '')]);
     case 'fill':
-      return inPage((await tabOf(job)).id, opFill, [String(msg.selector || ''), String(msg.text || ''),
-                                                    msg.clear !== false]);
+      return inPage((await tabOf(job)).id, opPage, [msg.op, {selector: String(msg.selector || ''), text: String(msg.text || ''),
+                                                    value: String(msg.value || ''), clear: msg.clear !== false}]);
+    case 'look': {                      // before the owner is asked: which tab, which page, what the step would reach
+      const t = await tabOf(job);
+      return {tab: t.id, ...await inPage(t.id, opPage, ['look', {selector: String(msg.selector || ''), text: String(msg.text || ''), step: String(msg.step || '')}])};
+    }
+    case 'youtube': {
+      const t = await tabOf(job), kind = String(msg.kind || ''), host = hostOf(t.url || '');
+      if (!/^(mark|look)$/.test(kind) && !YOUTUBE_HOSTS.test(host)) throw new Error('bu sayfada kanal işlemi yapılmaz');
+      if (!YOUTUBE_HOSTS.test(host) && !/(^|\.)google\.com$/.test(host)) throw new Error('bu sayfaya bakılmaz');
+      return inPage(t.id, opYoutube, [kind, {what: String(msg.what || ''), text: String(msg.text || ''), name: String(msg.name || 'resim.png'),
+                                             mime: String(msg.mime || 'image/png'), data: String(msg.data || '')}]);
+    }
     case 'key':
       return inPage((await tabOf(job)).id, opKey, [String(msg.key || 'Enter')]);
     case 'scroll':
@@ -1187,77 +1199,142 @@ function opPageText() {
   return {url: location.href, title: document.title, text: (document.body ? document.body.innerText : '').slice(0, 60000)};
 }
 
-function opClick(selector, text) {
-  // helpers live inside: executeScript sends only this one function to the page
-  function _visible(e) {
-    const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
-    return r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none';
+function opPage(kind, a) {
+  // One step on an ordinary page: 'click', 'fill', or 'look' (what is there and what a step would reach, for the owner's yes).
+  const label = e => ((e.innerText || e.value || e.getAttribute('aria-label') || e.title || '') + '').trim();
+  const visible = e => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+    return r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none'; };
+  const chosen = () => { try { return a.selector ? [...document.querySelectorAll(a.selector)].find(visible) : null; } catch (e) { return null; } };
+  const best = (pool, name) => { const want = a.text.trim().toLowerCase(), says = e => name(e).toLowerCase();
+    return pool.find(e => says(e) === want) || pool.find(e => says(e).startsWith(want)) ||
+           pool.filter(e => says(e).includes(want)).sort((x, y) => name(x).length - name(y).length)[0] || null; };
+  const boxes = () => [...document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]),textarea,select,[contenteditable=true]')].filter(visible);
+  const called = e => [e.getAttribute('aria-label'), ...[...(e.labels || [])].map(l => l.innerText), e.getAttribute('placeholder'), e.title, e.name].filter(Boolean).join(' ').trim();
+  const button = () => chosen() || (a.text ? best([...document.querySelectorAll('a,button,[role=button],[role=link],[role=tab],[role=menuitem],' +
+    'input[type=submit],input[type=button],label,summary,li,span,div')].filter(visible), label) : null);
+  const field = () => {
+    if (a.selector) return chosen();
+    if (a.text) return best(boxes().filter(called), called);
+    const at = document.activeElement;
+    return at && (/^(INPUT|TEXTAREA)$/.test(at.tagName) || at.isContentEditable) ? at : boxes()[0];
+  };
+  if (kind === 'look') {
+    const el = a.step === 'click' ? button() : a.step === 'fill' ? field() : document.activeElement;
+    const all = [...document.querySelectorAll('input,textarea,select')].map(e => [e.type, e.value, e.checked, e.selectedIndex]);
+    const text = document.body ? document.body.innerText : '';
+    const money = text.match(/(?:[₺$€£]\s?\d[\d.,]*)|(?:\d[\d.,]*\s?(?:TL|₺|\$|€|£|USD|EUR))/g) || [];
+    const what = JSON.stringify([all, el ? [el.tagName, el.id, el.type || '', el.getAttribute('href') || '', label(el).slice(0, 200)] : null, money.slice(0, 60)]);
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;                    // what is typed in the boxes stays in the page: only a number for it goes out
+    for (let i = 0; i < what.length; i++) { const c = what.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+    return {url: location.href, title: document.title, text: text.slice(0, 20000), found: !!el, state: (h1 >>> 0).toString(16) + (h2 >>> 0).toString(16)};
   }
-
-  function _find(selector, text) {
-    if (selector) {
-      try { const el = [...document.querySelectorAll(selector)].find(_visible); if (el) return el; } catch (e) {}
-    }
-    if (text) {
-      const want = text.trim().toLowerCase();
-      const pool = [...document.querySelectorAll('a,button,[role=button],[role=link],[role=tab],[role=menuitem],' +
-                                                 'input[type=submit],input[type=button],label,summary,li,span,div')]
-        .filter(_visible);
-      const label = e => ((e.innerText || e.value || e.getAttribute('aria-label') || e.title || '') + '').trim().toLowerCase();
-      return pool.find(e => label(e) === want) || pool.find(e => label(e).startsWith(want)) ||
-             pool.filter(e => label(e).includes(want)).sort((a, b) => label(a).length - label(b).length)[0] || null;
-    }
-    return null;
+  if (kind === 'click') {
+    const el = button();
+    if (!el) return {ok: false, why: 'bulunamadı: ' + (a.text || a.selector)};
+    el.scrollIntoView({block: 'center'});
+    el.click();
+    return {ok: true, clicked: label(el).slice(0, 80)};
   }
-
-
-  const el = _find(selector, text);
-  if (!el) return {ok: false, why: 'bulunamadı: ' + (text || selector)};
-  el.scrollIntoView({block: 'center'});
-  el.click();
-  return {ok: true, clicked: ((el.innerText || el.value || el.getAttribute('aria-label') || '') + '').slice(0, 80)};
-}
-
-function opFill(selector, text, clear) {
-  // helpers live inside: executeScript sends only this one function to the page
-  function _visible(e) {
-    const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
-    return r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none';
-  }
-
-  function _find(selector, text) {
-    if (selector) {
-      try { const el = [...document.querySelectorAll(selector)].find(_visible); if (el) return el; } catch (e) {}
-    }
-    if (text) {
-      const want = text.trim().toLowerCase();
-      const pool = [...document.querySelectorAll('a,button,[role=button],[role=link],[role=tab],[role=menuitem],' +
-                                                 'input[type=submit],input[type=button],label,summary,li,span,div')]
-        .filter(_visible);
-      const label = e => ((e.innerText || e.value || e.getAttribute('aria-label') || e.title || '') + '').trim().toLowerCase();
-      return pool.find(e => label(e) === want) || pool.find(e => label(e).startsWith(want)) ||
-             pool.filter(e => label(e).includes(want)).sort((a, b) => label(a).length - label(b).length)[0] || null;
-    }
-    return null;
-  }
-
-
-  let el = selector ? _find(selector, '') : null;
-  if (!el && document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) el = document.activeElement;
-  if (!el) el = [...document.querySelectorAll('input:not([type=hidden]):not([type=submit]),textarea,[contenteditable=true]')].find(_visible);
-  if (!el) return {ok: false, why: 'yazılacak alan yok'};
+  const el = field();
+  if (!el) return {ok: false, why: a.selector || a.text ? 'yazılacak alan bulunamadı: ' + (a.text || a.selector) : 'yazılacak alan yok'};
   el.focus();
   if (el.isContentEditable) {
-    if (clear) { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
-    document.execCommand('insertText', false, text);
-  } else {
-    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value');
-    const v = clear ? text : (el.value || '') + text;
-    if (setter && setter.set) setter.set.call(el, v); else el.value = v;
-    el.dispatchEvent(new Event('input', {bubbles: true}));
-    el.dispatchEvent(new Event('change', {bubbles: true}));
+    if (a.clear) { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+    document.execCommand('insertText', false, a.value);
+    return {ok: true, same: a.clear && el.innerText.trim() === a.value.trim()};
   }
-  return {ok: true};
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value');
+  const v = a.clear ? a.value : (el.value || '') + a.value;
+  if (setter && setter.set) setter.set.call(el, v); else el.value = v;
+  el.dispatchEvent(new Event('input', {bubbles: true}));
+  el.dispatchEvent(new Event('change', {bubbles: true}));
+  return {ok: true, same: a.clear && el.value === v};
+}
+
+// YouTube's own pages for a new channel and its look, and Google's page that says whose account is whose. FRIDAY names the step;
+// what the buttons are called and where the form is stands here. Nothing at the top of YouTube (search, "Oluştur") is ever meant.
+function opYoutube(kind, a) {
+  const deep = (css, root) => { const got = [...(root || document).querySelectorAll(css)];     // also inside a page's own open elements
+    for (const e of (root || document).querySelectorAll('*')) if (e.shadowRoot) got.push(...deep(css, e.shadowRoot));
+    return got; };
+  const small = window.innerWidth < 200;                                                       // a minimised window: everything is 0 wide
+  const seen = e => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+    return cs.visibility !== 'hidden' && cs.display !== 'none' && (small ? e.getClientRects().length > 0 : r.width > 1 && r.height > 1); };
+  const ours = e => !e.closest('ytd-masthead, #masthead, #masthead-container, ytcp-header, header, [role="banner"], [role="search"], form[action="/results"]') &&
+    e.name !== 'search_query';
+  const says = (e, re) => { const t = String(e.getAttribute('aria-label') || e.innerText || e.value || '').replace(/\s+/g, ' ').trim();
+    return re.test(t.toLowerCase()) || re.test(t.toLocaleLowerCase('tr')); };
+  const NAMES = {
+    new: /^\+? ?((yeni )?(bir )?kanal oluştur(un)?|create a (new )?channel)$/, make: /^(kanalı? oluştur|oluştur|create channel|create)$/,
+    done: /^(bitti|tamam|done|save|kaydet)$/, publish: /^(yayınla|publish)$/};
+  const LABELS = {name: /^(ad|adı|isim|kanal adı|name|channel name)(?![\p{L}\d])/u, handle: /(tutamaç|tutamac|kullanıcı adı|handle)/};
+  const BOX = 'input[type="text"], input:not([type]), textarea, [contenteditable="true"], [contenteditable=""]';
+  const form = () => { for (const css of ['[role="dialog"], tp-yt-paper-dialog, ytd-channel-creation-dialog-renderer', 'form']) {
+      const f = deep(css).filter(e => seen(e) && ours(e) && deep(BOX, e).some(seen)).pop();
+      if (f) return f; } return null; };
+  const button = what => { const inside = what === 'make' ? form() : null, re = NAMES[what];
+    const hit = deep('button, [role="button"], a[href], [role="link"], input[type="submit"], input[type="button"]', inside)
+      .find(e => seen(e) && ours(e) && !e.disabled && e.getAttribute('aria-disabled') !== 'true' && says(e, re));
+    if (hit || what !== 'new') return hit || null;
+    return deep('div, span, p, yt-formatted-string').filter(e => seen(e) && ours(e) && says(e, re)).pop() || null; };       // a tile that is only text
+  const field = what => { const f = form(), of = e => [e.getAttribute('aria-label'), ...[...(e.labels || [])].map(l => l.innerText),
+        ...String(e.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map(id => (e.getRootNode().getElementById(id) || {}).innerText)].filter(Boolean);
+    const all = deep(BOX, f).filter(e => seen(e) && ours(e) && !e.disabled && !e.readOnly);
+    const hit = all.find(e => of(e).some(t => LABELS[what].test(t.trim().toLowerCase()) || LABELS[what].test(t.trim().toLocaleLowerCase('tr'))));
+    return hit || (f ? all[what === 'name' ? 0 : 1] : null) || null; };
+  const value = e => (e.isContentEditable ? e.innerText : e.value).replace(/\s+/g, ' ').trim();
+  const here = document.documentElement;
+  if (kind === 'mark') { here.setAttribute('data-friday-left', '1'); return true; }
+  if (kind === 'look') {
+    const text = document.body ? document.body.innerText : '', html = here.outerHTML;
+    const cfg = k => { let last = ''; for (const s of document.scripts) for (const m of s.textContent.matchAll(new RegExp('"?' + k + '"?\\s*:\\s*"?([^",}\\s]*)', 'g'))) last = m[1]; return last; };
+    const google = location.hostname === 'accounts.google.com';
+    return {url: location.href, ready: document.readyState !== 'loading' && !!document.body && !here.hasAttribute('data-friday-left'),
+      password: deep('input[type="password"]').some(seen),
+      captcha: deep('iframe[src*="recaptcha"], #captcha, iframe[title*="captcha" i]').some(seen),
+      refused: deep('*').some(e => !e.childElementCount && seen(e) && /(kullanılamıyor|kullanımda|uygun değil|not available|isn.t available|already taken)/i.test(e.textContent)),
+      who: deep('a[aria-label*="@"], [data-email], [aria-label*="@"]').map(e => e.getAttribute('aria-label') || e.getAttribute('data-email') || '').slice(0, 20),
+      session: cfg('SESSION_INDEX'), brand: cfg('DELEGATED_SESSION_ID'), channel: cfg('CHANNEL_ID'),
+      channels: [...new Set(html.match(/UC[\w-]{22}/g) || [])], mails: google ? [] : [...new Set((html.toLowerCase().match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g) || []))].slice(0, 50),
+      title: (document.querySelector('meta[property="og:title"]') || {}).content || '', text: google ? text.slice(0, 3000) : ''};
+  }
+  if (kind === 'has') return !!(a.what in NAMES ? button(a.what) : a.what in LABELS && field(a.what));
+  if (kind === 'press') {
+    const b = a.what in NAMES ? button(a.what) : null;
+    if (!b) return {ok: false};
+    b.scrollIntoView({block: 'center'}); b.click();
+    return {ok: true};
+  }
+  if (kind === 'write') {
+    const e = a.what in LABELS ? field(a.what) : null;
+    if (!e) return {ok: false};
+    e.focus();
+    if (e.isContentEditable) {
+      const r = document.createRange(); r.selectNodeContents(e); const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      document.execCommand('insertText', false, a.text);
+    } else {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set.call(e, a.text);
+      e.dispatchEvent(new Event('input', {bubbles: true})); e.dispatchEvent(new Event('change', {bubbles: true}));
+    }
+    return {ok: true, value: value(e)};
+  }
+  if (kind === 'tick') {                                                                       // "yeni bir kanal oluşturduğumu anlıyorum"
+    const f = form(); let n = 0;
+    if (f) for (const c of deep('input[type="checkbox"], [role="checkbox"]', f))
+      if (seen(c) && !(c.checked || c.getAttribute('aria-checked') === 'true')) { c.click(); n++; }
+    return n;
+  }
+  if (kind === 'put') {
+    const box = deep('input[type="file"]').pop();
+    if (!box) return false;
+    const bin = atob(a.data), u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    const dt = new DataTransfer(); dt.items.add(new File([u], a.name, {type: a.mime}));
+    box.files = dt.files;
+    box.dispatchEvent(new Event('input', {bubbles: true})); box.dispatchEvent(new Event('change', {bubbles: true}));
+    return box.files.length > 0;
+  }
+  throw new Error('bilinmeyen adım: ' + kind);
 }
 
 function opKey(key) {

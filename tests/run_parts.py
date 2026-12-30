@@ -26,7 +26,7 @@ SECONDS: dict[str, float] = {
     "test_blender_arch.ShapedBuildings.test_l_house_with_terrace_and_curved_flat_block": 55,
     "test_blender_arch.ShapedBuildings.test_furniture_and_lights_stand_where_the_plans_draw_them": 43,
     "test_blender_arch.Buildings.test_house_with_hip_roof": 42, "test_blender_arch.Buildings.test_apartment_is_exact": 40,
-    "test_blender_studio.BlenderWorkflow": 33, "test_arch_transform_blender.Real": 30, "test_gemini_web.ImageDownloadTests": 28,
+    "test_blender_studio.BlenderWorkflow": 33, "test_arch_transform_blender.Real": 30, 
     "test_gemini_web.ImitationPageTests": 28, "test_blender_world.WorldWorkflow": 25,
     "test_blender_arch.ShapedBuildings.test_furniture_the_model_placed_without_sides": 25, "test_web_chats.SendingToGemini": 24,
     "test_updated_hud.UpdatedHudTests": 23, "test_blender_arch.ShapedBuildings.test_site_with_parcel_kerb_and_road": 21,

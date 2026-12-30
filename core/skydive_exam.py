@@ -150,8 +150,8 @@ class Page:
 
     def open(self) -> str:
         """'' when the page is on the screen, else why not."""
-        from core import friday_chrome
-        exe = friday_chrome.chrome_exe()
+        from core import chrome_bridge
+        exe = chrome_bridge.chrome_exe()
         if not exe:
             return "Google Chrome bulunamadı."
         args = [exe, f"--app={self.url}", "--window-size=1100,900", "--window-position=60,40"]

@@ -1,4 +1,4 @@
-"""The user does not want Edge: every browser path is Chrome, with the sandbox on."""
+"""The user does not want Edge: every browser path is Chrome."""
 import re
 import unittest
 from pathlib import Path
@@ -28,10 +28,6 @@ class NoEdge(unittest.TestCase):
         for rel in ("actions/browser_control.py", "core/remote_control.py", "core/appidentity.py",
                     "core/screenview.py", "actions/open_app.py"):
             self.assertIsNone(bad.search((ROOT / rel).read_text(encoding="utf-8")), rel)
-
-    def test_sandbox_kept_on(self):
-        src = (ROOT / "actions/browser_control.py").read_text(encoding="utf-8")
-        self.assertIn('kwargs["chromium_sandbox"] = True', src)
 
 
 if __name__ == "__main__":

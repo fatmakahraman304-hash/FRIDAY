@@ -1159,8 +1159,8 @@ class FridayLive:
         self.interrupt()
 
         def others():
-            from core import friday_chrome, whatsapp_call
-            for stop in (self._sky_leave, whatsapp_call.leave, friday_chrome.hush):
+            from core import whatsapp_call
+            for stop in (self._sky_leave, whatsapp_call.leave):
                 try:
                     stop()
                 except Exception as exc:

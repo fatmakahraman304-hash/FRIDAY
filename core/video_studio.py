@@ -1,7 +1,7 @@
 """FRIDAY's video studio: animations, explainers, game-style trailers as real MP4s, free.
 
 Remotion (video_engine/, React → MP4) does the rendering on this computer with
-FRIDAY's own Chrome as the browser, so nothing else is downloaded at render
+the Chrome program that is installed as the browser (without a window), so nothing else is downloaded at render
 time. The model FRIDAY already talks to writes the scene (one React component,
 src/Scene.jsx). Free for individuals and companies of up to three people.
 
@@ -148,10 +148,10 @@ def slug(text: str) -> str:
 
 
 def browser() -> str | None:
-    """FRIDAY's Chrome; Playwright's Chromium when there is no Chrome (CI)."""
+    """The Chrome that is installed; Playwright's Chromium when there is no Chrome (CI)."""
     try:
-        from core import friday_chrome
-        exe = friday_chrome.chrome_exe()
+        from core import chrome_bridge
+        exe = chrome_bridge.chrome_exe()
         if exe:
             return exe
     except Exception as e:
