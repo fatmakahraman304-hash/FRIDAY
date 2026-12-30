@@ -50,6 +50,8 @@ if __name__ == "__main__":
     from pathlib import Path as _StartupPath
     from core.startup_guard import preflight as _startup_preflight
     _startup_preflight(_StartupPath(__file__).resolve().parent)
+    from core import one_home as _one_home
+    _one_home.gather()                           # her folders in one place, before any of them is open
     from core import one_friday as _one_friday
     if not _one_friday.enter(_StartupPath(__file__).resolve().parent):
         raise SystemExit(0)                      # FRIDAY is open already and has come forward
@@ -4863,8 +4865,10 @@ def main():
     from core import boot_watch
     root = Path(__file__).resolve().parent
     note = boot_watch.take_note(root)
-    if note:
-        ui.write_log("SYS: " + note)
+    from core import one_home
+    for said in (note, one_home.take_note()):
+        if said:
+            ui.write_log("SYS: " + said)
     if boot_watch.SAFE:
         ui.write_log("SYS: Son iki açılış yarıda kaldı. Bu kez güvenli açtım: eklediğin eklentiler kapalı, bilgisayarın kendi mikrofonu ve "
                      "hoparlörü kullanılıyor. Kapatıp açınca eski düzenine döner.")

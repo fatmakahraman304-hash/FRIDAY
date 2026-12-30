@@ -137,6 +137,7 @@ The same thing is done by one piece of code, whoever asks (a sentence, the phone
 - Anything done inside a web page: the owner's own Chrome through the FRIDAY Köprüsü extension (`core/chrome_bridge.py`; a window out of sight: `core/bg_chrome.py`). FRIDAY has no Chrome or profile of
   her own; when the extension is not there, say `chrome_bridge.ready()`'s sentence. A new step is a named operation in `browser_bridge/background.js` (raise its version and `NEEDED`), never code sent to it.
 - Sending to another device: the `send_to_device` tool and `sync_hub.send_to_device`. A file by its name: `core/my_files.py`. A YouTube video by its name: `core/youtube_find.py`.
+- Where a file of FRIDAY's own goes: `core/identity.py` (`works_home`, `pictures_home`, `projects_home`, `data_home` …), all of it in `~/FRIDAY`; what she needs herself in `~/FRIDAY/.sistem`. Older places are moved there by `core/one_home.py`.
 - Several steps in the background: `core/tasks/cognitive.py`. The program folder: `memory.config_manager.BASE_DIR`; the operating system: `config.get_os`; Turkish-aware comparing: `core.turkish.fold`.
 
 ## General

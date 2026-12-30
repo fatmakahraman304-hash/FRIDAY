@@ -575,6 +575,24 @@ def _blender_safety(tmp):
     return True, "5 tehlikeli betik durduruldu, zararsızı geçti; plan söylenen kata göre çıktı"
 
 
+@trial("one_home", "geçici kullanıcı klasörü")
+def _one_home(tmp):
+    """Folders older versions scattered over the computer come together in ~/FRIDAY; old paths still work; nothing is lost."""
+    import os
+    from core import identity, one_home as oh
+    base = tmp / ("AppData/Local" if os.name == "nt" else ".local/share")
+    old = {base / identity.LEGACY_DATA_DIR / "hafiza.txt": "veri", tmp / "Documents/FRIDAY/Oyunlar/yilan.html": "oyun", tmp / "Pictures/FRIDAY/kedi.png": "resim", tmp / "FRIDAY-imza/anahtar.p12": "imza"}
+    for file, text in old.items():
+        file.parent.mkdir(parents=True)
+        file.write_text(text, encoding="utf-8")
+    with patch.object(Path, "home", lambda: tmp), patch.dict(os.environ, {"LOCALAPPDATA": str(base), "XDG_DATA_HOME": str(base)}), patch.object(oh, "_in_onedrive", lambda _p: False):
+        need(len(oh.gather()) == 4, "dört klasör taşınmadı")
+        need(all(file.read_text(encoding="utf-8") == text for file, text in old.items()), "eski yoldan dosyaya ulaşılamıyor")
+        need((tmp / "FRIDAY/.sistem/veri/hafiza.txt").is_file() and (tmp / "FRIDAY/Oyunlar/yilan.html").is_file() and identity.data_home() == tmp / "FRIDAY/.sistem/veri", "yeni yerinde değil")
+        need("4 klasörü" in oh.take_note() and not oh.gather(), "bir kez söyleyip bırakmadı")
+    return True, "dağınık dört klasör tek yerde; eski yollar hâlâ açılıyor, ikinci açılışta dokunmadı"
+
+
 @trial("background_page", "sahte sayfa")
 def _bg_page(_tmp):
     """The page FRIDAY uses out of sight comes forward only when the owner must sign in, waits for it, and gives up in time."""

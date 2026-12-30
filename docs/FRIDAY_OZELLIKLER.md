@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-466 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+467 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -32,6 +32,7 @@
 - Sözü kesilince hemen kısılıp susma
 - Kaç kez başlatılırsa başlatılsın tek FRIDAY: ikincisi açık olanı öne getirir; takılıp kalan kapatılır
 - Tek soruya tek cevap: üst üste gelen bilgiler, yinelenen soru, kopan hattan sonrakiler bir kerede söylenir
+- FRIDAY'in her şeyi tek klasörde (kullanıcı klasöründeki FRIDAY); eski yerlerdekileri kendisi toplar, hiçbir dosya kaybolmaz
 - Kapatınca bütün sesler aynı anda susar: konuşma, video, tartışma, WhatsApp araması
 - Bir iş sürerken de duyar; vazgeçilen iş iki kez yapılmaz
 - Yeniden açılınca ilk cümlede de sözünün kesilebilmesi (odanın yankısını hatırlar)

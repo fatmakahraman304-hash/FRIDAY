@@ -336,7 +336,8 @@ class GeminiWeb(BgWindow):
 
     async def snapshot(self, why: str) -> str:
         try:
-            d = Path.home() / "Pictures" / "FRIDAY" / "gemini-hata"
+            from core.identity import pictures_home
+            d = pictures_home() / "gemini-hata"
             d.mkdir(parents=True, exist_ok=True)
             st = await self.state()
             st["why"] = why

@@ -111,7 +111,7 @@ def _bases() -> list[Path]:
         p = known(kind)
         if p.is_dir() and p not in out:
             out.append(p)
-    return out
+    return out + ([ours()] if ours().is_dir() and ours().parent not in out else [])
 
 
 def _tree(bases, depth: int, seconds: float):
@@ -125,7 +125,7 @@ def _tree(bases, depth: int, seconds: float):
                 return
             try:
                 with os.scandir(folder) as it:
-                    rows = [(e.name, e.is_dir(follow_symlinks=False)) for e in it]
+                    rows = [(e.name, e.is_dir(follow_symlinks=False)) for e in it if not e.is_junction()]
             except OSError:
                 continue
             dirs = sorted(n for n, d in rows if d and n.lower() not in _NOT_THE_USERS and not n.startswith((".", "$")))
@@ -217,9 +217,10 @@ def file(name: str, where: Path | None = None, depth: int = 4, seconds: float = 
 
 
 def ours() -> Path:
-    """The folder FRIDAY's own results go into ("Belgeler/FRIDAY"): the one already in use, else in the real Documents."""
-    old = Path.home() / "Documents"
-    return (old if (old / "FRIDAY").is_dir() else known("documents")) / "FRIDAY"
+    """The folder FRIDAY's own results go into: ~/FRIDAY, or the older one in Documents while it could not be moved (core/one_home.py)."""
+    from core.identity import linked, works_home
+    cloud = known("documents") / "FRIDAY"                        # OneDrive has moved Documents: results made there stay there
+    return cloud if cloud.is_dir() and not linked(cloud) else works_home()
 
 
 def read_text(p: Path) -> str:

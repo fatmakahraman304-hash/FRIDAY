@@ -10,7 +10,7 @@ CI'da yalıtım kurulamazsa testler başarısız sayılır, atlanmaz.
 
 | Kod | Nerede çalışır | Neden |
 | --- | --- | --- |
-| Kullanıcı eklentileri (`~/.friday/user_plugins/*.py`) | **Sandbox** | Üçüncü taraf kodu; tehdit modelinin konusu |
+| Kullanıcı eklentileri (`~/FRIDAY/.sistem/eklentiler/*.py`) | **Sandbox** | Üçüncü taraf kodu; tehdit modelinin konusu |
 | Yerleşik eklentiler (`plugins/*.py`, 67 adet) | FRIDAY süreci | FRIDAY'in kendi kodu: Qt, dosya, donanım erişimi gerekir; uygulamayla birlikte güncellenir |
 | "Yeni yetenek öğrenme" ile yazılan araçlar | **Sandbox**, kullanıcı onayından sonra | `docs/learned-tools-sandbox.md` |
 
@@ -140,7 +140,7 @@ Eksik ya da fazla alan, yanlış oturum, atlanan veya tekrarlanan sıra numaras�
 - Eski onaylar, yani sandbox'tan önceki ve "FRIDAY sınırlandıramaz" uyarısıyla verilenler,
   **geçersizdir**. Eklenti "Eski onay" diye işaretlenir ve izinleri gösterilip yeniden onaylanana
   kadar çalışmaz. Uyumluluk için sandbox hiçbir zaman kapatılmaz.
-- Denetim kaydı: `~/.friday/user_plugins/sandbox_audit.jsonl`. Başlatma, izin verilen ve reddedilen
+- Denetim kaydı: `~/FRIDAY/.sistem/eklentiler/sandbox_audit.jsonl`. Başlatma, izin verilen ve reddedilen
   istekler, zaman aşımı, çökme, karantina, onay, geri çekme ve kaldırma yazılır. Eklentinin verisi
   yazılmaz, yalnız ne olduğu yazılır.
 
