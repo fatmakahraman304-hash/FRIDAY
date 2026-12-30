@@ -17,6 +17,7 @@ from pathlib import Path
 from core.trials import need, trial
 from core.trials._kit import Mock, Screen, approve, patch, picture
 
+LONG_LIST = 40                                               # of a list of choices so many are chosen
 FEW = 6                                                      # of buttons with the same name on one screen (rows of a list) so many are pressed
 
 
@@ -136,7 +137,7 @@ def _lines(menu) -> list:
 
 
 def name_of(b) -> str:
-    return " ".join((b.accessibleName() or b.text() or b.toolTip().split("\n")[0] or b.objectName() or type(b).__name__).split())[:60]
+    return " ".join((b.accessibleName() or getattr(b, "text", str)() or b.toolTip().split("\n")[0] or b.objectName() or type(b).__name__).split())[:60]
 
 
 def _event(widget, kind, pos, *rest):
@@ -199,12 +200,17 @@ def touch_all(again, seconds: float = 30.0) -> tuple[int, list[str]]:
 
 
 def press_all(again, seconds: float = 60.0, skip=(), pump: float = 0.03) -> tuple[int, list[str]]:
-    """Press every button that can be seen and used. `again()` puts the screen back and returns the place to look for buttons in;
+    """Press every button that can be seen and used, and choose everything a list offers. `again()` puts the screen back and returns the place to look for buttons in;
     it is asked after every press, since a press may redraw or close what it stood on. -> (how many, what went wrong)"""
     from PyQt6 import sip
-    from PyQt6.QtWidgets import QAbstractButton
+    from PyQt6.QtWidgets import QAbstractButton, QComboBox
 
     from gui import ui_tour
+
+    def choose(box, i):                                      # as a hand chooses from the list
+        box.setCurrentIndex(i)
+        if not sip.isdeleted(box):
+            box.activated.emit(i)
     done, seen_at, wrong, n, end = {}, {}, [], 0, time.monotonic() + seconds
     while time.monotonic() < end:
         root, count, todo = again(), {}, []
@@ -216,16 +222,23 @@ def press_all(again, seconds: float = 60.0, skip=(), pump: float = 0.03) -> tupl
             if count[key] <= FEW and count[key] > done.get(key, 0) and not any(s in key[1] for s in skip):
                 # what the last press brought is pressed first (the rest of a tab before the next tab), and what closes the screen last
                 todo.append((ui_tour._close_score(b) > 1, -seen_at.setdefault((key, count[key]), n), len(todo), key, count[key], b))
+        for box in root.findChildren(QComboBox) if root is not None and not sip.isdeleted(root) else []:          # each choice of a list: it may bring buttons of its own
+            if not box.isEnabled() or not box.isVisibleTo(root):
+                continue
+            for i in range(min(box.count(), LONG_LIST)):
+                key = ("seçim", f"{name_of(box)} {box.itemText(i)}"[:90])
+                if key not in done and not any(s in key[1] for s in skip):
+                    todo.append((False, -seen_at.setdefault((key, 1), n), len(todo), key, 1, (box, i)))
         button = None
         if todo:
             *_order, key, nth, button = min(todo, key=lambda t: t[:3])
             done[key] = nth
         if button is None:
             return n, wrong
-        label = name_of(button)
+        label = name_of(button) if not isinstance(button, tuple) else key[1]
         with ui_tour._Errors() as caught:
             try:
-                button.click()
+                button.click() if not isinstance(button, tuple) else choose(*button)
             except Exception as exc:                         # noqa: BLE001 - what the trial is looking for
                 caught.items.append(f"{type(exc).__name__}: {exc}")
             ui_tour.pump(pump)
@@ -283,7 +296,7 @@ def _every_button(tmp):
             w.deleteLater()
             ui_tour.pump(0.1)
     need(app and total > 100 and not wrong, "; ".join(wrong)[:390] or f"yalnız {total} düğme")
-    return True, f"{pages} ekrandaki {total} düğmenin hepsine basıldı, {touched} parçaya dokunuldu ve yazıldı; ‘hayır’ ve ‘evet’ yanıtlarının ikisiyle de hata çıkmadı"
+    return True, f"{pages} ekrandaki {total} düğme ve seçeneğin hepsi denendi, {touched} parçaya dokunuldu ve yazıldı; ‘hayır’ ve ‘evet’ yanıtlarının ikisiyle de hata çıkmadı"
 
 
 # ── Kod Ajanı ────────────────────────────────────────────────────────────────

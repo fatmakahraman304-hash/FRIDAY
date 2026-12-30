@@ -12,9 +12,14 @@ from core.trials._kit import Mock, approve, patch, picture
 from core.trials.press import closed_off
 
 
+_kept: list = []                                             # Qt's application goes when nobody holds it
+
+
 def _app():
     from PyQt6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication(["friday-deneme"])
+    if QApplication.instance() is None:
+        _kept.append(QApplication(["friday-deneme"]))
+    return QApplication.instance()
 
 
 def _until(ready, seconds=12.0) -> bool:
