@@ -206,7 +206,11 @@ class FilmError(RuntimeError):
 # ── the script ──────────────────────────────────────────────────────────────
 def _ask(prompt: str):
     from core import gemini
-    return gemini.as_json(prompt, tier=gemini.SMART, timeout_ms=180_000)
+    got = gemini.as_json(prompt, tier=gemini.SMART, timeout_ms=180_000)
+    if got is None and gemini.api_key():                              # a busy minute at Google is no reason to give a film up
+        time.sleep(6)
+        got = gemini.as_json(prompt, tier=gemini.SMART, timeout_ms=180_000)
+    return got
 
 
 def ask_script(topic: str, fmt: str, seconds: float, tall: bool, *, kids: bool, language: str = "Türkçe", series: str = "", past: list[str] | None = None,
@@ -906,8 +910,12 @@ def make(topic: str, fmt: str = "cizgi_film", *, tall: bool = False, seconds: fl
         folder = (home or HOME) / f"{time.strftime('%Y%m%d-%H%M%S')}-{slug}"
         folder.mkdir(parents=True, exist_ok=True)
         stage("video işleniyor")
-        ok, why = vs.render(engine, SCENE, film, folder / "video.mp4", on_progress=lambda p: stage(f"video işleniyor %{round(p * 100)}"), browser_exe=browser_exe or vs.browser(),
-                            timeout_s=int(1800 + film["seconds"] * 40), cover=folder / "kapak.jpg", stop=stop)
+        for turn in range(2):                                          # a browser that fell over once usually draws the same film the second time
+            ok, why = vs.render(engine, SCENE, film, folder / "video.mp4", on_progress=lambda p: stage(f"video işleniyor %{round(p * 100)}"), browser_exe=browser_exe or vs.browser(),
+                                timeout_s=int(1800 + film["seconds"] * 40), cover=folder / "kapak.jpg", stop=stop, check=True)
+            if ok or turn or (stop is not None and stop.is_set()):
+                break
+            say(f"Video ilk denemede bozuk çıktı ({why.splitlines()[0][:120] if why else 'neden belirsiz'}); yeniden işliyorum.")
         if not ok:
             shutil.rmtree(folder, ignore_errors=True)
             raise FilmError("Video işlenemedi: " + why.splitlines()[0][:200] if why else "Video işlenemedi")

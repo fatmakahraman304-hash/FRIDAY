@@ -21,7 +21,7 @@ PLUGIN = {
         "Everything about YOUTUBE CHANNELS: opens a new channel by itself, designs it (name, picture, banner, about), makes films in every field (cartoon, news, science, history, money, how-to, recipes, travel, sport, games, advertising, podcast, long documentary, children), manages and measures them. It writes the script, gives every character a fitting voice of its own (all Gemini voices and those on this computer), composes the music, animates it, draws the "
         "cover, writes title/description/tags, uploads, follows views and comments. Use for 'yeni bir YouTube hesabı aç', 'kaç abonem var', 'kaç izlenme aldım', 'ne kadar kazandım', 'YouTube videosu yap', 'çizgi film yap', 'Shorts yap', 'her gün video yükle', 'kanalım nasıl gidiyor'. "
         "NOT for playing or searching YouTube (youtube_video), not for one free animation without a channel (video_studio). "
-        "action: new_channel (topic = what the channel should be about, may be empty; title = name if the user gave one; account = one of his Google addresses, empty = picked at random from those signed in: FRIDAY thinks it up, draws it, shows it, and after ONE yes opens it) | brand (designs and changes the look of the connected channel; topic, title) | channels (which are connected) | use_channel (channel) | report (EVERY number: subscribers, views, hours, income, countries, ages, sources, search words, best films; days = 7/28/90/365; video = one film with where viewers leave. Use it for ANY question about the channel's numbers) | edit (video, text = what to change in title/description/tags; empty text = improve them for search) | delete (video) | playlist (title, video) | cover (video, text = what the new cover should show) | race (tries several connected channels against each other, each with its own field, and says which one people want: `lanes` = 'channel = subject = format; channel = subject = format' starts it, without lanes it tells how it stands) | clip_channel (a channel of Shorts cut from somebody's long films whose maker allows it, such as MrBeast's paid clipping campaigns on Vyro: topic = whose films, folder = where the user keeps the films he may use, mode = kampanya or yorum, text = tags or rules of the campaign, count = 1-3 a day, time; every day the best unused moment is found, cut and uploaded) | clip_next (makes the next clip now, shows it, uploads nothing) | clip_links (addresses of the uploaded campaign clips, to hand in at Vyro) | clip_off | race_end (channel = the one to go on with; the others' daily films stop) | research (topic: who is big in a field, what is searched, where the gap is) | clips (file = the user's own long video on this computer → several Shorts; count, text = wish, fill=true fills the screen) | create (topic, format, shorts, kids, seconds; count = several different films in a row; text = the user's own words to be read out unchanged; folder = the user's own videos and pictures) | upload (the last film, or `video` = part of its title; privacy; when = date and time it should open by itself) | daily (topic = the channel's theme, time, format, shorts, kids, privacy: "
+        "action: new_channel (topic = what the channel should be about, may be empty; title = name if the user gave one; account = one of his Google addresses, empty = picked at random from those signed in, NEVER the owner's own one; without a topic it is a children's channel; the owner's name and photo never stand on it: FRIDAY thinks it up, draws it, shows it, and after ONE yes opens it) | brand (designs and changes the look of the connected channel; topic, title; a channel FRIDAY did not open itself is the owner's: own=true only when he plainly said that HIS OWN channel is to be changed) | accounts (which Google accounts are signed in to FRIDAY's Chrome; account + mine=true/false marks one as the owner's own, which is never touched) | channels (which are connected) | use_channel (channel) | report (EVERY number: subscribers, views, hours, income, countries, ages, sources, search words, best films; days = 7/28/90/365; video = one film with where viewers leave. Use it for ANY question about the channel's numbers) | edit (video, text = what to change in title/description/tags; empty text = improve them for search) | delete (video) | playlist (title, video) | cover (video, text = what the new cover should show) | race (tries several connected channels against each other, each with its own field, and says which one people want: `lanes` = 'channel = subject = format; channel = subject = format' starts it, without lanes it tells how it stands) | clip_channel (a channel of Shorts cut from somebody's long films whose maker allows it, such as MrBeast's paid clipping campaigns on Vyro: topic = whose films, folder = where the user keeps the films he may use, mode = kampanya or yorum, text = tags or rules of the campaign, count = 1-3 a day, time; every day the best unused moment is found, cut and uploaded) | clip_next (makes the next clip now, shows it, uploads nothing) | clip_links (addresses of the uploaded campaign clips, to hand in at Vyro) | clip_off | race_end (channel = the one to go on with; the others' daily films stop) | research (topic: who is big in a field, what is searched, where the gap is) | clips (file = the user's own long video on this computer → several Shorts; count, text = wish, fill=true fills the screen) | create (topic, format, shorts, kids, seconds; count = several different films in a row; text = the user's own words to be read out unchanged; folder = the user's own videos and pictures) | upload (the last film, or `video` = part of its title; privacy; when = date and time it should open by itself) | daily (topic = the channel's theme, time, format, shorts, kids, privacy: "
         "a new film made and uploaded every day, or on `days`, by itself; ask=true: made but uploaded only after the user's yes) | series (topic = the wish: invents an original children's series whose friends stay the same; every cocuk_dizi episode then uses it) | resume (goes on with a film that stopped because the day's voice allowance was used up) | daily_off | ideas (topic: a week of ideas; the daily film uses them) | watch (url = the address of ANY YouTube film: FRIDAY watches it and tells what is said (transcript), what is seen and why it works) | learn (finds the most watched Shorts on `topic`, watches three, learns their craft for all next films and brings five new ideas; make=true: also makes a film of the best idea by itself) | analyze (reads the numbers, says what works; the next scripts use it) | engine (installs the video engine) | voices (which voices there are, in Turkish; use before voice when the user only describes one) | voice (voice = its name; who = a friend of the series, empty = the narrator of all films) | local_voices (installs ten voices on this computer: no limit, no internet) | open (FRIDAY's YouTube screen: 'YouTube stüdyosunu aç') | change (text = what to change in the last film, or in `video`: a new version is made) | stats | comments | reply (comment = its number in the list, text = "
         "exactly what the user wants to say) | privacy (video, privacy) | templates | list | show | folder | status | stop | connect (signs in to the channel) | disconnect. "
         "Whether films are made for children is the user's legal statement to YouTube: pass kids only when they said it."
@@ -31,12 +31,14 @@ PLUGIN = {
         "properties": {
             "mode": {"type": "STRING", "description": "clip_channel: kampanya (a paid campaign such as Vyro: original English sound and captions, disclosure tags) | yorum (Turkish captions and the channel's own spoken comments; needed for YouTube's ad income)"},
             "lanes": {"type": "STRING", "description": "race: which channel tries what, 'Kanal A = ülkeler ve bayraklar = ulkeler; Kanal B = makinelerin içi = cizgi_sinema'. A channel FRIDAY opened knows its subject already"},
-            "action": {"type": "STRING", "description": "clip_channel | clip_next | clip_links | clip_off | race | race_end | new_channel | brand | channels | use_channel | report | edit | delete | playlist | cover | research | clips | create | upload | daily | daily_off | series | resume | ideas | watch | learn | engine | voices | voice | local_voices | open | change | analyze | stats | comments | reply | privacy | templates | list | show | folder | status | stop | connect | disconnect"},
+            "action": {"type": "STRING", "description": "accounts | clip_channel | clip_next | clip_links | clip_off | race | race_end | new_channel | brand | channels | use_channel | report | edit | delete | playlist | cover | research | clips | create | upload | daily | daily_off | series | resume | ideas | watch | learn | engine | voices | voice | local_voices | open | change | analyze | stats | comments | reply | privacy | templates | list | show | folder | status | stop | connect | disconnect"},
             "topic": {"type": "STRING", "description": "create: what the film is about, in the user's words. daily / ideas: the channel's theme"},
             "format": {"type": "STRING", "description": "cizgi_film | anlatim | liste | bilmece | belgesel | motivasyon | gercek (real stock footage with narration, 'gerçek görüntülü', 'stok videolu') | cocuk_dizi (children's series episode) | cocuk_ogren (learning game for small children) | cocuk_bilgi (a true fact as a tiny cartoon, 'çocuk tarzında bilgi') | haber (current topic) | bilim | tarih | gizem | para | nasil (how-to) | yemek | seyahat | spor | oyun | saglik | tanitim (advert for the user's own business) | podcast | uzun_belgesel (9 minutes) | ulkeler (countries as round friends in their flags on a real map) | ulke_yarisi (map ranking or map quiz) | cizgi_sinema (cut-out cartoon host in a painted world, 'otomat sahte parayı nasıl anlar') | kesit_cizgi (flat cartoon cutaway: inside of a nest, machine, building) | bilim_3b (3D science cutaway, body) | oyuncak_hikaye (tale in a 3D clay toy world) | kagit_hikaye (paper-cut story). The facts of these are looked up on the web by FRIDAY"},
             "url": {"type": "STRING", "description": "watch: the YouTube address. create: make an original film in the style of this watched film"},
             "make": {"type": "BOOLEAN", "description": "learn: true = also make a film of the best idea"},
             "channel": {"type": "STRING", "description": "use_channel / daily / upload: name of one of the connected channels; empty = the chosen one"},
+            "own": {"type": "BOOLEAN", "description": "brand: true only when the user himself said that his own existing channel is to be changed"},
+            "mine": {"type": "BOOLEAN", "description": "accounts: true = this address is the owner's own, never use it; false = it may be used"},
             "account": {"type": "STRING", "description": "new_channel: the Google address, only if the user named one"},
             "title": {"type": "STRING", "description": "new_channel / brand: the channel's name if the user chose it. playlist: its name"},
             "period": {"type": "INTEGER", "description": "report: how many days back, default 28"},
@@ -92,7 +94,7 @@ def _book() -> dict:
     return sf.read(_path(), {}, {"films": [{"folder": sf.Must(""), "title": sf.Must(""), "description": "", "tags": [""], "category": "24", "format": "", "tall": False, "kids": False, "realistic": False,
                                             "at": 0.0, "id": "", "privacy": "", "sent": 0.0, "views": 0, "channel": "", "campaign": "", "paid": False, "made": sf.Maybe({})}],
                                  "series": {"name": "", "world": "", "values": "", "cast": [{"id": sf.Must(""), "name": "", "kind": "fox", "color": "", "size": 1.0, "nature": "", "voice": ""}]},
-                                 "waiting": {"args": sf.Maybe({}), "script": sf.Maybe({})}, "ideas": [""], "theme": "", "shelf": {}, "last_days": {}, "plans": {}, "race": {}, "clippers": {}, "narrator": "", "lesson": {"at": 0.0, "subject": "", "text": "", "guide": "", "ideas": [{"topic": sf.Must(""), "format": "cocuk_bilgi", "why": ""}], "from": [{"id": sf.Must(""), "title": "", "channel": "", "views": 0}]}, "advice": "", "report": {"at": 0.0, "text": "", "next": [""]}, "last_day": "", "seen": {"at": 0.0, "views": 0, "subscribers": 0}})
+                                 "waiting": {"args": sf.Maybe({}), "script": sf.Maybe({})}, "ideas": [""], "theme": "", "shelf": {}, "last_days": {}, "plans": {}, "race": {}, "clippers": {}, "mine": [""], "accounts": [""], "narrator": "", "lesson": {"at": 0.0, "subject": "", "text": "", "guide": "", "ideas": [{"topic": sf.Must(""), "format": "cocuk_bilgi", "why": ""}], "from": [{"id": sf.Must(""), "title": "", "channel": "", "views": 0}]}, "advice": "", "report": {"at": 0.0, "text": "", "next": [""]}, "last_day": "", "seen": {"at": 0.0, "views": 0, "subscribers": 0}})
 
 
 def _change(fn) -> dict:
@@ -711,9 +713,9 @@ def _picture(player, path: Path) -> None:
             _swallowed(exc)
 
 
-def _plan(cid: str, brand: dict) -> None:
+def _plan(cid: str, brand: dict, account: str = "") -> None:
     """What the new channel is about, for its films."""
-    _change(lambda b: b.update(plans={**(b["plans"] or {}), cid: {k: brand[k] for k in ("name", "theme", "format", "kids", "slogan", "about", "keywords", "country")} | {"banner": brand.get("banner", "")}}))
+    _change(lambda b: b.update(plans={**(b["plans"] or {}), cid: {k: brand[k] for k in ("name", "theme", "format", "kids", "slogan", "about", "keywords", "country")} | {"banner": brand.get("banner", "")} | ({"account": account, "opened": True} if account else {k: v for k, v in ((b["plans"] or {}).get(cid) or {}).items() if k in ("account", "opened")})}))
 
 
 def _new_channel(p: dict, player, speak) -> str:
@@ -725,35 +727,98 @@ def _new_channel(p: dict, player, speak) -> str:
 
     def think():
         say = lambda t: (_card(player, "kanal: " + t), _log(player, t))                                               # noqa: E731
+        tell = lambda t: _tell(player, speak, t)                                                                      # noqa: E731
+        say("Google hesaplarına bakılıyor")
+        rows = _seen(yo.accounts(tell))
+        own = _own(rows)
+        if wanted and wanted not in [r["email"] for r in rows]:
+            raise yb.BrandError(f"{wanted} FRIDAY'in Chrome'unda açık değil; açık olanlar: {', '.join(r['email'] for r in rows)}")
+        free = [r["email"] for r in rows if r["email"] not in own]
+        if not wanted and not free:                                    # only his own is there: another one is signed in to, his is left alone
+            rows = _seen(yo.another([r["email"] for r in rows], tell))
+            free = [r["email"] for r in rows if r["email"] not in own]
+        used = {str(x.get("account") or "") for x in (_book()["plans"] or {}).values()}
+        account = wanted or random.choice([e for e in free if e not in used] or free)
         say("fikir ve isim düşünülüyor")
-        brand = yb.design(wish, name=name, others=[c["name"] for c in yc.channels()])
+        brand = yb.design(wish, name=name, others=[c["name"] for c in yc.channels()], mine=yb.words_of(rows, _owner()))
         say("profil resmi ve banner çiziliyor")
         folder = yb.folder_for(brand)
         pics = yb.draw(brand, folder, stop=_stop)
         brand["banner"] = str(pics["banner"])
-        say("Google hesaplarına bakılıyor")
-        rows = yo.accounts(lambda t: _tell(player, speak, t))
-        if wanted and wanted not in rows:
-            raise yb.BrandError(f"{wanted} FRIDAY'in Chrome'unda açık değil; açık olanlar: {', '.join(rows)}")
-        account = wanted or random.choice(rows)
         _content(player, "YENİ KANAL", yb.as_text(brand))
         _picture(player, pics["banner"])
 
         def go():
             def work():
                 got = yo.open_channel(account, brand, pics["round"], lambda t: _tell(player, speak, t))
-                _plan(got["id"], brand)
-                threading.Timer(0.5, lambda: _ask_when_free(lambda: _run({"action": "connect"}, player, speak), player, speak)).start()
-                notes = "" if got["picture"] else " Profil resmini sayfa almadı; bağlandıktan sonra 'kanalın görünümünü uygula' dersen yeniden denerim."
+                _plan(got["id"], brand, account)
+                threading.Timer(0.5, lambda: _ask_when_free(lambda: _connect_new(got["id"], brand["name"], account, player, speak), player, speak)).start()
+                notes = "" if got["right"] else f" YouTube kanalın adını '{got['name']}' gösteriyor, istenen bu değildi; Studio'dan kontrol et."
+                notes += "" if got["picture"] else " Profil resmini sayfa almadı; bağlandıktan sonra 'kanalın görünümünü uygula' dersen yeniden denerim."
                 return (f"'{brand['name']}' kanalı açıldı: https://www.youtube.com/channel/{got['id']} ({account}).{notes} "
                         "Şimdi Google'ın izin sayfasında bu yeni kanalı seçip izin vermen gerekiyor; banner, hakkında yazısı ve videolar ondan sonra bende")
             return "Kanalı açıyorum; bitince söylerim." if _begin(work, player, speak, "youtube-open", brand["name"]) else busy
         # asked after this job is over: the yes begins the next one
         threading.Timer(0.5, lambda: _ask_when_free(lambda: confirm.request("youtube-new-channel", f"'{brand['name']}' adıyla YouTube kanalı açılsın mı?",
-            f"Google hesabı: {account}{'' if wanted else ' (açık hesaplardan rastgele seçtim)'}\nAd: {brand['name']}  (@{brand['handle']})\nKonu: {brand['theme']}\nSlogan: {brand['slogan']}\nResimler: {folder}\n"
+            f"Google hesabı: {account}{'' if wanted else ' (açık hesaplardan rastgele seçtim)'}\n{"DİKKAT: bu senin kendi hesabın olarak işaretli." if account in own else "Kendi hesabına dokunulmaz: " + (", ".join(own) or "işaretli hesap yok")}\nAd: {brand['name']}  (@{brand['handle']})\nKonu: {brand['theme']}\nSlogan: {brand['slogan']}\nResimler: {folder}\n"
             "Kanal herkese görünür olur. YouTube'un formdaki 'yeni bir kanal/marka hesabı oluşturuyorum' kutusunu ve kanal kurallarını senin adına kabul ederim.", go), player, speak)).start()
         return f"Kanalı tasarladım: '{brand['name']}', konusu {brand['theme']}. Banner ekranda; onaylarsan {account} hesabında açacağım"
     return ("[STARTED] Yeni kanalı düşünüyorum: isim, konu, hakkında yazısı, profil resmi, banner. Hazır olunca tek bir onay isteyeceğim." if _begin(think, player, speak, "youtube-design", wish or "Yeni kanal") else busy)
+
+
+def _owner() -> str:
+    from memory.config_manager import get_user_name
+    return str(get_user_name() or "")
+
+
+def _seen(rows: list[dict]) -> list[dict]:
+    """The accounts just read, kept for the screen; the first time, the first one of FRIDAY's Chrome counts as the owner's own."""
+    def go(b):
+        b["accounts"] = [r["email"] for r in rows]
+        if not any(b["mine"]) and rows:
+            b["mine"] = [next((r["email"] for r in rows if r.get("n") == 0), rows[0]["email"])]
+    _change(go)
+    return rows
+
+
+def _own(rows: list[dict]) -> list[str]:
+    mine = _book()["mine"]
+    return [r["email"] for r in rows if r["email"] in mine]
+
+
+def _connect_new(cid: str, name: str, account: str, player, speak, turn: int = 0) -> str:
+    """Leave for exactly the channel that was opened, asked for in FRIDAY's own Chrome, where its account is signed in. Another channel is not taken."""
+    from core import confirm, youtube_channel as yc, youtube_open as yo
+
+    def go():
+        def work():
+            _card(player, "Google izni bekleniyor")
+            try:
+                yc.sign_in(yo.consent, expect=cid, account=account, trouble=yo.trouble)
+            except yc.WrongChannel:
+                if turn < 2:
+                    threading.Timer(0.5, lambda: _ask_when_free(lambda: _connect_new(cid, name, account, player, speak, turn + 1), player, speak)).start()
+                raise
+            finally:
+                yo.put_away()
+            return f"YouTube kanalın bağlandı: {name}.{_put_look_on(player)}"
+        return f"İzin sayfasını açtım: '{name}' kanalını seç ve izin ver." if _begin(work, player, speak, "youtube-connect") else "Bir YouTube işi hâlâ sürüyor; bitince söylerim."
+    return confirm.request("youtube-connect", f"'{name}' kanalı FRIDAY'e bağlansın mı?", f"Hesap: {account}\nFRIDAY'in Chrome'unda Google izin sayfası açılacak; listeden '{name}' kanalını seçip izin ver. Yanlış kanal seçilirse hiçbir şey değişmez.\n"
+                           "FRIDAY bu kanala video yükleyebilir, bilgilerini değiştirebilir, sayılarını okuyabilir ve yorumlara cevap yazabilir.", go)
+
+
+def _put_look_on(player) -> str:
+    """After connecting a channel FRIDAY opened: the about text and banner the owner said yes to."""
+    from core import youtube_channel as yc
+    plan = (_book()["plans"] or {}).get(yc.channel_id()) or {}
+    if plan.get("opened") is not True or not Path(plan.get("banner") or "").is_file():
+        return ""
+    _card(player, "kanal: hakkında yazısı ve banner konuyor")
+    try:
+        took = yc.dress(description=plan["about"], keywords=plan["keywords"], country=plan["country"], banner=Path(plan["banner"]))
+    except yc.ChannelError as exc:
+        return f" Görünümü koyamadım: {exc}. 'Kanalın görünümünü uygula' dersen yeniden denerim."
+    return f" Konanlar: {', '.join(took) or 'hiçbiri'}. Konusu: {plan['theme']}. Her gün kendiliğinden video yapıp yükleyeyim mi diye sor."
 
 
 def _tell(player, speak, text: str) -> None:
@@ -780,6 +845,9 @@ def _dress(p: dict, player, speak) -> str:
     from core import confirm, youtube_brand as yb, youtube_channel as yc, youtube_open as yo
     cid, wish, name = yc.channel_id(), " ".join(str(p.get("topic") or "").split())[:400], " ".join(str(p.get("title") or "").split())[:50]
     busy = "Bir YouTube işi hâlâ sürüyor; bitince söylerim."
+    if ((_book()["plans"] or {}).get(cid) or {}).get("opened") is not True and p.get("own") is not True:
+        return (f"'{yc.channel_name()}' senin kendi kanalın, onu ben açmadım; adına, resmine ve yazılarına dokunmuyorum. Yeni bir kanal istiyorsan 'yeni kanal aç' de. "
+                "Gerçekten bu kanalın görünümü değişsin istiyorsan 'kendi kanalımın görünümünü değiştir' demen yeterli.")
 
     def think():
         now = yc.branding()
@@ -790,7 +858,7 @@ def _dress(p: dict, player, speak) -> str:
             brand = {**plan, "handle": now["handle"].lstrip("@")}
         else:
             films = "; ".join(f["title"] for f in yc.films(30)[:20])
-            brand = yb.design(wish or f"The channel exists already. Its films: {films or 'none yet'}. Its about text now: {now['channel'].get('description') or 'empty'}. Keep its subject.", name=name or now["title"])
+            brand = yb.design(wish or f"The channel exists already. Its films: {films or 'none yet'}. Its about text now: {now['channel'].get('description') or 'empty'}. Keep its subject.", name=name or now["title"], mine=None)
             pics = yb.draw(brand, yb.folder_for(brand), stop=_stop)
         brand["banner"] = str(pics["banner"])
         _content(player, "KANALIN YENİ GÖRÜNÜMÜ", yb.as_text(brand))
@@ -803,7 +871,7 @@ def _dress(p: dict, player, speak) -> str:
                 _plan(cid, brand)
                 note = ""
                 try:                                                   # these two have no door in Google's interface: the page in FRIDAY's Chrome
-                    took += yo.dress(cid, name=name if name and name != now["title"] else "", picture=pics["round"], say=lambda t: _tell(player, speak, t))
+                    took += yo.dress(cid, name=name if name and name != now["title"] else "", picture=pics["round"], account=str((plan or {}).get("account") or ""), say=lambda t: _tell(player, speak, t))
                 except Exception as exc:
                     print(f"[YouTube] Studio: {type(exc).__name__}: {exc}")
                     note = f". Profil resmini{' ve adı' if name else ''} Studio sayfasında değiştiremedim; resim burada: {pics['round']}"
@@ -989,6 +1057,18 @@ def _run(p: dict, player, speak) -> str:
     if action == "new_channel":
         missing = _engine_first(player, speak, None)
         return missing or _new_channel(p, player, speak)
+    if action == "accounts":
+        said = str(p.get("account") or "").strip().lower()
+        if said and isinstance(p.get("mine"), bool):
+            _change(lambda b: b.update(mine=[m for m in b["mine"] if m and m != said] + ([said] if p["mine"] else [])))
+            return f"{said} artık senin kendi hesabın olarak işaretli; ona dokunmam." if p["mine"] else f"{said} hesabını kanal açmak için kullanabilirim."
+        from core import youtube_open as yo
+
+        def work():
+            rows = _seen(yo.accounts(lambda t: _tell(player, speak, t)))
+            own = _own(rows)
+            return "Chrome'umda açık hesaplar: " + ", ".join(r["email"] + (" (senin, dokunmam)" if r["email"] in own else "") for r in rows) + ("" if len(rows) > len(own) else ". Kanal açmak için başka bir hesap yok; 'yeni kanal aç' dersen giriş penceresini açarım")
+        return "[STARTED] FRIDAY'in Chrome'undaki Google hesaplarına bakıyorum." if _begin(work, player, speak, "youtube-accounts", "Google hesapları") else busy
     if action == "channels":
         rows = yc.channels()
         return "Bağlı kanalların: " + ", ".join(c["name"] + (" (seçili)" if c["chosen"] else "") for c in rows) + "." if rows else "Henüz bağlı kanal yok."
@@ -1136,15 +1216,7 @@ def _run(p: dict, player, speak) -> str:
                     yc.take_client(found)
                 _card(player, "Google girişi bekleniyor")
                 name = yc.sign_in(_open)
-                plan = (_book()["plans"] or {}).get(yc.channel_id())
-                note = ""
-                if plan and Path(plan.get("banner") or "").is_file():  # the owner said yes to this look when the channel was opened
-                    _card(player, "kanal: hakkında yazısı ve banner konuyor")
-                    try:
-                        took = yc.dress(description=plan["about"], keywords=plan["keywords"], country=plan["country"], banner=Path(plan["banner"]))
-                        note = f" Konanlar: {', '.join(took)}. Konusu: {plan['theme']}. Her gün kendiliğinden video yapıp yükleyeyim mi diye sor."
-                    except yc.ChannelError as exc:
-                        note = f" Görünümü koyamadım: {exc}."
+                note = _put_look_on(player) + (f" Seçili kanal artık bu; bağlı kanalların: {', '.join(c['name'] for c in yc.channels())}." if len(yc.channels()) > 1 else "")
                 return f"YouTube kanalın bağlandı: {name}.{note}"
             return "Google'ın giriş sayfasını açtım; kanalının hesabını seçip izin ver." if _begin(work, player, speak, "youtube-connect") else busy
         return ask("youtube-connect", "YouTube kanalın FRIDAY'e bağlansın mı?",

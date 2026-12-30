@@ -10,6 +10,8 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from unittest import mock
 
@@ -160,9 +162,9 @@ class Cutting(Kept):
             cut.listen(Path("x"), hear=lambda _f: {"lines": []})
 
 
-PAGE = """<!doctype html><meta charset=utf-8><body><script>window.ytcfg={d:{CHANNEL_ID:"%s"},get(k){return this.d[k]}}</script>%s</body>"""
+PAGE = """<!doctype html><meta charset=utf-8><body><script>window.ytcfg={d:{CHANNEL_ID:"%s",SESSION_INDEX:"@@"},get(k){return this.d[k]}}</script>%s</body>"""
 FORM = """<button onclick="document.getElementById('d').hidden=false">Kanal oluşturun</button><input type=checkbox id=other>
-<div role=dialog id=d hidden><label>Ad <input type=text id=n></label><label>Kullanıcı adı <input type=text id=h oninput="document.getElementById('x').hidden=this.value!=='dolu'"></label><p id=x hidden>Bu kullanıcı adı kullanılamıyor</p>
+<div role=dialog id=d hidden><label>Ad <input type=text id=n value="Fatma Kahraman"></label><label>Kullanıcı adı <input type=text id=h oninput="document.getElementById('x').hidden=this.value!=='dolu'"></label><p id=x hidden>Bu kullanıcı adı kullanılamıyor</p>
 <input type=file id=f><label><input type=checkbox id=c onchange="document.getElementById('m').disabled=!this.checked"> Yeni bir kanal oluşturduğumu anlıyorum</label>
 <button id=m disabled onclick="fetch('/made?n='+encodeURIComponent(n.value)+'&h='+encodeURIComponent(h.value)+'&f='+f.files.length+'&o='+other.checked).then(()=>location='/channel/UC'+'n'.repeat(22))">Kanal oluştur</button></div>"""
 
@@ -172,8 +174,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = self.path
         self.server.seen.append(path)
         body = ""
-        if path.startswith("/chooser"):
-            body = PAGE % (A, "".join(f'<div data-identifier="{m}" onclick="location=\'/in\'">{m}</div>' for m in ("biri@gmail.com", "Oteki@gmail.com")))
+        who = [("Fatma Kahraman", "fatmakahraman@gmail.com"), ("Öteki Hesap", "Oteki@gmail.com")]
+        if path.startswith("/me/u/"):
+            n = int(path.split("/")[3])
+            if n >= len(who):                                          # Google sends an unknown number back to the first account
+                self.send_response(302)
+                self.send_header("Location", "/me/u/0/")
+                self.end_headers()
+                return
+            body = PAGE % (A, f'<a aria-label="Google Hesabı: {who[n][0]} &#10;({who[n][1]})" href="/x">o</a>')
+        elif path.startswith("/signin"):
+            q = dict(urllib.parse.parse_qsl(path.split("?", 1)[1]))
+            self.server.session = q["authuser"] if self.server.obeys else "0"
+            self.send_response(302)
+            self.send_header("Location", q["next"])
+            self.end_headers()
+            return
         elif path.startswith("/switcher"):
             body = PAGE % (A, f'<a href="/channel/{A}">Bir</a>' + self.server.form)
         elif path.startswith("/channel/"):
@@ -183,7 +199,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
-        self.wfile.write(body.encode())
+        self.wfile.write(body.replace("@@", self.server.session).encode())
 
     def log_message(self, *_a):
         pass
@@ -200,10 +216,10 @@ def _chromium():
 
 @unittest.skipUnless(_chromium(), "Playwright Chromium yok")
 class Opening(unittest.TestCase):
-    def go(self, work, form=FORM):
+    def go(self, work, form=FORM, obeys=True):
         from playwright.async_api import async_playwright
         srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        srv.seen, srv.form = [], form
+        srv.seen, srv.form, srv.session, srv.obeys = [], form, "0", obeys
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
@@ -213,7 +229,7 @@ class Opening(unittest.TestCase):
             async with async_playwright() as p:
                 b = await p.chromium.launch()
                 try:
-                    o = yo.ChannelOpener(at + "/chooser", at + "/switcher", at + "/studio")
+                    o = yo.ChannelOpener(at + "/chooser", at + "/switcher", at + "/studio", at + "/me/u/{n}/", at + "/signin?authuser={n}&next={next}", at + "/add")
                     o.use_page(await b.new_page())
                     return await work(o)
                 finally:
@@ -228,17 +244,35 @@ class Opening(unittest.TestCase):
         async def work(o):
             return await o.accounts(), await o.open("oteki@gmail.com", {"name": "Zaman Kapsülü", "handle": "dolu"}, pic)
         (rows, got), seen = self.go(work)
-        self.assertEqual(rows, ["biri@gmail.com", "oteki@gmail.com"])
+        self.assertEqual(rows, [{"n": 0, "email": "fatmakahraman@gmail.com", "name": "Fatma Kahraman"}, {"n": 1, "email": "oteki@gmail.com", "name": "Öteki Hesap"}])
         self.assertEqual((got["id"], got["picture"]), (NEW, True))
         made = [p for p in seen if p.startswith("/made")]
         self.assertEqual(len(made), 1)                                 # one yes, one channel
+        self.assertNotIn("Fatma", urllib.parse.unquote(made[0]))       # Google had filled in the owner's own name
         self.assertRegex(made[0], r"h=dolu\d+&f=1&o=false")           # a taken @name is changed; boxes outside the form are left alone
 
     def test_a_page_that_looks_different_is_not_guessed(self):
         async def work(o):
             with self.assertRaises(yo.PageError):
-                await o.open("biri@gmail.com", {"name": "X", "handle": "x"}, None)
+                await o.open("oteki@gmail.com", {"name": "X", "handle": "x"}, None)
         _none, seen = self.go(work, form="<p>Bambaşka bir sayfa</p>")
+        self.assertFalse([p for p in seen if p.startswith("/made")])
+
+    def test_the_wrong_account_is_never_worked_in(self):
+        """YouTube stays with the owner's own account although the other one was asked for: nothing is opened, nothing is changed."""
+        async def work(o):
+            with self.assertRaisesRegex(yo.PageError, "hiçbir şey yapmadım"):
+                await o.open("oteki@gmail.com", {"name": "X Kanal", "handle": "x"}, None)
+            with self.assertRaisesRegex(yo.PageError, "hiçbir şey yapmadım"):
+                await o.dress(A, name="Yeni", account="oteki@gmail.com")
+        _none, seen = self.go(work, obeys=False)
+        self.assertFalse([p for p in seen if p.startswith(("/made", "/saved"))])
+
+    def test_an_account_that_is_not_there(self):
+        async def work(o):
+            with self.assertRaises(yo.PageError):
+                await o.open("yok@gmail.com", {"name": "X Kanal", "handle": "x"}, None)
+        _none, seen = self.go(work)
         self.assertFalse([p for p in seen if p.startswith("/made")])
 
     def test_the_picture_of_a_channel_that_is_there(self):
@@ -256,6 +290,9 @@ class Opening(unittest.TestCase):
 BRAND = {"name": "Zaman Kapsülü", "handle": "zamankapsulu", "theme": "tarih", "format": "tarih", "kids": False, "slogan": "Geçmiş burada", "about": "Tarih videoları.", "keywords": ["tarih"], "country": "TR"}
 
 
+ROWS = [{"n": 0, "email": "fatmakahraman@gmail.com", "name": "Fatma Kahraman"}, {"n": 1, "email": "b@gmail.com", "name": "B"}]
+
+
 class NewChannel(Kept):
     def test_designed_shown_and_opened_after_one_yes(self):
         from core import confirm
@@ -263,8 +300,8 @@ class NewChannel(Kept):
         asked, opened, said = [], [], []
         pics = {"round": self.dir / "profil.png", "banner": self.dir / "banner.jpg"}
         with mock.patch.object(ys, "_engine_first", lambda *_a: ""), mock.patch.object(vs, "engine_ready", lambda: True), mock.patch.object(yb, "design", lambda *_a, **_k: dict(BRAND)), mock.patch.object(yb, "as_text", lambda _b: "tasarım"), \
-                mock.patch.object(yb, "folder_for", lambda _b: self.dir), mock.patch.object(yb, "draw", lambda *_a, **_k: pics), mock.patch.object(yo, "accounts", lambda *_a: ["a@gmail.com", "b@gmail.com"]), \
-                mock.patch.object(yo, "open_channel", lambda acc, *_a: opened.append(acc) or {"id": NEW, "name": "Zaman Kapsülü", "account": acc, "picture": True}), mock.patch.object(confirm, "request", lambda *a: asked.append(a) or "SORULDU"):
+                mock.patch.object(yb, "folder_for", lambda _b: self.dir), mock.patch.object(yb, "draw", lambda *_a, **_k: pics), mock.patch.object(yo, "accounts", lambda *_a: ROWS), \
+                mock.patch.object(yo, "open_channel", lambda acc, *_a: opened.append(acc) or {"id": NEW, "name": "Zaman Kapsülü", "account": acc, "picture": True, "right": True}), mock.patch.object(confirm, "request", lambda *a: asked.append(a) or "SORULDU"):
             self.assertIn("[STARTED]", ys.run({"action": "new_channel"}, None, None, said.append))
             end = time.monotonic() + 15
             while not asked and time.monotonic() < end:
@@ -278,6 +315,88 @@ class NewChannel(Kept):
         self.assertIn(opened[0], asked[0][2])
         self.assertEqual(ys._book()["plans"][NEW]["theme"], "tarih")
         self.assertEqual(asked[1][0], "youtube-connect")
+        self.assertEqual(opened, ["b@gmail.com"])                      # never the owner's own
+        self.assertEqual(ys._book()["mine"], ["fatmakahraman@gmail.com"])
+        self.assertEqual((ys._book()["plans"][NEW]["account"], ys._book()["plans"][NEW]["opened"]), ("b@gmail.com", True))
+
+    def test_only_his_own_account_asks_for_another(self):
+        from core import video_studio as vs
+        known = []
+        with mock.patch.object(ys, "_engine_first", lambda *_a: ""), mock.patch.object(vs, "engine_ready", lambda: True), mock.patch.object(yo, "accounts", lambda *_a: ROWS[:1]), \
+                mock.patch.object(yo, "another", lambda k, *_a: known.append(k) or (_ for _ in ()).throw(yo.PageError("giriş yapılmadı"))), mock.patch.object(yb, "design", lambda *_a, **_k: self.fail("kendi hesabıyla devam etti")):
+            ys.run({"action": "new_channel"})
+            self.over()
+        self.assertEqual((known, ys._job["state"]), ([["fatmakahraman@gmail.com"]], "failed"))
+
+    def test_his_own_channel_is_left_alone(self):
+        with mock.patch.object(ys, "_engine_first", lambda *_a: ""), mock.patch.object(ys, "_begin", lambda *_a, **_k: self.fail("dokundu")):
+            self.assertIn("dokunmuyorum", ys.run({"action": "brand", "topic": "tarih"}))
+        with mock.patch.object(ys, "_engine_first", lambda *_a: ""), mock.patch.object(ys, "_begin", lambda *_a, **_k: True):
+            self.assertIn("[STARTED]", ys.run({"action": "brand", "topic": "tarih", "own": True}))
+
+    def test_accounts_are_marked(self):
+        ys._seen(ROWS)
+        ys.run({"action": "accounts", "account": "b@gmail.com", "mine": True})
+        self.assertEqual(ys._own(ROWS), [r["email"] for r in ROWS])
+        ys.run({"action": "accounts", "account": "b@gmail.com", "mine": False})
+        self.assertEqual(ys._own(ROWS), ["fatmakahraman@gmail.com"])
+
+    def test_nothing_of_the_owner_on_the_channel(self):
+        mine, prompts = yb.words_of(ROWS, "Fatma"), []
+
+        def ask(prompt):
+            prompts.append(prompt)
+            return {"name": ["Fatma'nın Masalları", "Kahraman Kaşif", "Pıtırcık Orman"][len(prompts) - 1], "about": "Masallar.", "kids": True}
+        b = yb.design("", ask=ask, taken=lambda _n: False, mine=mine)
+        self.assertEqual((b["name"], b["cast"]), ("Pıtırcık Orman", [{"kind": "fox"}]))
+        self.assertIn("a channel for children", prompts[0])
+
+    def test_leave_for_another_channel_is_not_taken(self):
+        before = json.loads(json.dumps(self.cfg))
+        with mock.patch.object(yc, "_post_token", lambda _f: {"access_token": "t", "refresh_token": "r", "scope": yc.SCOPE}), \
+                mock.patch.object(yc, "_call", lambda *_a, **_k: {"items": [{"id": A, "snippet": {"title": "Bir"}, "contentDetails": {"relatedPlaylists": {"uploads": "UU"}}}]}):
+            def press(url):
+                q = dict(urllib.parse.parse_qsl(url.split("?", 1)[1]))
+                self.assertEqual(q["login_hint"], "b@gmail.com")
+                threading.Thread(target=lambda: urllib.request.urlopen(f"{q['redirect_uri']}/?code=c&state={q['state']}").read()).start()
+            with self.assertRaises(yc.WrongChannel):
+                yc.sign_in(press, 20, expect=NEW, account="b@gmail.com")
+        self.assertEqual(self.cfg, before)
+
+    def test_a_page_that_will_never_answer_is_not_waited_for(self):
+        began = time.monotonic()
+        with self.assertRaisesRegex(yc.ChannelError, "yayınla"):
+            yc.sign_in(lambda _u: None, 60, expect=NEW, trouble=lambda: "Uygulamayı yayınla")
+        self.assertLess(time.monotonic() - began, 10)
+
+
+class Sturdy(Kept):
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg yok")
+    def test_a_broken_film_is_noticed(self):
+        from core import video_studio as vs
+
+        def film(name, picture, sound, long=4):
+            out = self.dir / name
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", f"{picture}:d={long}", "-f", "lavfi", "-i", f"{sound}:d={long}", "-shortest", "-pix_fmt", "yuv420p", str(out)], check=True)
+            return out
+        self.assertEqual(vs.broken(film("a.mp4", "testsrc=s=320x180:r=10", "sine=f=400"), 4), "")
+        self.assertIn("saniye", vs.broken(self.dir / "a.mp4", 20))
+        self.assertIn("boş", vs.broken(film("b.mp4", "color=black:s=320x180:r=10", "sine=f=400"), 4))
+        self.assertIn("kısık", vs.broken(film("c.mp4", "testsrc=s=320x180:r=10", "anullsrc=r=44100"), 4))
+
+    def test_reading_is_tried_again_but_a_deed_is_not(self):
+        tried = []
+
+        class Http:
+            @staticmethod
+            def request(method, *_a, **_k):
+                tried.append(method)
+                raise OSError("ağ yok")
+        with mock.patch.object(yc, "_http", lambda: Http), mock.patch.object(yc, "_bearer", lambda *_a: "t"), mock.patch.object(yc.time, "sleep", lambda _s: None):
+            for m in ("GET", "POST"):
+                with self.assertRaises(yc.ChannelError):
+                    yc._call(m, "x")
+        self.assertEqual((tried.count("GET"), tried.count("POST")), (3, 1))
 
 
 if __name__ == "__main__":
