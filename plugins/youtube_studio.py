@@ -819,7 +819,9 @@ def _put_look_on(player) -> str:
         took = yc.dress(description=plan["about"], keywords=plan["keywords"], country=plan["country"], banner=Path(plan["banner"]))
     except yc.ChannelError as exc:
         return f" Görünümü koyamadım: {exc}. 'Kanalın görünümünü uygula' dersen yeniden denerim."
-    return f" Konanlar: {', '.join(took) or 'hiçbiri'}. Konusu: {plan['theme']}. Her gün kendiliğinden video yapıp yükleyeyim mi diye sor."
+    left = [w for w, want in (("hakkında yazısı", plan["about"]), ("anahtar kelimeler", plan["keywords"]), ("banner", True)) if want and w not in took]
+    return (f" Konanlar: {', '.join(took) or 'henüz görünen yok'}." + (f" YouTube'da henüz görünmeyenler: {', '.join(left)}; birkaç dakika sonra kanalına bak, yoksa 'Seçili kanalı tasarla'ya bas." if left else "")
+            + f" Konusu: {plan['theme'].rstrip('. ')}. İstersen her gün kendiliğinden video yapıp yüklerim; 'bu kanala her gün video yap' demen yeterli.")
 
 
 def _tell(player, speak, text: str) -> None:

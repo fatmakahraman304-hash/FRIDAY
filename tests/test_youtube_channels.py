@@ -404,6 +404,41 @@ class NewChannel(Kept):
         self.assertLess(time.monotonic() - began, 10)
 
 
+class Look(unittest.TestCase):
+    """YouTube that shows a change only some looks later."""
+    def put_on(self, *, late: int, alone: bool = True, never: bool = False):
+        true = {"channel": {"title": "Kaşe"}, "image": {}}
+        shown, clock = [json.loads(json.dumps(true))], [0.0]
+
+        def call(method, path, *, body=None, **_k):
+            if method == "GET":
+                shown.append(json.loads(json.dumps(true)))
+                b = {"channel": {"title": "Kaşe"}, "image": {}} if never else shown[max(0, len(shown) - 1 - late)]
+                return {"items": [{"id": NEW, "snippet": {"title": "Kaşe"}, "brandingSettings": b}]}
+            if method == "POST":
+                if alone:
+                    true["image"] = {"bannerExternalUrl": "https://b"}
+                return {"url": "https://b"}
+            true["channel"] = dict(body["brandingSettings"]["channel"])  # whatever is left out is gone
+            true["image"].update(body["brandingSettings"].get("image") or {})
+            return {}
+        pic = Path(tempfile.mkdtemp()) / "b.jpg"
+        self.addCleanup(shutil.rmtree, pic.parent, True)
+        pic.write_bytes(b"x")
+        with mock.patch.object(yc, "_call", call), mock.patch.object(yc.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s)), mock.patch.object(yc.time, "monotonic", lambda: clock[0]):
+            took = yc.dress(description="Ülkeleri\ntanıtır.", keywords=["ülke", "okul eşyası"], country="TR", banner=pic)
+        return took, true
+
+    def test_a_slow_youtube_keeps_the_texts(self):
+        for late, alone in ((0, True), (4, True), (4, False), (8, False)):
+            took, true = self.put_on(late=late, alone=alone)
+            self.assertEqual((true["channel"]["description"], true["image"].get("bannerExternalUrl")), ("Ülkeleri\ntanıtır.", "https://b"), (late, alone))
+            self.assertEqual((took, true["channel"]["defaultLanguage"]), (["hakkında yazısı", "anahtar kelimeler", "ülke", "banner"], "tr"))
+
+    def test_what_is_not_seen_is_not_claimed(self):
+        self.assertEqual(self.put_on(late=0, never=True)[0], [])
+
+
 class Stuck(unittest.TestCase):
     """What the owner reads when a page does not answer."""
     def job(self, *ends):

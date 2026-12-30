@@ -490,28 +490,43 @@ def dress(*, description: str = "", keywords: list[str] | None = None, country: 
     """About text, keywords, country, opening film and banner; what YouTube really took over, in words. Its name and round picture have no door here
     (core/youtube_open.py does them on the page)."""
     now, took = branding(), []
-    if description or keywords or country or trailer:
+    c = {k: v for k, v in now["channel"].items() if k in ("description", "keywords", "country", "defaultLanguage", "unsubscribedTrailer", "trackingAnalyticsAccountId", "title")}
+    c.setdefault("title", now["title"])
+    wrote = bool(description or keywords or country or trailer)
+    if wrote:
         words = " ".join(f'"{k}"' if " " in k else k for k in (keywords or []))[:490]
-        c = {k: v for k, v in now["channel"].items() if k in ("description", "keywords", "country", "defaultLanguage", "unsubscribedTrailer", "trackingAnalyticsAccountId", "title")}
-        c.setdefault("title", now["title"])
         c.update({k: v for k, v in (("description", description[:990]), ("keywords", words), ("country", country), ("unsubscribedTrailer", trailer)) if v})
+        if c.get("country") == "TR":                                   # left out, YouTube calls the channel English
+            c.setdefault("defaultLanguage", "tr")
         _call("PUT", "channels", params={"part": "brandingSettings"}, body={"id": now["id"], "brandingSettings": {"channel": c}})
-        after = branding()["channel"]
-        took += [name for key, name, want in (("description", "hakkında yazısı", description), ("keywords", "anahtar kelimeler", keywords), ("country", "ülke", country), ("unsubscribedTrailer", "tanıtım videosu", trailer)) if want and after.get(key)]
+    old = now["image"].get("bannerExternalUrl")
+    new = lambda b: b["image"].get("bannerExternalUrl") not in (None, "", old)                                        # noqa: E731
     if banner:
         url = _call("POST", "channelBanners/insert", base=UP, content=Path(banner).read_bytes(), headers={"Content-Type": "image/jpeg" if Path(banner).suffix.lower() in (".jpg", ".jpeg") else "image/png"}, timeout=120).get("url")
-        if not url:
-            raise ChannelError("YouTube banner resmini almadı")
-        c = {k: v for k, v in branding()["channel"].items() if k in ("description", "keywords", "country", "defaultLanguage", "unsubscribedTrailer", "title")}
-        image = {"image": {"bannerExternalUrl": url}}
-        try:                                                           # Google's two pages disagree on whether the picture goes alone or with the texts
-            _call("PUT", "channels", params={"part": "brandingSettings"}, body={"id": now["id"], "brandingSettings": {"channel": c, **image}})
-        except ChannelError as exc:
-            _swallowed(exc)
-            _call("PUT", "channels", params={"part": "brandingSettings"}, body={"id": now["id"], "brandingSettings": image})
-        if branding()["image"].get("bannerExternalUrl"):
-            took.append("banner")
-    return took
+        if not _seen_by_youtube(new, 12) and url:                      # Google's pages disagree on whether sending it is enough. The texts go along as they were meant, never as read a moment ago
+            try:
+                _call("PUT", "channels", params={"part": "brandingSettings"}, body={"id": now["id"], "brandingSettings": {"channel": c, "image": {"bannerExternalUrl": url}}})
+            except ChannelError as exc:
+                _swallowed(exc)
+        _seen_by_youtube(new, 20)
+    if wrote:
+        asked = [(key, name) for key, name, want in (("description", "hakkında yazısı", description), ("keywords", "anahtar kelimeler", keywords), ("country", "ülke", country), ("unsubscribedTrailer", "tanıtım videosu", trailer)) if want]
+        same = lambda b, key: " ".join(str(b["channel"].get(key) or "").split()) == " ".join(str(c[key]).split())      # noqa: E731
+        _seen_by_youtube(lambda b: all(same(b, key) for key, _n in asked), 30)
+        last = branding()
+        took = [name for key, name in asked if same(last, key)]
+    return took + (["banner"] if banner and new(branding()) else [])
+
+
+def _seen_by_youtube(there, seconds: float) -> bool:
+    """YouTube shows a change only after a while: looked at again until it does, or the time is over."""
+    end = time.monotonic() + seconds
+    while True:
+        if there(branding()):
+            return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(3)
 
 
 # ── follow ──────────────────────────────────────────────────────────────────
