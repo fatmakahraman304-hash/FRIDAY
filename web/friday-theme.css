@@ -118,8 +118,11 @@ body .chip.new{border-color:var(--green);color:var(--green)}
 /* sheets, panels and forms. Centred by its margins: a transform here undid the one that keeps the home panel's chat sheet closed, and it covered the page */
 body .scrim{background:rgba(0,0,0,.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 html body .sheet{background:linear-gradient(180deg,var(--bg2),var(--dark));color:var(--text);width:min(760px,calc(100% - 24px));left:0;right:0;margin-inline:auto;
- bottom:max(12px,env(safe-area-inset-bottom));max-height:calc(100dvh - 40px);padding:26px;border:1px solid var(--line2);border-radius:4px;
+ bottom:max(12px,env(safe-area-inset-bottom));max-height:calc(100% - max(12px,env(safe-area-inset-bottom)) - max(28px,env(safe-area-inset-top) + 12px));padding:26px;border:1px solid var(--line2);border-radius:4px;
  box-shadow:0 30px 90px rgba(0,0,0,.6),0 0 60px rgba(var(--pri-c),.12);clip-path:none;backdrop-filter:var(--glass);-webkit-backdrop-filter:var(--glass)}
+/* the heading and its ✕ stay where they are while the sheet scrolls, below the clock of an iPhone */
+html body:not(.watch) .sheet h2:first-child{position:sticky;top:-26px;z-index:3;background:var(--bg2);margin:-26px -26px 14px;padding:14px 14px 12px 26px;gap:8px;min-height:60px}
+html body .sheet h2 .ib{flex:0 0 auto;min-width:44px;min-height:44px}
 html body .sheet h2{color:var(--hot);font-size:18px;font-weight:650;letter-spacing:.02em;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid var(--line)}
 .sheet label{color:var(--dim);font-family:var(--hud-font);letter-spacing:.06em;font-size:11px;text-transform:uppercase}
 body .sheet :is(input,textarea,select),body .key-input{background:rgba(0,0,0,.85);color:var(--text);border:1px solid var(--line);border-radius:var(--r-sm);padding:12px;font-size:16px;min-height:46px;font-family:var(--hud-font)}

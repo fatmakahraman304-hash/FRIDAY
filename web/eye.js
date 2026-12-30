@@ -2,7 +2,7 @@
  *
  *   Göster      the laptop sees what the phone sees, live (core/phone_camera.py): every part of FRIDAY that uses a camera uses this one
  *   Fotoğraf    pictures of a room; "Tara" takes the sharp ones by itself while the phone is turned slowly
- *   Planını çiz the laptop draws the room as it stands (core/room_plan.py); from pictures the lengths are estimates and the drawing says so
+ *   Planını çiz the laptop, or with it off the phone itself (web/workshop.js), draws the room as it stands (core/room_plan.py); from pictures the lengths are estimates and the drawing says so
  *   Köşeleri ölç on a phone that can (ARCore), the corners are measured by pointing at them; nothing is estimated then
  *   Yeniden tasarla the same room, redesigned
  */
@@ -25,7 +25,7 @@
   };
   if (typeof module !== 'undefined' && module.exports) { module.exports = Measure; return; }
 
-  const F = window.FRIDAY, L = window.FridayLine; if (!F || !L || !F.is('phone', 'tablet')) return;
+  const F = window.FRIDAY, L = window.FridayLine, W = window.FridayWorkshop; if (!F || !L || !F.is('phone', 'tablet')) return;
   const $ = F.$;
   F.css(`
     #eye{position:fixed;inset:0;z-index:60;background:#000;color:#fff;display:grid;grid-template-rows:auto minmax(0,1fr) auto;font-family:var(--hud-font)} #eye[hidden]{display:none}
@@ -116,12 +116,11 @@
     try {
       const photos = [], list = kind === 'design' ? shots.slice(-1) : shots;
       for (const s of list) {
-        say(`Laptopa gönderiyorum · ${photos.length + 1}/${list.length}`);
-        if (!s.token) s.token = await window.FridayJobs.photo(s.blob);
-        photos.push(s.token);
+        photos.push(s.blob);
       }
+      say(W.laptop() ? 'Laptopa gönderiyorum…' : 'Fotoğrafları hazırlıyorum…');
       const job = await window.FridayJobs.start(kind, words, { photos, options });
-      say(''); leave(); F.toast(`${job.name}: laptop çalışıyor. Bitince önüne gelecek.`); return true;
+      say(''); leave(); F.toast(`${job.name}: ${job.here ? 'telefonda çizilecek, FRIDAY açık kalsın' : 'laptop çalışıyor'}. Bitince önüne gelecek.`); return true;
     } catch (e) { say(e.message || String(e)); return false; }
     finally { sending = false; box.querySelectorAll('.acts .btn').forEach(b => b.disabled = false); }
   }
@@ -197,6 +196,6 @@
       if (act === 'live') { await show(true); return live ? 'Laptop şu an telefonun gördüğünü görüyor.' : $('eye-say').textContent; }
       if (act === 'sweep') { $('eye-sweep').click(); return 'Tarama başladı; yavaşça dönmesini söyle.'; }
       const kind = { plan: ['room', {}], furnish: ['room', { propose: true }], design: ['design', {}] }[act]; if (!kind) return 'Hangisi: plan, tefriş, tasarım ya da canlı görüntü?';
-      return await send(...kind) ? 'Laptop çiziyor; bitince telefonda ve laptopta açılacak.' : $('eye-say').textContent;
+      return await send(...kind) ? 'Çizim başladı; bitince telefonda açılacak.' : $('eye-say').textContent;
     });
 })();

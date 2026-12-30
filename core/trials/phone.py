@@ -173,7 +173,7 @@ ASKS = [
     ("list_devices", {}, "Salon TV"), ("status_report", {}, "işlemci %12"), ("projects", {}, "Kafe sitesi"), ("weather", {"city": "Lefkoşa"}, "11°C"),
     ("currency", {"base": "dolar", "amount": 100}, "4.321,5"), ("show_code", {"filename": "a.py", "code": "print(1)"}, "gösterildi"),
     ("open_link", {"url": "https://ornek.test"}, "Açıldı"), ("open_link", {"url": "ornek.test/plan"}, "Açıldı"), ("open_link", {"url": "javascript:alert(1)"}, "Geçerli bir adres değil"), ("open_app", {"app": "youtube", "query": "barok"}, "açılıyor"),
-    ("make_image", {"prompt": "stone house"}, "Çizmeye"), ("screen_share", {"on": True}, "onayı istendi"), ("screen_share", {"on": False}, "kapandı"),
+    ("make_image", {"prompt": "stone house"}, "Gemini çizecek"), ("screen_share", {"on": True}, "onayı istendi"), ("screen_share", {"on": False}, "kapandı"),
     ("camera", {"on": False}, "kapandı"), ("guard", {"on": True}, "Güvenlik modu açık"), ("guard", {"on": False}, "kapandı"),
     ("reminder", {"action": "set", "text": "su iç", "minutes": 30}, "su iç"), ("reminder", {"action": "list"}, "su iç"), ("reminder", {"action": "cancel", "id": "su"}, "1 hatırlatıcı iptal"),
     ("todo", {"action": "add", "item": "çimento"}, "çimento"), ("todo", {"action": "list"}, "çimento"), ("todo", {"action": "done", "item": "çimento"}, "Tamamlandı"),
@@ -205,7 +205,7 @@ ASKS = [
     ("survey", {"action": "list"}, "20,8"), ("survey", {"action": "materials", "room": "Salon"}, "Salon için malzeme"), ("survey", {"action": "remove", "room": "Salon"}, "silindi"), ("site_tools", {"action": "slope", "rise": 0.5, "run": 10}, "%5"),
     ("site_tools", {"action": "stairs", "height": 3}, "basamak"), ("site_tools", {"action": "sun", "day": "2026-06-21", "facade": 180, "height": 6}, ""), ("site_tools", {"action": "level"}, "terazisi"),
     ("computer_command", {"command": "Blender'ı aç"}, "yapıldı"), ("computer_quick", {"action": "volume_up"}, "yapıldı"), ("computer_screen", {}, "yapıldı"),
-    ("make_on_laptop", {"action": "status"}, "bir iş yok"), ("make_on_laptop", {"action": "make", "kind": "game", "text": "yılan"}, "Laptop kapalı"), ("phone_camera", {"action": "close"}, "kapandı"),
+    ("make_site_or_game", {"action": "status"}, "stone house"), ("make_site_or_game", {"action": "make", "kind": "game", "text": "yılan"}, "telefonda yapılmaya başladı"), ("phone_camera", {"action": "close"}, "kapandı"),
     ("open_panel", {"panel": "kod"}, "Kod Ajanı"), ("open_panel", {"panel": "mutfak"}, "Hangisi"), ("take_file", {"ask": "özetle"}, "Dosya ekranı"),
     ("background_task", {"task": "yalıtımı araştır", "kind": "research"}, "yapıldı"), ("projector", {"op": "key", "arg": "home"}, "yapıldı"),
 ]
@@ -780,3 +780,161 @@ def _phone_wall(_tmp):
     need(not errors, f"sayfada betik hatası: {errors[:2]}")
     return True, "rapordaki emir başkasının sözü olarak geldi, istediği komut sana soruldu, kalıcı talimat yazılmadı; senin istediğin gitti"
 
+
+@trial("phone_notch", "çentikli iPhone ölçüsünde Chrome'da")
+def _phone_notch(_tmp):
+    """With the clock of an iPhone over the page, every sheet and every full screen has its ✕ below it, big enough for a finger, and it stays there while the sheet scrolls."""
+    top, wrong, seen = 59, [], 0
+    look = """() => { const x = [...document.querySelectorAll('.sheet:not([hidden]) h2 .ib, #lap:not([hidden]) header .ib, #eye:not([hidden]) header .ib, #pop:not([hidden]) header .ib, #live:not([hidden]) header .ib')].filter(b => /✕/.test(b.textContent) && b.getBoundingClientRect().width).at(-1);
+      if (!x) return null; const r = x.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { top: r.top, bottom: r.bottom, right: r.right, w: r.width, h: r.height, free: x.contains(at) }; }"""
+    with chrome() as (browser, address):
+        if browser is None:
+            return None, "Chrome ya da playwright bu bilgisayarda yok"
+        ctx, page, errors, _refused = open_page(browser, address, "phone", Cloud())
+        page.set_viewport_size({"width": 393, "height": 852})
+        ctx.new_cdp_session(page).send("Emulation.setSafeAreaInsetsOverride", {"insets": {"top": top, "bottom": 34}})
+
+        def check(name):
+            nonlocal seen
+            got = page.evaluate(look)
+            seen += 1
+            if not got or got["top"] < top or got["right"] > 393 or min(got["w"], got["h"]) < 43.5 or not got["free"]:
+                wrong.append(f"{name}: {got}")
+        for name in page.evaluate("[...document.querySelectorAll('.sheet')].filter(s => s.querySelector('h2 .ib')).map(s => s.id)"):
+            page.evaluate("id => { window.FRIDAY.openSheet(id); const s = document.getElementById(id), d = document.createElement('div'); d.className = 'uzat'; d.style.height = '1600px'; (s.querySelector('.body') || s).append(d); }", name)
+            page.wait_for_timeout(350)                          # it slides in
+            check(name)
+            page.evaluate("id => { const s = document.getElementById(id); s.scrollTop = 900; }", name)
+            check(name + " kaydırılınca")
+            page.evaluate("document.querySelectorAll('.uzat').forEach(d => d.remove()); window.FRIDAY.closeSheets()")
+        for name, js in (("laptop", "window.FRIDAY.panel.laptop()"), ("kamera", "window.FRIDAY.panel.goster()"), ("önizleme", "window.FRIDAY.live('<p>x</p>', 'x')")):
+            page.evaluate("async js => { await (0, eval)(js); }", js)
+            page.wait_for_timeout(300)
+            check(name)
+            page.go_back()
+            page.wait_for_timeout(200)
+        ctx.close()
+    need(not wrong, "; ".join(wrong)[:380])
+    errors = [e for e in errors if "sandboxed" not in e]
+    need(not errors, f"betik hatası: {errors[:2]}")
+    return True, f"{seen} durumda çarpı saat çubuğunun altında, elle basılacak büyüklükte ve kaydırınca yerinde"
+
+
+@trial("phone_alone", "laptop kapalı, Gemini'nin cevapları sahte")
+def _phone_alone(tmp):
+    """The laptop is off. A site is written on the phone, breaks when it is opened, is mended and comes to the front; the coding agent goes on with it; photographs become
+    a plan with an AutoCAD file; a picture is asked of Gemini, waits for the laptop's when the key has no allowance, and arrives when that opens. Nobody else draws."""
+    from PIL import Image
+
+    from core import image_studio, phone_jobs, sync_hub
+    asked, sse = [], {"Access-Control-Allow-Origin": "*", "Content-Type": "text/event-stream"}
+    site = """Kafen için tek sayfa kuruyorum.
+@@DOSYA index.html
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Taş Kafe</title><link rel="stylesheet" href="stil.css"></head><body><a href="#menu">Menü</a><img data-ara="stone cafe" alt="Kafe"><h1>Taş Kafe</h1><section id="menu"><button id="b">Masa ayırt</button></section>
+<script>document.getElementById('yok').onclick = 1;</script></body></html>
+@@SON
+@@DOSYA stil.css
+h1 { color: rgb(1, 2, 3); }
+@@SON
+Menüye dokunup deneyebilirsin."""
+    mend = """@@DEGISTIR index.html
+<<<<
+document.getElementById('yok').onclick = 1;
+====
+document.getElementById('b').onclick = e => { e.target.textContent = 'Ayrıldı'; };
+>>>>
+@@SON
+Çalışmayan düğmeyi düzelttim."""
+    green = "@@DEGISTIR stil.css\n<<<<\nrgb(1, 2, 3)\n====\nrgb(0, 90, 0)\n>>>>\n@@SON\nBaşlık yeşil oldu."
+    room = {"name": "Salon", "rooms": [{"name": "Salon", "outline": [[0, 0], [5.2, 0], [5.2, 4.1], [0, 4.1]], "height": 2.7}], "openings": [{"kind": "door", "a": [.3, 0], "b": [1.2, 0], "height": 2.1}],
+            "furniture": [{"name": "Kanepe", "rect": [.1, 1.4, 1, 3.6]}], "proposal": [{"name": "Masa", "rect": [2.4, 1.6, 4, 2.5]}], "notes": []}
+
+    def model(route):
+        req = route.request
+        if req.method == "OPTIONS":
+            return route.fulfill(status=204, headers={**sse, "Access-Control-Allow-Headers": "*"})
+        if "-image" in req.url:
+            return route.fulfill(status=429, headers=sse, body=json.dumps({"error": {"message": "Quota exceeded, limit: 0"}}))
+        parts = json.loads(req.post_data)["contents"][0]["parts"]
+        text = next(p["text"] for p in parts if "text" in p)
+        asked.append((len(parts), text))
+        said = json.dumps(room) if "surveyor" in text else mend if "went wrong" in text else green if "yeşil" in text.split("now says:")[-1] else site
+        rows = [said[i:i + 40] for i in range(0, len(said), 40)]
+        body = "".join("data: " + json.dumps({"candidates": [{"content": {"parts": [{"text": r}]}, **({"finishReason": "STOP"} if i == len(rows) - 1 else {})}]}) + "\r\n\r\n" for i, r in enumerate(rows))
+        return route.fulfill(status=200, headers=sse, body=body)
+
+    def paint(_text, edit_from=None, free=True, **_kw):
+        need(free is False, "telefonun resmi Gemini dışında birine de çizdirilebiliyor")
+        Image.new("RGB", (400, 300), "teal").save(tmp / "r.png")
+        return tmp / "r.png", ""
+    cloud, front = Laptop(), "!document.getElementById('pop').hidden && !document.querySelector('#live iframe')"
+    cloud.files["device-pcX.json"] = json.dumps({**json.loads(cloud.files["device-pcX.json"]), "seen": _now(30)})
+    answer, cloud._answer = cloud._answer, lambda _c: None
+
+    def to_phone(_dev, item):
+        cloud.files["cmd-dX-is1.json"] = json.dumps({**item, "id": "is1", "from": "Laptop", "ts": _now()})
+    with chrome() as (browser, address), patch.object(image_studio, "make", paint), patch.object(sync_hub, "_queue_to", to_phone), patch.object(sync_hub, "push_to", lambda *_a, **_k: None):
+        if browser is None:
+            return None, "Chrome ya da playwright bu bilgisayarda yok"
+        ctx, page, errors, refused = open_page(browser, address, "phone", cloud)
+        ctx.route("https://generativelanguage.googleapis.com/**", model)
+        ctx.route("https://api.openverse.org/**", lambda r: r.fulfill(status=200, headers=sse, body=json.dumps({"results": [{"url": "https://img.test/1.png", "width": 9, "height": 5}]})))
+        page.evaluate("window.FRIDAY.panel.yaptir()")
+        page.click("#s-is [data-k=site]")
+        page.fill("#is-ask", "kafem için site")
+        page.click("#is-go")
+        page.evaluate("document.activeElement.blur()")
+        _seen(page, "!!document.querySelector('#live iframe')", 60)
+        page.wait_for_timeout(700)
+        frame = [f for f in page.frames if "onizleme" in f.url][-1]
+        frame.click("#b")
+        alive = frame.evaluate("[document.getElementById('b').textContent, getComputedStyle(document.querySelector('h1')).color, document.images[0].src, self.origin]")
+        page.go_back()
+        page.click("#pop header .ib")
+        page.evaluate("window.FRIDAY.panel.kod()")
+        page.click("#kod-body .item")
+        _seen(page, "!!document.querySelector('#kod-body [data-do=live]')", 20)
+        page.fill("#kod-inp", "başlık yeşil olsun")
+        page.click("#s-kod [type=submit]")
+        _seen(page, "/Başlık yeşil oldu/.test(document.getElementById('kod-body').textContent) && !!document.querySelector('#kod-body [data-do=like]')", 40)
+        page.evaluate("window.FRIDAY.panel.goster()")
+        _seen(page, "document.querySelector('#eye video').videoWidth > 0", 15)
+        page.click("#eye-shot")
+        page.wait_for_timeout(300)
+        page.click("#eye-furnish")
+        _seen(page, "document.getElementById('eye').hidden", 20)
+        page.evaluate("document.activeElement.blur()")
+        _seen(page, front + " && /Salon 21,32 m²/.test(document.querySelector('#pop .said').textContent) && [...document.querySelectorAll('#pop img')].filter(i => i.naturalWidth > 500).length === 2", 40)
+        with page.expect_download() as got:
+            page.click("#pop .row .btn >> text=AutoCAD")
+        got.value.save_as(tmp / "rolove.dxf")
+        page.click("#pop header .ib")
+        page.evaluate("window.FRIDAY.runTool('make_image', {prompt: 'stone house'})")
+        _seen(page, front + " && /laptop|Laptop/.test(document.querySelector('#pop .said').textContent)", 30)
+        waits = page.evaluate("[...document.querySelectorAll('#pop .row button')].map(b => b.textContent)")
+        page.click("#pop header .ib")
+        page.reload()                                            # put away and opened again: everything is still here
+        page.wait_for_function("window.FridayWorkshop", timeout=20000)
+        kept = page.evaluate("window.FridayWorkshop.ask('job.list').then(r => r.got.rows.map(j => [j.kind, j.state]))")
+        left = [c for to, c in cloud.commands if to == "pcX"]
+        cloud._answer = answer                                   # the laptop opens and finds what was left for it
+        cloud.files["device-pcX.json"] = json.dumps({**json.loads(cloud.files["device-pcX.json"]), "seen": _now()})
+        for c in left:
+            answer(c)
+        page.evaluate("document.activeElement.blur(); window.FRIDAY.syncNow()")
+        _seen(page, "!document.getElementById('pop').hidden && (document.querySelector('#pop img') || {}).naturalWidth === 400", 60)
+        after = page.evaluate("window.FridayWorkshop.ask('job.list').then(r => r.got.rows.filter(j => j.state === 'waiting').length)")
+        ctx.close()
+    errors = [e for e in errors if "sandboxed" not in e and "null (setting 'onclick')" not in e]          # the site's own mistake is meant
+    need(not errors, f"betik hatası: {errors[:2]}")
+    need(alive == ["Ayrıldı", "rgb(1, 2, 3)", "https://img.test/1.png", "null"], f"telefonda yapılan site çalışmadı: {alive}")
+    need(any("went wrong" in t and "null" in t for _n, t in asked), "sayfadaki hata görülüp düzeltilmedi")
+    from core import dxf_read
+    shapes = dxf_read.load(tmp / "rolove.dxf").shapes
+    wide = [abs(s.points[0][0] - s.points[-1][0]) for s in shapes if s.layer == "duvar"]
+    need(any(abs(w - 520) < 0.1 for w in wide) and "SALON" in {s.text for s in shapes if s.kind == "text"}, "AutoCAD dosyası ölçüsünde değil")
+    need([c.get("op") for c in left] == ["job.start"] and "Gemini'de çiz" in waits, f"resim laptopa bırakılmadı: {left} {waits}")
+    need(kept == [["image", "waiting"], ["room", "done"], ["site", "done"]] and not after, f"işler: {kept}, bekleyen {after}")
+    need(not [u for u in refused if "pollinations" in u], "Gemini dışında bir ressama gidildi")
+    need(phone_jobs.listing()[0]["kind"] == "image", "laptop resmi çizmedi")
+    return True, "laptop kapalıyken site yazıldı, hatası görülüp düzeltildi, Kod Ajanı'nda değiştirildi, fotoğraftan plan ve AutoCAD dosyası çıktı; resim laptoptaki Gemini'yi bekleyip geldi"

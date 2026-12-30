@@ -393,6 +393,13 @@ def _job_start(a):
         if not re.fullmatch(r"[0-9a-f]{32}", str(token)) or not p.is_file():
             raise Refused("Fotoğraflardan biri gelmedi; yeniden gönder.")
         photos.append(p)
+    for n, data in enumerate((a.get("inline") or [])[:4]):       # left here while this computer was off: the picture came with the words
+        tmp = _room() / f"bekleyen-{n}-{int(time.time() * 1000)}.tmp"
+        try:
+            tmp.write_bytes(base64.b64decode(str(data), validate=True))
+        except (binascii.Error, ValueError):
+            raise Refused("Fotoğraf bozuk geldi; yeniden gönder.") from None
+        photos.append(_room() / "foto" / f"{_photo(tmp)}.jpg")
     options = a.get("options") if isinstance(a.get("options"), dict) else {}
     try:
         return phone_jobs.start(_t(a, "kind", 20), _t(a, "text", 4000), to=_t(a, "to", 80), photos=photos, options=options, after=_t(a, "after", 40), tag=_t(a, "tag", 40))
