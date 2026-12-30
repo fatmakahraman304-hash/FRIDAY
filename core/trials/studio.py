@@ -960,7 +960,7 @@ def _debate_table(tmp):
         need(wait(lambda: room.stats()["turns"] == d.TURNS + 2), "kanıttan sonra sürdürmediler")
         proof = next(ln for ln in room.lines if ln["who"] == d.PROOF)
         need(proof["sources"] == ["https://ornek.test/a"], f"kaynak: {proof}")
-        need(wait(lambda: t.kept() and len(t.kept()[0]["lines"]) == len(room.lines)), "tartışma saklanmadı")
+        need(wait(lambda: any(len(row["lines"]) == len(room.lines) for row in t.kept())), "tartışma saklanmadı")
         got = []
         w = Mock(debate=lambda a, p: got.append((a, p)), debate_open=True)
         use("debate_room", {"action": "show", "file": str(plan)}, w)
