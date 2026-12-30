@@ -1023,11 +1023,15 @@ def plan(registry=None, components=True, devices=True, jobs=True):
 def run(progress=None, registry=None, components=True, timeout=3600.0, workers=2, items=None) -> list[dict]:
     """Run every check, at most `workers` at once — few, so that the computer stays usable beside it. `progress(row)` is
     called as each finishes. After audit_mode.stop() nothing new starts and the run ends within a moment."""
-    from core import audit_mode, full_authority
+    from core import audit_cover, audit_mode, full_authority
     # Tam Yetki never answers for the audit; the audit answers its own questions (core/audit_mode.py):
     # yes for its own test things, no for anything that could not be undone — the HUD is never asked.
-    with full_authority.suspended(), audit_mode.running():
-        return _run(progress, registry, components, timeout, workers, items)
+    audit_cover.begin_live()
+    try:
+        with full_authority.suspended(), audit_mode.running():
+            return _run(progress, registry, components, timeout, workers, items)
+    finally:
+        audit_cover.end_live()
 
 
 def _unfinished(group, title) -> dict:

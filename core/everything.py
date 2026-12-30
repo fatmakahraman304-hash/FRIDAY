@@ -148,11 +148,11 @@ def script_row(file: str) -> tuple[str, str, str]:
 
 
 def reached() -> tuple[dict[str, set], bool]:
-    """({file: functions that ran in a trial or in one of FRIDAY's own tests}, were the tests counted too?)"""
+    """({file: functions that ran in a trial, in one of FRIDAY's own tests or in this audit's own real work}, were the tests counted too?)"""
     from core import self_tests, trials
     out = {f: set(names) for f, names in ((trials.outcomes().get(trials.COVER) or {}).get("code") or {}).items()}
     tests = self_tests.reached()
-    for f, names in tests.items():
+    for f, names in (*tests.items(), *audit_cover.live().items()):
         out.setdefault(f, set()).update(names)
     return out, bool(tests)
 

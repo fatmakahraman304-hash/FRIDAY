@@ -175,6 +175,29 @@ def verdict(row: dict) -> tuple[bool | None, str]:
     return not left, text
 
 
+# ── FRIDAY's own process ─────────────────────────────────────────────────────
+_LIVE = 4                                                    # its number among Python's watchers
+_live: dict[str, set] = {}
+
+
+def begin_live() -> None:
+    """The audit's real work (the sound turned, the screen read, a page opened) runs in FRIDAY herself: what starts while it does counts too."""
+    _live.clear()
+    if watch_code(ROOT, _live, _LIVE):
+        sys.monitoring.restart_events()                      # else what ran before the audit would stay unreported
+
+
+def end_live() -> None:
+    mon = getattr(sys, "monitoring", None)
+    if mon is not None and mon.get_tool(_LIVE):
+        mon.set_events(_LIVE, 0)
+        mon.free_tool_id(_LIVE)
+
+
+def live() -> dict[str, set]:
+    return {f: set(names) for f, names in dict(_live).items()}
+
+
 # ── the self-tests' side ─────────────────────────────────────────────────────
 REACHED = "FRIDAY_REACHED"                                    # a folder: each process of tests leaves there what it ran
 
