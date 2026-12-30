@@ -120,6 +120,7 @@ def start(wait: float = 120.0, say=None, check_room: bool = True) -> bool:
         if _proc[0] is None or _proc[0].poll() is not None:
             from memory.continuity import data_dir
             log = Path(data_dir()) / "yerel_model.log"
+            log.parent.mkdir(parents=True, exist_ok=True)
             flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
             with open(log, "w", encoding="utf-8", errors="replace") as out:
                 _proc[0] = subprocess.Popen(command(exe, str(_settings().get("model") or MODEL)), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, **flags)

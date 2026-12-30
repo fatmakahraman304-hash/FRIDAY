@@ -63,7 +63,7 @@ SERVICES = (
     Service("zai", "Z.ai", "GLM'in kendi sitesi; Flash modeli ücretsiz. Bir anda tek istek alır, yedek olarak iyidir.",
             "https://api.z.ai/api/paas/v4", "https://z.ai/manage-apikey/apikey-list", "",
             {"fast": ("glm-4.7-flash",), "smart": ("glm-4.7-flash",), "coding": ("glm-4.7-flash",)}),
-    Service("yerel", "Bu bilgisayardaki hızlı model", "Qwen 4, internetsiz ve kotasız. Skydive'da basit işleri Gemini'yi beklemeden yapar. Yaklaşık 20-25 GB indirir; 8 GB ekran kartı ve 24 GB bellek ister.",
+    Service("yerel", "Bu bilgisayardaki hızlı model", "Qwen 4, internetsiz ve kotasız. Skydive'da basit işleri Gemini'yi beklemeden yapar. Bir kez yaklaşık 29 GB indirir; 8 GB ekran kartı ve 24 GB bellek ister.",
             "http://127.0.0.1:47871/v1", "https://github.com/ggml-org/llama.cpp", local=True),
     Service("ollama", "Ollama", "Bilgisayarında, internetsiz. Yazdıkların dışarı çıkmaz; hızı bilgisayarına bağlıdır.",
             "http://127.0.0.1:11434/v1", "https://ollama.com/download", local=True),
