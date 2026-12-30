@@ -211,17 +211,29 @@ def _task_plan(tmp):
     from core.tasks.engine import TaskEngine
     eng = TaskEngine(tmp / "isler", tmp / "raporlar", [desktop.agents_dir()], autostart=False, log=lambda *_: None)
     with patch.object(desktop, "_engine", eng):
-        started = use("background_tasks", {"action": "plan", "task": "Kafe projesi", "steps": [{"task": "Arsa kurallarını topla"},
+        started = use("background_tasks", {"action": "cognitive_start", "task": "Kafe projesi", "steps": [{"task": "Arsa kurallarını topla"},
                                                                                                 {"task": "Üç taslak öner"}]})
-        need("plan_id" in started, f"plan kurulmadı: {started[:160]}")
-        listed = use("background_tasks", {"action": "plan_list"})
+        need("workflow_id" in started, f"plan kurulmadı: {started[:160]}")
+        listed = use("background_tasks", {"action": "cognitive_list"})
         need("Kafe projesi" in listed, "plan listede yok")
-        status = use("background_tasks", {"action": "plan_status"})
-        need("Arsa kurallarını topla" in status and "Üç taslak öner" in status, "adımlar görünmüyor")
+        status = use("background_tasks", {"action": "cognitive_status"})
+        need("step1 · pending" in status and "step2 · pending" in status, "adımlar görünmüyor")
+        need(eng.cognitive.all()[0]["nodes"][1]["depends_on"] == ["step1"], "ikinci adım birinciyi beklemiyor")
+        eng.cognitive.advance()
+        first = eng.cognitive.all()[0]["nodes"][0]["task_id"]
+        out = eng.store.workdir(first) / "files"
+        out.mkdir(parents=True)
+        (out / "not.txt").write_text("TAKS 0,35", encoding="utf-8")
+        eng.store.save_turns(first, [{"role": "model", "calls": [{"id": "1", "name": "write_file", "args": {"path": "not.txt", "content": "TAKS 0,35"}}]},
+                                     {"role": "tool", "results": [{"id": "1", "name": "write_file", "result": "status=done action=write_file saved=not.txt"}]}])
+        eng._finish(first, "done", result="Kurallar not.txt'de")
+        eng.cognitive.advance()
+        steps = eng.cognitive.all()[0]["nodes"]
+        need(steps[0]["artifacts"][0]["status"] == "verified" and steps[1]["status"] == "queued", f"yazılan dosya denetlenmedi ya da sıradaki adım başlamadı: {steps}")
         flow = use("background_tasks", {"action": "cognitive_start", "task": "Kafe araştırması", "nodes": [
             {"id": "a", "task": "Benzer kafeleri incele"}, {"id": "b", "task": "Özetle", "depends_on": ["a"]}]})
         need("workflow_id" in flow, f"iş akışı kurulmadı: {flow[:200]}")
-    return True, "iki adımlı plan ve birbirine bağlı iş akışı kuruldu"
+    return True, "iki adımlı plan sırayla ilerledi, yazdığı dosya diskten denetlendi; birbirine bağlı iş akışı kuruldu"
 
 
 @trial("task_control", "sahte model")

@@ -153,7 +153,7 @@ def _pdf_marks(tmp):
     w.write(str(src))
     before = src.read_bytes()
     Image.new("RGB", (300, 150), (30, 40, 150)).save(tmp / "kase.png")
-    with patch("plugins.file_to_device.roots", lambda: [tmp]):
+    with patch("core.my_files.roots", lambda: [tmp]):
         need("2 sayfa numaralandı" in use("pdf_tools", {"action": "number", "file": "rapor.pdf", "skip": 1}), "numara koymadı")
         need("2 / 2" in PdfReader(tmp / "rapor numaralı.pdf").pages[2].extract_text(), "son sayfanın numarası yanlış")
         use("pdf_tools", {"action": "watermark", "file": "rapor.pdf", "text": "TASLAK"})
@@ -305,7 +305,7 @@ def _photo(tmp):
     for i, c in enumerate(((90, 80, 70), (60, 90, 60), (70, 70, 120), (120, 90, 60))):
         Image.new("RGB", (900, 600), c).save(tmp / f"r{i}.png")
     before = (tmp / "r0.png").read_bytes()
-    with patch("plugins.file_to_device.roots", lambda: [tmp]):
+    with patch("core.my_files.roots", lambda: [tmp]):
         said = use("photo_touch", {"action": "touch", "file": "r0.png", "exposure": 30, "straighten": 3, "ratio": "16:9"})
         out = np.asarray(Image.open(tmp / "r0 rötuş.png"))
         need("ufku düzeldi" in said and abs(out.shape[1] / out.shape[0] - 16 / 9) < .01 and out.min() > 80, f"rötuş yanlış: {said} {out.shape} {out.min()}")

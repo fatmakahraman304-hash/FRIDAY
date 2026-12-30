@@ -2,7 +2,6 @@ from core.swallowed import note as _swallowed
 #computer_settings.py
 import re
 import shutil
-import sys
 import time
 import subprocess
 import platform
@@ -24,7 +23,7 @@ def _configure_pyautogui(module) -> None:
 pyautogui = LazyModule("pyautogui", _configure_pyautogui)
 pyperclip = LazyModule("pyperclip")
 
-from core import confirm, outcome
+from core import confirm, outcome, this_pc
 from core.undo import push_undo
 
 _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
@@ -34,16 +33,6 @@ if _OS == "Windows":
 else:
     _WIN_HIDE: dict = {}
 
-
-def _get_base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
-
-def _get_api_key() -> str:
-    path = _get_base_dir() / "config" / "api_keys.json"
-    from memory.config_manager import read_config
-    return read_config(path)["gemini_api_key"]
 
 def _number(value) -> int | None:
     """The whole number in a value: 40, 40.0, "40", "40%", "%40" -> 40.
@@ -344,37 +333,6 @@ def brightness_up(step: int = 10):
 def brightness_down(step: int = 10):
     _brightness_step(-abs(int(step)))
 
-def close_app():
-    """Removed. Closing an application now lives in computer_control.
-
-    WHAT THIS USED TO BE, AND WHY IT HAD TO GO
-
-        if _OS == "Darwin": pyautogui.hotkey("command", "q")
-        else:               pyautogui.hotkey("alt", "f4")
-
-    Two lines with no target. It sent the quit chord to WHATEVER WINDOW HAD
-    FOCUS — and while somebody is talking to the assistant, the window with
-    focus is very often the assistant. That is the whole of the bug people
-    reported as "I asked it to close an app and it closed itself".
-
-    It could not be fixed by aiming better. "The focused window" is the wrong
-    idea: the user names an application, so the application is what has to be
-    found. `computer_control` action='close_app' does that — matched against
-    what is actually running, never the assistant's own process tree, asked
-    politely so unsaved work survives, and checked afterwards.
-
-    The function stays as a named refusal rather than disappearing, because a
-    model that learnt the old name from an older prompt will still reach for
-    it, and a KeyError here would surface as "computer_settings failed" with
-    nothing to act on.
-    """
-    return outcome.failed(
-        "close_app",
-        "this action needs to know WHICH application to close - use the "
-        "computer_control tool with action='close_app' and the application's "
-        "name in 'app_name'",
-    )
-
 def close_window():
     if _OS == "Darwin": pyautogui.hotkey("command", "w")
     else:               pyautogui.hotkey("ctrl", "w")
@@ -608,47 +566,6 @@ def save_file():
 
 def press_enter():   pyautogui.press("enter")
 def press_escape():  pyautogui.press("escape")
-def press_key(key: str): pyautogui.press(key)
-
-def type_text(text: str, press_enter_after: bool = False):
-    if not text:
-        return
-    if _PYPERCLIP:
-        pyperclip.copy(str(text))
-        time.sleep(0.15)
-        paste()
-    else:
-        pyautogui.write(str(text), interval=0.03)
-    if press_enter_after:
-        time.sleep(0.1)
-        pyautogui.press("enter")
-
-def take_screenshot():
-    if _OS == "Windows":
-        pyautogui.hotkey("win", "shift", "s")
-    elif _OS == "Darwin":
-        pyautogui.hotkey("command", "shift", "3")
-    else:
-        for cmd in [["scrot"], ["gnome-screenshot"], ["import", "-window", "root", "screenshot.png"]]:
-            if subprocess.run(["which", cmd[0]], capture_output=True).returncode == 0:
-                subprocess.Popen(cmd)
-                return
-        pyautogui.hotkey("ctrl", "print_screen")
-
-def lock_screen():
-    if _OS == "Windows":
-        pyautogui.hotkey("win", "l")
-    elif _OS == "Darwin":
-        subprocess.run(["pmset", "displaysleepnow"], capture_output=True)
-    else:
-        for cmd in [
-            ["gnome-screensaver-command", "-l"],
-            ["xdg-screensaver", "lock"],
-            ["loginctl", "lock-session"],
-        ]:
-            if subprocess.run(["which", cmd[0]], capture_output=True).returncode == 0:
-                subprocess.run(cmd, capture_output=True)
-                return
 
 def open_system_settings():
     if _OS == "Windows":
@@ -664,14 +581,9 @@ def open_system_settings():
 def open_file_explorer():
     if _OS == "Windows":
         pyautogui.hotkey("win", "e")
-    elif _OS == "Darwin":
-        subprocess.Popen(["open", str(Path.home())])
     else:
-        for cmd in [["nautilus"], ["thunar"], ["dolphin"], ["nemo"]]:
-            if subprocess.run(["which", cmd[0]], capture_output=True).returncode == 0:
-                subprocess.Popen(cmd)
-                return
-        subprocess.Popen(["xdg-open", str(Path.home())])
+        from core import open_page
+        open_page.path(Path.home())
 
 def sleep_display():
     if _OS == "Windows":
@@ -755,29 +667,9 @@ def _radio(action: str, value) -> str:
         return switch()
     if confirm.pending_title():
         return outcome.ask("computer_settings", "there is already a confirmation waiting on screen - the user has to answer that one first", wanted=action)
-    title, detail = _IRREVERSIBLE["toggle_wifi"]
+    title, detail = _WIFI_OFF
     return confirm.request(key="toggle_wifi", title=title, detail=detail, run=switch)
 
-
-def restart_computer():
-    if _OS == "Windows":
-        subprocess.run(["shutdown", "/r", "/t", "10"], capture_output=True, **_WIN_HIDE)
-    elif _OS == "Darwin":
-        subprocess.run(["osascript", "-e",
-            'tell application "System Events" to restart'],
-            capture_output=True)
-    else:
-        subprocess.run(["systemctl", "reboot"], capture_output=True)
-
-def shutdown_computer():
-    if _OS == "Windows":
-        subprocess.run(["shutdown", "/s", "/t", "10"], capture_output=True)
-    elif _OS == "Darwin":
-        subprocess.run(["osascript", "-e",
-            'tell application "System Events" to shut down'],
-            capture_output=True)
-    else:
-        subprocess.run(["systemctl", "poweroff"], capture_output=True)
 
 ACTION_MAP: dict[str, callable] = {
     "volume_up":           volume_up,
@@ -797,7 +689,6 @@ ACTION_MAP: dict[str, callable] = {
     "screen_off":          sleep_display,
     "pause_video":         pause_video,
     "play_pause":          pause_video,
-    "close_app":           close_app,
     "close_window":        close_window,
     "full_screen":         full_screen,
     "fullscreen":          full_screen,
@@ -836,43 +727,34 @@ ACTION_MAP: dict[str, callable] = {
     "save":                save_file,
     "enter":               press_enter,
     "escape":              press_escape,
-    "screenshot":          take_screenshot,
-    "lock_screen":         lock_screen,
+    "lock_screen":         this_pc.lock,
     "open_settings":       open_system_settings,
     "file_explorer":       open_file_explorer,
     "open_run":            open_run,
     "dark_mode":           dark_mode,
-    "restart":             restart_computer,
-    "shutdown":            shutdown_computer,
 }
 
 # ── What needs a human, and what just needs an undo ──────────────────────────
 #
-# The old gate was `_DANGEROUS_ACTIONS = {"restart", "shutdown"}` checked against
-# a `confirmed` parameter the MODEL filled in — so the model confirmed its own
-# shutdowns, and everything else (switching off the WiFi this assistant is
-# talking over) had no gate at all.
-#
-# Two lists now, and the split is about reversibility, not about how alarming
-# the word sounds:
-#
-#   _IRREVERSIBLE — a human presses a button on the HUD. Nothing else.
-#   everything else — done immediately, with an undo pushed if it can be undone.
-#
-# Asking before every action is what makes an assistant unusable, and every
-# question costs a round trip. Undo is both faster and safer than a prompt.
-_IRREVERSIBLE = {
-    "restart":     ("Bilgisayar yeniden başlatılsın mı?",
-                    "Kaydedilmemiş işler kaybolur. Bilgisayar 10 saniye içinde yeniden başlar."),
-    "shutdown":    ("Bilgisayar kapatılsın mı?",
-                    "Kaydedilmemiş işler kaybolur. Bilgisayar 10 saniye içinde kapanır."),
-    # Not obviously destructive, and that is exactly why it was missed: turning
-    # the WiFi off cuts the assistant's own connection to the Live API, so it
-    # cannot be asked to turn it back on.
-    "toggle_wifi": ("Wi-Fi kapatılsın mı?",
-                    "Wi-Fi kapanırsa FRIDAY'in bağlantısı kesilir; yeniden sesle açamaz."),
+# What cannot be taken back (restart, shutdown, sleep, Wi-Fi off: FRIDAY's own line goes with it) waits for a press on the HUD;
+# the model's word is no yes. Everything else is done at once, with an undo where there is one: undo is faster than a question.
+_WIFI_OFF = ("Wi-Fi kapatılsın mı?", "Wi-Fi kapanırsa FRIDAY'in bağlantısı kesilir; yeniden sesle açamaz.")
+
+# What is done elsewhere, under the name it may be asked for here.
+_ELSEWHERE = {
+    "screenshot": lambda p, v: {"action": "screenshot"},
+    "type_text": lambda p, v: {"action": "type", "text": str(v or p.get("text") or "")},
+    "press_key": lambda p, v: {"action": "press", "key": str(v or p.get("key") or "")},
+    "close_app": lambda p, v: {"action": "close_app", "app_name": str(v or p.get("app_name") or "")},
 }
 
+
+def _power(action: str, value) -> str:
+    return this_pc.power({"cancel_shutdown": "cancel"}.get(action, action), _number(value) or 0)
+
+
+def _wifi(action: str, value, password: str) -> str:
+    return this_pc.wifi(action.removeprefix("wifi_"), str(value or "").strip(), password)
 
 
 # ── Local intent resolution ──────────────────────────────────────────────────
@@ -958,7 +840,9 @@ def _turkish_action(description: str) -> dict | None:
 
 
 RADIOS = {"toggle_wifi", "toggle_bluetooth"}
-_VALUE_ACTIONS = {*RADIOS, "volume_set", "type_text", "press_key", "reload_n",
+_POWER = {"shutdown", "restart", "sleep", "cancel_shutdown"}
+_WIFI = {"wifi_status", "wifi_list", "wifi_connect"}
+_VALUE_ACTIONS = {*RADIOS, *_POWER, *_WIFI, *_ELSEWHERE, "list_windows", "volume_set", "reload_n",
                   "scroll_up", "scroll_down", "brightness_set",
                   "seek_forward", "seek_backward"}
 
@@ -1065,7 +949,7 @@ def computer_settings(
     if not action:
         return _suggest(description or raw_action)
 
-    print(f"[Settings] Action: {action}  Value: {value}  OS: {_OS}")
+    print(f"[Settings] Action: {action}  Value: {'…' if action in _ELSEWHERE else value}  OS: {_OS}")
     if player:
         print(f"[Settings] {action}")            # terminal, not the HUD
 
@@ -1076,23 +960,19 @@ def computer_settings(
     # "parked until someone says yes".
     if action in RADIOS:
         return _radio(action, value)
-    if action in _IRREVERSIBLE:
-        title, detail = _IRREVERSIBLE[action]
-        func = ACTION_MAP.get(action)
-        if func is None:
-            return outcome.failed("computer_settings",
-                                  "that is not an action this tool has",
-                                  wanted=raw_action)
-        if confirm.pending_title():
-            return outcome.ask(
-                "computer_settings",
-                "there is already a confirmation waiting on screen - the user "
-                "has to answer that one first",
-                wanted=action)
-        return confirm.request(
-            key=action, title=title, detail=detail,
-            run=lambda f=func, a=action: (f(), f"{a} done.")[1],
-        )
+    if action in _POWER:
+        return _power(action, value)
+    if action in _WIFI:
+        return _wifi(action, value, str(params.get("password") or ""))
+    if action == "list_windows":
+        return this_pc.window_list()
+    if action in _ELSEWHERE:
+        from actions.computer_control import computer_control
+        return computer_control(_ELSEWHERE[action](params, value), response, player, session_memory)
+    if action in ("minimize", "maximize") and str(value or "").strip():
+        done = this_pc.show_window(str(value), action)
+        return outcome.done("computer_settings", wanted=action, window=str(value)) if done else \
+            outcome.failed("computer_settings", "no open window has that title", wanted=action, window=str(value))
 
     if action in ("volume_set", "set_volume"):
         # No level means no guess: the old default of 50 turned "set the volume"
@@ -1120,27 +1000,6 @@ def computer_settings(
         except Exception as e:
             return outcome.failed("computer_settings",
                                   f"the volume could not be set: {e}", wanted=action)
-
-    if action in ("type_text", "write_on_screen", "type", "write"):
-        text = str(value or params.get("text", "")).strip()
-        if not text:
-            return outcome.failed("computer_settings",
-                                  "no text was given to type", wanted=action)
-        enter_after = str(params.get("press_enter", "false")).lower() in ("true", "1", "yes")
-        type_text(text, press_enter_after=enter_after)
-        return outcome.done("computer_settings", wanted=action,
-                            typed=text[:60])
-
-    if action == "press_key":
-        key = str(value or params.get("key", "")).strip()
-        if not key:
-            return outcome.failed("computer_settings",
-                                  "no key was given to press", wanted=action)
-        times = max(1, min(20, _number(params.get("times")) or 1))
-        for _ in range(times):
-            press_key(key)
-        return outcome.done("computer_settings", wanted=action, key=key,
-                            times=times if times > 1 else None)
 
     if action in ("reload_n", "refresh_n", "reload_page_n"):
         try:
@@ -1353,7 +1212,7 @@ def computer_settings(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "computer_settings",
-    "description": "Controls the computer: volume, mute, brightness, media playback (play/pause, next, previous, seek), window management, keyboard shortcuts, typing text on screen, fullscreen, dark mode, WiFi and Bluetooth on or off, restart, shutdown, scrolling, tab management, zoom, screenshots, lock screen, refresh/reload page. Use for ANY single computer control command. NUMBERS MATTER: a level the user names is volume_set / brightness_set with value = that level ('volume to 100', 'max' = 100, 'half' = 50); an amount to change by is volume_up / volume_down / brightness_up / brightness_down with value = the amount ('30 louder' = 30; no amount = 10). Never approximate a level with repeated up/down calls. For a key worth repeating (zoom_in, next_tab, go_back, page_down, undo...) pass `times`. Media keys reach music and video apps without focusing them; seek_forward / seek_backward take value = seconds and act on the app in front (for a video on the assistant's own display use video_player instead). restart, shutdown and switching WiFi off put a confirmation on the user's screen and do NOT happen until they press it — never claim they are done. Volume, mute, brightness and dark mode can be reversed with the `undo` tool.",
+    "description": "Controls the computer: volume, mute, brightness, media playback (play/pause, next, previous, seek), window management, keyboard shortcuts, fullscreen, dark mode, WiFi and Bluetooth on or off, which Wi-Fi networks there are and joining one, restart, shutdown (also in N minutes, and calling it off), sleep, scrolling, tab management, zoom, lock screen, refresh/reload page. Typing words, pressing a named key, screenshots, the clipboard and closing a program are computer_control. Use for ANY single computer control command. NUMBERS MATTER: a level the user names is volume_set / brightness_set with value = that level ('volume to 100', 'max' = 100, 'half' = 50); an amount to change by is volume_up / volume_down / brightness_up / brightness_down with value = the amount ('30 louder' = 30; no amount = 10). Never approximate a level with repeated up/down calls. For a key worth repeating (zoom_in, next_tab, go_back, page_down, undo...) pass `times`. Media keys reach music and video apps without focusing them; seek_forward / seek_backward take value = seconds and act on the app in front (for a video on the assistant's own display use video_player instead). restart, shutdown, sleep and switching WiFi off put a confirmation on the user's screen and do NOT happen until they press it — never claim they are done. Volume, mute, brightness and dark mode can be reversed with the `undo` tool.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
@@ -1382,10 +1241,10 @@ TOOL = {
                     "go_back | go_forward | zoom_in | zoom_out | zoom_reset | "
                     "find_on_page | scroll_up | scroll_down | scroll_top | "
                     "scroll_bottom | page_up | page_down | copy | paste | cut | "
-                    "undo | redo | select_all | save | enter | escape | press_key | "
-                    "type_text | screenshot | lock_screen | open_settings | "
+                    "undo | redo | select_all | save | enter | escape | lock_screen | open_settings | "
                     "file_explorer | open_run | dark_mode | toggle_wifi | toggle_bluetooth | "
-                    "restart | shutdown"
+                    "wifi_status | wifi_list | wifi_connect | list_windows | "
+                    "restart | shutdown | sleep | cancel_shutdown"
                 )
             },
             "description": {
@@ -1401,9 +1260,11 @@ TOOL = {
                     "volume_set / brightness_set: the level, 0-100. volume_up/down, "
                     "brightness_up/down: how much to change by (default 10). "
                     "seek_forward/backward: seconds. scroll_up/down: wheel notches. dark_mode: on (dark) | off (light). toggle_wifi / toggle_bluetooth: on | off | status. "
-                    "type_text: the text. press_key: the key name."
+                    "restart / shutdown: in how many minutes (default now). wifi_connect: the network's name. "
+                    "minimize / maximize: a word of the window's title (empty: the window in front)."
                 )
             },
+            "password": {"type": "STRING", "description": "wifi_connect: the network's password, if it is a new one"},
             "times": {
                 "type": "INTEGER",
                 "description": "How many times to repeat a key action (zoom_in, next_tab, go_back, press_key...). Default 1."

@@ -4,10 +4,10 @@ Split out of ui.py; behaviour unchanged."""
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
-import webbrowser
 import threading
 from pathlib import Path
 
+from core import open_page
 
 from PyQt6.QtCore import (
     QEvent, QPointF,
@@ -165,7 +165,7 @@ class SetupOverlay(HudFramed, QWidget):
         row.setSpacing(6)
         self.cancel_btn = QPushButton("Vazgeç")
         get_btn = QPushButton("Ücretsiz anahtar al")
-        for btn, then in ((get_btn, lambda: webbrowser.open("https://aistudio.google.com/apikey")),
+        for btn, then in ((get_btn, lambda: open_page.page_soon("https://aistudio.google.com/apikey")),
                           (self.cancel_btn, self.cancelled.emit)):
             btn.setFont(hud_font(9, QFont.Weight.Bold))
             btn.setFixedHeight(30)

@@ -97,7 +97,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         from actions.file_controller import _undo_create
         from core import pdf_tools as pt
         from core.undo import push_undo
-        from plugins.file_to_device import find_file, roots
+        from core.my_files import find_file, roots
         p = parameters or {}
         action = str(p.get("action") or "").strip().lower()
         if action not in ("merge", "extract", "drop", "rotate", "compress", "number", "watermark", "stamp", "lock", "unlock", "pictures", "split"):

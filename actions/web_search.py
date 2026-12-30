@@ -1,10 +1,8 @@
 #web_search.py
 import re
-import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from core import web_find
 
@@ -65,21 +63,6 @@ def _run_bounded(fn, timeout: float, label: str = "task"):
     if t.is_alive():
         print(f"[WebSearch] {label} exceeded {timeout:.0f}s — moving on")
     return box[0]
-
-def _get_base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
-
-
-BASE_DIR        = _get_base_dir()
-API_CONFIG_PATH = BASE_DIR / "config" / "api_keys.json"
-
-
-def _get_api_key() -> str:
-    from memory.config_manager import read_config
-    return read_config(API_CONFIG_PATH)["gemini_api_key"]
-
 
 def _gemini_search(query: str) -> str:
     if not _gemini_available():

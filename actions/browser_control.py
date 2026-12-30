@@ -14,7 +14,6 @@ import re
 import shutil
 import subprocess
 import threading
-import webbrowser
 from pathlib import Path
 from urllib.parse import quote_plus, urlsplit
 from core.identity import profiles_home
@@ -549,43 +548,13 @@ def _open_native(url: str, browser_name: Optional[str]) -> str:
             "browser_control",
             "no browser was found and no address was given to open")
 
-    # Default browser via the OS — exactly like the user clicking a link.
-    try:
-        if _OS == "Windows":
-            os.startfile(url)                       # ShellExecute → default browser
-        elif _OS == "Darwin":
-            subprocess.run(["open", url], check=True, timeout=10)
-        else:
-            subprocess.Popen(
-                ["xdg-open", url],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            )
-        # HANDED TO THE OPERATING SYSTEM, NOT CONFIRMED.
-        #
-        # os.startfile / open / xdg-open all return as soon as the request is
-        # accepted. None of them waits for a browser, and none reports whether
-        # the page loaded — the same gap that made open_app say "Opened
-        # Spotify." off the back of a shell starting. Unlike the playwright
-        # path above there is no page object here to read a url from, so this
-        # says what it actually knows.
+    # The owner's Chrome, else what the system uses (core/open_page.py): whichever takes it, none reports whether the page loaded.
+    from core import open_page
+    if open_page.page(url):
         return outcome.unverified(
             "browser_control",
-            "the address was handed to the system's default browser, which "
-            "does not report back - the page is not confirmed open",
-            url=url)
-    except Exception:
-        try:
-            if webbrowser.open(url):
-                return outcome.unverified(
-                    "browser_control",
-                    "the address was handed to the default browser, which does "
-                    "not report back - the page is not confirmed open",
-                    url=url)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        return outcome.failed(
-            "browser_control",
-            "no browser on this system could be opened", url=url)
+            "the address was handed to the browser, which does not report back - the page is not confirmed open", url=url)
+    return outcome.failed("browser_control", "no browser on this system could be opened", url=url)
 
 
 class _BrowserSession:

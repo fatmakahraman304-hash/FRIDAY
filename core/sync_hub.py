@@ -2097,6 +2097,14 @@ def _show(kind: str, target: str, title: str, text: str = "") -> None:
             _log(f"[Sync] show: {exc}")
 
 
+def _open_link(cid: str, url: str, title: str) -> None:
+    from core import open_page
+    if not open_page.page(url):
+        return _reply(cid, "Bilgisayarda tarayıcı açılamadı.")
+    _show("open", url, title or url)
+    _reply(cid, f"Bilgisayarda açıldı: {title or url}")
+
+
 def _receive_item(cid: str, cmd: dict, sender: str) -> None:
     kind, title = cmd.get("kind"), str(cmd.get("title") or "")
     try:
@@ -2104,10 +2112,8 @@ def _receive_item(cid: str, cmd: dict, sender: str) -> None:
             url = str(cmd.get("url") or "")
             if not url.lower().startswith(("http://", "https://")):
                 return _reply(cid, "Geçerli bir adres değil.")
-            import webbrowser
-            webbrowser.open(url)
-            _show("open", url, title or url)
-            return _reply(cid, f"Bilgisayarda açıldı: {title or url}")
+            threading.Thread(target=_open_link, args=(cid, url, title), daemon=True, name="sync-open").start()
+            return
         if kind == "say":                                      # said aloud here; never an order: a phone sends its messages back this way
             body = str(cmd.get("text") or "").strip()[:4000]
             if body:

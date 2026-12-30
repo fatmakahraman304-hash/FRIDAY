@@ -17,19 +17,7 @@ _CNW: dict = (
     if platform.system() == "Windows" else {}
 )
 
-def _base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
-
-
-def _get_os() -> str:
-    _sys = platform.system()
-    if _sys == "Darwin":
-        return "mac"
-    if _sys == "Linux":
-        return "linux"
-    return "windows"
+from config import get_os as _get_os
 
 
 def _scripts_dir() -> Path:

@@ -27,7 +27,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         from datetime import date
 
         from core import flashcards as fc, library
-        from plugins.file_to_device import find_file, roots
+        from core.my_files import find_file, roots
         p = parameters or {}
 
         def text(key, most=400):

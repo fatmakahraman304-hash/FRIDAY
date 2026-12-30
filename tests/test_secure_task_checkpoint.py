@@ -367,19 +367,19 @@ class LiveEncryptedRecordTests(unittest.TestCase):
         from core.tasks.store import TaskStore
         engine = self.engine()
         standalone = engine.start("PRIVATE STANDALONE", deliver="silent")
-        plan = engine.plans.create("PRIVATE PLAN", [{"task": "PRIVATE STEP"}], deliver="silent")
+        plan = engine.cognitive.create("PRIVATE PLAN", engine.cognitive.in_order([{"task": "PRIVATE STEP"}]), deliver="silent")
         graph = engine.cognitive.create("PRIVATE GRAPH", [{"id": "a", "task": "PRIVATE NODE"}], deliver="silent")
         engine.store.save_turns(standalone["id"], [{"role": "user", "text": "PRIVATE TURN"}])
         engine.start_scheduler()
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             if (engine.get(standalone["id"])["status"] == "done"
-                    and engine.plans.get(plan["id"])["status"] == "finished_unverified"
+                    and engine.cognitive.get(plan["id"])["status"] == "finished_unverified"
                     and engine.cognitive.get(graph["id"])["status"] == "finished_unverified"):
                 break
             time.sleep(0.02)
         self.assertEqual(engine.get(standalone["id"])["status"], "done")
-        self.assertEqual(engine.plans.get(plan["id"])["status"], "finished_unverified")
+        self.assertEqual(engine.cognitive.get(plan["id"])["status"], "finished_unverified")
         self.assertEqual(engine.cognitive.get(graph["id"])["status"], "finished_unverified")
         engine.close()
         db = self.root / "_live_records" / "neural_sync.sqlite3"
@@ -394,7 +394,7 @@ class LiveEncryptedRecordTests(unittest.TestCase):
         recovered = self.engine()
         self.assertEqual(recovered.get(standalone["id"])["result"], "PRIVATE MODEL RESULT")
         self.assertEqual(recovered.store.load_turns(standalone["id"])[0]["text"], "PRIVATE TURN")
-        self.assertEqual(recovered.plans.get(plan["id"])["status"], "finished_unverified")
+        self.assertEqual(recovered.cognitive.get(plan["id"])["status"], "finished_unverified")
         self.assertEqual(recovered.cognitive.get(graph["id"])["status"], "finished_unverified")
         self.assertEqual(len(recovered.store.all()), 3)
         info = checkpoint.checkpoint(recovered)
@@ -405,8 +405,8 @@ class LiveEncryptedRecordTests(unittest.TestCase):
             folder = checkpoint.recover_to_isolated_folder(recovered)
         self.assertEqual(json.loads((folder / (standalone["id"] + ".json")).read_text(encoding="utf-8")),
                          recovered.get(standalone["id"]))
-        self.assertEqual(json.loads((folder / "plans" / (plan["id"] + ".json")).read_text(encoding="utf-8")),
-                         recovered.plans.get(plan["id"]))
+        self.assertEqual(json.loads((folder / "cognitive" / (plan["id"] + ".json")).read_text(encoding="utf-8")),
+                         recovered.cognitive.get(plan["id"]))
         self.assertEqual(json.loads((folder / "cognitive" / (graph["id"] + ".json")).read_text(encoding="utf-8")),
                          recovered.cognitive.get(graph["id"]))
         self.assertEqual(json.loads((folder / (standalone["id"] + ".turns.json")).read_text(encoding="utf-8")),

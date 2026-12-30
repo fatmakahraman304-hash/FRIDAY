@@ -20,7 +20,7 @@ import time
 def source_copy(root: Path, target: Path):
     paths = subprocess.check_output(["git", "ls-files", "-z", "*.py", "requirements.txt"], cwd=root).decode().split("\0")
     for name in paths:
-        if not name or name.startswith(("tests/", "config/")):
+        if not name or name.startswith(("tests/", "config/")) and name != "config/__init__.py":
             continue
         source = root / name
         if source.is_symlink():

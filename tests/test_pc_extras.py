@@ -1,6 +1,6 @@
-"""Computer-side plugins: focus_mode, clipboard_bridge, laptop_battery,
-screen_time, disk_cleanup, network_check, system_alerts, wake_lan,
-file_to_device, day_report — and sync_hub.cancel_reminder."""
+"""Computer-side plugins: focus_mode, laptop_battery,
+screen_time, disk_cleanup, network_check, system_alerts, wake_lan, day_report,
+send_to_device — and sync_hub.cancel_reminder."""
 import os
 import tempfile
 import time
@@ -9,12 +9,12 @@ from datetime import date
 from pathlib import Path
 from unittest import mock
 
-from core import confirm, sync_hub
-from plugins import (_pc_kit, clipboard_bridge, day_report, disk_cleanup, file_to_device, focus_mode,
-                     laptop_battery, network_check, screen_time, system_alerts, wake_lan)
+from core import confirm, my_files, sync_hub
+from plugins import (_pc_kit, day_report, disk_cleanup, focus_mode,
+                     laptop_battery, network_check, screen_time, send_to_device, system_alerts, wake_lan)
 
-NAMES = ["focus_mode", "clipboard_bridge", "laptop_battery", "screen_time", "disk_cleanup",
-         "network_check", "system_alerts", "wake_lan", "file_to_device", "day_report"]
+NAMES = ["focus_mode", "laptop_battery", "screen_time", "disk_cleanup",
+         "network_check", "system_alerts", "wake_lan", "send_to_device", "day_report"]
 
 
 class DataDir(unittest.TestCase):
@@ -63,17 +63,18 @@ class FocusTests(DataDir):
 
 class ClipboardTests(unittest.TestCase):
     def test_commands(self):
-        self.assertEqual(clipboard_bridge.command_for(" https://youtu.be/x ")["kind"], "open")
-        self.assertEqual(clipboard_bridge.command_for("alışveriş: süt")["kind"], "text")
-        self.assertEqual(clipboard_bridge.command_for("def f():\n    return 1")["kind"], "code")
-        self.assertIsNone(clipboard_bridge.command_for("  "))
+        self.assertEqual(send_to_device.clipboard_cmd(" https://youtu.be/x ")["kind"], "open")
+        self.assertEqual(send_to_device.clipboard_cmd("alışveriş: süt")["kind"], "text")
+        self.assertEqual(send_to_device.clipboard_cmd("def f():\n    return 1")["kind"], "code")
+        self.assertIsNone(send_to_device.clipboard_cmd("  "))
 
     def test_sends_to_phone_by_default(self):
-        with mock.patch.object(clipboard_bridge, "read_clipboard", return_value="https://a.com"), \
+        with mock.patch("core.this_pc.clipboard_read", return_value="https://a.com"), \
              mock.patch.object(sync_hub, "send_to_device", return_value=(True, "Telefonum cihazına gönderiyorum.")) as s:
-            r = clipboard_bridge.run({})
+            r = send_to_device.run({"what": "clipboard"})
         self.assertEqual(s.call_args[0][0], "telefon")
-        self.assertIn("bağlantıyı", r)
+        self.assertEqual(s.call_args[0][1]["url"], "https://a.com")
+        self.assertIn("Telefonum", r)
 
 
 class BatteryTests(unittest.TestCase):
@@ -201,13 +202,13 @@ class FileTests(unittest.TestCase):
             img = root / "sub" / "Fatura Kasım.png"; img.write_bytes(b"\x89PNG....")
             note = root / "notlar.md"; note.write_text("# merhaba", encoding="utf-8")
             (root / "x.zip").write_bytes(b"z")
-            self.assertEqual(file_to_device.find_file("fatura", [root]), img)
-            self.assertEqual(file_to_device.find_file("notlar", [root]), note)
-            self.assertIsNone(file_to_device.find_file("yok", [root]))
-            cmd, _ = file_to_device.command_for(img)
+            self.assertEqual(my_files.find_file("fatura", [root]), img)
+            self.assertEqual(my_files.find_file("notlar", [root]), note)
+            self.assertIsNone(my_files.find_file("yok", [root]))
+            cmd, _ = send_to_device.file_cmd(img)
             self.assertEqual((cmd["kind"], cmd["mime"]), ("image", "image/png"))
-            self.assertEqual(file_to_device.command_for(note)[0]["kind"], "text")
-            self.assertIsNone(file_to_device.command_for(root / "x.zip")[0])
+            self.assertEqual(send_to_device.file_cmd(note)[0]["kind"], "text")
+            self.assertIsNone(send_to_device.file_cmd(root / "x.zip")[0])
 
 
 class DayReportTests(unittest.TestCase):
@@ -252,15 +253,15 @@ class CancelReminderTests(unittest.TestCase):
 
 @unittest.skipUnless(os.name == "nt" and os.environ.get("GITHUB_ACTIONS") == "true", "kiralık bir Windows'ta")
 class RealWindowsAnswers(unittest.TestCase):
-    """What Windows itself answers where there is nothing to do: the numbers and words plugins/pc_extra.py goes by."""
+    """What Windows itself answers where there is nothing to do: the numbers and words core/this_pc.py goes by."""
 
     def test_no_shutdown_was_waiting(self):
-        from plugins import pc_extra
-        self.assertIn("kapatma yok", pc_extra.power("cancel", None))
+        from core import this_pc
+        self.assertIn("kapatma yok", this_pc.power("cancel", None))
 
     def test_a_computer_without_wifi_is_not_called_unconnected(self):
-        from plugins import pc_extra
-        said = pc_extra.wifi("status", "", "")
+        from core import this_pc
+        said = this_pc.wifi("status", "", "")
         self.assertTrue("söylemedi" in said or "bağlı değil" in said, said)
 
 

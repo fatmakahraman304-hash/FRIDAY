@@ -20,7 +20,7 @@ class Touch(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.box = Path(tmp.name)
-        p = mock.patch("plugins.file_to_device.roots", lambda: [self.box])
+        p = mock.patch("core.my_files.roots", lambda: [self.box])
         p.start()
         self.addCleanup(p.stop)
 

@@ -124,6 +124,15 @@ a small built-in fallback — instead of crashing.
 - `tools/measure_smoothness.py` opens every screen and says how long the window waits and what it costs while nobody touches it. A new
   screen should need less than a fifth of the window's thread at rest. The debate room has nothing that moves by itself: keep it so.
 
+## One way for each thing
+
+The same thing is done by one piece of code, whoever asks (a sentence, the phone, a button); `tests/test_one_way.py` holds some of it.
+
+- This computer (windows, programs, clipboard, Wi-Fi, power, lock, a picture of the screen): `core/this_pc.py`. Typing, keys and clicks: `actions/computer_control.py`, with its approval.
+- Opening a page, a folder or a file for the owner: `core/open_page.py` (their Chrome, never Edge first).
+- Sending to another device: the `send_to_device` tool and `sync_hub.send_to_device`. A file by its name: `core/my_files.py`. A YouTube video by its name: `core/youtube_find.py`.
+- Several steps in the background: `core/tasks/cognitive.py`. The program folder: `memory.config_manager.BASE_DIR`; the operating system: `config.get_os`; Turkish-aware comparing: `core.turkish.fold`.
+
 ## General
 
 - Never send a child process's output to `DEVNULL` without logging it, and

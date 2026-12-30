@@ -18,7 +18,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -983,15 +982,10 @@ def open_in_autocad(path: Path) -> str:
     if acad:
         subprocess.Popen([str(acad), str(path)])
         return f"AutoCAD'de açılıyor: {path.name}"
-    try:
-        if os.name == "nt":
-            os.startfile(str(path))  # noqa: S606 — the user's own file, their default CAD program
-            return f"AutoCAD bulunamadı; {path.name} varsayılan CAD programında açılıyor."
-        opener = "open" if sys.platform == "darwin" else "xdg-open"
-        subprocess.Popen([opener, str(path)])
-        return f"{path.name} varsayılan programda açılıyor."
-    except Exception as exc:
-        return f"AutoCAD bulunamadı ve dosya açılamadı ({exc}). Dosya: {path}"
+    from core import open_page
+    if open_page.path(path):
+        return f"AutoCAD bulunamadı; {path.name} varsayılan CAD programında açılıyor."
+    return f"AutoCAD bulunamadı ve dosya açılamadı. Dosya: {path}"
 
 
 ACAD_EXPERT = (
@@ -1539,11 +1533,5 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
 
 
 def _open_file(path: Path) -> str:
-    try:
-        if os.name == "nt":
-            os.startfile(str(path))  # noqa: S606
-        else:
-            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)])
-        return f"Pafta seti açılıyor: {path.name}"
-    except Exception as exc:
-        return f"Pafta seti açılamadı ({exc}): {path}"
+    from core import open_page
+    return f"Pafta seti açılıyor: {path.name}" if open_page.path(path) else f"Pafta seti açılamadı: {path}"

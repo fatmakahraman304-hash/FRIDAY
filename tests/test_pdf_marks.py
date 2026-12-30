@@ -72,7 +72,7 @@ class Marks(unittest.TestCase):
         im = Image.new("RGB", (400, 200), (236, 234, 228))
         im.paste((20, 40, 160), (100, 60, 300, 140))
         im.save(self.box / "kaşe.jpg", quality=95)
-        with mock.patch("plugins.file_to_device.roots", lambda: [self.box]):
+        with mock.patch("core.my_files.roots", lambda: [self.box]):
             said = pdf_tools.run({"action": "stamp", "file": "ödev.pdf", "picture": "kaşe.jpg", "place": "alt sağ", "pages": "1", "width_cm": 5})
         self.assertIn("elektronik imza değildir", said)
         page = seen(self.box / "ödev imzalı.pdf", 0)

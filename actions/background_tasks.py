@@ -114,7 +114,8 @@ def background_tasks(parameters: dict, player=None) -> str:
 
     if action == "cognitive_start":
         try:
-            doc = eng.cognitive.create(a.get("task"), a.get("nodes"), a.get("deliver") or "voice",
+            nodes = eng.cognitive.in_order(a["steps"]) if a.get("steps") and not a.get("nodes") else a.get("nodes")
+            doc = eng.cognitive.create(a.get("task"), nodes, a.get("deliver") or "voice",
                                        limits=a.get("limits"), max_replans=a.get("max_replans", 0))
         except (ValueError, TypeError) as e:
             return outcome.failed("cognitive_workflow", str(e))
@@ -177,51 +178,6 @@ def background_tasks(parameters: dict, player=None) -> str:
                 lines.append(f"  file={artifact.get('location') or artifact.get('path')} verification={artifact.get('status')}")
         if doc.get("error"):
             lines.append("error=" + str(doc["error"])[:300])
-        return "\n".join(lines)
-
-    if action == "plan":
-        try:
-            plan = eng.plans.create(a.get("task"), a.get("steps"), a.get("deliver") or "voice")
-        except (ValueError, TypeError) as e:
-            return outcome.failed("background_plan", str(e))
-        return outcome.started("background_plan", plan_id=plan["id"], steps=len(plan["steps"]),
-                               note="steps run in order; the final outcome is not independently verified")
-
-    if action == "plan_list":
-        plans = eng.plans.all()[:10]
-        return ("\n".join(f"{p['id']} [{p['status']}] {p['goal'][:150]}" for p in plans)
-                if plans else "No background plans yet.")
-
-    if action in ("plan_status", "plan_cancel"):
-        try:
-            plan_id = str(a.get("plan_id") or "").strip()
-            if plan_id:
-                plan = eng.plans.get(plan_id)
-            else:
-                plans = eng.plans.all()
-                plan = next((p for p in plans if p["status"] == "running"), None) if action == "plan_cancel" else (plans[0] if plans else None)
-        except ValueError as e:
-            return outcome.failed("background_plan", str(e))
-        if not plan:
-            return outcome.failed("background_plan", "no such plan")
-        if action == "plan_cancel":
-            if not eng.plans.cancel(plan["id"]):
-                return outcome.failed("background_plan", "this plan is not running")
-            return outcome.started("background_plan_cancel", plan_id=plan["id"],
-                                   note="cancellation requested; an in-flight tool may still be stopping")
-        lines = [f"plan_id={plan['id']} plan_status={plan['status']}",
-                 "Finished means task reports are ready; the overall outcome is not independently verified."]
-        for index, step in enumerate(plan["steps"], 1):
-            child = eng.get(step["task_id"])
-            status = (child or {}).get("status", step.get("status", "pending"))
-            lines.append(f"{index}. {step['task']} · {status} · {step['agent']} · {step['model_tier']}")
-            for artifact in step.get("artifacts") or []:
-                lines.append(f"  file={artifact.get('location') or artifact['path']} verification={artifact['status']} "
-                             f"sha256={artifact.get('sha256', '')} checked_at={artifact.get('checked_at', '')}")
-            if child and child.get("result"):
-                lines.append(outcome.untrusted("step-result", child["result"][:2500]))
-        if plan.get("error"):
-            lines.append("error=" + str(plan["error"])[:300])
         return "\n".join(lines)
 
     if action == "start":
@@ -313,14 +269,12 @@ TOOL = {
         "list = the tasks and their state; status = how one is going; result = a finished task's "
         "result; finish = stop now and write up what was found; cancel = stop without a result; "
         "steer = add an instruction to a running task (note); agents = the available agents. "
-        "plan = actually run an explicitly requested multi-step goal as 1-6 ordered background "
-        "steps, each with task, agent, optional minutes and model_tier; choose fast only for "
+        "cognitive_start = actually run an explicitly requested multi-step goal, not merely draft a plan: give steps (1-12, done in "
+        "that order, each waiting for the one before) or nodes with explicit depends_on ids, 1-12; model_tier fast only for "
         "simple extraction or formatting, smart for reasoning and all research. The user's "
-        "existing provider preferences and model fallback remain in effect. Wait for a step to finish before "
-        "starting the next. Use this only when the user wants work carried out, not merely "
-        "a plan drafted. cognitive_auto independently asks the configured model to generate "
-        "and run a graph for the user's goal, using existing agent permissions. "
-        "cognitive_start runs 1-12 nodes with explicit depends_on ids; "
+        "existing provider preferences and model fallback remain in effect. "
+        "cognitive_auto independently asks the configured model to generate "
+        "and run a graph for the user's goal, using existing agent permissions; "
         "independent nodes can run in parallel. Provide bounded alternatives where useful, "
         "cognitive_auto may request one model-generated alternative after a failure if budget "
         "allows; max_replans sets 0-2. Completed or uncertain writes require user inspection. "
@@ -331,7 +285,7 @@ TOOL = {
         "configured model to critique a completed node; it requires the user's task review "
         "sharing preference, off by default, and sends that node's task and result to the provider. "
         "Nodes using private memory or hardware tools are blocked. Its opinion does not independently prove the result. "
-        "agenda_day displays personal tasks and next scheduled routines locally. agenda_add saves a personal task; "
+        "agenda_day displays personal tasks and next scheduled routines locally. agenda_add saves a personal task for a day or an hour, kept on this computer only (a plain to-do or shopping item is todo_list); "
         "agenda_week_review asks for desktop consent to send weekly counts for a specialist review. agenda_week displays progress for the week containing day. agenda_reschedule updates the specified task only when requested; agenda_complete marks it done by task_id. "
         "Do not treat generated reports as independently verified. task_checkpoint makes an encrypted "
         "local copy of task records and research notes, not live encrypted storage. Only when explicitly requested, "
@@ -340,15 +294,14 @@ TOOL = {
         "task_checkpoint_recover asks the user before exporting plaintext into an isolated folder; "
         "it never restarts tasks or overwrites the active store. "
         "The existing restricted background tools apply; no computer control, "
-        "external messaging or purchases. plan_list shows saved plans, plan_status and "
-        "plan_cancel accept plan_id or use the latest matching plan. Results "
+        "external messaging or purchases. Results "
         "are task reports, not proof that real-world actions succeeded. "
         "task_id may be left empty to mean the latest task."),
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {"type": "STRING",
-                       "enum": ["agenda_day", "agenda_reschedule", "agenda_week_review", "agenda_week", "agenda_add", "agenda_complete", "start", "list", "status", "result", "finish", "cancel", "steer", "agents", "plan", "plan_list", "plan_status", "plan_cancel", "cognitive_auto", "cognitive_start", "cognitive_list", "cognitive_status", "cognitive_cancel", "cognitive_revise", "cognitive_review", "task_checkpoint", "task_checkpoint_limit", "task_checkpoint_history", "task_checkpoint_verify", "task_checkpoint_recover"]},
+                       "enum": ["agenda_day", "agenda_reschedule", "agenda_week_review", "agenda_week", "agenda_add", "agenda_complete", "start", "list", "status", "result", "finish", "cancel", "steer", "agents", "cognitive_auto", "cognitive_start", "cognitive_list", "cognitive_status", "cognitive_cancel", "cognitive_revise", "cognitive_review", "task_checkpoint", "task_checkpoint_limit", "task_checkpoint_history", "task_checkpoint_verify", "task_checkpoint_recover"]},
             "priority": {"type": "STRING", "enum": ["high", "normal", "low"]},
             "start_time": {"type": "STRING", "description": "Personal task start HH:MM; requires duration"},
             "duration": {"type": "INTEGER", "description": "Personal task duration in minutes"},
@@ -365,7 +318,6 @@ TOOL = {
             "file_path": {"type": "STRING", "description": "for start: a file to work from"},
             "task_id": {"type": "STRING"},
             "note": {"type": "STRING", "description": "for steer: the new instruction"},
-            "plan_id": {"type": "STRING", "description": "for plan_status or plan_cancel"},
             "workflow_id": {"type": "STRING", "description": "for cognitive workflow actions"},
             "node_id": {"type": "STRING", "description": "for cognitive_revise: unstarted node; cognitive_review: completed node"},
             "max_replans": {"type": "INTEGER", "description": "0-2 automatic model replans; cognitive_auto defaults to 1, cognitive_start to 0"},
@@ -384,7 +336,7 @@ TOOL = {
                           "model_tier": {"type": "STRING", "enum": ["fast", "smart"]},
                           "verification": {"type": "STRING", "enum": ["report", "file_written"]}},
                           "required": ["id", "task"]}},
-            "steps": {"type": "ARRAY", "description": "for plan: 1-6 ordered steps",
+            "steps": {"type": "ARRAY", "description": "for cognitive_start: 1-12 steps done in this order (instead of nodes)",
                       "items": {"type": "OBJECT", "properties": {
                           "task": {"type": "STRING"},
                           "agent": {"type": "STRING", "description": "available agent, e.g. general, researcher or system_diagnostics"},

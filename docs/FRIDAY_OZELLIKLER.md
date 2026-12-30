@@ -41,12 +41,12 @@
 - Uygulama açma — `open_app`
 - Ses, parlaklık, medya tuşları — `computer_settings/volume_set, computer_settings/brightness_set`
 - Wi-Fi ve Bluetooth'u açma, kapama, durumunu söyleme (yönetici izni istemez; olduğunu Windows'tan okur) — `computer_settings/toggle_wifi, computer_settings/toggle_bluetooth`
-- Wi-Fi, güç, kapatma / yeniden başlatma — `pc_extra/wifi, pc_extra/power, windows_power/status`
+- Wi-Fi, güç, kapatma / yeniden başlatma — `computer_settings/wifi_connect, computer_settings/shutdown, windows_power/status`
 - Dikte: söylediğini imlecin olduğu programa yazma — `dictation/start, dictation/stop`
 - Toplantı notu: özet, karar, iş ve tarih; her madde sözüyle — `meeting_notes/start, meeting_notes/stop, meeting_notes/last, meeting_notes/add_tasks, meeting_notes/discard`
 - Eski toplantılarda arama: hangi gün, ne konuşulmuş — `meeting_notes/find`
 - MCP bağlantıları: başka programların araçları, ekranda onayla — `mcp_servers/add, mcp_servers/list, mcp_servers/call, mcp_servers/trust, mcp_servers/remove`
-- Pencere ve işlem listesi, pano — `pc_extra/windows, pc_extra/processes, pc_extra/clipboard`
+- Pencere ve işlem listesi, pano — `computer_settings/list_windows, computer_control/busiest, computer_control/copy`
 - Masaüstü düzenleme, duvar kâğıdı — `desktop_control/organize, desktop_control/wallpaper`
 - Son işlemi geri alma — `undo`
 - Kayıt noktaları: birkaç işi birden ve yeniden açıldıktan sonra da geri alma — `undo`
@@ -144,7 +144,7 @@
 - Öncelik matrisi, ağırlıklı seçenek karşılaştırma — `studio_utilities/priority_matrix, studio_utilities/weighted_options`
 - Bütçe özeti, birikim planı, eğilim, veri kalitesi — `studio_utilities/budget_summary, studio_utilities/savings_plan`
 - Kapasite simülasyonu — `capacity_simulation`
-- Plan ve bilişsel iş akışı — `background_tasks/plan, background_tasks/cognitive_start`
+- Plan ve bilişsel iş akışı — `background_tasks/cognitive_start`
 
 ## J. Hatırlatıcılar ve rutinler
 - Geri sayım ve kronometre: yeniden açılınca da sürer, süre dolunca çalar — `timers/start, timers/list, timers/cancel, timers/watch_start`
@@ -237,8 +237,8 @@
 - Anahtar ve şifreler günlük, rapor, geçmiş ve alt programlara yazılmaz
 - FRIDAY Everywhere: QR ile cihaz bağlama, güncelleme — `friday_everywhere/setup, friday_everywhere/link`
 - Ortak beyin ve hafıza senkronu
-- Cihaza içerik / dosya gönderme — `send_to_device, file_to_device`
-- Panoyu cihazdan alma — `clipboard_bridge`
+- Cihaza içerik / dosya gönderme — `send_to_device/file`
+- Panoyu cihazdan alma — `send_to_device/clipboard`
 
 ## O. Projeksiyon ve Android TV (HY320)
 - Ağda bulma, eşleştirme, uygulama açma, kumanda tuşları — `android_device`

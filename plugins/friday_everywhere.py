@@ -9,7 +9,6 @@ konuşur, dinler, görür, kod yazar, hafızayı kullanır.
 """
 from core.swallowed import note as _swallowed
 
-import os
 import threading
 from pathlib import Path
 
@@ -70,17 +69,6 @@ def _qr_file(link: str) -> Path | None:
     except Exception as exc:
         print(f"[Everywhere] QR: {exc}")
         return None
-
-
-def _open(path: Path) -> None:
-    try:
-        if os.name == "nt":
-            os.startfile(str(path))          # noqa: S606 — opens the user's own image viewer
-        else:
-            import webbrowser
-            webbrowser.open(path.as_uri())
-    except Exception as exc:
-        print(f"[Everywhere] open: {exc}")
 
 
 def _link_text(link: str, qr: Path | None) -> str:
@@ -206,7 +194,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             qr = _qr_file(link)
             _show(player, "FRIDAY her cihazda", _link_text(link, qr))
             if qr:
-                threading.Thread(target=_open, args=(qr,), daemon=True).start()
+                from core import open_page
+                open_page.path(qr)
             return ("Hazır. Karekodu ekranda açtım; telefonla, tabletle okut. "
                     "TV ve saat için bağlantı ekranda.")
 

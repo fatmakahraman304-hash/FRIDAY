@@ -46,7 +46,7 @@ class Junk(unittest.TestCase):
             (box / "a.txt").write_text("Bir cümle.", encoding="utf-8")
             (box / "b.docx").write_bytes(b"PK\x03\x04")
             from core import expenses, timers
-            with _kit.approve(False), patch("core.open_data._get", side_effect=OSError("ağ yok")), patch("core.tasks.web.fetch_document", side_effect=RuntimeError("ağ yok")), patch("plugins.file_to_device.roots", lambda: [box]), \
+            with _kit.approve(False), patch("core.open_data._get", side_effect=OSError("ağ yok")), patch("core.tasks.web.fetch_document", side_effect=RuntimeError("ağ yok")), patch("core.my_files.roots", lambda: [box]), \
                     patch("actions.file_controller._get_documents", lambda: box), patch.object(expenses, "_path", lambda: box / "g.json"), \
                     patch.object(timers, "_path", lambda: box / "t.json"), patch("memory.memory_manager.MEMORY_PATH", box / "m.json"), \
                     patch("memory.memory_manager.BACKUP_PATH", box / "m.json.bak"), patch("memory.memory_manager.ARCHIVE_PATH", box / "arsiv.json"), \

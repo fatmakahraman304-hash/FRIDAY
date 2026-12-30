@@ -145,10 +145,8 @@ class TaskEngine:
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._agents = None
-        from core.tasks.plans import PlanCoordinator
         from core.tasks.cognitive import CognitiveCoordinator
         try:
-            self.plans = PlanCoordinator(self)
             self.cognitive = CognitiveCoordinator(self)
             self._recover()
         except Exception:
@@ -336,7 +334,6 @@ class TaskEngine:
                 self._held.discard(tid)
                 if (self.store.get(tid) or {}).get("status") == "running":
                     self._requeue(tid)
-            self.plans.advance()
             self.cognitive.advance()
             self._workers = {k: v for k, v in self._workers.items() if v.is_alive()}
             for t in self.store.all():

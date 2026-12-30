@@ -2,7 +2,7 @@
 import unittest
 from unittest import mock
 
-from core import remote_control
+from core import remote_control, youtube_find
 
 
 class QuickActionTest(unittest.TestCase):
@@ -11,17 +11,18 @@ class QuickActionTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(extra, {})
 
-    def test_media_key_goes_to_pyautogui(self):
-        with mock.patch.object(remote_control.platform, "system", return_value="Windows"), \
-             mock.patch.object(remote_control, "_press", return_value=True) as press:
-            ok, _msg, _ = remote_control.perform("volume_up", 3)
-        self.assertTrue(ok)
-        press.assert_called_once_with("volumeup", 3)
+    def test_the_buttons_do_what_the_spoken_words_do(self):
+        from actions import computer_settings as cs
+        with mock.patch.object(cs, "_volume_step") as step, mock.patch.object(cs, "media_next") as following:
+            self.assertTrue(remote_control.perform("volume_up", 3)[0])
+            self.assertTrue(remote_control.perform("next")[0])
+        step.assert_called_once_with(6)
+        following.assert_called_once_with()
 
     def test_youtube_links(self):
-        self.assertEqual(remote_control.youtube_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3")[0], "dQw4w9WgXcQ")
-        self.assertEqual(remote_control.youtube_id("https://youtu.be/dQw4w9WgXcQ")[0], "dQw4w9WgXcQ")
-        self.assertEqual(remote_control.youtube_id(""), ("", ""))
+        self.assertEqual(youtube_find.first("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3")[0], "dQw4w9WgXcQ")
+        self.assertEqual(youtube_find.first("https://youtu.be/dQw4w9WgXcQ")[0], "dQw4w9WgXcQ")
+        self.assertEqual(youtube_find.first(""), ("", ""))
 
 
 if __name__ == "__main__":

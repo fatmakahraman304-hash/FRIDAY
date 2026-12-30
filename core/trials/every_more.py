@@ -59,10 +59,10 @@ def _agenda(tmp):
         need(tid in use(bt, {"action": "status", "task_id": tid}, scr) or "Yalıtım" in use(bt, {"action": "status", "task_id": tid}, scr), "görevin durumu okunmadı")
         early = use(bt, {"action": "result", "task_id": tid}, scr)
         need("not finished" in early, f"bitmemiş göreve sonuç verdi: {early[:120]}")
-        made = use(bt, {"action": "plan", "task": "Kafe", "steps": [{"task": "Arsa"}, {"task": "Taslak"}]}, scr)
-        pid = re.search(r"plan_id=\"?(\w+)", made).group(1)
-        use(bt, {"action": "plan_cancel", "plan_id": pid}, scr)
-        need("ancel" in use(bt, {"action": "plan_status", "plan_id": pid}, scr), "plan durmadı")
+        made = use(bt, {"action": "cognitive_start", "task": "Kafe", "steps": [{"task": "Arsa"}, {"task": "Taslak"}]}, scr)
+        pid = re.search(r"workflow_id=\"?(\w+)", made).group(1)
+        use(bt, {"action": "cognitive_cancel", "workflow_id": pid}, scr)
+        need("ancel" in use(bt, {"action": "cognitive_status", "workflow_id": pid}, scr), "plan durmadı")
     return True, "hafta sayıldı, biten iş işaretlendi; bitmemiş göreve sonuç uydurmadı; plan durdu"
 
 

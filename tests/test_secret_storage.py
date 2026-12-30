@@ -3,7 +3,6 @@
 Cross-platform tests use an ephemeral AEAD stand-in; native tests below use
 real DPAPI on Windows and must not be reported as native passes elsewhere.
 """
-import importlib
 import json
 import os
 from pathlib import Path
@@ -187,12 +186,6 @@ class ProtectedSettings(unittest.TestCase):
 
     def test_legacy_readers_get_decrypted_values_without_network_calls(self):
         self.enable()
-        for name in ('actions.web_search',
-                     'actions.youtube_video', 'actions.flight_finder'):
-            with self.subTest(module=name):
-                module = importlib.import_module(name)
-                with patch.object(module, 'API_CONFIG_PATH', self.path):
-                    self.assertEqual(module._get_api_key(), self.primary['gemini_api_key'])
         from core import gemini
         with patch.object(gemini, '_KEY_FILE', self.path), patch.object(gemini, '_cached_key', None):
             self.assertEqual(gemini.api_key(refresh=True), self.primary['gemini_api_key'])

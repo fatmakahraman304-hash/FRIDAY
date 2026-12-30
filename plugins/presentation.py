@@ -29,7 +29,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         import threading
 
         from core import library, slides as sl
-        from plugins.file_to_device import find_file, roots
+        from core.my_files import find_file, roots
         from plugins.pdf_tools import folder_named
         p = parameters or {}
 

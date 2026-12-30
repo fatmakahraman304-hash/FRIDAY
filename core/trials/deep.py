@@ -137,7 +137,7 @@ def _whole_exchange(_tmp):
         need("makarna" in left and "çay" not in left, f"yanlış sayaç durdu: {left}")
         need("no step called" in turn("kim yazmış", "whatsapp", action="who_wrote"), "olmayan adım 'soru sordun' diye geri çevrildi")
         n = len(shown)
-        need("PENDING" in turn("bilgisayarı kapat", "pc_extra", action="power", op="shutdown") and len(shown) == n + 1 and confirm.hear("evet", time.monotonic()) == "", "bilgisayar sözle kapanabiliyor")
+        need("PENDING" in turn("bilgisayarı kapat", "computer_settings", action="shutdown") and len(shown) == n + 1 and confirm.hear("evet", time.monotonic()) == "", "bilgisayar sözle kapanabiliyor")
         told.clear()
         confirm.resolve(False, shown[-1][2])
         need(_until(lambda: told and "said no" in told[0], 3), "ekranda hayır denince konuşma bilmiyor")
@@ -1002,7 +1002,7 @@ def _composio_run(_tmp):
     need(ok["ok"] and ok["data"] == {"id": 7} and got[0][1] == "/execute" and got[0][2]["arguments"] == {"n": 1}, f"istek: {ok} {got}")
     need(not bad["ok"] and "izin yok" in bad["error"], f"başarısız iş başarılı sayıldı: {bad}")
     scr = Screen()
-    with patch.object(c, "is_configured", lambda: True), patch.object(c, "link", lambda t: f"https://giris.test/{t}"), patch("webbrowser.open", lambda *_a, **_k: True):
+    with patch.object(c, "is_configured", lambda: True), patch.object(c, "link", lambda t: f"https://giris.test/{t}"), patch("core.open_page.page", lambda *_a, **_k: True):
         text = use("apps", {"action": "connect", "toolkit": "gmail"}, scr)
     need("giris.test/gmail" in text + str(scr.shown) + str(scr.other) + str(scr.logs), f"giriş sayfası gösterilmedi: {text[:160]}")
     return True, "iş doğru gönderildi, hata hata olarak döndü, bağlanma sayfası verildi"
@@ -1491,10 +1491,11 @@ def _ifc_model(tmp):
     from openpyxl import load_workbook
 
     from core.arch_exchange import write_ifc
-    from plugins import architect as ar, file_to_device
+    from core import my_files
+    from plugins import architect as ar
     inbox = tmp / "gelen"
     inbox.mkdir()
-    with patch.object(file_to_device, "roots", lambda: [inbox]), patch("actions.file_controller._get_documents", lambda: tmp):
+    with patch.object(my_files, "roots", lambda: [inbox]), patch("actions.file_controller._get_documents", lambda: tmp):
         need("IFC dosyası yok" in use("ifc_model", {"action": "report"}), "olmayan modeli anlattı")
         old = write_ifc(ar.SAMPLE, inbox / "villa v1.ifc", "Deneme")
         plan = copy.deepcopy(ar.SAMPLE)
@@ -1547,7 +1548,7 @@ def _doc_compare(tmp):
     """Two versions of a contract in Word: the moved figure, the new clause, the dropped one; the same text laid out differently is no change."""
     from docx import Document
 
-    from plugins import file_to_device
+    from core import my_files
     box = tmp / "belge"
     box.mkdir()
 
@@ -1560,7 +1561,7 @@ def _doc_compare(tmp):
     write("sozlesme v1.docx", same, "İşin süresi 120 gündür.", "Gecikme cezası günlük binde 3 oranındadır.", "Uyuşmazlıkta Ankara mahkemeleri yetkilidir.")
     write("sozlesme v2.docx", same, "İşin süresi 90 gündür.", "Gecikme cezası günlük binde 3 oranındadır.", "Alt yüklenici ancak yazılı izinle çalıştırılır.")
     write("sozlesme v2 kopya.docx", same + " İşin süresi 90 gündür. Gecikme cezası günlük binde 3 oranındadır.", "Alt yüklenici ancak yazılı izinle çalıştırılır.")
-    with patch.object(file_to_device, "roots", lambda: [box]), patch("actions.file_controller._get_documents", lambda: tmp):
+    with patch.object(my_files, "roots", lambda: [box]), patch("actions.file_controller._get_documents", lambda: tmp):
         scr = Screen()
         said = use("doc_compare", {"action": "compare", "old": "sozlesme v1", "new": "sozlesme v2.docx"}, scr)
         need("120 gün → 90 gün" in said, f"rakam değişikliğini görmedi: {said[:400]}")

@@ -394,8 +394,8 @@ def _local_voices(player, speak) -> str:
 
 
 def _open(url: str) -> None:
-    import webbrowser
-    if not webbrowser.open(url):
+    from core import open_page
+    if not open_page.page(url):
         print("[YouTube] tarayıcı açılamadı")
 
 

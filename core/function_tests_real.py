@@ -117,7 +117,7 @@ def t_device_clipboard():
             return _r(SKIP, f"Pano okunamıyor: {str(exc)[:60]}")
         try:
             pyperclip.copy("FRIDAY denetim panosu")
-            res = call("clipboard_bridge", {"device": devs[0].get("name") or "telefon"})
+            res = call("send_to_device", {"what": "clipboard", "device": devs[0].get("name") or "telefon"})
         finally:
             pyperclip.copy(saved)
     return judge(res, "Panodakini cihaza gönderme (eski pano geri kondu)")
@@ -132,7 +132,7 @@ def t_device_file():
     path = docs / "friday-denetim-dosyasi.txt"
     path.write_text("FRIDAY sistem denetimi deneme dosyası", encoding="utf-8")
     try:
-        res = call("file_to_device", {"name": "friday-denetim-dosyasi", "device": devs[0].get("name") or "telefon"})
+        res = call("send_to_device", {"what": "file", "name": "friday-denetim-dosyasi", "device": devs[0].get("name") or "telefon"})
     finally:
         path.unlink(missing_ok=True)
     return judge(res, "Dosyayı cihaza gönderme (deneme dosyası silindi)")

@@ -1,7 +1,6 @@
 from core.swallowed import note as _swallowed
 #desktop.py
 import os
-import sys
 import shutil
 import subprocess
 import time
@@ -10,7 +9,8 @@ from pathlib import Path
 from datetime import datetime
 
 from core import outcome
-from core.undo import push_undo
+from core.undo import push_moves, push_undo
+from memory.config_manager import get_base_dir
 
 # pyautogui is gone from this file along with the generated-code sandbox that
 # was the only thing using it — see the note below. Nothing here drives the
@@ -19,16 +19,6 @@ from core.undo import push_undo
 _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
 
 
-def _get_base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
-
-def _get_api_key() -> str:
-    path = _get_base_dir() / "config" / "api_keys.json"
-    from memory.config_manager import read_config
-    return read_config(path)["gemini_api_key"]
-    
 def _get_desktop() -> Path:
     from core import places
     return places.known("desktop")                 # OneDrive may have moved it
@@ -136,7 +126,7 @@ def _keep_dir() -> Path:
     """
     from core import places
     pictures = places.known("pictures")
-    base = pictures if pictures.is_dir() else _get_base_dir() / "config"
+    base = pictures if pictures.is_dir() else get_base_dir() / "config"
     keep = base / "FRIDAY Wallpapers"
     keep.mkdir(parents=True, exist_ok=True)
     return keep
@@ -539,8 +529,9 @@ def organize_desktop(mode: str = "by_type") -> str:
     desktop       = _get_desktop()
     skip_exts     = _SKIP_EXTENSIONS.get(_OS, set())
     moved, skipped = [], []
+    journal: list[tuple[Path, Path]] = []                  # (where it was, where it went): one undo takes all of them back
 
-    for item in desktop.iterdir():
+    for item in list(desktop.iterdir()):
         if item.is_dir() or item.name.startswith(".") or item.name.lower() in _SKIP_NAMES:
             continue
         if item.suffix.lower() in skip_exts:
@@ -566,14 +557,18 @@ def organize_desktop(mode: str = "by_type") -> str:
             continue
 
         try:
+            origin = item.resolve()
             shutil.move(str(item), str(new_path))
         except OSError:
             # A file another program has open (Windows locks it). One of
             # those used to abort the whole tidy-up halfway through.
             skipped.append(item.name)
             continue
+        journal.append((origin, new_path.resolve()))
         moved.append(f"{item.name} → {folder_name}/")
 
+    if journal:
+        push_moves(f"organized the desktop ({len(journal)} files)", journal)
     result = f"Desktop organized ({mode}): {len(moved)} files moved."
     if moved:
         result += "\n" + "\n".join(moved[:8])
@@ -614,7 +609,8 @@ def clean_desktop() -> str:
     skip_exts   = _SKIP_EXTENSIONS.get(_OS, set())
     today       = datetime.now().strftime("%Y-%m-%d")
     archive_dir = desktop / f"Desktop Archive {today}"
-    moved, busy = 0, 0
+    busy = 0
+    journal: list[tuple[Path, Path]] = []
     for item in list(desktop.iterdir()):
         if item.is_dir() or item.name.startswith(".") or item.name.lower() in _SKIP_NAMES:
             continue
@@ -624,15 +620,17 @@ def clean_desktop() -> str:
         if not new_path.exists():
             try:
                 archive_dir.mkdir(exist_ok=True)     # only when something goes in it
+                origin = item.resolve()
                 shutil.move(str(item), str(new_path))
-                moved += 1
+                journal.append((origin, new_path.resolve()))
             except OSError:
                 busy += 1
 
-    if not moved:
+    if not journal:
         return "Desktop is already clean: nothing to archive." + (
             f" {busy} file(s) are in use and were left." if busy else "")
-    return (f"Desktop cleaned: {moved} files archived to '{archive_dir.name}'."
+    push_moves(f"archived the desktop ({len(journal)} files)", journal)
+    return (f"Desktop cleaned: {len(journal)} files archived to '{archive_dir.name}'."
             + (f" {busy} file(s) in use were left." if busy else ""))
 
 
