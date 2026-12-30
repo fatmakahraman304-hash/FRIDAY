@@ -28,7 +28,7 @@ import types
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-MODULES = ("assistant", "voice", "computer", "web", "office", "home", "studio", "system", "deep", "desk", "safeguards", "every", "every_more", "phone", "inner", "rest", "hidden", "papers", "sky", "more", "last_round", "programs", "upkeep")
+MODULES = ("assistant", "voice", "computer", "web", "office", "home", "studio", "system", "deep", "desk", "safeguards", "every", "every_more", "phone", "inner", "rest", "hidden", "papers", "sky", "more", "last_round", "programs", "upkeep", "press")
 KEEP_S = 1800.0
 _HIDE = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 # only the program itself: never the user's settings, memory, tasks or logs
@@ -162,7 +162,13 @@ def _joined(results: list[dict]) -> dict:
         for row in covers:
             for file, names in (row.get("code") or {}).items():
                 code.setdefault(file, set()).update(names)
-        out[COVER] = {"ok": True, "detail": f"{len(calls)} araç işlemi", "calls": calls, "code": {f: sorted(n) for f, n in sorted(code.items())}}
+        web: dict = {}
+        for row in covers:
+            for file, names in (row.get("web") or {}).items():
+                known = web.setdefault(file, {})
+                for name, did in names.items():
+                    known[name] = known.get(name, False) or did
+        out[COVER] = {"ok": True, "detail": f"{len(calls)} araç işlemi", "calls": calls, "code": {f: sorted(n) for f, n in sorted(code.items())}, "web": web}
     return out
 
 
@@ -225,6 +231,7 @@ def _guard():
         os.startfile = lambda *_a, **_k: None
 
 
+WEB_RAN: dict[str, dict[str, bool]] = {}                      # {web/x.js: {function: did it run}}, from the phone page's trials (core/trials/phone.py)
 COVER = "*denenen"                                            # the row that says which tools, with which action, were used
 
 
@@ -277,7 +284,7 @@ def main(argv) -> int:
                                 "seconds": round(time.monotonic() - t0, 2)}, ensure_ascii=False) + "\n")
             f.flush()
         f.write(json.dumps({"name": COVER, "ok": True, "detail": f"{len(used)} araç işlemi", "calls": sorted(used),
-                            "code": {k: sorted(v) for k, v in sorted(dict(ran).items())}}, ensure_ascii=False) + "\n")
+                            "code": {k: sorted(v) for k, v in sorted(dict(ran).items())}, "web": WEB_RAN}, ensure_ascii=False) + "\n")
     return 0                                                 # what failed is in the rows; the exit code says the run finished
 
 

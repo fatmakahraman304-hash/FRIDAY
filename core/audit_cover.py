@@ -106,13 +106,13 @@ def functions() -> dict[str, frozenset]:
 
 
 # ── the trial process's side ─────────────────────────────────────────────────
-def watch_code(root: Path, ran: dict) -> bool:
+def watch_code(root: Path, ran: dict, number: int | None = None) -> bool:
     """Write down each function of ours the first time it starts: {file: {names}}. Costs next to nothing, because
     Python stops reporting a function after its first start. False where this Python cannot do it (before 3.12)."""
     mon = getattr(sys, "monitoring", None)
     if mon is None:
         return False
-    base, tool = str(root.resolve()), mon.PROFILER_ID
+    base, tool = str(root.resolve()), mon.PROFILER_ID if number is None else number
 
     def started(code, _offset):
         name = code.co_filename
@@ -173,3 +173,33 @@ def verdict(row: dict) -> tuple[bool | None, str]:
     if NOT_HERE:
         text += f" · burada denenemeyen {len(NOT_HERE)} parça: " + ", ".join(sorted(NOT_HERE)[:8])
     return not left, text
+
+
+# ── the self-tests' side ─────────────────────────────────────────────────────
+REACHED = "FRIDAY_REACHED"                                    # a folder: each process of tests leaves there what it ran
+
+
+def watch_tests() -> None:
+    """Called when the tests are loaded (tests/__init__.py): in a run that asks for it, each process leaves what it started."""
+    import atexit
+    import os
+    room, ran = os.environ.get(REACHED), {}
+    if not room or not watch_code(ROOT, ran, 5):              # another number than the trials' watcher, which the tests try too
+        return
+
+    def leave():
+        Path(room, f"{os.getpid()}.json").write_text(json.dumps({k: sorted(v) for k, v in dict(ran).items()}), encoding="utf-8")
+    atexit.register(leave)
+
+
+def gathered(room: Path) -> dict[str, list[str]]:
+    """What all the processes of tests ran."""
+    out: dict[str, set] = {}
+    for path in Path(room).glob("*.json"):
+        try:
+            for file, names in json.loads(path.read_text(encoding="utf-8")).items():
+                out.setdefault(file, set()).update(names)
+        except (OSError, ValueError) as exc:                  # a process that was stopped while writing
+            print(f"[Denetim] {path.name} okunamadı: {type(exc).__name__}")
+    return {k: sorted(v) for k, v in sorted(out.items())}
+

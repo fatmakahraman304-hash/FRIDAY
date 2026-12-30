@@ -526,6 +526,10 @@ CATALOG = [
         ("Kod Ajanı: GitHub'dan eklenti kurma", ["code:code_chat/extras.py:offered", "bin:git"]),
         ("Kod Ajanı: her işin sonunda gerçekten ne denendiği", ["code:code_chat/engine.py:Session"]),
         ("Kod Ajanı: ayarlar (modeller, limitler, bağlam, izinler, hafıza, veri)", ["code:code_chat/settings_page.py:SettingsPage", "code:code_chat/settings.py:Usage"]),
+        ("Kod Ajanı: her / komutu, komut paletinin her satırı ve her kısayol ekranda bir şey yapar", ["code:code_chat/commands.py:COMMANDS"]),
+        ("Kod Ajanı: ekranındaki ve ayarlarındaki her düğme, menü ve kutu", ["code:code_chat/view.py:CodeChatView", "code:code_chat/settings_page.py:SECTIONS"]),
+        ("Kod Ajanı: editörde tanıma gitme, ad değiştirme, hata gösterme, kapatırken kaydetme", ["code:code_chat/workbench.py:Bench"]),
+        ("Kod Ajanı: hazır beceriler (/incele, /tasarla, /oyun, /belge …)", ["code:code_chat/extras.py:BUILT_IN"]),
         ("Kod Ajanı: GitHub hesabı, depo açma, gönderme", ["code:code_chat/github.py:connect", "bin:git"]),
     ]),
     ("Y", "Yeni yetenek öğrenme ve eklentiler", [
@@ -712,7 +716,7 @@ TRIED_BY = {
     "Sonuçların sayfalarını açıp okuma, araştırmada birkaç açıdan arama, söylenen adresi ya da siteyi okuma": ["try:web_search"],
     "Web sayfasını okuma: Türkçe harfleri, tablosu, yazarı ve tarihiyle; menü, reklam ve yorumlar ayrılır, duyuru listesi eksiksiz": ["try:web_page"],
     "Çok adımlı web ajanı": ["try:web_agent", "try:agents_start"],
-    "Kullanıcının kendi Chrome'u (eklenti köprüsü)": ["try:chrome_status", "try:own_chrome", "try:background_page"],
+    "Kullanıcının kendi Chrome'u (eklenti köprüsü)": ["try:chrome_status", "try:own_chrome", "try:background_page", "try:bridge_scripts"],
     "YouTube'da arama ve oynatma": ["try:youtube", "try:trending_gone"],
     "YouTube videosunu altyazısından özetleme": ["try:youtube_words"],
     "Videoda bir şeyin ne zaman anlatıldığını bulma; o saniyenin bağlantısıyla": ["try:video_find"],
@@ -1053,7 +1057,7 @@ TRIED_BY = {
     "Bilgisayardaki tasarım programlarını tanıma": ["try:arch_programs"],
     "Telefon sayfası: 40 aracın her biri, bilgisayara ve TV'ye giden komutlar": ["try:phone_tools"],
     "Telefonda da: saat saat hava, şantiye günleri, altın, kurun değişimi, yakındaki yerler, rampa": ["try:phone_tools"],
-    "Sayfa her cihazda: telefon, tablet, TV, projeksiyon, saat": ["try:phone_kinds", "try:phone_sheets"],
+    "Sayfa her cihazda: telefon, tablet, TV, projeksiyon, saat": ["try:phone_kinds", "try:phone_sheets", "try:phone_buttons"],
     "Telefonda söylediğin onay sorulmadan yapılır; laptopta da (para, şifre ve okunan yazının isteği dışında)": ["try:phone_no_ask"],
     "Laptopu telefondan kullanma: ekranı canlı görme, dokunma, sürükleme, yazma, tuşlar; doğrudan şifreli hatla, hat kurulamazsa yavaş yoldan": ["try:phone_line"],
     "Kod Ajanı ve YouTube stüdyosu telefonda: istek yazma, tasarımı canlı deneme, videoyu izleyip yükleme": ["try:phone_panels"],
@@ -1067,7 +1071,11 @@ TRIED_BY = {
     "İnternet yokken telefon sayfası": ["try:phone_offline"],
     "Çekim zayıfken telefon sayfası birkaç saniyede açılır; yeni sürüm ancak tamamı gelince gösterilir": ["try:phone_weak_signal"],
     "Kapalı telefona şifreli bildirim": ["try:phone_push"],
-    "Penceredeki bütün düğmeler ve sayfalar: açılır, hata vermez, kapanır": ["try:every_page"],
+    "Penceredeki bütün düğmeler ve sayfalar: açılır, hata vermez, kapanır": ["try:every_page", "try:every_button"],
+    "Kod Ajanı: her / komutu, komut paletinin her satırı ve her kısayol ekranda bir şey yapar": ["try:code_commands"],
+    "Kod Ajanı: ekranındaki ve ayarlarındaki her düğme, menü ve kutu": ["try:code_buttons"],
+    "Kod Ajanı: editörde tanıma gitme, ad değiştirme, hata gösterme, kapatırken kaydetme": ["try:code_editor"],
+    "Kod Ajanı: hazır beceriler (/incele, /tasarla, /oyun, /belge …)": ["try:code_skills"],
     "FRIDAY'in gösterebildiği her şey: metin, resim, harita, soru, inceleme, kamera, web": ["try:everything_shown", "try:side_panels"],
     "İş kartları: başladı, bitti, olmadı": ["try:cards"],
     "Hologram yüz ve konuşan ağız": ["try:face_drawn", "try:lips"],
@@ -1853,14 +1861,15 @@ def markdown() -> str:
     """The A–Z list as text (docs/FRIDAY_OZELLIKLER.md is written from this)."""
     lines = ["# FRIDAY — A'dan Z'ye bütün özellikler", "",
              f"{count()} özellik, {len(CATALOG)} bölüm. Her satır sistem denetiminde ayrı denenir "
-             "(SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).", ""]
+             "(SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.", ""]
     for letter, section, feats in CATALOG:
         lines.append(f"## {letter}. {section}")
         for feature, checks in feats:
             where = ", ".join(c.split(":", 1)[1] for c in checks if c.startswith("tool:"))
             lines.append(f"- {feature}" + (f" — `{where}`" if where else ""))
         lines.append("")
-    return "\n".join(lines)
+    from core import everything
+    return "\n".join(lines) + "\n" + everything.markdown()
 
 
 if __name__ == "__main__":

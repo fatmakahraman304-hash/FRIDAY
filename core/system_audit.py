@@ -52,7 +52,8 @@ G_DO = "HER İŞ DENENİYOR"
 G_UI = "ARAYÜZ: AÇ / KAPAT"
 G_GET = "İNDİRİLMESİ GEREKENLER"
 G_CAT = "ÖZELLİK KATALOĞU (A–Z)"
-GROUPS = (G_GET, G_DO, G_CAT, G_UI, G_WISH, G_DEV, G_ENV, G_PARTS, G_CODE, G_LIFE)
+G_ALL = "HER ŞEY, TEK TEK"                      # found in the code, not listed by hand (core/everything.py)
+GROUPS = (G_GET, G_DO, G_CAT, G_UI, G_WISH, G_DEV, G_ENV, G_PARTS, G_CODE, G_ALL, G_LIFE)
 _HIDE = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 
 
@@ -909,6 +910,10 @@ _CAT_AREA = {"A": "Ses ve konuşma", "B": "Ses ve konuşma", "C": "Bilgisayar ko
              "AB": "Günlük araçlar", "AC": "Sistem sağlığı", "AD": "Arayüz ve HUD"}
 
 
+_ALL_AREA = {"Kod Ajanı komutu": "Kod ajanı", "Kod Ajanı becerisi": "Kod ajanı", "Kod Ajanı kısayolu": "Kod ajanı", "Kod Ajanı ayarları": "Kod ajanı",
+             "Telefon aracı": "Tek beyin ve cihazlar", "Telefon sayfası": "Tek beyin ve cihazlar", "Betik": "Tek beyin ve cihazlar", "Uzman ajan": "Arka plan görevleri"}
+
+
 def catalog_items():
     from core import feature_catalog
     return feature_catalog.items()
@@ -920,6 +925,8 @@ def area_of(row) -> str:
         if "WhatsApp" in title:
             return "WhatsApp"
         return _CAT_AREA.get(title.split(" · ", 1)[0], "Sistem sağlığı")
+    if group == G_ALL:
+        return _ALL_AREA.get(title.split(" · ", 1)[0], "Sistem sağlığı")
     if group == G_DO:
         return _do_areas().get(title, "Sistem sağlığı")
     if group == G_UI:
@@ -1001,6 +1008,11 @@ def plan(registry=None, components=True, devices=True, jobs=True):
     if components:
         out += [(G_PARTS, t, f) for t, f in part_checks()]
     out += [(G_CODE, t, f) for t, f in CODE]
+    try:                                                    # after the tests' own row: the code's rows count what they reached
+        from core import everything
+        out += [(G_ALL, t, f) for t, f in everything.items()]
+    except Exception as exc:
+        out.append((G_ALL, "Her şeyin listesi", lambda exc=exc: _r(FAIL, f"Liste çıkarılamadı: {exc}")))
     try:
         out += [(G_LIFE, t, f) for t, f in life_items()]
     except Exception as exc:

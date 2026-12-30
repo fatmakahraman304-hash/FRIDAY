@@ -104,6 +104,56 @@ def _hourly():
     return _sky()
 
 
+def _count_scripts(browser) -> None:
+    """Every page of this browser says, when its context is closed, which functions of web/*.js it ran (trials.WEB_RAN)."""
+    from core import trials
+    real = browser.new_context
+
+    def new_context(*a, **k):
+        ctx, open_pages = real(*a, **k), []
+        shut = ctx.close
+
+        def begin(page):
+            try:
+                cdp = ctx.new_cdp_session(page)
+                cdp.send("Profiler.enable")
+                cdp.send("Profiler.startPreciseCoverage", {"callCount": True, "detailed": False})
+                open_pages.append(cdp)
+            except Exception as exc:                         # noqa: BLE001 - only the count is lost, never the trial
+                print(f"[Deneme] betik ölçülemedi: {type(exc).__name__}")
+
+        def close(*b, **c):
+            for cdp in open_pages:
+                try:
+                    rows = cdp.send("Profiler.takePreciseCoverage")["result"]
+                except Exception as exc:                     # noqa: BLE001 - a page that is gone already
+                    print(f"[Deneme] betik ölçülemedi: {type(exc).__name__}")
+                    continue
+                for row in rows:
+                    file = re.sub(r"^https?://127\.0\.0\.1:\d+/|[?#].*", "", row["url"])
+                    if not file.endswith(".js") or not (WEB / file).is_file() or file.endswith("three.bundle.js"):
+                        continue
+                    known = trials.WEB_RAN.setdefault("web/" + file, {})
+                    for fn in row["functions"]:
+                        at = fn["ranges"][0]
+                        name = f"{fn['functionName'] or 'adsız'}@{at['startOffset']}"
+                        known[name] = known.get(name, False) or at["count"] > 0
+            open_pages.clear()
+            return shut(*b, **c)
+        ctx.new_page = _then(ctx.new_page, begin)
+        ctx.close = close
+        return ctx
+    browser.new_context = new_context
+
+
+def _then(make, begin):
+    def new_page(*a, **k):
+        page = make(*a, **k)
+        begin(page)
+        return page
+    return new_page
+
+
 @contextlib.contextmanager
 def chrome():
     """This computer's Chrome, unseen; None when it or the driver is missing."""
@@ -121,6 +171,7 @@ def chrome():
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(executable_path=exe, args=["--no-sandbox", "--disable-gpu", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--mute-audio"])
+            _count_scripts(browser)
             try:
                 yield browser, f"http://127.0.0.1:{srv.server_address[1]}/index.html"
             finally:
@@ -431,6 +482,56 @@ def _phone_sheets(_tmp):
         ctx.close()
     need(len(sheets) > 12 and not errors, f"{len(sheets)} sayfa, betik hatası: {errors[:2]}")
     return True, f"{len(sheets)} sayfa küçük telefonda ortada açıldı, içindeki her düğmeye dokunulabiliyor"
+
+
+@trial("phone_buttons", "sahte servislerle Chrome'da")
+def _phone_buttons(_tmp):
+    """Every button and box of every sheet, on the phone and the tablet, and the first page of the TV, the projector and the watch, is pressed: no script fails and the page is still there."""
+    press = """async (id) => {
+      const say = [], seen = new Set(), room = () => id ? document.getElementById(id) : document.body;
+      const name = b => (b.id || b.getAttribute('aria-label') || b.textContent || b.className || b.tagName).trim().replace(/\\s+/g, ' ').slice(0, 40);
+      const show = () => document.querySelectorAll('section.sheet').forEach(s => { s.hidden = s.id !== id; });
+      for (let i = 0; i < 160; i++) {
+        show();
+        const b = [...room().querySelectorAll('button, [role=button], input, select, textarea')].find(b => {
+          const k = name(b) + '/' + b.tagName;
+          return !b.disabled && !seen.has(k) && b.getClientRects().length && !(b.type === 'file') && (id || !b.closest('section.sheet')); });
+        if (!b) break;
+        seen.add(name(b) + '/' + b.tagName);
+        if (/^(INPUT|TEXTAREA)$/.test(b.tagName) && !/checkbox|radio|range|color/.test(b.type)) {
+          b.value = b.type === 'number' ? '3' : b.type === 'date' ? '2027-01-05' : b.type === 'time' ? '09:30' : 'deneme';
+          b.dispatchEvent(new Event('input', { bubbles: true })); b.dispatchEvent(new Event('change', { bubbles: true }));
+          b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        } else b.click();
+        say.push(name(b));
+        await new Promise(r => setTimeout(r, 15));
+      }
+      return say; }"""
+    with chrome() as (browser, address):
+        if browser is None:
+            return None, "Chrome ya da playwright bu bilgisayarda yok"
+        wrong, n, sheets = [], 0, [""]
+        for kind in KINDS:                                       # the TV, the projector and the watch have their own first page, and share the rest
+            for s in (sheets if kind == "phone" else list(sheets) if kind == "tablet" else [""]):                        # the list grows once the first page has told its sheets
+                ctx, page, errors, _refused = open_page(browser, address, kind, Cloud(), "window.confirm=()=>true; window.alert=()=>{}; window.prompt=()=>'deneme';")
+                page.on("filechooser", lambda _c: None)
+                if len(sheets) == 1:
+                    sheets += page.evaluate("[...document.querySelectorAll('section.sheet')].map(s => s.id)")
+                if s == "s-code":                                # it opens only once there is code to show
+                    page.evaluate("window.FRIDAY.runTool('show_code', {filename: 'a.py', code: 'print(1)'})")
+                try:
+                    got = page.evaluate(press, s)
+                    n += len(got)
+                    page.wait_for_timeout(120)
+                except Exception as exc:                     # noqa: BLE001 - "start anew" and "forget this device" open the page again
+                    if "context was destroyed" not in str(exc) and "navigation" not in str(exc):
+                        raise
+                    n += 1
+                wrong += [f"{kind} {s or 'ana ekran'}: {e}" for e in errors[:1]]
+                ctx.close()
+    need(not wrong, "; ".join(wrong)[:390])
+    need(n > 80, f"yalnız {n} düğme")
+    return True, f"telefon ve tablette {len(sheets)} sayfanın, TV, projeksiyon ve saatte ana ekranın toplam {n} düğmesine ve kutusuna dokunuldu; betik hatası yok"
 
 
 @trial("phone_level", "taklit eğim algılayıcısı")
@@ -938,3 +1039,121 @@ document.getElementById('b').onclick = e => { e.target.textContent = 'Ayrıldı'
     need(not [u for u in refused if "pollinations" in u], "Gemini dışında bir ressama gidildi")
     need(phone_jobs.listing()[0]["kind"] == "image", "laptop resmi çizmedi")
     return True, "laptop kapalıyken site yazıldı, hatası görülüp düzeltildi, Kod Ajanı'nda değiştirildi, fotoğraftan plan ve AutoCAD dosyası çıktı; resim laptoptaki Gemini'yi bekleyip geldi"
+
+
+# Chrome as the extension sees it: tabs and windows are frames of one page, and what the extension runs in a tab runs in that frame.
+_FAKE_CHROME = """
+const none = {addListener() {}}, tabs = new Map(), wins = new Map(); let last = 0;
+const pub = t => ({id: t.id, windowId: t.w, url: t.url, title: t.f.contentDocument ? t.f.contentDocument.title : '', status: t.ok ? 'complete' : 'loading', active: true, incognito: false, lastAccessed: t.id});
+const load = (t, url) => { t.ok = false; t.url = url; t.f.onload = () => { t.ok = true; }; t.f.src = url.startsWith(location.origin) ? url : 'page.html?at=' + encodeURIComponent(url); };
+const make = (w, url) => { const t = {id: ++last, w, f: document.createElement('iframe')}; t.f.width = 700; t.f.height = 500; document.body.append(t.f); tabs.set(t.id, t); load(t, url); return pub(t); };
+const need = id => { const t = tabs.get(id); if (!t) throw new Error('No tab'); return t; };
+const fits = (t, q) => (q.windowId === undefined || t.w === q.windowId) && (!q.url || t.url.startsWith(q.url.replace('*', '')));
+window.chrome = {
+  runtime: {getManifest: () => ({version: VERSION}), getURL: p => 'ext/' + p, reload() {}, onConnect: {addListener: f => { window.__onConnect = f; }}, onStartup: none, onInstalled: none},
+  alarms: {create() {}, onAlarm: none},
+  storage: {local: {get: async () => ({}), set: async () => {}}, session: {get: async () => ({}), set: async () => {}}},
+  tabs: {query: async q => [...tabs.values()].filter(t => fits(t, q)).map(pub), get: async id => pub(need(id)), create: async o => make(o.windowId, o.url),
+         update: async (id, o) => { const t = need(id); if (o.url) load(t, o.url); return pub(t); }, remove: async id => { need(id).f.remove(); tabs.delete(id); },
+         reload: async id => load(need(id), need(id).url), goBack: async id => { need(id); }, goForward: async id => { need(id); }, captureVisibleTab: async () => 'data:image/png;base64,AAAA'},
+  windows: {getAll: async () => [...wins.values()], getLastFocused: async () => [...wins.values()][0], get: async id => wins.get(id), update: async (id, o) => Object.assign(wins.get(id), o),
+            create: async o => { const w = {id: ++last, state: o.state || 'normal', incognito: false}; wins.set(w.id, w); return {...w, tabs: [make(w.id, o.url)]}; },
+            remove: async id => { wins.delete(id); [...tabs.values()].filter(t => t.w === id).forEach(t => { t.f.remove(); tabs.delete(t.id); }); }},
+  scripting: {executeScript: async o => [{result: await need(o.target.tabId).f.contentWindow.eval('(' + o.func + ')')(...o.args)}]},
+};
+wins.set(9000, {id: 9000, state: 'normal', incognito: false});
+"""
+_SITE = """<!doctype html><title>Deneme sayfası</title><h1>Kapı ölçüleri</h1><p id=p>90 cm</p><input id=ad aria-label="Ad"><textarea id=not aria-label="Not"></textarea>
+<button id=ok onclick="document.getElementById('p').textContent = 'basıldı ' + document.getElementById('ad').value">Tamam</button><div style="height:3000px"></div>"""
+_RINGING = """<!doctype html><div id="pane-side"></div><div id="call"><div role="dialog"><div><span dir="auto">Ahmet Usta</span><span>WhatsApp sesli arama</span></div>
+<div><button aria-label="Decline" onclick="window.__no = 1; this.closest('[role=dialog]').remove()"></button><button aria-label="Accept"></button></div></div></div>"""
+
+
+@trial("bridge_scripts", "taklit Chrome sekmeleri")
+def _bridge_scripts(_tmp):
+    """The Chrome extension's own scripts against FRIDAY's own bridge: paired by the secret, it opens a page, reads it, writes, presses, scrolls,
+    refuses what it must, puts the page away; and in WhatsApp's call window it sees who rings and declines."""
+    from core import chrome_bridge as cb
+    from core.trials._kit import server
+    root = WEB.parent / "browser_bridge"
+    secret, src = "ab" * 32, (root / "background.js").read_text(encoding="utf-8")
+    pages = {"/background.js": "text/javascript", "/page.html": "text/html; charset=utf-8", "/ext/pairing.json": "application/json", "/ext.html": "text/html; charset=utf-8", "/wa.html": "text/html; charset=utf-8"}
+    port = [0]
+
+    def answer(_m, path, _b, _h):
+        path = path.split("?")[0]
+        if path not in pages:
+            return 404, "", "text/plain"
+        body = {"/background.js": src.replace("ws://127.0.0.1:47115", f"ws://127.0.0.1:{port[0]}"), "/page.html": _SITE, "/ext/pairing.json": json.dumps({"secret": secret}), "/wa.html": _RINGING,
+                "/ext.html": "<!doctype html><body><script>const VERSION = " + json.dumps(cb.shipped_version()) + ";" + _FAKE_CHROME + "</script><script src=background.js></script>"}[path]
+        return 200, body, pages[path]
+    with chrome() as (browser, _address):
+        if browser is None:
+            return None, "Chrome ya da playwright bu bilgisayarda yok"
+        with server(answer) as (url, _seen), patch.object(cb, "pairing_secret", lambda: secret):
+            import socket
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", 0))
+                port[0] = probe.getsockname()[1]
+            bridge = cb.Bridge(port[0], url).start()
+            errors: list[str] = []
+            page = browser.new_page()
+            page.on("pageerror", lambda e: errors.append(str(e)[:160]))
+            try:
+                page.goto(url + "/ext.html")
+                end = time.monotonic() + 15
+                while not bridge.connected() and time.monotonic() < end:
+                    page.wait_for_timeout(50)
+                need(bridge.connected(), f"uzantı bağlanamadı: {bridge.error} {errors[:2]}")
+
+                def ask(op, **args):
+                    """The page must be let run while FRIDAY waits for it."""
+                    box: list = []
+
+                    def go():
+                        try:
+                            box.append(bridge.call(op, timeout=20, **args))
+                        except Exception as exc:             # noqa: BLE001 - what it refuses is looked at below
+                            box.append(exc)
+                    threading.Thread(target=go, daemon=True).start()
+                    end = time.monotonic() + 25
+                    while not box and time.monotonic() < end:
+                        page.wait_for_timeout(20)
+                    return box[0] if box else TimeoutError(op)
+                site = url + "/page.html"
+                got = ask("ping")
+                need(isinstance(got, dict) and got["version"] == cb.shipped_version(), f"sürümünü söylemedi: {got}")
+                need(ask("open", job="is", url=site)["url"] == site, "sayfa açılmadı")
+                need("90 cm" in str(ask("page_text", job="is")), "sayfa okunmadı")
+                ask("fill", job="is", selector="#ad", text="Ali")
+                ask("click", job="is", selector="#ok")
+                need("basıldı Ali" in str(ask("page_text", job="is")), "yazıp düğmeye basamadı")
+                need("Tamam" in str(ask("observe", job="is")), "düğmeleri görmedi")
+                for op, more in (("scroll", {"direction": "down"}), ("key", {"key": "Tab"}), ("show", {}), ("hide", {}), ("reload", {}), ("status", {}), ("back", {}), ("forward", {}), ("screenshot", {})):
+                    got = ask(op, job="is", **more)
+                    need(not isinstance(got, Exception), f"{op}: {got}")
+                need(ask("go", url=site)["loaded"], "sekmede göstermedi")
+                for op, args in (("open", {"url": "file:///c:/gizli.txt"}), ("fetch", {"url": "https://banka.test/hesap"}), ("format_disk", {}), ("skeleton", {"site": "banka"})):
+                    need(isinstance(ask(op, **args), Exception), f"{op} {args} reddedilmedi")
+                ask("close", job="is")
+                need(isinstance(ask("page_text", job="is"), Exception), "kapanan sayfa hâlâ okunuyor")
+            finally:
+                page.close()
+                bridge.stop()
+            page = browser.new_page()
+            page.add_init_script("""window.__got = []; window.chrome = {runtime: {connect: () => ({onMessage: {addListener: f => { window.__ask = f; }}, onDisconnect: {addListener() {}},
+                postMessage: m => { if (!m.audio) window.__got.push(m); }})}};""")
+            for name in ("wa_call_page.js", "wa_call.js"):
+                page.add_init_script((root / name).read_text(encoding="utf-8"))
+            page.goto(url + "/wa.html")
+
+            def call(n, **m):
+                page.evaluate("m => { window.__ask(m); }", {"n": n, **m})
+                page.wait_for_function("n => window.__got.some(m => m.n === n)", arg=n, timeout=10000)
+                return page.evaluate("n => window.__got.find(m => m.n === n).r", n)
+            state = call(1, cmd="state")
+            need(state["phase"] == "ringing" and state["name"] == "Ahmet Usta", f"çalan arama görülmedi: {state}")
+            need(call(2, cmd="press", what="decline")["ok"] and page.evaluate("window.__no") == 1, "arama reddedilmedi")
+            page.close()
+    need(not errors, f"uzantıda betik hatası: {errors[:2]}")
+    return True, "uzantı sırla bağlandı; sayfa açtı, okudu, yazdı, bastı, kaydırdı, kapattı; dosya, banka ve bilinmeyen isteği reddetti; çalan aramayı tanıyıp reddetti"
