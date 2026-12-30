@@ -951,21 +951,39 @@ def warm(timeout_ms: int = DEFAULT_TIMEOUT_MS) -> None:
             print(f"[Gemini] line not opened early: {type(exc).__name__}")
 
 
+SWIFT = object()                                           # as a config: think as little as this model can
+_THINKS_ANYWAY: set[str] = set()                          # models that refused to be told so
+
+
+def _swift(model: str):
+    if model in _THINKS_ANYWAY or not re.match(r"gemini-(?:[3-9]|flash)", model):
+        return None
+    from google.genai import types
+    if "thinking_level" not in getattr(types.ThinkingConfig, "model_fields", {}):
+        return None
+    return types.GenerateContentConfig(thinking_config=types.ThinkingConfig(thinking_level="minimal"))
+
+
 def _pieces(cl, model, contents, config, first_s: float):
     """One model's words. TimeoutError when the first has not come within first_s: a healthy one starts within a second or two."""
     import queue
     box: queue.Queue = queue.Queue()
     gone = threading.Event()
 
-    def ask():
+    def ask(how=None):
+        how = (_swift(model) if config is SWIFT else config) if how is None else how or None
         try:
-            for piece in cl.models.generate_content_stream(model=model, contents=contents, **({"config": config} if config is not None else {})):
+            for piece in cl.models.generate_content_stream(model=model, contents=contents, **({"config": how} if how is not None else {})):
                 if gone.is_set():
                     return
                 if getattr(piece, "text", None):
                     box.put(piece.text)
             box.put(None)
         except Exception as exc:
+            if config is SWIFT and how is not None and "thinking" in str(exc).lower():      # refused before any word: asked again as it is
+                _THINKS_ANYWAY.add(model)
+                ask(False)
+                return
             box.put(exc)
     threading.Thread(target=ask, name="gemini-stream", daemon=True).start()
     wait = first_s
@@ -1046,14 +1064,16 @@ class SlowStart(Exception):
     """The model may be fine and only busy: the next one is asked, and this one is not put aside for half an hour."""
 
 
-def stream(contents, tier: str = FAST, config=None, timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", first_s: float = 6.0, hedge_s: float = 0.0):
+def stream(contents, tier: str = FAST, config=None, timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", first_s: float = 6.0, hedge_s: float = 0.0, swift: bool = False):
     """The reply piece by piece, for a caller that starts on its first words (core/skydive.py).
 
     Google's REST models are asked in ladder order; a model that fails before its first word hands over to the next one. Once
     words are out no other model is asked: two halves of two answers would be read as one. When none can stream, `text` answers
-    in one piece. hedge_s: a model silent for this long gets the next one beside it. Yields nothing when nobody answered; never raises for a model's failure."""
+    in one piece. hedge_s: a model silent for this long gets the next one beside it.
+    swift: without the long thinking some models do before their first word. Yields nothing when nobody answered; never raises for a model's failure."""
     contents = normalize_media(contents)
     secret = key or api_key()
+    asked = SWIFT if swift and config is None else config
     from core import model_watch
     row = _LADDERS.get(tier)
     names = [m for m in (model_watch.ladder(tier, tuple(row)) if row else (tier,)) if m != LIVE and not _cooling(m)][:4] if secret else []
@@ -1062,7 +1082,7 @@ def stream(contents, tier: str = FAST, config=None, timeout_ms: int = DEFAULT_TI
         said, reason = False, ""
         try:
             cl = cl or _open_line(secret, timeout_ms)
-            for words in _raced(cl, names[at:at + 2], contents, config, first_s, hedge_s) if hedge_s else _pieces(cl, model, contents, config, first_s):
+            for words in _raced(cl, names[at:at + 2], contents, asked, first_s, hedge_s) if hedge_s else _pieces(cl, model, contents, asked, first_s):
                 said = True
                 yield words
             if said:

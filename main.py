@@ -3186,6 +3186,7 @@ class FridayLive:
             over = pace.feed(msg["data"])
             if not msg.get("again"):
                 self._last_sound.sent(msg["data"], pace.open or before, last)
+                skydive.microphone(msg["data"], pace.open or before, last)
             if over and get_quick_reply_enabled() and not dictation.on():
                 await self.session.send_realtime_input(audio_stream_end=True)
 

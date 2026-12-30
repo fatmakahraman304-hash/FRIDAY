@@ -22,7 +22,7 @@ import re
 import time
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer
-from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QTextLayout
 from PyQt6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QTextBrowser, QVBoxLayout, QWidget
 
 from core.swallowed import note as _swallowed
@@ -64,6 +64,21 @@ def _to_front(handle: int) -> None:
         import ctypes
         from ctypes import wintypes
         ctypes.WinDLL("user32").SetForegroundWindow(wintypes.HWND(handle))
+
+
+def _lines(text: str, font, width: float) -> str:
+    """The text with its line breaks written into it, so that a word that is still being written does not jump to the next line."""
+    out = []
+    for part in text.split("\n"):
+        units, layout = part.encode("utf-16-le"), QTextLayout(part, font)       # Qt counts in UTF-16: an emoji is two
+        layout.beginLayout()
+        while (line := layout.createLine()).isValid():
+            line.setLineWidth(width)
+            out.append(units[line.textStart() * 2:(line.textStart() + line.textLength()) * 2].decode("utf-16-le", "ignore").rstrip())
+        layout.endLayout()
+        if not part:
+            out.append("")
+    return "\n".join(out)
 
 
 def screen_at(left: float, top: float):
@@ -111,14 +126,31 @@ class SkyLayer(QWidget):
             self.hide()
 
     # ── her words ──
+    @staticmethod
+    def _flow(b: dict, now: float) -> bool:
+        """The model's words come in lumps, a sentence at a time; on the screen they flow, letter after letter, and are never far behind:
+        the more is waiting, the faster it goes. True while letters are still to come."""
+        behind = len(b["laid"]) - b["out"]
+        if behind <= 0:
+            b["beat"] = now
+            return False
+        b["out"] = min(float(len(b["laid"])), b["out"] + max(110.0, behind * 7.0) * min(0.1, now - b["beat"]))
+        b["beat"] = now
+        return True
+
     def _age(self) -> None:
         """Bubbles that were read go; only the places where something changes are painted again."""
-        now = time.monotonic()
+        now, flows = time.monotonic(), False
         for key, b in list(self.bubbles.items()):
+            if self._flow(b, now):
+                flows = True
+                self.update(self._around(b))
             if b["until"] is not None and now > b["until"] + FADE_S:
                 self.update(self._around(self.bubbles.pop(key)))
             elif now - b["t0"] < FADE_S or (b["until"] is not None and now > b["until"]):
                 self.update(self._around(b))
+        if not flows and self._timer.interval() != 33:
+            self._timer.setInterval(33)
         if any(now - k["t0"] < 0.9 for k in self.sketches):
             self.update()
 
@@ -131,6 +163,7 @@ class SkyLayer(QWidget):
         f = px_font(size, QFont.Weight.DemiBold)
         most = min(size * 21.0, w * 0.45)
         need = QFontMetricsF(f).boundingRect(QRectF(0, 0, most, 2000), int(Qt.TextFlag.TextWordWrap), b["text"])
+        b["laid"] = _lines(b["text"], f, math.ceil(need.width()) + 2)
         box = QRectF(0, 0, math.ceil(need.width()) + 2 + size * 1.7, math.ceil(need.height()) + size * 1.15)
         box.moveTo(min(max(6.0, b["at"][0] * w), max(6.0, w - box.width() - 8)), min(max(6.0, b["at"][1] * h), max(6.0, h - box.height() - 8)))
         b["rect"] = box
@@ -140,8 +173,10 @@ class SkyLayer(QWidget):
         old = self.bubbles.get(key)
         self._on(d)
         b = {"text": str(d.get("text") or ""), "at": tuple(d.get("at") or (0.7, 0.3)), "t0": old["t0"] if old else now,
+             "out": old["out"] if old else 0.0, "beat": old["beat"] if old else now,
              "until": None if d.get("stay") or d.get("busy") else now + float(d.get("seconds") or 6.0)}
         self.bubbles[key] = b
+        self._timer.setInterval(16)                       # smooth while letters come
         self._measure(b)
         if old:
             self.update(self._around(old))
@@ -239,7 +274,7 @@ class SkyLayer(QWidget):
         p.drawPath(path)
         p.setFont(px_font(size, QFont.Weight.DemiBold))
         p.setPen(QColor(self.words["color"]))
-        p.drawText(r.adjusted(size * 0.85, size * 0.575, -size * 0.85, 0), int(Qt.TextFlag.TextWordWrap), b["text"])
+        p.drawText(r.adjusted(size * 0.85, size * 0.575, -size * 0.85, 0), int(Qt.TextFlag.TextWordWrap), b["laid"][:int(b["out"])])
         p.restore()
 
     def _sketch(self, p: QPainter, k: dict, now: float) -> None:

@@ -215,12 +215,16 @@ class _Late(Exception):
 
 
 MATE = 30_000
+DRAW = 45                                                 # a draw is worth this much less than nothing: it plays to win
 
 
 def best(board: Board, seconds: float = 1.0, deepest: int = 12, seen=(), clock=time.monotonic, stop=lambda: False):
     """The move to play. `seen`: keys of the positions that were on the board, so that a won game is not repeated into a draw."""
     end, table, nodes = clock() + seconds, {}, [0]
     seen = set(seen)
+    # In a level, locked position it would shuffle its pieces to and fro until fifty moves make it a draw. There it counts as drawn sooner, so that a pawn
+    # opens the way while that costs little. A won endgame has all its fifty moves.
+    patience = 100 if board.calm >= 60 or abs(board.score()) > 300 else 70 if board.calm >= 24 else 30
 
     def order(b, moves, first):
         at = b.at
@@ -251,8 +255,8 @@ def best(board: Board, seconds: float = 1.0, deepest: int = 12, seen=(), clock=t
         return low
 
     def search(b, depth, low, high, ply, leap=True):
-        if ply and (b.key() in seen or b.calm >= 100):
-            return 0
+        if ply and (b.key() in seen or b.calm >= patience):
+            return -DRAW if b.white == board.white else DRAW
         hurt = b.check()
         if hurt:
             depth += 1
