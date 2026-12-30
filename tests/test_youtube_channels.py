@@ -163,7 +163,7 @@ class Cutting(Kept):
 
 
 # what stands over every page of YouTube: a search box in a form of its own, and a button "Oluştur"
-HEAD = """<div id=masthead-container><form action="/results"><input class="ytSearchboxComponentInput" name="search_query" role=combobox type=text placeholder="Ara"><button type=submit>Ara</button></form>
+HEAD = """<div id=masthead-container><form action="/results"><input class="ytSearchboxComponentInput" name="search_query" role=combobox type=text placeholder="Ara"><button type=submit>Ara</button></form><div role=search><input type=file onchange="fetch('/searched')"></div>
 <button aria-label="Oluştur" onclick="fetch('/masthead')">Oluştur</button><a role=button href="#">Bildirimler</a></div>"""
 PAGE = """<!doctype html><meta charset=utf-8><body><script>window.ytcfg={d:{CHANNEL_ID:"%s",SESSION_INDEX:"@@"},get(k){return this.d[k]}}</script>%s</body>"""
 FORM = """<button onclick="document.getElementById('d').hidden=false">Kanal oluşturun</button><input type=checkbox id=other>
@@ -194,12 +194,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             return
         elif path.startswith("/switcher"):
-            body = PAGE % (A, HEAD + f'<a href="/channel/{A}">Bir</a><a href="/channel/{B}">İki</a>' + self.server.form)
+            body = PAGE % (A, HEAD + f'<a href="/channel/{A}">Bir</a><a href="/channel/{B}">İki</a><ytd-account-item-renderer onclick="fetch(\'/as\')"><div>Kaşe ve Kupa</div><div>Abone yok</div></ytd-account-item-renderer>' + self.server.form)
         elif path.startswith("/channel/"):
             name = next((dict(urllib.parse.parse_qsl(p.split("?")[1]))["n"] for p in self.server.seen if p.startswith("/made")), "")
-            body = PAGE % (path[9:33], HEAD + f'<meta property="og:title" content="{self.server.shows or name}">Yeni kanal')
+            face = "yeni" if "/saved" in self.server.seen and "/round" in self.server.seen else "hesap"
+            body = PAGE % (path[9:33], HEAD + f'<meta property="og:image" content="https://yt3/{face}=s900"><meta property="og:title" content="{self.server.shows or name}">Yeni kanal')
         elif "/editing/profile" in path:
-            body = PAGE % (A, """<div role=dialog><label>Ad <input type=text></label><input type=file></div><button onclick="fetch('/saved').then(()=>this.remove())">Yayınla</button>""")
+            if self.server.locked and not any(p.startswith("/as") for p in self.server.seen):
+                body = PAGE % (A, "<title>Hata</title><h1>Bu sayfayı görüntüleme izniniz yok</h1>")
+            else:
+                body = PAGE % (A, """<div id=masthead><input type=file onchange="fetch('/searched')"></div><section><p>Banner resmi: kanalınızın üst kısmında</p><input type=file onchange="fetch('/banner')"></section>
+<section><p>Resim: profil resminiz videolarınızın yanında görünür</p><input type=file onchange="fetch('/round')"></section><section><p>Video filigranı: videolarınızda görünür</p><input type=file onchange="fetch('/watermark')"></section>
+<div><label>Ad <input type=text></label></div><button onclick="fetch('/saved').then(()=>this.remove())">Yayınla</button>""")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
@@ -220,10 +226,10 @@ def _chromium():
 
 @unittest.skipUnless(_chromium(), "Playwright Chromium yok")
 class Opening(unittest.TestCase):
-    def go(self, work, form=FORM, obeys=True, shows=""):
+    def go(self, work, form=FORM, obeys=True, shows="", locked=False):
         from playwright.async_api import async_playwright
         srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        srv.seen, srv.form, srv.session, srv.obeys, srv.shows = [], form, "0", obeys, shows
+        srv.seen, srv.form, srv.session, srv.obeys, srv.shows, srv.locked = [], form, "0", obeys, shows, locked
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
@@ -253,7 +259,7 @@ class Opening(unittest.TestCase):
         made = [p for p in seen if p.startswith("/made")]
         self.assertEqual(len(made), 1)                                 # one yes, one channel
         self.assertNotIn("Fatma", urllib.parse.unquote(made[0]))       # Google had filled in the owner's own name
-        self.assertRegex(made[0], r"h=dolu\d+&f=1&o=false")           # a taken @name is changed; boxes outside the form are left alone
+        self.assertRegex(made[0], r"h=dolu\d+&f=0&o=false")           # a taken @name is changed; boxes outside the form are left alone
 
     def test_a_page_that_looks_different_is_not_guessed(self):
         async def work(o):
@@ -319,6 +325,21 @@ class Opening(unittest.TestCase):
         got, seen = self.go(work)
         self.assertEqual(got, ["ad", "profil resmi"])
         self.assertIn("/saved", seen)
+        self.assertEqual([p for p in seen if p in ("/round", "/banner", "/watermark", "/searched")], ["/round"])
+
+    def test_studio_that_shuts_the_door(self):
+        """Another channel is chosen in this account: Studio's address stays, its page says 'izniniz yok'. The right channel is chosen first."""
+        pic = Path(tempfile.mkdtemp()) / "p.png"
+        self.addCleanup(shutil.rmtree, pic.parent, True)
+        pic.write_bytes(b"x")
+        got, seen = self.go(lambda o: o.dress(NEW, picture=pic, account="oteki@gmail.com"), shows="Kaşe ve Kupa", locked=True)
+        self.assertEqual((got, "/as" in seen), (["profil resmi"], True))
+
+        async def alone(o):
+            with self.assertRaises(yo.PageError):
+                await o.dress(NEW, picture=pic)
+        _none, seen = self.go(alone, locked=True)
+        self.assertFalse([p for p in seen if p in ("/round", "/saved")])
 
 
 BRAND = {"name": "Zaman Kapsülü", "handle": "zamankapsulu", "theme": "tarih", "format": "tarih", "kids": False, "slogan": "Geçmiş burada", "about": "Tarih videoları.", "keywords": ["tarih"], "country": "TR"}

@@ -1327,6 +1327,7 @@ class _ChannelPage:
     def __init__(self, new: str):
         self.url, self.open, self.made, self.new = "", False, [], new
         self.name, self.tag, self.pic, self.box = {"text": "Fatma Kahraman"}, {}, {}, {}
+        self.published = False
         self.session = "0"                                            # whose YouTube it is now
 
     async def goto(self, url, **_k):
@@ -1341,7 +1342,12 @@ class _ChannelPage:
     async def evaluate(self, js):
         if "aria-label" in js:
             return ["Google Hesabı: Fatma Kahraman \n(fatmakahraman@gmail.com)"] if "/u/0/" in self.url else ["Google Hesabı: Kanal \n(b@gmail.com)"]
+        if "og:image" in js:                                          # the account's own photo until the drawn one is published
+            return "yeni" if self.published else "hesap fotoğrafı"
         return self.session if "SESSION_INDEX" in js else ""
+
+    def _publish(self):
+        self.published = True
 
     def _create(self):
         self.made.append((self.session, self.name.get("text"), self.tag.get("text"), bool(self.pic.get("file")), self.box.get("on")))
@@ -1351,6 +1357,8 @@ class _ChannelPage:
         return self.Bits([{"do": lambda: None}] if "data-identifier" in css else [self.pic] if css == 'input[type="file"]' else [{"page": self}] if "dialog" in css and self.open else [])
 
     def get_by_role(self, role, name=None):
+        if "/editing/" in self.url:
+            return self.Bits([{"do": self._publish}] if role == "button" and name and name.search("Yayınla") and self.pic.get("file") and not self.published else [])
         rows = {"button": [("Kanal oluştur", self._create)] if self.open else [("Kanal oluşturun", lambda: setattr(self, "open", True))], "checkbox": [] if name else [("", None)] if self.open else []}.get(role, [])
         return self.Bits([self.box if role == "checkbox" else {"do": do} for text, do in rows if name is None or name.search(text)])
 
@@ -1394,7 +1402,7 @@ def _youtube_new_channel(tmp):
         need(_until(lambda: asked) and not page.made, "onay sorulmadan kanal açtı ya da hiç sormadı")
         need("b@gmail.com" in asked[0][2] and "Zaman Kapsülü" in asked[0][2], f"hesap ve ad gösterilmedi: {asked[0]}")
         asked[0][3]()
-        need(_until(lambda: len(asked) > 1) and page.made == [("1", "Zaman Kapsülü", "zamankapsulu", True, True)], f"kanal bir kez, adı ve resmiyle açılmadı: {page.made} {ys._job}")
+        need(_until(lambda: len(asked) > 1) and page.made == [("1", "Zaman Kapsülü", "zamankapsulu", False, True)] and page.published, f"kanal bir kez, adı ve resmiyle açılmadı: {page.made} {ys._job}")
         need("bağlansın" in asked[1][1], "yeni kanal için izin istenmedi")
         need(over(), "iş bitmedi")
         need("dokunmuyorum" in use("youtube_studio", {"action": "brand", "topic": "tarih"}, scr), "sahibinin kendi kanalına sormadan el attı")

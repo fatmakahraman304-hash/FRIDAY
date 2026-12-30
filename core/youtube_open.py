@@ -33,6 +33,12 @@ _MAKE = re.compile(r"^\s*(kanal(ı)? oluştur|oluştur|create channel|create)\s*
 _NAME = re.compile(r"^\s*(ad|isim|kanal ad[ıi]|name|channel name)\b", re.I)
 _HANDLE = re.compile(r"(tutamaç|tutamac|kullanıcı adı|handle)", re.I)
 _BOXES = 'input[type="text"]:visible, input:not([type]):visible'
+_ROUND = """e => { for (let x = e; x; x = x.parentElement || (x.getRootNode() || {}).host) {
+  const t = x.tagName.toLowerCase(), s = (x.innerText || '').trim();
+  if (/profile-image|avatar/.test(t)) return true;
+  if (/banner|watermark/.test(t)) return false;
+  if (s.length > 12) return /profil|foto|picture|resim/i.test(s) && !/banner|filigran|watermark/i.test(s);
+} return false }"""                        # which file box: told by its own part of the page
 _CHANNEL = re.compile(r"/channel/(UC[\w-]{22})")
 
 
@@ -314,7 +320,7 @@ class ChannelOpener(BgWindow):
             if await self._refused():                                  # that @name is somebody's
                 await tag.fill(f"{brand['handle'][:24]}{time.strftime('%d%H%M')}")
                 await asyncio.sleep(0.3 if self._given else 2.5)
-        put = await self._put(picture) if picture else False
+        put = False
         form = await self._form()
         for box in await form.get_by_role("checkbox").all() if form is not None else []:     # "yeni bir Google hesabı oluşturduğumu anlıyorum": in the question the owner said yes to
             if await box.is_visible() and not await box.is_checked():
@@ -329,10 +335,10 @@ class ChannelOpener(BgWindow):
         shown = await self._shown(cid)
         if shown and shown.casefold() != brand["name"].casefold():     # it must not be dressed as the new one
             raise PageError(f"YouTube yeni kanal yerine '{shown}' kanalını gösteriyor; hiçbir kanalın adına ya da resmine dokunmadım. youtube.com/channel_switcher sayfasında '{brand['name']}' var mı bak")
-        if picture and not put:                                        # otherwise the channel would show the account's own picture
+        if picture:                                                    # otherwise the channel would show the account's own picture
             say("Profil resmi Studio'dan konuyor")
             try:
-                put = "profil resmi" in await self._studio(cid, "", picture, say)
+                put = "profil resmi" in await self._dressed(cid, "", picture, say)
             except PageError as exc:
                 _swallowed(exc)
         await self.hide()
@@ -346,21 +352,47 @@ class ChannelOpener(BgWindow):
     async def _refused(self) -> bool:
         return await self.page.get_by_text(re.compile(r"(kullanılamıyor|kullanımda|uygun değil|not available|isn.t available|already taken)", re.I)).locator("visible=true").count() > 0
 
-    async def _put(self, picture: Path) -> bool:
-        box = self.page.locator('input[type="file"]')
-        if not await box.count():
+    async def _face(self, cid: str) -> str:
+        """The address of the round picture everybody sees now, "" when the page does not say."""
+        await self._go(f"{self.switcher.rsplit('/', 1)[0]}/channel/{cid}")
+        return str(await self._js("() => (document.querySelector('meta[property=\"og:image\"]') || {}).content || ''", "")).split("=")[0]
+
+    async def _place(self):
+        """The file box of the round picture. YouTube's search has a file box too (search by picture), and Studio one each for banner and watermark: never those."""
+        rows = self.page.locator('input[type="file"]')
+        for i in range(await rows.count()):
+            if await self._ours(rows.nth(i)) and await rows.nth(i).evaluate(_ROUND) is True:
+                return rows.nth(i)
+        return None
+
+    async def _put(self, picture: Path, say) -> bool:
+        end = time.monotonic() + (1 if self._given else 20)
+        box = await self._place()
+        while box is None and time.monotonic() < end:
+            await asyncio.sleep(0.5)
+            box = await self._place()
+        if box is None:
             return False
-        try:
-            await box.last.set_input_files(str(picture))
-        except Exception as exc:
-            _swallowed(exc)
-            return False
-        await asyncio.sleep(0.2 if self._given else 3)
-        done = await self._button(re.compile(r"^\s*(bitti|tamam|done|save|kaydet)\s*$", re.I))
+        say("Profil resmi yükleniyor")
+        await box.set_input_files(str(picture))
+        ready = re.compile(r"^\s*(bitti|tamam|done)\s*$", re.I)
+        end = time.monotonic() + (1 if self._given else 15)
+        done = await self._button(ready)
+        while done is None and time.monotonic() < end:                 # the window in which it is cut round
+            await asyncio.sleep(0.4)
+            done = await self._button(ready)
         if done is not None:
             await self._press(done)
             await asyncio.sleep(0.2 if self._given else 2)
         return True
+
+    async def _as(self, name: str) -> None:
+        """On the list of this account's channels: work as the one of this name. Several of one name are the owner's to choose from."""
+        rows = self.page.locator("ytd-account-item-renderer")
+        hit = [rows.nth(i) for i in range(await rows.count()) if " ".join((await rows.nth(i).inner_text()).strip().split("\n")[0].split()).casefold() == name.casefold()]
+        if len(hit) == 1:
+            await self._press(hit[0])
+            await asyncio.sleep(0.6 if self._given else 4)
 
     async def _fresh(self, before: set[str]) -> str:
         """The id of the channel that was not there before: from the address, else from the page's own account data."""
@@ -379,24 +411,43 @@ class ChannelOpener(BgWindow):
             raise PageError("Kanalın numarası bilinmiyor")
         await self.ensure()
         if account:
-            await self._enter(account, say, f"{self.studio}/channel/{cid}/editing/profile")
+            now = await self._shown(cid)
+            await self._enter(account, say)
+            await self._as(now)
         await self.show()
-        took = await self._studio(cid, name, picture, say)
+        took = await self._dressed(cid, name, picture, say)
         await self.hide()
+        return took
+
+    async def _dressed(self, cid: str, name: str, picture: Path | None, say) -> list[str]:
+        """_studio, and the round picture only counts once everybody sees another one."""
+        old = await self._face(cid) if picture else ""
+        took = await self._studio(cid, name, picture, say)
+        if "profil resmi" in took:
+            say("Profil resmi YouTube'da görünüyor mu bakılıyor")
+            end = time.monotonic() + (2 if self._given else 60)
+            while await self._face(cid) in ("", old):
+                if time.monotonic() >= end:
+                    took.remove("profil resmi")
+                    break
+                await asyncio.sleep(0.3 if self._given else 6)
         return took
 
     async def _studio(self, cid: str, name: str, picture: Path | None, say) -> list[str]:
         await self._go(f"{self.studio}/channel/{cid}/editing/profile")
 
         async def right():                                             # Studio sends one who may not edit this channel to his own
-            return f"/channel/{cid}/" in self.page.url and "accounts.google." not in self.page.url
-        await self._until(right, say, "Studio başka bir kanalı açtı; açtığım pencerede sağ üstten doğru kanala geç. Yanlış kanala dokunmuyorum, beklerim.")
+            if f"/channel/{cid}/" not in self.page.url or "accounts.google." in self.page.url:
+                return False
+            said = await self._js("() => document.title + ' ' + (document.body ? document.body.innerText.slice(0, 1500) : '')", "")
+            return not re.search(r"izniniz yok|don.t have permission|do not have permission", said, re.I)      # the address stays the same on that page
+        await self._until(right, say, "Studio bu kanalı açmadı; açtığım pencerede 'Hesap değiştir'e basıp bu kanalı seç. Yanlış kanala dokunmuyorum, beklerim.")
         took = []
         if name:
             box = await self._until(lambda: self._field(_NAME, 0), say, "Studio'da kanal adı kutusunu bulamadım; açtığım pencerede bu kanalın 'Özelleştirme' sayfasını aç.")
             await box.fill(name)
             took.append("ad")
-        if picture and await self._put(picture):
+        if picture and await self._put(picture, say):
             took.append("profil resmi")
         if not took:
             raise PageError("Studio sayfasında değiştirilecek yeri bulamadım")
