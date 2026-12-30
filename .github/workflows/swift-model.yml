@@ -8,6 +8,7 @@ on:
       - "core/skydive_swift.py"
       - "core/local_brain.py"
       - "tools/swift_exam.py"
+      - "tools/local_brain_setup.py"
       - ".github/workflows/swift-model.yml"
 
 permissions:
@@ -70,3 +71,24 @@ jobs:
         run: |
           find ~ -name yerel_model.log -exec tail -60 {} \; | cut -c1-220
           du -ch ~/.cache/huggingface ~/.cache/llama.cpp 2>/dev/null | tail -3
+
+  kurulum:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install httpx psutil numpy
+      - name: Kur ve aç (winget, küçük model)
+        run: python tools/local_brain_setup.py unsloth/Qwen3-0.6B-GGUF:Q4_K_M
+      - name: Sunucunun günlüğü
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem $env:LOCALAPPDATA,$env:APPDATA -Recurse -Filter yerel_model.log -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_ -Tail 40 }
