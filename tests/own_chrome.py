@@ -1,6 +1,7 @@
 """The owner's Chrome for the tests: a real Chromium with the real FRIDAY Köprüsü extension in it, paired with a bridge of this test."""
 import datetime
 import http.server
+import os
 import socket
 import ssl
 import tempfile
@@ -63,8 +64,10 @@ class OwnChrome:
     def start(self) -> "OwnChrome":
         try:
             self._start()
-        except BaseException:
+        except BaseException as exc:
             self.stop()
+            if isinstance(exc, unittest.SkipTest) and os.environ.get("FRIDAY_REAL_CHROME"):       # where Chromium has to be there, its absence is no excuse
+                raise AssertionError(str(exc)) from None
             raise
         return self
 
