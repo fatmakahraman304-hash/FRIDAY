@@ -1,8 +1,7 @@
-"""Does a real model, asked the short way, understand plain Turkish orders? Counts what was right, what was left to the long way, and what was
+"""Does the quick service, asked the short way, understand plain Turkish orders? Counts what was right, what was left to the long way, and what was
 WRONG AND BELIEVED, which must be nothing: such an answer would have pressed the wrong button.
 
-    python tools/swift_exam.py                         the model FRIDAY runs on this computer (it must be set up)
-    python tools/swift_exam.py --model repo:quant      another one, started for this exam (downloads it)
+    python tools/swift_exam.py        needs Groq in Ayarlar → Zekâ; its free limit lets a few orders a minute through, the rest counts as left
 """
 from __future__ import annotations
 
@@ -14,7 +13,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core import local_brain, skydive_swift as swift  # noqa: E402
+from core import skydive_swift as swift  # noqa: E402
 from core.screenview import Element  # noqa: E402
 
 
@@ -83,24 +82,17 @@ def run(ask) -> dict:
 
 
 def main() -> int:
-    model = sys.argv[sys.argv.index("--model") + 1] if "--model" in sys.argv else ""
-    if model:
-        local_brain._settings = lambda: {"model": model, "api_key": "sinav"}
-        # GitHub's machine has little memory; what is measured there is understanding, not speed
-        print("başlatılıyor:", model, flush=True)
-    began = time.monotonic()
-    if not local_brain.start(wait=3000 if model else 180, check_room=not model) or not local_brain.ready():
-        print("açılamadı:", local_brain.why())
+    if not swift.askers():
+        print("Groq bağlı değil ya da şu an sınırda.")
         return 1
-    print(f"hazır: {time.monotonic() - began:.0f} sn")
-    try:
-        slow = 180.0 if model else swift.WAIT_S
-        got = run(lambda a, b: local_brain.ask(a, b, timeout=slow))
-    finally:
-        local_brain.stop()
+
+    def ask(still, new):
+        who = swift.askers()
+        return who[0](still, new) if who else ""
+    got = run(ask)
     print("\n".join(got.pop("rows")))
     print("SONUÇ", json.dumps(got, ensure_ascii=False))
-    return 0 if got["yanlış yapılan"] == 0 and got["doğru"] >= 0.75 * got["toplam"] else 1
+    return 0 if got["yanlış yapılan"] == 0 else 1
 
 
 if __name__ == "__main__":

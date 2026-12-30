@@ -57,7 +57,7 @@ from collections import deque
 from urllib.parse import quote
 
 from core import chess_play as chess, screen_agent as sa, screen_watch, skydive_card as cards, skydive_meter as meters, skydive_play as play, skydive_programs as programs, skydive_text as texts, skydive_undo
-from core import local_brain, skydive_hear as hearing, skydive_swift as swift
+from core import skydive_hear as hearing, skydive_swift as swift
 from core.library import fold
 from core.screen_secrets import hide
 from core.swallowed import note as _swallowed
@@ -1239,7 +1239,7 @@ class Session:
         self.humour = conf.get("humour") if conf.get("humour") in HUMOUR else "funny"
         self.find_picture, self.plays_alone = find_picture, plays_alone
         self.talker, self.hears, self.sound = talker, hears, (hearing.voice.clip if brain is None else lambda _now: b"")
-        self.quick_ones = quick_ones or ((lambda: swift.askers(_config().get("brain") == "local")) if brain is None else lambda: [])
+        self.quick_ones = quick_ones or ((lambda: [] if _config().get("brain") == "local" else swift.askers()) if brain is None else lambda: [])
         self.heard_as: dict[str, str] = {}               # what was written down → what he really said, by the model that listened
         self.clip = ("", b"")                            # (the words, their recording) of the sentence at hand
         self.chat: deque = deque(maxlen=5)               # (his words, hers)
@@ -1255,7 +1255,6 @@ class Session:
         self._thread.start()
         if self.brain is think:
             threading.Thread(target=self._warm, name="skydive-line", daemon=True).start()
-            local_brain.wake()
         threading.Thread(target=self._clockwork, name="skydive-ear", daemon=True).start()
         if self.watch is not None:
             self.watch.start()
@@ -1276,8 +1275,6 @@ class Session:
             return
         self.closed.set()
         hearing.voice.clear()
-        if self.brain is think:
-            local_brain.rest()
         self._drop_ahead()
         self.pilot.stop()
         self.jobs.put(None)

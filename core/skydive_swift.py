@@ -5,7 +5,7 @@ A short question is easier to get wrong, so its answer is not believed: `sure` c
 is one he named, that it is the only one of that name, that every word to be typed is his own, and that nothing in it is hard to take back.
 What does not pass is as if it had never come, and the long answer is waited for, as before.
 
-Asked are the model on this computer (core/local_brain.py), which has no quota, and Groq when it is connected.
+Asked is Groq, when it is connected in Ayarlar → Zekâ. Nothing is downloaded and nothing runs on this computer.
 No Qt here.
 """
 from __future__ import annotations
@@ -69,7 +69,7 @@ def _hard(said: str) -> bool:
 
 
 def question(words: str, view, before=()) -> tuple[str, str]:
-    """(what never changes, what does): the first part stays in the local model's memory between two questions."""
+    """(what never changes, what does): the first part is the same every time, so a service may keep it."""
     lines = []
     for e in view.elements:
         if not e.name and not e.interactable:
@@ -227,12 +227,9 @@ def _ask_groq(spec, still: str, new: str) -> str:
     return str(((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
 
 
-def askers(only_here: bool = False) -> list:
-    """Who can be asked the short way right now: the model on this computer, or Groq."""
-    from core import local_brain
-    if local_brain.ready():
-        return [local_brain.ask]
-    spec = None if only_here else _groq()
+def askers() -> list:
+    """Who can be asked the short way right now."""
+    spec = _groq()
     return [lambda still, new: _ask_groq(spec, still, new)] if spec else []
 
 

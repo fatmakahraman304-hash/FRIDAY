@@ -70,7 +70,7 @@
 - Skydive: sen konuşurken yapar; cümlenin biten parçasına beklemeden başlar, yeni sözle yön değiştirir — `skydive/start, skydive/stop`
 - Skydive: sesini yazıyla birlikte modele dinletir: yanlış yazılan kelimeyi düzeltir, yarım cümleyi bekler
 - Skydive: basit emri nasıl söylersen söyle modele sormadan yapar (“krom'u açar mısın”, “kaydediver”, “üç kere geri al”); sohbete ekrana bakmadan hemen yazar
-- Skydive: basit işleri bilgisayarındaki hızlı modelle Gemini'yi beklemeden yapar (Ayarlar → Zekâ → Bu bilgisayardaki hızlı model → Kur ve aç)
+- Skydive: Groq bağlıysa basit işleri Gemini'yi beklemeden yapar; yanlış cevabı kendisi eler
 - Skydive: nasıl yapıldığını ekranda daire, ok ve notla gösterir; kendisi basmaz
 - Skydive: “bunu özetle, açıkla, çevir” deyince boş bir kart açılır, cevap içine yazılır; kopyalar, imlecin yerine yazar
 - Skydive: kartı Word dosyası olarak kaydetme, önceki karta dönme

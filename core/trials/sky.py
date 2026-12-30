@@ -274,8 +274,7 @@ def _hearing(_tmp):
 @trial("skydive_swift", "sahte modeller")
 def _swift(_tmp):
     """A plain order is done by the quick model before the slow answer comes; a wrong quick answer and a dangerous order do nothing."""
-    from core import local_brain, skydive_swift
-    need(local_brain.URL.startswith("http://127.0.0.1:"), "yerel model yalnız bu bilgisayarda dinlemiyor")
+    from core import skydive_swift
     pick, asked = [2], []
 
     def slow(*_a, **_k):

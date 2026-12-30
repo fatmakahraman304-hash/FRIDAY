@@ -15,7 +15,6 @@ Sen konuşurken (ya da yazarken) FRIDAY fareyi ve klavyeyi kullanır. "Skydive a
 | `core/pdf_ocr.py` | Kontrol göstermeyen pencerede yazıyı Windows'un kendi yazı tanımasıyla, yerleriyle okur |
 | `core/skydive_hear.py` | Duyma: cümlenin ses kaydı, aynı emrin çeşitli söylenişleri, yarım cümle, sohbeti işten ayırma |
 | `core/skydive_swift.py` | Kısa yol: basit emri az kelimeyle hızlı modele sorar, cevabı kuralla denetler, Gemini ile yarıştırır |
-| `core/local_brain.py` | Bu bilgisayardaki model (llama.cpp + Qwen 4): kurma, açma, kapama |
 | `core/skydive_text.py` | Ekrandaki konuşma balonları: boş yeri bulur, görünüşlerini, canlı yorumu ve altyazıyı bilir |
 | `core/reflex.py` | Hızlı oyunlar: modelin yazdığı planı saniyede onlarca bakışla, modele sormadan oynar |
 | `core/skydive_play.py` | Oyun planının dili, her oyunda en iyi giden plan, film resmi |
@@ -66,15 +65,12 @@ Ayarların hepsi paneldeki "Ayarlar"da ve FRIDAY'in Ayarlar → Paneller → Sky
 - Sohbet ("nasılsın", "betonarme nedir") ekrana bakılmadan kısa bir soruyla cevaplanır; ekran gerekiyorsa kendisi ekrana döner.
 - Kayıt yalnız bellekte, son 16 saniyedir; Skydive kapanınca silinir.
 
-## Kısa yol ve bilgisayardaki model
+## Kısa yol
 
-- Ekrandaki belli bir düğme, alan ya da liste için söylenen düz emir, resimsiz ve kısa bir soruyla hızlı modele de sorulur; Gemini'nin uzun sorusu aynı anda yola çıkar. Önce gelen yapar.
+- Ekrandaki belli bir düğme, alan ya da liste için söylenen düz emir, resimsiz ve kısa bir soruyla Groq'a da sorulur; Gemini'nin uzun sorusu aynı anda yola çıkar. Önce gelen yapar.
+- Groq bağlı değilse (Ayarlar → Zekâ) kısa yol yoktur. Ücretsiz sınırına takılmamak için dakikada 7, günde 90 soruyla durur.
 - Kısa cevaba inanılmaz, denetlenir: düğmenin adını söylemiş olman, o ada uyan tek düğme olması, yazılacak her kelimenin senin sözünde geçmesi gerekir. Uymayan cevap yok sayılır ve uzun cevap beklenir.
 - Gönderme, silme, ödeme, kurma, onaylama kısa yoldan gitmez.
-- Hızlı model bu bilgisayardadır: Ayarlar → Zekâ → *Bu bilgisayardaki hızlı model* → **Kur ve aç**. llama.cpp'yi winget ile kurar, Qwen4-35B-A3B'yi (yaklaşık 29 GB) bir kez indirir. İstenmeden hiçbir şey inmez.
-- Skydive açılınca açılır, kapandıktan 10 dakika sonra ekran kartını ve belleği geri verir. Boş bellek 9 GB'tan azsa açılmaz; Skydive eskisi gibi çalışır.
-- Groq bağlıysa ve yerel model açık değilse kısa soru ona gider (dakikada 7, günde 90 soruya kadar).
-- Gerçek modelle sınav: `python tools/swift_exam.py`.
 
 ## Hız
 
