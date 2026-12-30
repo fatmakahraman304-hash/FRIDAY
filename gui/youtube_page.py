@@ -77,6 +77,9 @@ def _scroll(inner: QWidget) -> QScrollArea:
     return s
 
 
+_CHANNEL_JOBS = ("youtube-design", "youtube-open", "youtube-brand", "youtube-connect", "youtube-accounts")      # told on the card "Yeni kanal aç"
+
+
 class Tick(QCheckBox):
     """A check box whose tick is drawn: a stylesheet alone leaves a full square that says nothing."""
 
@@ -838,6 +841,9 @@ class YoutubePage(QWidget):
         self.clip_next.setEnabled(not running and yc.connected())
         self.look_btn.setEnabled(not running and yc.connected())
         self.watch_btn.setEnabled(not running)
+        if running and now["kind"] in _CHANNEL_JOBS:
+            self.channel_note.setText(f"{(now['stage'] or 'başlıyor').removeprefix('kanal: ')}  ·  {int(time.time() - now['at'])} sn")
+            self.channel_note.show()
         if running and now["kind"] == "youtube-watch":
             self.watch_note.setText(f"{now['stage'] or 'başlıyor'}  ·  {int(time.time() - now['at'])} sn")
         self.make_btn.setText("Üretim sürüyor…" if running and now["kind"] == "youtube-film" else "Bir iş sürüyor…" if running else "Videoyu üret")
@@ -855,7 +861,7 @@ class YoutubePage(QWidget):
             self._seen = (now["state"], now["note"])
             if now["state"] in ("done", "failed"):
                 self.job_note.setText(now["note"])
-                if now["kind"] in ("youtube-design", "youtube-open", "youtube-brand", "youtube-connect", "youtube-accounts"):
+                if now["kind"] in _CHANNEL_JOBS:
                     self._fill_accounts()
                     self.channel_note.setText(now["note"])
                     self.channel_note.show()
