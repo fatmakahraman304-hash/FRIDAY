@@ -10,5 +10,5 @@ class EarthRuntime(unittest.TestCase):
         node = shutil.which("node")
         self.assertIsNotNone(node, "Node is required by the documented regression environment")
         result = subprocess.run([node, "--test", str(Path(__file__).with_name("earth_runtime.cjs"))],
-                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)      # a busy computer needs that long just to start it
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

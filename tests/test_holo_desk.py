@@ -176,6 +176,15 @@ class Table(Base):
         self.assertEqual(Life.made[-1].way, "card")
         self.assertFalse(self.desk.empty.isVisible())
 
+    def test_closed_right_after_a_crash_it_stays_closed(self):
+        Life.made[-1].dies()
+        self.desk.stage.stop()
+        end = time.monotonic() + .7
+        while time.monotonic() < end:
+            self.app.processEvents()
+            time.sleep(.01)
+        self.assertEqual(len(Life.made), 1)
+
     def test_a_page_that_cannot_draw_moves_on_as_well(self):
         Life.made[-1].page_says("broken", text="WebGL yok")
         self.assertTrue(Life.made[0].ended)
