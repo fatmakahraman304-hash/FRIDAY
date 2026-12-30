@@ -16,10 +16,12 @@ class StartupGuardTests(unittest.TestCase):
         source = Path(__file__).resolve().parents[1]
         shutil.copy(source / "main.py", self.root / "main.py")
         (self.root / "core").mkdir()
-        for name in ("__init__.py", "app_updater.py", "startup_guard.py", "boot_watch.py", "identity.py"):
+        for name in ("__init__.py", "app_updater.py", "startup_guard.py", "boot_watch.py", "identity.py", "one_friday.py", "swallowed.py"):
             path = source / "core" / name
             if path.exists():
                 shutil.copy(path, self.root / "core" / name)
+        (self.root / "memory").mkdir()
+        shutil.copy(source / "memory/process_lock.py", self.root / "memory/process_lock.py")
         (self.root / "sounddevice.py").write_text(
             'raise RuntimeError("APPLICATION_IMPORT_REACHED")\n', encoding="utf-8")
         (self.root / "config").mkdir()

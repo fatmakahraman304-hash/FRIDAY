@@ -8,6 +8,10 @@ passed a syntax check and did nothing when used.
 
 ## How the app runs
 
+- One FRIDAY, one mouth, one goodbye. `core/one_friday.py` lets a single process run. Whatever wants to say something calls `plugin_say`
+  (or appends to `_say_queue`): what waits is told as one turn, after the answer being given; `tests/test_one_friday.py` fails on a
+  new direct `send_client_content`. Anything that makes a sound of its own must be silenced in `FridayLive.leave` or
+  `MainWindow._every_sound_off`.
 - `main.py` holds the voice session on an asyncio event loop in a background
   thread. The window — the `gui/` package, built by `ui.py` — lives on the
   **Qt main thread**.

@@ -11,7 +11,7 @@ class LiveAudioBounds(unittest.IsolatedAsyncioTestCase):
         live = load_main().FridayLive
         fake = SimpleNamespace(out_queue=asyncio.Queue(maxsize=size),
                                audio_in_queue=asyncio.Queue(maxsize=size),
-                               _awake=True, _interrupted=False, _playback_epoch=0)
+                               _awake=True, _leaving=False, _interrupted=False, _playback_epoch=0)
         return live, fake
 
     async def test_upload_overload_keeps_recent_audio_and_counts_loss(self):

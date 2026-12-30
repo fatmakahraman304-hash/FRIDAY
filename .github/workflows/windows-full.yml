@@ -85,6 +85,11 @@ jobs:
             if (-not $process.HasExited) { $process.Kill($true) }
             Get-Content "$env:RUNNER_TEMP/friday-error.log" -Tail 30
           }
+      - name: Beş kez başlatınca bir FRIDAY kalıyor, kapatınca hiçbiri
+        if: matrix.part == 1
+        env:
+          QT_QPA_PLATFORM: windows
+        run: .\.venv\Scripts\python.exe tools/verify_one_friday.py
       - name: Testlerin bu bölümü, gerçek Blender ile (Windows)
         env:
           BLENDER_RENDER_DIR: ${{ runner.temp }}\renders

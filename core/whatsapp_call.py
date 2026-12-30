@@ -693,6 +693,12 @@ def get(ui=None) -> CallDesk:
         return _one
 
 
+def leave() -> None:
+    """FRIDAY closes: a call she is in would go on in Chrome with nobody at this end."""
+    if _one is not None and _one.talk is not None:
+        _one.hang_up()
+
+
 def room_is_loud() -> bool:
     """Asked for every block of the main microphone: never creates anything."""
     return _one is not None and _one.room_is_loud()

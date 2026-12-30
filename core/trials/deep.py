@@ -1347,7 +1347,10 @@ def _dictation(_tmp):
             if not stream:
                 raise ConnectionResetError("bitti")
             for r in stream.pop(0):
+                due = len(ran) + bool(r.tool_call)
                 yield r
+                while len(ran) < due:                  # the server goes on when the tool has answered
+                    await asyncio.sleep(.01)
 
         async def send_tool_response(self, function_responses):
             ran.extend(function_responses)
