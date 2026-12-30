@@ -127,12 +127,6 @@ class NewJobs(unittest.TestCase):
         with mock.patch("core.release_approval.token", return_value=""):
             self.assertEqual(s.t_release_token()[0], "skip")
 
-    def test_separate_chrome_rows_skip_when_own_chrome_only(self):
-        from core import function_tests_real as r
-        with mock.patch("core.chrome_bridge.own_only", return_value=True):
-            self.assertEqual(r.t_friday_chrome()[0], "skip")
-            self.assertEqual(r.t_gemini_page()[0], "skip")
-
     def test_project_row_really_draws(self):
         from core import function_tests_real as r
         status, detail, _ = r.t_arch_project()

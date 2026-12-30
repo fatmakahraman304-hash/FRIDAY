@@ -160,36 +160,31 @@ def _control(tmp):
     return True, "alana yazdı, temizledi, kopyaladı, bekledi; ekranda bulup tıkladı, olmayanı bulamadığını söyledi"
 
 
-@trial("browser_rest", "sahte tarayıcı penceresi")
-def _browser(_tmp):
-    """Reading, typing, moving through the history and closing: each reaches the page as itself."""
+@trial("browser_rest", "sahte Chrome")
+def _browser(tmp):
+    """Reading, typing and moving through the history: each reaches the owner's Chrome as itself; another browser is only opened."""
     from actions import browser_control as bc
+    from core import chrome_bridge
     from core.trials.web import Page
-    page, closed = Page(), []
-
-    async def snap(_s):
-        return page, "https://ornek.test/form", "aynı", "Ad Soyad  Ara"
-    with patch.object(bc._registry, "has", lambda *_a: True), patch.object(bc._registry, "get", lambda *_a: page), patch.object(bc._registry, "pop_native_url", lambda: ""), \
-            patch.object(bc, "_page_snapshot", snap), patch.object(bc, "_bridge_ok", lambda *_a: False), patch.object(bc, "_own_chrome_only", lambda *_a: False), \
-            patch.object(bc._registry, "switch", lambda b: closed.append(("switch", b)) or f"Switched to {b}"), \
-            patch.object(bc._registry, "list_sessions", lambda: "chrome (aktif), firefox"), patch.object(bc._registry, "close_all", lambda: closed.append("all") or "kapandı"), \
-            patch.object(bc._registry, "close_one", lambda b: closed.append(b) or "kapandı"), approve() as asked:
-        for action, extra in (("scroll", {"direction": "up", "amount": 300}), ("get_text", {}), ("get_url", {}), ("screenshot", {}), ("back", {}), ("forward", {}), ("reload", {})):
+    page, picture = Page(), tmp / "sayfa.png"
+    with page.here(), approve() as asked:
+        for action, extra in (("scroll", {"direction": "up", "amount": 300}), ("get_text", {}), ("get_url", {}), ("screenshot", {"path": str(picture)}), ("back", {}), ("forward", {}), ("reload", {})):
             use("browser_control", {"action": action, **extra})
         need(not asked, "okumak ve gezinmek için onay istedi")
         for action, extra in (("type", {"selector": "#q", "text": "taş"}), ("smart_type", {"description": "arama kutusu", "text": "taş"}),
                               ("smart_click", {"description": "Ara"}), ("press", {"key": "Enter"})):
             use("browser_control", {"action": action, **extra})
         need(len(asked) == 4, f"yazma ve tıklama sorulmadı: {len(asked)}")
-        need("firefox" in use("browser_control", {"action": "list_browsers"}), "açık tarayıcılar sayılmadı")
-        use("browser_control", {"action": "switch", "browser": "firefox"})
-        use("browser_control", {"action": "close", "browser": "chrome"})
-        use("browser_control", {"action": "close_all"})
-    did = [d[0] for d in page.did]
-    want = ["scroll", "get_text", "get_url", "screenshot", "back", "forward", "reload", "type_text", "smart_type", "smart_click", "press"]
-    need(did == want, f"sayfaya giden: {did}")
-    need(closed == [("switch", "firefox"), "chrome", "all"], f"kapatma ya da geçiş yanlış: {closed}")
-    return True, "okuma, yazma, tuş, geri, ileri, yenile, tarayıcı değiştirme ve kapatma; okumak onay istemedi"
+        need("yalnız senin Chrome'un" in use("browser_control", {"action": "get_text", "browser": "firefox"}), "başka tarayıcının içine girdi")
+        opened = []
+        with patch.object(bc, "_open_native", lambda url, name: opened.append((url, name)) or "status=unverified x"):
+            use("browser_control", {"action": "go_to", "url": "https://ornek.test", "browser": "firefox"})
+        need(opened == [("https://ornek.test", "firefox")], f"söylenen tarayıcıda açmadı: {opened}")
+    want = ["scroll", "page_text", "url", "screenshot", "back", "forward", "reload", "fill", "fill", "click", "key"]
+    need(page.steps() == want and picture.is_file(), f"sayfaya giden: {page.steps()}")
+    with patch.object(chrome_bridge, "ready", lambda *_a: "uzantı bağlı değil"):
+        need("uzantı bağlı değil" in use("browser_control", {"action": "get_text"}), "köprü yokken bunu söylemedi")
+    return True, "okuma, yazma, tuş, geri, ileri, yenile kendi Chrome'unda; okumak onay istemedi; köprü yokken başka Chrome açmadı, söyledi"
 
 
 @trial("desk_rest")

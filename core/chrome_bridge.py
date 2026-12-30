@@ -21,22 +21,24 @@ FRIDAY's end of that extension:
       under the owner's Windows account can read that file — no local scheme
       stops that (docs/security-chrome-bridge.md).
 
-`available()` says whether the extension is connected right now; Gemini
-drawing (core/gemini_web.py) uses it first and falls back to FRIDAY's own
-Chrome window when it is not.
+`available()` says whether the extension is connected right now, `ready()` waits
+for it and says what is missing. There is no second way: FRIDAY has no Chrome of
+her own, and what cannot be done in the owner's is said, not done elsewhere.
 """
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
-import time
-import os
 import asyncio
 import hashlib
 import hmac
 import secrets
 import itertools
 import json
+import os
+import shutil
+import sys
 import threading
+import time
 from pathlib import Path
 
 PORT = 47115
@@ -286,7 +288,7 @@ class Bridge:
         return await asyncio.wrap_future(fut)
 
 
-NEEDED = "1.8.0"
+NEEDED = "1.16.0"
 
 
 def shipped_version() -> str:
@@ -336,15 +338,23 @@ def available() -> bool:
     return bool(b is not None and b.connected())
 
 
-def own_only() -> bool:
-    """The owner wants FRIDAY to work in THEIR Chrome only: no separate FRIDAY
-    window as a fallback (setting `own_chrome_only`, on unless switched off)."""
-    try:
-        from memory.config_manager import read_config
-        return read_config().get("own_chrome_only", True) is not False
-    except Exception as e:
-        _swallowed(e)
-        return True
+def chrome_exe() -> str | None:
+    """The installed Google Chrome (not Playwright's bundled Chromium)."""
+    if sys.platform == "win32":
+        roots = [os.environ.get(k, "") for k in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")]
+        for root in filter(None, roots):
+            p = Path(root) / "Google" / "Chrome" / "Application" / "chrome.exe"
+            if p.exists():
+                return str(p)
+        return shutil.which("chrome") or shutil.which("chrome.exe")
+    if sys.platform == "darwin":
+        p = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+        return str(p) if p.exists() else None
+    for name in ("google-chrome", "google-chrome-stable", "chromium-browser", "chromium"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
 
 
 def _chrome_running() -> bool:
@@ -368,8 +378,7 @@ def ensure(timeout: float = 25.0) -> bool:
         return False
     if not _chrome_running():
         try:
-            from core import friday_chrome
-            exe = friday_chrome.chrome_exe()
+            exe = chrome_exe()
             if exe:
                 import subprocess
                 flags = 0x08000000 if os.name == "nt" else 0          # no console window
@@ -384,6 +393,16 @@ def ensure(timeout: float = 25.0) -> bool:
             return True
         time.sleep(0.5)
     return available()
+
+
+def ready(timeout: float = 25.0) -> str:
+    """'' when a step can be done in the owner's Chrome now, else what the owner has to do. An extension that is just fetching
+    its new version is waited for."""
+    end = time.monotonic() + timeout
+    ensure(timeout)
+    while (why := why_not()) and available() and time.monotonic() < end:
+        time.sleep(0.5)
+    return why
 
 
 def why_not() -> str:

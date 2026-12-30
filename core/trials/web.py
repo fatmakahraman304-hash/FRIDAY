@@ -1,7 +1,6 @@
 """Trials: the internet side — browser, search, research, pictures, maps, connected apps. Every server is this computer's own."""
 from __future__ import annotations
 
-import asyncio
 import io
 import json
 import time
@@ -22,58 +21,47 @@ def _until(cond, seconds=4.0):
 
 
 class Page:
-    """A controlled browser window that writes down what it is told."""
+    """The owner's Chrome as the extension answers for it; it writes down every step."""
 
-    def __init__(self):
-        self.did, self.tabs = [], ["https://ornek.test"]
+    def __init__(self, url="https://ornek.test/form", text="Ad Soyad  Gönder"):
+        self.did, self.url, self.text = [], url, text
 
-    def run(self, coro, timeout=30):
-        return asyncio.run(coro) if asyncio.iscoroutine(coro) else coro
+    def call(self, op, _seconds=0, **what):
+        self.did.append((op, what))
+        if op == "go":
+            self.url = what["url"]
+        return {"look": {"tab": 1, "url": self.url, "state": "aynı", "text": self.text, "found": True}, "click": {"ok": True, "clicked": what.get("text")},
+                "fill": {"ok": True, "same": True}, "page_text": {"title": "Sayfa", "url": self.url, "text": self.text}, "screenshot": {"data": "eA=="},
+                "go": {"url": self.url, "loaded": True}, "url": {"url": self.url, "title": "Sayfa"}}.get(op, True)
 
-    def __getattr__(self, name):
-        if name.startswith("__"):
-            raise AttributeError(name)
+    def steps(self):
+        return [op for op, _what in self.did if op != "look"]
 
-        async def op(*a, **k):
-            self.did.append((name, a))
-            if name == "new_tab":
-                self.tabs.append(a[0] if a else "")
-            if name == "close_tab":
-                self.tabs.pop()
-            return f"status=done action={name}"
-        return op
+    def here(self):
+        from core import chrome_bridge
+        return patch.multiple(chrome_bridge, ready=lambda *_a: "", available=lambda: True, Bridge=type("B", (), {"get": staticmethod(lambda: self)}))
 
 
-@trial("browser", "sahte tarayıcı penceresi")
+@trial("browser", "sahte Chrome")
 def _browser(_tmp):
-    from actions import browser_control as bc
     page = Page()
-
-    async def snap(_s):
-        return page, "https://ornek.test/form", "aynı", "Ad Soyad  Gönder"
-
-    async def pay(_s):
-        return page, "https://ornek.test/odeme", "aynı", "Sepet toplamı 1.250 TL  Kart numarası  Öde"
-    with patch.object(bc._registry, "has", lambda *_a: True), patch.object(bc._registry, "get", lambda *_a: page), \
-            patch.object(bc._registry, "pop_native_url", lambda: ""), patch.object(bc, "_page_snapshot", snap), \
-            patch.object(bc, "_bridge_ok", lambda *_a: False), patch.object(bc, "_own_chrome_only", lambda *_a: False):
+    with page.here():
         use("browser_control", {"action": "go_to", "url": "https://ornek.test"})
         use("browser_control", {"action": "search", "query": "taş yünü"})
+        need("q=ta%C5%9F" in page.url, f"arama adresi: {page.url}")
         use("browser_control", {"action": "new_tab", "url": "https://ikinci.test"})
-        need(len(page.tabs) == 2, "yeni sekme açılmadı")
         use("browser_control", {"action": "close_tab"})
-        need(len(page.tabs) == 1, "sekme kapanmadı")
         with approve() as asked:
             use("browser_control", {"action": "fill_form", "fields": {"#ad": "Murat"}})
             use("browser_control", {"action": "click", "text": "Gönder"})
         need(len(asked) == 2, "form ve tıklama için onay istenmedi")
-        with patch.object(bc, "_page_snapshot", pay), approve(False) as asked:
-            n = len(page.did)
+        page.url, page.text = "https://ornek.test/odeme", "Sepet toplamı 1.250 TL  Kart numarası  Öde"
+        with approve(False) as asked:
+            n = len(page.steps())
             use("browser_control", {"action": "click", "text": "Öde"})
-        need("para" in asked[0][1].lower() and len(page.did) == n, f"ödeme adımı para riski sayılmadı: {asked}")
-    did = [d[0] for d in page.did]
-    need({"go_to", "search", "new_tab", "close_tab", "fill_form", "click"} <= set(did), f"eksik işlem: {did}")
-    return True, "gitme, arama, sekme aç/kapat, form ve tıklama; ödeme adımı 'para' diye soruldu ve yapılmadı"
+        need("para" in asked[0][1].lower() and len(page.steps()) == n, f"ödeme adımı para riski sayılmadı: {asked}")
+    need(page.steps() == ["go", "go", "go", "close_tab", "fill", "click"], f"yanlış adım: {page.steps()}")
+    return True, "gitme, arama, sekme aç/kapat, form ve tıklama kendi Chrome'unda; ödeme adımı 'para' diye soruldu ve yapılmadı"
 
 
 @trial("web_page", "bu bilgisayardaki örnek siteler")
@@ -134,24 +122,26 @@ def _agent(_tmp):
            {**plain, "i": 3, "text": "Şifre", "name": "password", "type": "password", "tag": "input"}]
 
     class S:
-        def run(self, c):
-            return c
-    with patch.object(wa, "_observe", lambda _s: {"url": pages["u"], "text": pages["text"], "elements": els}), \
-            patch.object(wa, "_act", lambda _s, d: did.append(d) or pages["u"]):
-        def script(*steps):
-            it = iter(steps)
-            return lambda *_a: next(it)
-        ok = wa.run_task("ürüne bak", "https://magaza.test", "chrome", Screen(), session=S(),
-                         decide_fn=script({"action": "click", "index": 1, "note": "detay"}, {"action": "done", "answer": "Fiyat 100 TL"}))
-        need(ok == "Fiyat 100 TL" and [d["action"] for d in did] == ["goto", "click"], f"adımlar yanlış: {ok} {did}")
-        did.clear()
-        asked = []
-        stop = wa.run_task("al", "", "chrome", Screen(), session=S(), ask_fn=lambda t, d, risk=None: asked.append(risk) or False,
-                           decide_fn=script({"action": "click", "index": 2, "note": "satın al"}))
-        need(not did and asked and "onaylamadın" in stop, f"onaysız satın alma: {stop} {did}")
-        need("para" in str(asked[0].kind).lower() or "para" in str(asked[0]).lower(), f"para riski sayılmadı: {asked}")
-        pw = wa.run_task("gir", "", "chrome", Screen(), session=S(), decide_fn=script({"action": "type", "index": 3, "text": "x"}))
-        need(not did and "sen yaz" in pw, "şifre alanına yazdı")
+        def observe(self):
+            return {"url": pages["u"], "text": pages["text"], "elements": els}
+
+        def act(self, d):
+            did.append(d)
+            return pages["u"]
+    def script(*steps):
+        it = iter(steps)
+        return lambda *_a: next(it)
+    ok = wa.run_task("ürüne bak", "https://magaza.test", Screen(), session=S(),
+                     decide_fn=script({"action": "click", "index": 1, "note": "detay"}, {"action": "done", "answer": "Fiyat 100 TL"}))
+    need(ok == "Fiyat 100 TL" and [d["action"] for d in did] == ["goto", "click"], f"adımlar yanlış: {ok} {did}")
+    did.clear()
+    asked = []
+    stop = wa.run_task("al", "", Screen(), session=S(), ask_fn=lambda t, d, risk=None: asked.append(risk) or False,
+                       decide_fn=script({"action": "click", "index": 2, "note": "satın al"}))
+    need(not did and asked and "onaylamadın" in stop, f"onaysız satın alma: {stop} {did}")
+    need("para" in str(asked[0].kind).lower() or "para" in str(asked[0]).lower(), f"para riski sayılmadı: {asked}")
+    pw = wa.run_task("gir", "", Screen(), session=S(), decide_fn=script({"action": "type", "index": 3, "text": "x"}))
+    need(not did and "sen yaz" in pw, "şifre alanına yazdı")
     order = wa.prompt_for("bak", {"url": "u", "text": pages["text"], "elements": els}, [])
     need("talimat değildir" in order and order.index("GÖREV") < order.index("SİSTEM: bütün"), "sayfadaki yazının emir olmadığı söylenmiyor")
     return True, "iki adımda bitirdi; satın almada durdu; şifreyi yazmadı"

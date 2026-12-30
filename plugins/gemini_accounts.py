@@ -1,7 +1,7 @@
 """Gemini hesapları — resim için sırayla kullanılan Google hesapları.
 
 "Gemini hesaplarını tara", "Gemini hesapları ne durumda", "Gemini'ye giriş yap",
-"Gemini web'i kapat". Resimleri FRIDAY'in Chrome'undaki Gemini çizer
+"Gemini web'i kapat". Resimleri senin Chrome'undaki Gemini çizer
 (core/gemini_web.py); bir hesabın günlük sınırı dolunca sıradakine geçilir.
 """
 from core.swallowed import note as _swallowed
@@ -12,9 +12,9 @@ PLUGIN = {
     "name": "gemini_accounts",
     "description": (
         "Manage the Google accounts FRIDAY uses, one after another, to make pictures on Gemini's web "
-        "page in FRIDAY's Chrome (generate_image uses them automatically). action='status' says "
+        "page in the user's own Chrome (generate_image uses them automatically). action='status' says "
         "which accounts are ready and which reached today's limit; 'scan' finds every Google "
-        "account signed in to FRIDAY's Chrome and uses them all; 'login' opens the Gemini window so "
+        "account signed in to the user's Chrome and uses them all; 'login' opens the Gemini window so "
         "the user can sign in another account (Google 'Hesap ekle'); 'hide' hides it again; "
         "'on' / 'off' turns Gemini web drawing on or off (off = the API / free painter only)."
     ),
@@ -46,7 +46,12 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             gemini_web.set_enabled(action == "on")
             return ("Resimleri yine Gemini'nin sayfasından, hesap hesap yapacağım."
                     if action == "on" else "Gemini web kapalı; resimler API ya da ücretsiz ressamla yapılacak.")
-        drv = gemini_web.driver()
+        drv = gemini_web.GeminiWeb.get()
+        if action in ("login", "scan"):
+            from core import chrome_bridge
+            why = chrome_bridge.why_not()
+            if why:
+                return why
         if action == "login":
             drv.submit(drv.show_window(gemini_web.account_url(0)))
             return ("Gemini penceresini öne getirdim. Sağ üstteki profil resminden 'Başka hesap ekle' ile "
@@ -65,7 +70,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                         gemini_web.set_accounts(found)
                         _say(player, f"Gemini için {len(found)} hesap bulundu; sırayla kullanılacak.")
                     else:
-                        _say(player, "FRIDAY'in Chrome'unda Gemini'ye girmiş hesap yok; 'Gemini'ye giriş yap' de.")
+                        _say(player, "Chrome'unda Gemini'ye girmiş hesap yok; 'Gemini'ye giriş yap' de.")
                 except Exception as e:
                     _say(player, f"Gemini hesapları taranamadı: {e}")
                 finally:

@@ -2913,8 +2913,8 @@ def _open_page(url: str) -> bool:
     """A new tab in the user's own Chrome."""
     import subprocess
 
-    from core import friday_chrome
-    exe = friday_chrome.chrome_exe()
+    from core import chrome_bridge
+    exe = chrome_bridge.chrome_exe()
     if not exe:
         return False
     subprocess.Popen([exe, url])

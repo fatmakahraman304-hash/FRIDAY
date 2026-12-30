@@ -1324,7 +1324,7 @@ class YoutubePage(QWidget):
         row.addWidget(_label("Hesap", 13, C.TEXT_MED))
         self.account = self._combo([("Rastgele (benim hesabım hariç)", "")], "")
         self.account.setMinimumWidth(300)
-        self.account.setToolTip("Yeni kanalın açılacağı Google hesabı; FRIDAY'in Chrome'unda açık olanlar.")
+        self.account.setToolTip("Yeni kanalın açılacağı Google hesabı; Chrome'unda açık olanlar.")
         self.account.activated.connect(lambda _i: self._mine_text())
         row.addWidget(self.account)
         self.accounts_btn = _button("Hesapları göster", "dim", lambda: self._channel_job({"action": "accounts"}), 34)

@@ -134,6 +134,8 @@ The same thing is done by one piece of code, whoever asks (a sentence, the phone
 
 - This computer (windows, programs, clipboard, Wi-Fi, power, lock, a picture of the screen): `core/this_pc.py`. Typing, keys and clicks: `actions/computer_control.py`, with its approval.
 - Opening a page, a folder or a file for the owner: `core/open_page.py` (their Chrome, never Edge first).
+- Anything done inside a web page: the owner's own Chrome through the FRIDAY Köprüsü extension (`core/chrome_bridge.py`; a window out of sight: `core/bg_chrome.py`). FRIDAY has no Chrome or profile of
+  her own; when the extension is not there, say `chrome_bridge.ready()`'s sentence. A new step is a named operation in `browser_bridge/background.js` (raise its version and `NEEDED`), never code sent to it.
 - Sending to another device: the `send_to_device` tool and `sync_hub.send_to_device`. A file by its name: `core/my_files.py`. A YouTube video by its name: `core/youtube_find.py`.
 - Several steps in the background: `core/tasks/cognitive.py`. The program folder: `memory.config_manager.BASE_DIR`; the operating system: `config.get_os`; Turkish-aware comparing: `core.turkish.fold`.
 

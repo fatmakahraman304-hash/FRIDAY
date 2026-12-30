@@ -55,11 +55,6 @@ def _first_existing(legacy, fresh):
     return legacy if legacy.is_dir() else fresh
 
 
-def profiles_home():
-    """Browser profiles (FRIDAY's own Chrome with its Google sign-in) — an existing one is never moved."""
-    return _first_existing(Path.home() / LEGACY_PROFILES_DIR, Path.home() / '.friday_profiles')
-
-
 def reminders_home():
     return _first_existing(Path.home() / LEGACY_HOME_DIR / 'reminders', Path.home() / '.friday' / 'reminders')
 

@@ -40,19 +40,6 @@ def _bridge_or_reason():
     return chrome_bridge.Bridge.get(), ""
 
 
-def own_only() -> bool:
-    try:
-        from core import chrome_bridge
-        return chrome_bridge.own_only()
-    except Exception as e:
-        _swallowed(e)
-        return True
-
-
-SEPARATE_CHROME_OFF = ("FRIDAY'in ayrı Chrome penceresi kapalı: her şey senin Chrome'unda yapılıyor "
-                       "(aşağıdaki 'kendi Chrome'un' satırlarına bak)")
-
-
 # ── kendi Chrome'un ──────────────────────────────────────────────────────────
 def t_own_chrome():
     """A page opened in the owner's Chrome through the extension, read, its window closed."""
@@ -85,11 +72,9 @@ def t_own_chrome():
     notes = []
     if shipped and have != shipped:
         notes.append(f"uzantı {have}, FRIDAY'deki {shipped}: kendini yenilemesi bekleniyor")
-    if not own_only():
-        notes.append("'yalnız kendi Chrome'um' ayarı kapalı: köprü yoksa ayrı FRIDAY penceresi açılabilir")
     status = WARN if notes else OK
     return _r(status, f"Kendi Chrome'unda küçültülmüş pencerede sayfa açıldı, okundu ve kapandı (uzantı {have})"
-              + (" · " + " · ".join(notes) if notes else "; ayrı FRIDAY penceresi kullanılmıyor"))
+              + (" · " + " · ".join(notes) if notes else "; FRIDAY'in ayrı bir Chrome'u yok"))
 
 
 def t_page_in_background():
@@ -118,7 +103,7 @@ def t_page_in_background():
 def _gemini_state():
     import asyncio
     from core import gemini_web
-    drv = gemini_web.GeminiBridge.get()
+    drv = gemini_web.GeminiWeb.get()
 
     async def go():
         await drv._goto(gemini_web.account_url(0))

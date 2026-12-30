@@ -407,7 +407,7 @@ def _strangers_words(tmp):
     from core import chrome_bridge, provenance as pv
     page = Mock(call=lambda *_a, **_k: {"title": "Sayfa", "url": "https://a.test", "text": evil})
     with patch.object(chrome_bridge.Bridge, "get", lambda *_a: page):
-        seen["Chrome'undaki sayfa"] = bc._via_bridge("get_text", {})
+        seen["Chrome'undaki sayfa"] = bc._in_page("get_text", {})
     with patch.object(yt, "_scrape_video_info", lambda *_a: {"title": evil}):
         seen["video başlığı"] = yt._handle_get_info({"url": "https://www.youtube.com/watch?v=abcdefghijk"}, None, None)
     folder = Path.home() / "gelenler"
