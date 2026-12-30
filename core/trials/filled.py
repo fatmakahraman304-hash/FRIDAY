@@ -21,13 +21,13 @@ def _audit_screen(tmp):
     from gui import ui_tour
     from gui.audit_page import AuditPage
     _app()
-    go = threading.Event()
+    go, woken = threading.Event(), []
 
     def slow():
         go.wait(8)
         return "ok", "bitti", ""
     items = [(sa.G_CODE, "Birinci", lambda: ("ok", "iyi", "")), (sa.G_ENV, "İkinci", lambda: ("warn", "Eksik: paket", "cmd› py -m pip install paket")), (sa.G_DO, "Üçüncü", lambda: ("fail", "olmadı", "yeniden dene")), (sa.G_DO, "Yavaş", slow)]
-    with patch.object(sa, "plan", lambda *_a, **_k: list(items)), patch.object(chrome_bridge, "own_only", lambda: False), patch.object(audit_mode, "snapshot", lambda: {}), patch.object(audit_mode, "tidy", lambda _s: {"status": "ok", "detail": "temiz", "fix": ""}), \
+    with patch.object(sa, "plan", lambda *_a, **_k: list(items)), patch.object(chrome_bridge, "ensure", lambda *_a: woken.append(1)), patch.object(audit_mode, "snapshot", lambda: {}), patch.object(audit_mode, "tidy", lambda _s: {"status": "ok", "detail": "temiz", "fix": ""}), \
             patch.object(downloads, "write_script", lambda _r: str(tmp / "kur.cmd")), closed_off(), ui_tour._Errors() as caught:
         page = AuditPage()
         page.resize(1100, 700)
@@ -39,6 +39,7 @@ def _audit_screen(tmp):
         need(_until(lambda: not page.running(), 15) and _until(lambda: page.run_btn.isEnabled(), 5), "durdurulunca durmadı")
         page.start()
         need(_until(lambda: not page.running(), 20) and _until(lambda: any(r["title"] == "Yavaş" and r["status"] == "ok" for r in page.results), 5), "yeniden başlayınca bitmedi")
+        need(len(woken) == 2, "kapalı Chrome denetimden önce açılmadı")
         page.copy_report()
         need("Üçüncü" in QGuiApplication.clipboard().text(), "rapor kopyalanmadı")
         page.copy_downloads()

@@ -1155,8 +1155,9 @@ def _bridge_scripts(_tmp):
                 need(isinstance(got, dict) and got["version"] == cb.shipped_version(), f"sürümünü söylemedi: {got}")
                 need(ask("open", job="is", url=site)["url"] == site, "sayfa açılmadı")
                 need("90 cm" in str(ask("page_text", job="is")), "sayfa okunmadı")
-                ask("fill", job="is", selector="#ad", text="Ali")
-                ask("click", job="is", selector="#ok")
+                ask("fill", job="is", text="Ad", value="Ali")
+                need(ask("look", job="is", step="click", text="Tamam")["found"], "basacağı düğmeyi önceden göremedi")
+                ask("click", job="is", text="Tamam")
                 need("basıldı Ali" in str(ask("page_text", job="is")), "yazıp düğmeye basamadı")
                 need("Tamam" in str(ask("observe", job="is")), "düğmeleri görmedi")
                 for op, more in (("scroll", {"direction": "down"}), ("key", {"key": "Tab"}), ("show", {}), ("hide", {}), ("reload", {}), ("status", {}), ("back", {}), ("forward", {}), ("screenshot", {})):
