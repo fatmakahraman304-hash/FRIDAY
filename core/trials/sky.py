@@ -271,6 +271,35 @@ def _hearing(_tmp):
     return True, "sesi modelle birlikte dinledi, yanlış yazılanı düzeltti, yarım cümleyi bekledi, sohbete ekrana bakmadan cevap yazdı"
 
 
+@trial("skydive_swift", "sahte modeller")
+def _swift(_tmp):
+    """A plain order is done by the quick model before the slow answer comes; a wrong quick answer and a dangerous order do nothing."""
+    from core import local_brain, skydive_swift
+    need(local_brain.URL.startswith("http://127.0.0.1:"), "yerel model yalnız bu bilgisayarda dinlemiyor")
+    pick, asked = [2], []
+
+    def slow(*_a, **_k):
+        time.sleep(1.2)
+        yield json.dumps({"actions": [{"action": "done"}]})
+    d = Desk(["Ayarlar", "Yardım", "Gönder"], brain=slow, quick_ones=lambda: [lambda still, new: asked.append(new) or json.dumps({"actions": [{"action": "click", "element": pick[0]}, {"action": "done"}]})])
+    d.s.open()
+    began = time.monotonic()
+    d.s.tell("yardım bölümüne giriver")
+    need(d.idle() and d.hands.did == [("click", "Yardım")], f"hızlı model işi yapmadı: {d.hands.did}")
+    took = time.monotonic() - began
+    need(took < 1.1, f"yavaş cevabı bekledi: {took:.1f} sn")
+    pick[0] = 1
+    d.s.tell("yardım kısmını açıver")
+    d.idle()
+    need(len(d.hands.did) == 1 and len(asked) == 2, "yanlış düğmeyi seçen cevaba inandı")
+    d.s.tell("mesajı gönder")
+    d.idle()
+    need(len(asked) == 2, "göndermeyi kısa yoldan sordu")
+    d.s.close()
+    need(skydive_swift.sure('{"actions":[{"action":"open_app","text":"x"}]}', "yardımı aç", d.look()[0]) == [], "söylenmeyen programa inandı")
+    return True, f"basit iş {took:.1f} saniyede, yavaş cevap beklenmeden yapıldı; yanlış cevap ve gönderme emri geri çevrildi"
+
+
 @trial("skydive_voice", "sahte ses oturumu")
 def _voice(_tmp):
     """The real receiving loop: what is said while Skydive is open goes to Skydive as it is said, and the conversation neither answers nor acts."""
