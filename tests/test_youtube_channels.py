@@ -268,6 +268,19 @@ class Opening(unittest.TestCase):
         _none, seen = self.go(work, obeys=False)
         self.assertFalse([p for p in seen if p.startswith(("/made", "/saved"))])
 
+    def test_a_button_that_takes_no_click(self):
+        """Something lies over the buttons for good, as in a window that is not painted: the channel is opened all the same, once."""
+        over = FORM + '<div style="position:fixed;inset:0;z-index:9999"></div>'
+        got, seen = self.go(lambda o: o.open("oteki@gmail.com", {"name": "Zaman", "handle": "zaman"}, None), over)
+        self.assertEqual((got["id"], len([p for p in seen if p.startswith("/made")])), (NEW, 1))
+
+    def test_a_page_that_never_opens(self):
+        async def work(o):
+            o.me = "http://127.0.0.1:9/u/{n}/"
+            with self.assertRaisesRegex(yo.PageError, "sayfası açılmadı"):
+                await o.accounts()
+        self.go(work)
+
     def test_an_account_that_is_not_there(self):
         async def work(o):
             with self.assertRaises(yo.PageError):
@@ -368,6 +381,40 @@ class NewChannel(Kept):
         with self.assertRaisesRegex(yc.ChannelError, "yayınla"):
             yc.sign_in(lambda _u: None, 60, expect=NEW, trouble=lambda: "Uygulamayı yayınla")
         self.assertLess(time.monotonic() - began, 10)
+
+
+class Stuck(unittest.TestCase):
+    """What the owner reads when a page does not answer."""
+    def job(self, *ends):
+        from playwright.async_api import TimeoutError as Gone
+        turns, new = iter(ends), []
+
+        async def work(_o, told):
+            told("Google hesaplarına bakılıyor")
+            end = next(turns)
+            if end == "slow":
+                await asyncio.sleep(30)
+            if end == "gone":
+                raise Gone("Page.goto: Timeout 40000ms exceeded.")
+            return end
+        with mock.patch.object(yo, "_new_window", lambda _o: new.append(1)):
+            return yo._do(work, 0.3, "bakma", turns=len(ends)), new
+
+    def test_tried_once_more(self):
+        for bad in ("slow", "gone"):
+            self.assertEqual(self.job(bad, "tamam"), ("tamam", [1]))
+
+    def test_the_step_is_named(self):
+        for bad in ("slow", "gone"):
+            with self.assertRaisesRegex(yo.PageError, "'Google hesaplarına bakılıyor' adımında durdum: sayfa zamanında cevap vermedi"):
+                self.job(bad)
+        self.assertFalse(yo.opener().busy.locked())
+
+    def test_a_deaf_page_is_no_error_while_waiting(self):
+        async def deaf(_o):
+            await asyncio.sleep(60)
+        with mock.patch.object(yo.ChannelOpener, "trouble", deaf), mock.patch.object(yo.ChannelOpener, "call", side_effect=TimeoutError):
+            self.assertEqual((yo.trouble(), yo.put_away()), ("", None))
 
 
 class Sturdy(Kept):

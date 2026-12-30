@@ -1297,7 +1297,7 @@ class _ChannelPage:
         async def is_checked(self):
             return self[0].get("on", False)
 
-        async def check(self):
+        async def check(self, **_k):
             self[0]["on"] = True
 
         async def fill(self, text):
@@ -1309,7 +1309,7 @@ class _ChannelPage:
         async def input_value(self):
             return self[0].get("text", "")
 
-        async def click(self):
+        async def click(self, **_k):
             self[0]["do"]()
 
         def locator(self, _css):
