@@ -76,6 +76,9 @@ class OwnChrome:
             from playwright.sync_api import sync_playwright
         except ImportError:
             raise unittest.SkipTest("playwright yok") from None
+        left, chrome_bridge.Bridge._instance = chrome_bridge.Bridge._instance, None
+        if left is not None:                                           # a test before this one woke FRIDAY's own bridge
+            left.stop()
         end = time.monotonic() + 240                                   # the extension knows one port only: other tests of this computer take turns
         while not _port_free():
             if time.monotonic() > end:

@@ -84,6 +84,9 @@ class BgWindow:
 
     async def close(self) -> None:
         self.visible = False
+        from core import chrome_bridge
+        if self._given is None and not chrome_bridge.available():      # nothing can be open there, and nobody is woken to be told so
+            return
         try:
             await self.ask("close", 10)
         except Exception as exc:               # noqa: BLE001 - Chrome was closed: so is the window
