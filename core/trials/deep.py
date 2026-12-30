@@ -657,6 +657,48 @@ def _code_proof(tmp):
     return True, ("bu bilgisayarda tarayıcı açılamadı, bunu sonuçta açıkça yazdı" if blind else "sayfayı kendiliğinden gerçek tarayıcıda açıp düğmeye bastı, çıkan hatayı düzeltip yeniden denedi") + "; zamanlanmış iş bir kez başladı, ücretli model listeye girmedi"
 
 
+@trial("code_sturdy", "sahte kodlama modeli")
+def _code_sturdy(tmp):
+    """Everything a weak model does wrong, in one job: a broken path, code left out, a file written over unread, an answer cut short, wrong indentation, a file the page needs and nobody wrote, half an emoji. The work ends whole."""
+    from code_chat import engine
+    proj = tmp / "is"
+    proj.mkdir()
+    (proj / "hesap.py").write_text("def topla(a, b):\n    if a:\n        return a - b\n    return b\n", encoding="utf-8")
+    c = lambda n, **a: {"id": f"{n}{len(str(a))}", "name": n, "args": a}                                     # noqa: E731
+    end = ("Hesap düzeldi ve sayfası hazır. Toplama artık doğru sonucu veriyor; dosyaların hepsi yerinde.", [], None)
+    s = engine.Session(proj, None, tmp / "kod" / "sohbetler", lambda: [brain])
+    s.settings.set(own_test="kapali", second_look=False)
+    cut = s._ready_agent().BrainError("yanıt token sınırında kesildi.")
+    turns = [("\ud83d Bakıyorum", [c("read_file", path="x" * 4000), c("write_file", path="hesap.py", content="print(1)\n" * 9)], None), cut,
+             ("", [c("read_file", path="hesap.py"), c("write_file", path="hesap.py", content="import os\n# ... existing code ...\n" + "x = 1\n" * 9)], None),
+             ("", [c("edit_file", path="hesap.py", edits=[{"old": "if a:\n    return a - b", "new": "if a:\n    return a + b"}])], None),
+             ("", [c("write_file", path="index.html", content="<html><head><link rel='stylesheet' href='stil.css'></head><body>x</body></html>")], None), end, end,
+             ("", [c("write_file", path="stil.css", content="a{}\n"), c("write_file", path="stil.css", content="b{}\n", append=True)], None)]
+    seen, ended = [], []
+
+    def turn(h):
+        seen.append(json.dumps(h, ensure_ascii=False, default=str))
+        got = turns.pop(0) if turns else end
+        if isinstance(got, Exception):
+            raise got
+        return got
+    brain = Mock(turn=turn)
+    brain.name = "deneme"
+    s.done.append(ended.append)
+    s.send("hesabı düzelt, sayfasını yap")
+    need(_until(lambda: ended, 60), "iş bitmedi, dondu")
+    need(not [i for i in s.items if i["kind"] == "error"], "iş hatayla bırakıldı: " + str([i["text"] for i in s.items if i["kind"] == "error"])[:200])
+    need((proj / "hesap.py").read_text(encoding="utf-8") == "def topla(a, b):\n    if a:\n        return a + b\n    return b\n", "kod bozuldu")
+    need((proj / "stil.css").read_text(encoding="utf-8") == "a{}\nb{}\n", "sayfanın istediği dosya tamamlanmadı")
+    said = " ".join(seen)
+    for words in ("okumadın", "yazılmayan kodun yerini", "append=true", "stil.css diye bir dosya yok"):
+        need(words in said, f"modele söylenmedi: {words}")
+    need(next(i for i in reversed(s.items) if i["kind"] == "end")["untried"] == "", "düzelen iş bozuk diye yazıldı")
+    need(engine.Session.load(s.store / f"{s.id}.json", None, None).items, "sohbet kaydedilmedi")
+    s.delete()
+    return True, "zayıf modelin yedi yanlışından sonra iş bütün bitti: kod silinmedi, eksik dosya tamamlandı, sohbet donmadı"
+
+
 @trial("code_beyond", "sahte kodlama modelleri, GitHub ve ses")
 def _code_beyond(tmp):
     """The same page by two models in copies of their own, one taken and taken back; a copy of the project and its way home; a fault told as it is written; a note in the code; what a page takes to the internet; a wish made clear, a voice written down."""

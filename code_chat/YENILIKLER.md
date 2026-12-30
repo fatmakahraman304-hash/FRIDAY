@@ -1,3 +1,12 @@
+## 30 Aralık 2026
+- Ajan bir adımda hata alınca işi bırakmaz; hatayı okuyup başka yoldan sürdürür. Yarım bir emoji, dolu disk ya da kapanan bir kütüphane sohbeti artık dondurmaz.
+- Bütün ücretsiz modeller doluysa ya da internet koptuysa bekleyip kendiliğinden sürer (Ayarlar → Modeller → Modeller dolunca beklesin).
+- Model kodun bir kısmını “… kalanı aynı …” diye geçiştirirse yazılmaz. Okumadığı ya da senin bu arada değiştirdiğin dosyanın üstüne yazamaz.
+- Düzenlemeler boşluk ve girinti farkına takılmaz; bir dosyada birden çok değişiklik tek adımda yapılır, uzun dosya parça parça yazılır.
+- Aynı adımda takılan modelin yerine başkası geçer.
+- İş bitmeden bütün değişen dosyalara yeniden bakılır: bozuk kod, sayfanın istediği ama olmayan dosya. Düzelmeyen kalırsa sonuçta yazar.
+- İçinde API anahtarı görünen site yayınlanmaz.
+
 ## 29 Aralık 2026
 - /race: aynı işi iki üç model ayrı kopyalarda yapar. Ekran görüntülerini ve bulunan sorunları yan yana görür, birini alırsın; almadan projeye hiçbir şey yazılmaz.
 - /worktree: projenin ayrı bir kopyasında çalışırsın; beğenirsen /worktree al, beğenmezsen /worktree sil.

@@ -101,8 +101,10 @@ class Member:
         pool.sort(key=lambda b: b.name in tired)
         if not pool:
             raise RuntimeError("Kullanılabilir model yok.")
-        k = order % len(pool)                                # different models at the same time: no single free limit is hit by all of them
-        pool = pool[k:] + pool[:k]
+        seen: set[str] = set()                               # different models at the same time: no single free limit is hit by all of them, and one model behind two services counts once
+        first = [b for b in pool if not (wire.model_name(b.name)[0] in seen or seen.add(wire.model_name(b.name)[0]))]
+        k = order % len(first)
+        pool = first[k:] + first[:k] + [b for b in pool if b not in first]
         brain, end = pool.pop(0), time.monotonic() + SECONDS
         history = [{"role": "user", "text": self.task}]
         while self.steps < self.most:
@@ -224,6 +226,7 @@ class Crew:
                 notes.append(f"- {rel}: YAZILMADI, {why}. Sürümler:\n" + "\n".join(f"### {m.name}\n{m.changed[rel]['new'].decode('utf-8', 'replace')[:12_000]}" for m in who))
                 continue
             text = new.decode("utf-8", "replace").replace("\r\n", "\n")
+            self._knows(ws, rel)                             # compared just above: it is what they started from
             said, ok = self._tool(ws, "write_file", {"path": rel, "content": text})
             fine = fine and ok
             notes.append(f"- {rel} ({who[0].name}): " + ("yazıldı" if ok and "Hata" not in said[:8] else said[:300]))

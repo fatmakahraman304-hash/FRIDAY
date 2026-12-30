@@ -87,6 +87,10 @@ class Rivals:
         self._state("Modeller aynı işi ayrı ayrı yapıyor")
         self._beside(lambda: self.index.refresh(self._check))
         home = self._room() / "yaris" / item["id"]
+        self._beside(lambda: shutil.rmtree(home.parent, ignore_errors=True))       # solutions nobody took from an earlier race: only the newest is kept
+        for old in self.items:
+            if old["kind"] == "race" and old is not item and old.get("picked") is None and not old.get("stopped"):
+                self._update(old, stopped=True, done=True)
 
         def tell():
             with lock:
@@ -104,6 +108,9 @@ class Rivals:
             rows = [self._weigh(n, r, home / str(n) / self.folder.name) for n, r in enumerate(runners)]
         except BaseException:
             self._update(item, done=True, stopped=True)
+            for t in threads:                                # a model may still be writing its last file
+                t.join(3)
+            shutil.rmtree(home, ignore_errors=True)
             raise
         best = self._best(rows)
         self._update(item, rows=rows, done=True, best=best, secs=round(time.time() - began))
@@ -162,11 +169,13 @@ class Rivals:
             raise RuntimeError("Bu çözüm artık alınamaz.")
         base = json.loads((home / BASE).read_text(encoding="utf-8")).get(str(n)) or {}
         row = item["rows"][n]
-        self._land(self.race_folder(item_id, n), {rel: base.get(rel, "") for rel in row["files"]}, f"{row['name']}, {engine.wire.model_name(row['brain'])[0]}, projeye alındı")
+        taken, _left = self._land(self.race_folder(item_id, n), {rel: base.get(rel, "") for rel in row["files"]}, f"{row['name']}, {engine.wire.model_name(row['brain'])[0]}, projeye alındı")
+        if not taken:                                        # nothing came in: the solution stays where it is, to be taken when the way is free
+            return
         self._update(item, picked=n)
         shutil.rmtree(home, ignore_errors=True)
-        self.history.append({"role": "user", "text": f"[Kullanıcı {row['name']} çözümünü seçti; dosyaları projede: {', '.join(row['files'][:40])}]"})
-        self._landed = set(row["files"])
+        self.history.append({"role": "user", "text": f"[Kullanıcı {row['name']} çözümünü seçti; dosyaları projede: {', '.join(taken[:40])}]"})
+        self._landed = set(taken)
         self._turn({"text": "Seçtiğim çözüm projeye kondu. Şimdi gerçekten dene; hata varsa düzelt, yoksa sonucu bana anlat.", "files": [], "typed": False})
 
     # ── bringing files into the project ───────────────────────────────────
@@ -246,7 +255,10 @@ class Rivals:
         if Path(said["from"]).resolve() != self.folder:
             raise RuntimeError("Bu kopya başka bir projenin.")
         base = {rel: said["files"].get(rel, "") for p, rel in studio.carried(folder) if _digest(p) != said["files"].get(rel, "")}
+        gone = sorted(rel for rel in said["files"] if not (folder / rel).is_file())
         taken, _left = self._land(folder, base, "Ayrı kopyadaki iş projeye alındı")
+        if gone:
+            self._item("notice", text=f"Kopyada silinen {len(gone)} dosya asıl projede duruyor: {', '.join(gone[:12])}. İstemiyorsan ajana sildir.")
         said["files"].update({rel: _digest(folder / rel) for rel in taken})
         (folder.parent / BASE).write_text(json.dumps(said), encoding="utf-8")
         self.history.append({"role": "user", "text": f"[Ayrı kopyada yapılan iş projeye alındı: {', '.join(taken[:40])}]"})

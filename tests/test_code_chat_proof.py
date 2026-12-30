@@ -171,7 +171,7 @@ class Hands(Desk):
         with patch("core.screenact.available", return_value=(True, "")):
             self.talk(s, "yaz")
         self.assertIn("use_computer", self.brain.seen[2][-1]["text"])
-        s = self.session(("", [call("write_file", path="a.py", content="import tkinter as tk\n"), call("run", command="python -m py_compile a.py")], None), (DONE, [], None), mode=engine.EDITS)
+        s = self.session(("", [call("write_file", path="b.py", content="import tkinter as tk\n"), call("run", command="python -m py_compile b.py")], None), (DONE, [], None), mode=engine.EDITS)
         with patch("core.screenact.available", return_value=(False, "ekran yok")):
             self.talk(s, "yaz")
         self.assertIn("ekran yok", self.last(s, "end")["untried"])

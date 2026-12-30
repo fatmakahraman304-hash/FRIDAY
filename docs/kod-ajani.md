@@ -95,7 +95,7 @@ Kapanış mesajı çok kısa ya da teknikse gerçek adımlara bakılarak gündel
 
 ## Siteyi yayınlama
 
-"Bunu internete koy" de. Ajan sayfanın dosyalarını GitHub hesabında o iş için açtığı depoya koyar ve GitHub Pages adresini verir. **Adres herkese açıktır**, o yüzden her kipte sorulur. Yalnız sayfa dosyaları gider; `.env`, anahtar ve sunucu kodu gitmez, not, tablo, PDF ve JSON dosyası ancak sayfada adı geçiyorsa gider. Kendi açmadığı bir depoya yazmaz. Önce Ayarlar → GitHub'dan bağlanman gerekir.
+"Bunu internete koy" de. Ajan sayfanın dosyalarını GitHub hesabında o iş için açtığı depoya koyar ve GitHub Pages adresini verir. **Adres herkese açıktır**, o yüzden her kipte sorulur. Yalnız sayfa dosyaları gider; `.env`, anahtar ve sunucu kodu gitmez, içinde API anahtarı görünen sayfa hiç yayınlanmaz, not, tablo, PDF ve JSON dosyası ancak sayfada adı geçiyorsa gider. Kendi açmadığı bir depoya yazmaz. Önce Ayarlar → GitHub'dan bağlanman gerekir.
 
 ## İsteği yazmak
 
@@ -106,6 +106,20 @@ Kapanış mesajı çok kısa ya da teknikse gerçek adımlara bakılarak gündel
 ## Yazarken denetim
 
 Dosya yazıldığı anda çalışmasını engelleyecek hatalara bakılır (Python: ruff ya da Python'un kendisi; JavaScript ve sayfa içi betik: `node --check`; JSON, TOML) ve ajana satırıyla söylenir. Dil sunucusu (LSP) bunun yerine kullanılmadı: her dil için yüzlerce MB bellek ister. Projede ruff, black, prettier, gofmt ya da rustfmt ayarlıysa dosya onun biçimine sokulur. İkisi de Ayarlar → İzinler'den kapanır.
+
+## İş yarım kalmasın
+
+| Ne olursa | Ne yapar |
+|---|---|
+| Bir araç hata verir | Hata ajana sonuç olarak döner, iş sürer |
+| Bütün modeller dolu, sunucu yoğun ya da internet kopuk | Bekler, sayacı gösterir, kendiliğinden sürer (en çok 20 dakika; Ayarlar → Modeller). Geçersiz anahtar için beklemez |
+| Yanıt uzunluk sınırında kesilir | Aynı modelden dosyayı 150'şer satır yazmasını ister (`write_file append=true`) |
+| Model aynı adımı tekrarlar | Üçüncüde uyarır, sonra başka modele geçer |
+| `old` metni birebir tutmaz | Satır numarası, girinti, satır sonu boşluğu ve kıvrık tırnak farkını tanır; **yalnız tek yere uyuyorsa** yazar, yoksa dosyadaki en yakın yeri gösterir |
+| Kod yerine “… existing code …” yazılır | Reddeder, dosya değişmez |
+| Okunmamış ya da bu arada değişmiş dosyanın üstüne yazılacak | Reddeder, önce okutur |
+
+İş bitmeden değişen bütün dosyalara yeniden bakılır (bozuk kod, sayfanın istediği ama projede olmayan ya da harf büyüklüğü tutmayan dosya). Düzelmeyen hata sonuç kartında yazar. Sohbet iş sırasında da kaydedilir. Kodları `code_chat/edits.py`, `tidy.py` ve `engine.py` içindedir.
 
 ## Zamanlanmış işler
 

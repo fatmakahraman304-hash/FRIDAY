@@ -35,7 +35,7 @@ class Brain:
 
 class Desk(unittest.TestCase):
     """A project folder, a scripted model and a conversation."""
-    own = {"own_test": "kapali", "plain_end": False}     # those two ask the model once more; tests/test_code_chat_proof.py is about them
+    own = {"own_test": "kapali", "plain_end": False, "wait_models": 0}     # those two ask the model once more; tests/test_code_chat_proof.py is about them
 
     def setUp(self):
         self.addCleanup(gc.collect)                          # a window nobody holds any more goes here, on Qt's own thread, not whenever a worker's collector runs

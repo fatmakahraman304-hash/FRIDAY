@@ -24,7 +24,7 @@ import time
 import uuid
 from pathlib import Path
 
-from code_chat import arena, control, crew, extras, insight, laptop, proof, publish, rivals, studio, tidy, wire
+from code_chat import arena, control, crew, edits, extras, insight, laptop, proof, publish, rivals, studio, tidy, wire
 from code_chat.settings import Settings, Usage
 from core.swallowed import note as _swallowed
 
@@ -32,6 +32,9 @@ ASK, EDITS, FULL, PLAN = "ask", "edits", "full", "plan"
 MODES = {ASK: "Her adımda sor", EDITS: "Düzenlemeleri kabul et", FULL: "Tam yetki", PLAN: "Yalnız plan"}
 READ_TOOLS = {"remember", "list_files", "read_file", "search", "fetch_url", "plan", "review_changes", "use_skill", "read_attachment"} | studio.LOOKS | insight.LOOKS | {"ask_agents", "job_output"}
 MAX_NUDGES = 1
+LOOKS_AGAIN = {"job_output", "console", "look_at_screen", "look_at_page"}
+CUT = ("[Otomatik denetim] Son yanıtın uzunluk sınırında kesildi ve hiçbir şey yazılmadı. Uzun dosyayı tek seferde yazma: önce write_file ile ilk 150 satırı yaz, sonra aynı dosyaya write_file append=true ile "
+       "150'şer satır ekle. Var olan dosyada yalnız edit_file kullan.")
 CODE = {".py", ".pyi", ".js", ".mjs", ".jsx", ".ts", ".tsx", ".java", ".go", ".rs", ".c", ".cpp", ".cs", ".php",
         ".rb", ".dart", ".sh"}
 
@@ -152,6 +155,12 @@ def load_agent():
     finally:
         sys.modules.pop(spec.name, None)
     mod._gemini_cache = _models_seen
+    for t in mod.TOOLS:                                      # what this workspace can do more
+        more = {"write_file": {"append": {"type": "boolean", "description": "true: metni dosyanın sonuna ekle. 300 satırdan uzun dosyayı parça parça yaz: önce ilk parça, sonra append=true ile sürdür."}},
+                "edit_file": {"edits": {"type": "array", "description": "Aynı dosyada birden çok değişiklik; old ve new yerine. Hepsi olur ya da hiçbiri.",
+                                        "items": {"type": "object", "properties": {"old": {"type": "string"}, "new": {"type": "string"}}, "required": ["old", "new"]}}}}.get(t["name"])
+        if more:
+            t["parameters"] = {**t["parameters"], "properties": {**t["parameters"]["properties"], **more}, "required": ["path"] if t["name"] == "edit_file" else t["parameters"]["required"]}
     return mod
 
 
@@ -172,6 +181,19 @@ def refusal(folder: Path) -> str:
     return ""
 
 
+def _whole(x):
+    """Text without halves of letters (a broken emoji of a model): no file, no page and no service takes those."""
+    if isinstance(x, str):
+        return x if x.isascii() else x.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    if isinstance(x, dict):
+        return {k: _whole(v) for k, v in x.items()}
+    return [_whole(v) for v in x] if isinstance(x, list) else x
+
+
+def _minutes(seconds: float) -> str:
+    return f"{max(1, round(seconds))} sn" if seconds < 90 else f"{round(seconds / 60)} dk"
+
+
 def diff_text(before: str | None, after: str | None) -> tuple[str, int, int]:
     """(unified diff without its file header, lines added, lines removed)"""
     lines = list(difflib.unified_diff((before or "").splitlines(), (after or "").splitlines(), n=3, lineterm=""))[2:]
@@ -190,6 +212,8 @@ def _bytes(path: Path) -> bytes | None:
 
 
 def _workspace(agent, folder: Path):
+    edits_ = edits                                           # "edits" is also the name of what a model sends
+
     class ChatWorkspace(agent.Workspace):
         def __init__(self):
             super().__init__(folder, log=lambda _m: None)
@@ -218,6 +242,31 @@ def _workspace(agent, folder: Path):
                     return []
                 out += got
             return out
+
+        def t_edit_file(self, path, old="", new="", replace_all=False, edits=None):
+            p = self._path(path)
+            if not p.is_file():
+                return f"Dosya bulunamadı: {path}"
+            after, said, n = edits_.all_of(p.read_text(encoding="utf-8", errors="replace"), {"old": old, "new": new, "replace_all": replace_all, "edits": edits})
+            if after is None:
+                return said
+            self._put(p, after)
+            return f"{path} düzenlendi ({n} yer). {said}".strip()
+
+        def t_write_file(self, path, content, append=False):
+            p, content = self._path(path), str(content)
+            before = p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
+            gap = edits_.left_out(content, before) if before else ""
+            if gap:
+                return f"Reddedildi: ‘{gap}’ yazılmayan kodun yerini tutuyor ve dosyadaki kodu silerdi. Dosyanın tamamını yaz ya da edit_file ile yalnız değişen yeri düzenle."
+            self._put(p, before + content if append else content)
+            return f"{path} {'dosyasına eklendi' if append else 'yazıldı'} ({len(content)} karakter)."
+
+        def _put(self, p, text):
+            self._remember_original(p)
+            self._atomic_write(p, text)
+            self.changed.add(p.relative_to(self.root).as_posix())
+            self.dirty_since_test, self.test_passed = True, False
 
         def save_bytes(self, rel, data):
             p = self._path(rel)
@@ -316,6 +365,8 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, rivals
         self.project = None                                  # what its .claude folder and the owner's rules say; read anew with each message
         self._told_trust, self._greeted, self._ruled, self._why = False, False, "", ""
         self.goal, self._rounds = "", 0
+        self._kept = time.monotonic()                        # when the talk was last written down
+        self._seen: dict[str, int] = {}                      # files as the model last saw them
         self._landed: set[str] = set()                       # files that came into the project just before this turn
         self.dirs: dict[str, str] = {}                       # other folders it may read: {name: path}
         self.jobs: dict[int, control.Job] = {}
@@ -350,7 +401,7 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, rivals
     def send(self, text: str, files=(), typed: bool = False) -> bool:
         """A new message, with the ids of what was attached to it. While a turn runs it waits for the current step and is then read by the model.
         "/ad …" starts with that skill. typed: the user's own fingers; only then "!" runs a command and /compact sums up."""
-        text = str(text or "").strip()
+        text = _whole(str(text or "")).strip()
         message = {"text": text, "files": [f for f in files if f in self.files], "typed": bool(typed)}
         if not text and not message["files"]:
             return False
@@ -514,9 +565,18 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, rivals
             try:
                 self.store.mkdir(parents=True, exist_ok=True)
                 temp = self.store / f".{self.id}.tmp"
-                temp.write_text(json.dumps(data, ensure_ascii=False, default=str), encoding="utf-8")
-                os.replace(temp, self.store / f"{self.id}.json")
-            except OSError as exc:
+                temp.write_bytes(json.dumps(data, ensure_ascii=False, default=str).encode("utf-8", "replace"))
+                for again in (0.05, 0.2, 0.6, 0):            # Windows: a virus scanner may hold the file for a moment
+                    try:
+                        os.replace(temp, self.store / f"{self.id}.json")
+                        break
+                    except PermissionError:
+                        if not again:
+                            raise
+                        time.sleep(again)
+                self._kept = time.monotonic()
+            except (OSError, ValueError, TypeError, RuntimeError) as exc:      # whatever is wrong with the words, the talk itself goes on
+                _swallowed(exc)
                 self.on_event("problem", f"Sohbet kaydedilemedi: {exc}")
 
     @classmethod
@@ -580,7 +640,7 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, rivals
         while True:
             try:
                 self._begin(message)
-            except Exception as exc:                         # noqa: BLE001 - shown to the user, never lost
+            except (Exception, SystemExit) as exc:           # noqa: BLE001 - shown to the user, never lost; a library that ends "the program" must not leave this one busy for ever
                 self._close_calls("Hata nedeniyle tamamlanmadı.")
                 self._item("error", text=f"{exc}" if isinstance(exc, RuntimeError) else f"{type(exc).__name__}: {exc}")
             self.updated = time.time()
@@ -848,7 +908,8 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, rivals
                 self.items.remove(gone)
                 self.on_event("drop", gone["id"])
             raise box["error"]
-        return box["said"]
+        said, calls, raw = box["said"]
+        return _whole(str(said or "")), _whole(calls or []), raw
 
     def _turn(self, message: dict) -> None:
         began = time.time()
@@ -898,6 +959,7 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, rivals
             raise RuntimeError("Kullanılabilir bir kod modeli yok. Ayarlar → Modeller'e ücretsiz bir "
                                "NVIDIA anahtarı ya da FRIDAY → Ayarlar'a Gemini anahtarı ekle.")
         brain, waited, nudges, refused, repeat, last, looked = pool.pop(0), False, 0, False, 0, "", False
+        broken, pause, cut, soft, again = 0, 0.0, 0, False, []          # waited for models in all; answers cut short; can waiting help; the last steps
         steps = max(5, min(400, int(self.settings["max_steps"] * control.STEPS.get(self.settings["effort"], 1))))
         for _step in range(steps):
             self._check()
@@ -932,9 +994,23 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, rivals
                     if self._stop.wait(wait + 1):
                         raise Stopped from None
                     continue
+                why, rest = wire.trouble(exc)
+                if wire.cut_short(exc) and cut < 3:          # the same work would be too long for the next one too: it is asked in pieces
+                    cut += 1
+                    if cut == 1:
+                        self.history.append({"role": "user", "text": CUT})
+                    if cut < 3:
+                        continue
+                soft = soft or wire.passing(exc)
+                if not pool and soft:
+                    lost = self._wait_for_models(pause)
+                    if lost:
+                        pause, soft, pool = pause + lost, False, self._pool()
+                        brain = pool.pop(0) if pool else brain
+                        self._forget_raw()
+                        continue
                 if not pool:
                     raise RuntimeError(f"Hiçbir model yanıt vermedi. Son denenen: {wire.called(brain.name)}: {wire.trouble(exc)[0]}") from None
-                why, rest = wire.trouble(exc)
                 if rest and "429" not in str(exc):          # so the next message does not wait for it again
                     self.usage.rest(brain.name, why, rest)
                 if "freellmapi" in brain.name:
@@ -964,12 +1040,25 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, rivals
                 signature = json.dumps([call["name"], call["args"]], sort_keys=True, default=str)
                 repeat = repeat + 1 if signature == last else 0
                 last = signature
-                if repeat >= 4:
+                looks = call["name"] in LOOKS_AGAIN          # looking at a running program again and again is its work
+                again = [*again, "" if looks else signature][-12:]
+                stuck = repeat >= (15 if looks else 4) or not looks and again.count(signature) >= 6
+                if stuck and not pool:
                     raise RuntimeError("Model aynı adımı tekrar tekrar deniyor; durduruldu. İsteği başka türlü anlatmayı dene.")
+                if stuck:                                    # another model sees what this one does not
+                    old, brain, repeat, again = brain, pool.pop(0), 0, []
+                    self._forget_raw()
+                    self._item("notice", text=f"{wire.called(old.name)} aynı adımda takıldı; {wire.called(brain.name)} ile sürüyor.")
+                    self._close_calls("Yapılmadı: aynı adım tekrar tekrar denendi ve sonuç değişmedi. Başka bir yol bul.")
+                    break
                 result, ok = ("Yapılmadı: önce kullanıcının cevabı bekleniyor.", True) if self._over else self._tool(ws, call["name"], call["args"])
                 refused = refused or not ok
+                if not looks and repeat == 2:
+                    result = f"{result}\n[Bu adımı üçüncü kez aynen yaptın; sonuç değişmez. Başka bir yol dene.]"
                 self._note_proof(ws, call["name"], call["args"] if isinstance(call["args"], dict) else {}, str(result))
                 self.history.append({"role": "tool", "id": call["id"], "name": call["name"], "result": result})
+            if calls and time.monotonic() - self._kept > 10:  # a power cut takes seconds, not the whole work
+                self.save()
             if self._pictures:
                 self.history.append(self._pictures)
                 self._pictures = None
@@ -989,6 +1078,12 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, rivals
             problem = self._unproven(ws)
             if problem and nudges < MAX_NUDGES and not refused:
                 nudges += 1
+                self._take_back()
+                self.history.append({"role": "user", "text": problem})
+                continue
+            problem = "" if refused or broken >= 2 else self._broken(ws)
+            if problem:
+                broken += 1
                 self._take_back()
                 self.history.append({"role": "user", "text": problem})
                 continue
@@ -1026,6 +1121,44 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, rivals
             self._plainly(ws, brain, pool)
             return brain.name
         raise RuntimeError(f"{steps} adım doldu, iş bitmedi. 'Devam et' yazarsan kaldığı yerden sürer.")
+
+    def _faults(self, ws) -> list[str]:
+        """What is still wrong in the files of this work, found without running anything."""
+        if not self.settings["instant_check"]:
+            return []
+        out = []
+        for rel in sorted(ws.changed)[:60]:
+            out += tidy.problems(self.folder, rel) + tidy.missing(self.folder, rel)
+        return out[:12]
+
+    def _still_wrong(self, ws, stopped: bool) -> str:
+        """For the end card: a file that cannot work as it stands is never handed over in silence."""
+        try:
+            found = [] if stopped or not ws.changed else self._faults(ws)
+        except (OSError, ValueError) as exc:
+            _swallowed(exc)
+            return ""
+        return f"Dosyalarda düzelmeyen bir hata var: {found[0]}" + (f" ve {len(found) - 1} tane daha" if len(found) > 1 else "") + "." if found else ""
+
+    def _broken(self, ws) -> str:
+        found = self._beside(lambda: self._faults(ws)) if ws.changed else []
+        return "[Otomatik denetim] İş bitmeden dosyalara bakıldı, şunlar bozuk:\n- " + "\n- ".join(found) + "\nDüzelt, dene, sonra sonucu yaz." if found else ""
+
+    def _wait_for_models(self, spent: float) -> float:
+        """Every model is busy or out of reach for the moment: wait a little and go on by itself, instead of dropping the work. Seconds waited, 0: no use in waiting."""
+        most = self.settings["wait_models"] * 60 - spent
+        ends = [r["until"] - time.time() for m, r in self.usage.resting().items() if "429" in r["why"] or "sınır" in r["why"] or "quota" in r["why"].lower()]
+        first = 30.0 if spent < 60 else 60.0 if spent < 240 else 120.0       # a busy server or a lost connection may be back at once
+        need = max(first, min(ends)) if ends and min(ends) <= most else first
+        if need > most:
+            return 0.0
+        self._item("notice", text=f"Bütün modeller şu an dolu ya da ulaşılamıyor. İş duruyor değil: {_minutes(need)} sonra kendiliğinden sürecek. Beklemek istemezsen Durdur'a bas ya da Ayarlar → Modeller'e bir anahtar daha ekle.")
+        end = time.monotonic() + need
+        while (left := end - time.monotonic()) > 0:
+            self._state(f"Modellerin açılmasını bekliyor · {_minutes(left)}")
+            if self._stop.wait(min(5.0, left)):
+                raise Stopped
+        return need
 
     def _count(self, brain, said, calls) -> None:
         told, self.told = getattr(self, "told", None), None
@@ -1090,7 +1223,7 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, rivals
             undo[rel] = {"before": name, "after": _digest(now)}
         unproven = bool(files) and bool(self._unproven(ws))
         item = {"id": room_id, "kind": "end", "planned": self.mode == PLAN, "at": time.time(), "secs": round(time.time() - began, 1), "brain": brain or "",
-                "files": files, "undo": undo, "stopped": stopped, "unproven": unproven, "tried": self._tried(), "untried": self._untried(ws)}
+                "files": files, "undo": undo, "stopped": stopped, "unproven": unproven, "tried": self._tried(), "untried": self._still_wrong(ws, stopped) or self._untried(ws)}
         with self._lock:
             self.items.append(item)
         self.on_event("item", dict(item))
@@ -1203,6 +1336,10 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, rivals
             if problem:
                 self._update(item, status="fail", output=problem)
                 return problem, True
+            problem = self._stale(ws, name, args, before, after)
+            if problem:
+                self._update(item, status="fail", output=problem)
+                return problem, True
             text, add, gone = diff_text(before, after)
             item.update(diff=text[:120000], add=add, gone=gone, new=before is None)
             if (self.mode == ASK or self._ruled == "ask") and not self._allowed(item, "edit"):
@@ -1260,7 +1397,9 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, rivals
             spot = insight.where(result, self.folder)
             result += "\n" + spot if spot else ""
         if name in ("write_file", "edit_file") and before is not None or name == "write_file":
-            result += self._look_over(ws, path)
+            result += self._look_over(ws, path, args)
+        if name in ("read_file", "write_file", "edit_file"):
+            self._knows(ws, path)
         ok = not result.startswith(("Hata:", "Reddedildi", "Dosya bulunamadı", "Eski metin", "`old`", "Bilinmeyen", f"{name} için"))
         if name == "run":
             ok = ok and not re.search(r"^exit code (?!0\b)", result, re.M)
@@ -1269,14 +1408,38 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, rivals
         self._check()
         return result, True
 
-    def _look_over(self, ws, path: str) -> str:
+    def _knows(self, ws, path: str) -> None:
+        """The model has seen this file as it is now."""
+        try:
+            p = ws._path(path)
+            if p.is_file() and p.stat().st_size < 5_000_000:
+                self._seen[p.relative_to(self.folder).as_posix()] = hash(p.read_bytes())
+        except (OSError, ValueError) as exc:
+            _swallowed(exc)
+
+    def _stale(self, ws, name: str, args: dict, before, after) -> str:
+        """Writing over a whole file that the model never read, or that was changed since by the owner or a program, would lose work: it reads first."""
+        if name != "write_file" or args.get("append") or not before or before == after:
+            return ""
+        try:
+            p = ws._path(args.get("path"))
+            seen = self._seen.get(p.relative_to(self.folder).as_posix())
+            if seen == hash(p.read_bytes()):
+                return ""
+        except (OSError, ValueError) as exc:
+            _swallowed(exc)
+            return ""
+        return ("Reddedildi: bu dosya zaten var ve onu bu sohbette okumadın; üstüne yazarsan içindeki kaybolur. Önce read_file ile oku." if seen is None
+                else "Reddedildi: bu dosya sen gördükten sonra değişti (kullanıcı ya da bir program). Önce yeniden oku, değişenleri koru.")
+
+    def _look_over(self, ws, path: str, args: dict = {}) -> str:      # noqa: B006 - only read
         """What is wrong with the file that was just written, for the model, while it still has it in mind; and the project's own form for it."""
         try:
             rel = ws._path(path).relative_to(self.folder).as_posix()
             if rel not in ws.changed:
                 return ""
             shaped = self.settings["format"] and self._beside(lambda: tidy.shape(self.folder, rel, self._is_own()))
-            found = self._beside(lambda: tidy.problems(self.folder, rel)) if self.settings["instant_check"] else []
+            found = self._beside(lambda: tidy.problems(self.folder, rel)) if self.settings["instant_check"] and not args.get("append") else []
         except (OSError, ValueError) as exc:
             _swallowed(exc)
             return ""
@@ -1320,18 +1483,16 @@ class Session(control.Control, studio.Studio, laptop.Laptop, proof.Proof, rivals
             (_bytes(path) or b"").decode("utf-8")
         except UnicodeDecodeError:
             return None, None, "Bu dosya UTF-8 metin değil; bozulmasın diye değiştirilmiyor."
+        except OSError as exc:                               # a name too long, a folder that is shut
+            return None, None, f"Hata: bu yol açılamadı: {exc.strerror or exc}"
         before = _read(path)
         if name == "write_file":
-            return before, str(args.get("content") or ""), ""
-        old, new = str(args.get("old") or ""), str(args.get("new") or "")
+            content = str(args.get("content") or "")
+            return before, (before or "") + content if args.get("append") else content, ""
         if before is None:
             return None, None, f"Dosya bulunamadı: {args.get('path')}"
-        times = before.count(old) if old else 0
-        if not times:
-            return None, None, "Eski metin bulunamadı. Dosyayı yeniden okuyup tam metni kullan."
-        if times > 1 and not args.get("replace_all"):
-            return None, None, f"`old` metni {times} kez geçiyor; daha uzun bağlam ver ya da replace_all kullan."
-        return before, before.replace(old, new) if args.get("replace_all") else before.replace(old, new, 1), ""
+        after, why, _n = edits.all_of(before, args)
+        return before, after, "" if after is not None else why
 
     def _allowed(self, item: dict, what: str, programs: set | None = None) -> bool:
         if self._ruled == "allow" and what != "send":        # the owner's own rule; what leaves the computer is asked all the same

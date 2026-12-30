@@ -67,8 +67,10 @@ class Watch:
 
     def fresh(self) -> list[dict]:
         """The notes that were not there at the last look."""
+        known = set(self._stamps)
         rows = self._all()
-        new = [r for r in rows if self._key(r) not in self._old]
+        many = len(set(self._stamps) - known) > 1            # several files at once were put here, not written: a download, another branch
+        new = [r for r in rows if self._key(r) not in self._old and not (many and r["path"] not in known)]
         self._old = {self._key(r) for r in rows}
         return new
 
