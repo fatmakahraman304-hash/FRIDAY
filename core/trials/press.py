@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import contextlib
 import io
-import json
 import subprocess
 import sys
 import threading
@@ -15,7 +14,7 @@ import types
 from pathlib import Path
 
 from core.trials import need, trial
-from core.trials._kit import Mock, Screen, approve, patch, picture
+from core.trials._kit import Mock, approve, patch, picture
 
 LONG_LIST = 40                                               # of a list of choices so many are chosen
 FEW = 6                                                      # of buttons with the same name on one screen (rows of a list) so many are pressed
@@ -284,7 +283,7 @@ def _every_button(tmp):
                         state["at"] = True
                     new = ([now[0]] if now[0] is not base[0] else []) + list(now[1] - base[1]) + list(now[2] - base[2])
                     return max(new, key=lambda x: x.width() * x.height(), default=None)
-                t0 = time.monotonic()
+                time.monotonic()
                 n, bad = press_all(again, 45)
                 state["at"] = None
                 more, worse = touch_all(again)
