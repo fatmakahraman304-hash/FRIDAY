@@ -200,8 +200,9 @@ def _begin(work, player, speak, name: str, topic: str = "", channel: str = "") -
         except (FilmError, SoundError, ChannelError, WatchError, BrandError, CutError, PageError) as exc:
             said = f"{exc}."
         except Exception as exc:
-            print(f"[YouTube] {type(exc).__name__}: {exc}")
-            said = f"YouTube işi yarıda kaldı ({type(exc).__name__})."
+            import traceback
+            print(f"[YouTube] '{_job['stage']}' adımında:\n{traceback.format_exc()[-3000:]}")
+            said = f"'{_job['stage'] or name}' adımında durdum: {'cevap zamanında gelmedi' if 'timeout' in type(exc).__name__.lower() else type(exc).__name__ + ' ' + ' '.join(str(exc).split())[:120]}. Yeniden deneyebilirsin."
         _card(player, "hazır" if ok else said, "ok" if ok else "fail")
         with _mu:
             if _steps and _steps[-1]["state"] == "running":
