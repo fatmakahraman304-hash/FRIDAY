@@ -157,7 +157,7 @@ class OneMouth(unittest.TestCase):
         main = load_main()
         live, sent = self.live(main, interrupt=mock.Mock(), _sky_leave=mock.Mock())
         live.plugin_say("yarım kalan")
-        with mock.patch("core.friday_chrome.hush") as hush:
+        with mock.patch("core.whatsapp_call.leave") as hush:
             live.leave()
             live.leave()
             live._silenced.join(5)

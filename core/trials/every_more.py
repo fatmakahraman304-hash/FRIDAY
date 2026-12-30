@@ -274,7 +274,7 @@ def _studio(tmp):
         need(_until(lambda: seen) and sent == [("telefon", "https://ornek.test/1.jpg")], f"resim gitmedi: {sent} {seen}")
     drv = Mock(busy=threading.Semaphore(1), call=lambda *_a: ["a", "b"])
     saved = []
-    with patch.object(gemini_web, "driver", lambda: drv), patch.object(gemini_web, "set_accounts", saved.append):
+    with patch.object(gemini_web.GeminiWeb, "get", lambda: drv), patch("core.chrome_bridge.why_not", lambda: ""), patch.object(gemini_web, "set_accounts", saved.append):
         use("gemini_accounts", {"action": "login"}, scr)
         use("gemini_accounts", {"action": "hide"}, scr)
         use("gemini_accounts", {"action": "scan"}, scr)

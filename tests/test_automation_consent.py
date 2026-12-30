@@ -1,13 +1,11 @@
 """Generic input uses a single-use HUD decision bound to the reviewed target."""
-import asyncio
 import threading
 import unittest
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import Mock, patch
 
-with patch("importlib.util.find_spec", return_value=object()):
-    from actions import browser_control as browser
+from actions import browser_control as browser
 from actions import computer_control as computer
-from core import confirm
+from core import chrome_bridge, confirm
 
 
 class Consent(unittest.TestCase):
@@ -30,15 +28,10 @@ class Consent(unittest.TestCase):
 class BrowserConsent(Consent):
     def setUp(self):
         super().setUp()
-        self.page = object()
-        self.state = (self.page, "https://example.invalid/review", "dom-and-input-digest")
-        self.snapshot = self.enterContext(patch.object(browser, "_page_snapshot", new=AsyncMock(return_value=self.state)))
+        self.enterContext(patch.object(chrome_bridge, "ready", return_value=""))
+        self.state = (7, "https://example.invalid/review", "boxes-and-target", "Sayfadaki yazı")
+        self.snapshot = self.enterContext(patch.object(browser, "_page_snapshot", return_value=self.state))
         self.dispatch = self.enterContext(patch.object(browser, "_browser_control", return_value="status=unverified action=browser_control"))
-        self.registry = self.enterContext(patch.object(browser, "_registry"))
-        self.session = Mock()
-        self.session.run.side_effect = asyncio.run
-        self.registry.get.return_value = self.session
-        self.registry.pop_native_url.return_value = ""
 
     def request(self, **extra):
         params = {"action": "fill_form", "fields": {"#field": "reviewed"}, "confirmed": True} | extra
@@ -52,19 +45,21 @@ class BrowserConsent(Consent):
         self.approve()
         self.dispatch.assert_called_once()
         self.assertEqual(self.dispatch.call_args.args[0]["fields"]["#field"], "reviewed")
-        self.assertIs(self.dispatch.call_args.kwargs["_session"], self.session)
 
-    def test_changed_page_or_live_input_cancels_dispatch(self):
-        self.request()
-        self.snapshot.return_value = (self.page, self.state[1], "changed input or DOM")
-        self.approve()
-        self.dispatch.assert_not_called()
+    def test_a_changed_page_target_box_or_tab_cancels_dispatch(self):
+        for other in ((8, *self.state[1:]), (7, "https://example.invalid/pay", *self.state[2:]), (7, self.state[1], "changed", self.state[3])):
+            self.snapshot.return_value = self.state
+            self.ended.clear()
+            self.request()
+            self.snapshot.return_value = other
+            self.approve()
+            self.dispatch.assert_not_called()
 
-    def test_replaced_page_with_same_url_and_content_cancels_dispatch(self):
+    def test_words_that_only_moved_on_do_not_stop_it(self):
         self.request()
-        self.snapshot.return_value = (object(), self.state[1], self.state[2])
+        self.snapshot.return_value = (*self.state[:3], "yeni yorum geldi")
         self.approve()
-        self.dispatch.assert_not_called()
+        self.dispatch.assert_called_once()
 
     def test_headless_and_cancel_do_not_dispatch(self):
         with patch.object(confirm, "_show_cb", None):

@@ -15,12 +15,11 @@ class FakeSession:
         self.pages = list(pages)
         self.done = []
 
-    def run(self, coro):
-        name = coro.cr_code.co_name
-        coro.close()
-        if name == "_observe":
-            return self.pages[min(len(self.done), len(self.pages) - 1)]
-        self.done.append(name)
+    def observe(self):
+        return self.pages[min(len(self.done), len(self.pages) - 1)]
+
+    def act(self, move):
+        self.done.append(move["action"])
         return "https://example.com"
 
 
@@ -62,16 +61,16 @@ class Loop(unittest.TestCase):
                       {"action": "press", "index": 0, "key": "Enter", "note": "enter"},
                       {"action": "done", "answer": "Buldum."}])
         sess = FakeSession([page])
-        out = W.run_task("kedi ara", "", "", None, session=sess, decide_fn=lambda *a: next(steps),
+        out = W.run_task("kedi ara", "", None, session=sess, decide_fn=lambda *a: next(steps),
                          ask_fn=lambda *a: True)
         self.assertEqual(out, "Buldum.")
-        self.assertEqual(sess.done, ["_act", "_act"])
+        self.assertEqual(sess.done, ["type", "press"])
 
     def test_never_types_a_password(self):
         page = {"url": "u", "title": "t", "text": "", "elements": els({"type": "password", "tag": "input",
                                                                         "text": "Şifre"})}
         sess = FakeSession([page])
-        out = W.run_task("giriş yap", "", "", None, session=sess,
+        out = W.run_task("giriş yap", "", None, session=sess,
                          decide_fn=lambda *a: {"action": "type", "index": 0, "text": "1234"})
         self.assertIn("sen yaz", out)
         self.assertEqual(sess.done, [])
@@ -80,7 +79,7 @@ class Loop(unittest.TestCase):
         page = {"url": "u", "title": "t", "text": "", "elements": els({"text": "Satın al"})}
         sess = FakeSession([page])
         asked = []
-        out = W.run_task("al", "", "", None, session=sess,
+        out = W.run_task("al", "", None, session=sess,
                          decide_fn=lambda *a: {"action": "click", "index": 0},
                          ask_fn=lambda *a: asked.append(a) or False)
         self.assertTrue(asked)
@@ -90,14 +89,14 @@ class Loop(unittest.TestCase):
     def test_step_limit(self):
         page = {"url": "u", "title": "t", "text": "", "elements": els({"text": "İleri"})}
         sess = FakeSession([page])
-        out = W.run_task("x", "", "", None, session=sess,
+        out = W.run_task("x", "", None, session=sess,
                          decide_fn=lambda *a: {"action": "scroll", "note": "kaydır"})
         self.assertIn(str(W.MAX_STEPS), out)
 
     def test_stop(self):
         W._stop.set()
         sess = FakeSession([{"url": "u", "title": "t", "text": "", "elements": []}])
-        self.assertIn("durdurdum", W.run_task("x", "", "", None, session=sess, decide_fn=lambda *a: {}))
+        self.assertIn("durdurdum", W.run_task("x", "", None, session=sess, decide_fn=lambda *a: {}))
         W._stop.clear()
 
 
@@ -113,17 +112,17 @@ class Speed(unittest.TestCase):
                                  {"action": "press", "index": 0, "key": "Enter", "note": "enter"}]},
                       {"action": "done", "answer": "Buldum."}])
         sess = FakeSession([page])
-        out = W.run_task("kedi ara", "", "", None, session=sess,
+        out = W.run_task("kedi ara", "", None, session=sess,
                          decide_fn=lambda *a: calls.append(a) or next(plans), ask_fn=lambda *a: True)
         self.assertEqual(out, "Buldum.")
-        self.assertEqual(sess.done, ["_act", "_act"])                 # two moves …
+        self.assertEqual(sess.done, ["type", "press"])                 # two moves …
         self.assertEqual(len(calls), 2)                               # … one model call for both
 
     def test_fast_model_first_heavy_after_a_failure(self):
         page = {"url": "u", "title": "t", "text": "", "elements": els({"text": "Ara"})}
         smart = []
         plans = iter([{"action": "click", "index": 99}, {"action": "click", "index": 0}, {"action": "done", "answer": "ok"}])
-        W.run_task("x", "", "", None, session=FakeSession([page]),
+        W.run_task("x", "", None, session=FakeSession([page]),
                    decide_fn=lambda g, o, h, s=False: smart.append(s) or next(plans), ask_fn=lambda *a: True)
         self.assertEqual(smart[:2], [False, True])                    # fast, then heavy right after the miss
 
@@ -137,7 +136,7 @@ class Speed(unittest.TestCase):
     def test_batch_is_capped_and_unsafe_steps_still_stop(self):
         page = {"url": "https://example.com", "title": "t", "text": "", "elements": els({"text": "Kart numarası", "tag": "input"})}
         sess = FakeSession([page])
-        out = W.run_task("öde", "", "", None, session=sess,
+        out = W.run_task("öde", "", None, session=sess,
                          decide_fn=lambda *a: {"steps": [{"action": "scroll"}, {"action": "type", "index": 0, "text": "4111"}]},
                          ask_fn=lambda *a: True)
         self.assertIn("sen yaz", out)

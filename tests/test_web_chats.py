@@ -168,7 +168,7 @@ class DriverSending(unittest.TestCase):
                 return {"type": {"ok": True}, "send": answer}[op]
         for answer, fails in (({"sent": False, "why": "düğme"}, True), ({"sent": True}, False), (True, False), (False, False)):
             with self.subTest(answer=answer):
-                drv = gw.GeminiBridge(bridge=Bridge())
+                drv = gw.GeminiWeb(bridge=Bridge())
                 if fails:
                     with self.assertRaisesRegex(gw.PageError, "gönderilemedi"):
                         asyncio.run(drv._ask("x", None))
@@ -189,7 +189,7 @@ class DriverSending(unittest.TestCase):
 
         async def no_wait(_s):
             return None
-        drv = gw.GeminiBridge(bridge=Bridge())
+        drv = gw.GeminiWeb(bridge=Bridge())
         with patch.object(gw.asyncio, "sleep", no_wait):
             try:
                 asyncio.run(drv._ask("x", None))

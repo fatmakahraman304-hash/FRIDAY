@@ -13,7 +13,7 @@ Safety (decided HERE, never by the model):
     the agent's goal comes only from the user's request.
   * At most MAX_STEPS steps; "dur" stops it at the next step.
 
-Uses the browser_control session (Playwright) that FRIDAY already opens.
+It works in the owner's own Chrome only, through the FRIDAY Köprüsü extension (core/chrome_bridge.py).
 """
 from __future__ import annotations
 from core.swallowed import note as _swallowed
@@ -32,7 +32,7 @@ PLUGIN = {
         "going until it is done. USE THIS for any multi-step job on websites (NOT for opening or playing a video: "
         "'YouTube'da X'i aç' is youtube_video action=play): 'Trendyol'da en ucuz X'i bul', 'şu formu doldur', 'Gmail'de son maili aç', "
         "'hava durumu sitesinden bak', 'X'i araştır ve özetle'. action=start with goal = the "
-        "user's request in their own words (url optional); it works in the user's OWN Chrome (their sign-ins) when the FRIDAY Köprüsü is connected. action=stop to stop it, "
+        "user's request in their own words (url optional); it works in the user's OWN Chrome, with their sign-ins, through the FRIDAY Köprüsü extension. action=stop to stop it, "
         "action=status to ask how it is going. It asks the user on the HUD before buying, "
         "paying, sending, posting or deleting anything, and it never types passwords or card "
         "numbers. For ONE simple step (just open a site) browser_control is enough."
@@ -43,7 +43,6 @@ PLUGIN = {
             "action": {"type": "STRING", "description": "start (default) | stop | status"},
             "goal": {"type": "STRING", "description": "what to get done, in the user's words"},
             "url": {"type": "STRING", "description": "optional starting address the user gave"},
-            "browser": {"type": "STRING", "description": "optional: chrome | edge | firefox …"},
         },
         "required": [],
     },
@@ -56,41 +55,6 @@ CONFIRM_WAIT_S = 95
 _state = {"running": False, "goal": "", "step": 0, "last": "", "result": ""}
 _stop = threading.Event()
 _lock = threading.Lock()
-
-# ── what the page offers ────────────────────────────────────────────────────
-OBSERVE_JS = r"""
-() => {
-  const out = [];
-  const seen = new Set();
-  const sel = 'a[href],button,input,textarea,select,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[contenteditable=true],summary,label[for]';
-  document.querySelectorAll('[data-fa]').forEach(e => e.removeAttribute('data-fa'));
-  for (const el of document.querySelectorAll(sel)) {
-    if (out.length >= 140) break;
-    const r = el.getBoundingClientRect();
-    const st = getComputedStyle(el);
-    if (r.width < 2 || r.height < 2 || st.visibility === 'hidden' || st.display === 'none') continue;
-    if (el.disabled) continue;
-    const field = /^(input|textarea|select)$/i.test(el.tagName);
-    const text = (el.getAttribute('aria-label') || (field ? (el.placeholder || el.labels?.[0]?.innerText) : el.innerText) ||
-                  el.getAttribute('title') || el.getAttribute('alt') || el.name || (field ? '' : el.value) || '').trim().replace(/\s+/g, ' ');
-    const value = field && el.type !== 'password' ? String(el.value || '').slice(0, 60) : '';
-    const key = el.tagName + '|' + text + '|' + (el.getAttribute('href') || '');
-    if (seen.has(key) && el.tagName === 'A') continue;
-    seen.add(key);
-    const i = out.length;
-    el.setAttribute('data-fa', String(i));
-    out.push({i, tag: el.tagName.toLowerCase(), type: (el.getAttribute('type') || '').toLowerCase(),
-              role: el.getAttribute('role') || '', text: text.slice(0, 90),
-              name: (el.name || el.id || '').slice(0, 40),
-              autocomplete: (el.getAttribute('autocomplete') || '').toLowerCase(),
-              href: (el.getAttribute('href') || '').slice(0, 120), value,
-              inview: r.top < innerHeight && r.bottom > 0,
-              form: !!el.closest('form')});
-  }
-  const text = (document.body ? document.body.innerText : '').replace(/\n{3,}/g, '\n\n').slice(0, 3500);
-  return {url: location.href, title: document.title, elements: out, text};
-}
-"""
 
 # ── safety rules (not the model's to decide) ────────────────────────────────
 _SECRET_FIELD = re.compile(r"pass|şifre|sifre|parola|card|kart|cc-|cvv|cvc|iban|otp|one-time|doğrulama kodu|"
@@ -209,16 +173,6 @@ class BridgeSession:
         self.bridge = bridge
         self.opened = False
 
-    def run(self, coro):
-        """_observe/_act never await on this path: drive the coroutine to its end
-        directly (works whether or not the calling thread has an event loop)."""
-        try:
-            coro.send(None)
-        except StopIteration as done:
-            return done.value
-        coro.close()
-        raise RuntimeError("köprü adımı beklenmedik biçimde bekledi")
-
     def call(self, op, timeout=30, **kw):
         return self.bridge.call(op, timeout, job=self.JOB, **kw)
 
@@ -269,66 +223,6 @@ class BridgeSession:
         return (self.call("status", 10) or {}).get("url", "")
 
 
-def bridge_session():
-    """A BridgeSession when the extension is connected, else None."""
-    try:
-        from core import chrome_bridge
-        if not chrome_bridge.available() and chrome_bridge.own_only():
-            chrome_bridge.ensure()                     # Chrome closed: open the owner's own, minimised
-        if chrome_bridge.available() and not chrome_bridge.outdated(chrome_bridge.Bridge.get().version):
-            return BridgeSession()
-    except Exception as e:
-        _swallowed(e)
-    return None
-
-
-# ── doing it ────────────────────────────────────────────────────────────────
-async def _observe(session) -> dict:
-    if isinstance(session, BridgeSession):
-        return session.observe()
-    page = await session._get_page()
-    try:
-        await page.wait_for_load_state("domcontentloaded", timeout=8000)
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
-    return await page.evaluate(OBSERVE_JS)
-
-
-async def _act(session, d: dict) -> str:
-    if isinstance(session, BridgeSession):
-        return session.act(d)
-    page = await session._get_page()
-    action = d.get("action")
-    loc = page.locator(f'[data-fa="{int(d["index"])}"]') if d.get("index") is not None else None
-    if action == "click":
-        await loc.first.scroll_into_view_if_needed(timeout=5000)
-        await loc.first.click(timeout=8000)
-    elif action == "type":
-        await loc.first.fill(str(d.get("text") or ""), timeout=8000)
-    elif action == "press":
-        if loc is not None:
-            await loc.first.press(str(d.get("key") or "Enter"), timeout=8000)
-        else:
-            await page.keyboard.press(str(d.get("key") or "Enter"))
-    elif action == "goto":
-        await page.goto(_url(d.get("url")), wait_until="domcontentloaded", timeout=30000)
-    elif action == "scroll":
-        await page.mouse.wheel(0, -700 if d.get("direction") == "up" else 700)
-    elif action == "back":
-        await page.go_back(timeout=15000)
-    elif action == "wait":
-        await page.wait_for_timeout(1200)
-    if action in ("click", "goto", "back") or (action == "press" and str(d.get("key") or "").lower() == "enter"):
-        try:                                         # only moves that can load a page wait for it
-            await page.wait_for_load_state("domcontentloaded", timeout=6000)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        await page.wait_for_timeout(250)
-    elif action == "scroll":
-        await page.wait_for_timeout(150)
-    return page.url
-
-
 def _url(raw) -> str:
     url = str(raw or "").strip()
     if not url:
@@ -356,29 +250,24 @@ def _say(player, text: str) -> None:
         player.request_say(text)
 
 
-def run_task(goal: str, url: str, browser: str, player, *, session=None, decide_fn=None,
+def run_task(goal: str, url: str, player, *, session=None, decide_fn=None,
              ask_fn=None) -> str:
     """The loop. Returns the final sentence (also spoken)."""
     decide_fn = decide_fn or decide
     ask_fn = ask_fn or ask_user
-    if session is None and (not browser or str(browser).lower() in ("chrome", "google chrome", "default")):
-        session = bridge_session()            # the owner's own Chrome, with their sign-ins
-        if session is not None:
-            _log(player, "senin Chrome'unda çalışıyorum")
-    if session is None and (not browser or str(browser).lower() in ("chrome", "google chrome", "default")):
-        from core import chrome_bridge
-        if chrome_bridge.own_only():
-            why = chrome_bridge.why_not() or "Chrome köprüsü kullanılamıyor."
-            _state.update(result=why)
-            return why + " Ayrı FRIDAY penceresini kullanmıyorum, çünkü işlerin senin Chrome'unda yapılmasını istedin."
     if session is None:
-        from actions import browser_control
-        session = browser_control._registry.get(browser or None)
+        from core import chrome_bridge
+        why = chrome_bridge.ready()
+        if why:
+            _state.update(result=why)
+            return why
+        session = BridgeSession()
+        _log(player, "senin Chrome'unda çalışıyorum")
     history: list[str] = []
     result = ""
     try:
         if url:
-            session.run(_act(session, {"action": "goto", "url": url}))
+            session.act({"action": "goto", "url": url})
             history.append(f"{url} adresini açtım")
         fails, seen = 0, []
         for step in range(1, MAX_STEPS + 1):
@@ -386,7 +275,7 @@ def run_task(goal: str, url: str, browser: str, player, *, session=None, decide_
                 result = "Web görevini durdurdum."
                 break
             _state.update(step=step)
-            obs = session.run(_observe(session))
+            obs = session.observe()
             sig = (obs.get("url"), len(obs.get("elements") or []), str(obs.get("text", ""))[:200])
             seen.append(sig)
             stuck = seen[-3:].count(sig) >= 3
@@ -453,7 +342,7 @@ def run_task(goal: str, url: str, browser: str, player, *, session=None, decide_
                         stop_all = True
                         break
                 try:
-                    where = session.run(_act(session, mv))
+                    where = session.act(mv)
                 except Exception as exc:
                     history.append(f"{note} — olmadı ({type(exc).__name__})")
                     _log(player, f"{step}. {note} — olmadı")
@@ -499,7 +388,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         def work():
             try:
                 _log(player, f"başladı — {goal}")
-                result = run_task(goal, str(p.get("url") or ""), str(p.get("browser") or ""), player)
+                result = run_task(goal, str(p.get("url") or ""), player)
                 _log(player, f"bitti — {result}")
                 from core import outcome
                 _say(player, f"[WEB_AGENT_DONE] {outcome.untrusted('web', result)} | Bunu kullanıcıya kısa ve doğal bir Türkçe "

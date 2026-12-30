@@ -829,7 +829,7 @@ def _exam(_tmp):
     """The judge is the page: a job the model only says it did does not count, and one that was done does."""
     import urllib.request
 
-    from core import friday_chrome, screenact, skydive
+    from core import chrome_bridge, screenact, skydive
     from core import skydive_exam as ex
     page = ex.Page()
 
@@ -847,7 +847,7 @@ def _exam(_tmp):
     got = ex.run(make, page, tasks=[t for t in ex.TASKS if t.name in ("adıyla düğme", "kutu işaretleme")][::-1], limit=8)
     need([r.ok for r in got.rows] == [True, False] and got.text().startswith("Skydive sınavı: 1/2"), got.text())
     screen = Screen()
-    with patch.object(screenact, "available", lambda: (True, "")), patch.object(friday_chrome, "chrome_exe", lambda: None):
+    with patch.object(screenact, "available", lambda: (True, "")), patch.object(chrome_bridge, "chrome_exe", lambda: None):
         need("[STARTED]" in use("skydive", {"action": "exam"}, screen), "sınav sesle başlamadı")
         need(d.until(lambda: screen.shown), "sonuç gösterilmedi")
     need("Chrome bulunamadı" in screen.shown[0][1] and not skydive.on(), f"neden olmadığını söylemedi: {screen.shown}")

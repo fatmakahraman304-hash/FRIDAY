@@ -481,18 +481,22 @@ def _brain(tmp):
     return True, "liste dışı araç kapalı, yarım kalan yazma tekrarlanmadı, bütçe bitince durdu"
 
 
-@trial("own_chrome", "sahte Chrome")
-def _chrome(tmp):
-    """FRIDAY's own Chrome: found, not started twice, and when there is none this is said instead of waiting."""
-    from core import arena_web, bg_chrome, friday_chrome as fc, telegram_web as tw
-    with patch.object(fc, "endpoint_if_running", lambda: "http://127.0.0.1:9"), patch.object(fc, "_alive", lambda _p: True):
-        need(fc.ensure() == "http://127.0.0.1:9", "açık Chrome varken yenisini açtı")
-    port = fc._free_port()
-    need(1024 < port < 65536 and not fc._alive(port), "boş kapı bulunamadı")
-    with patch.object(fc, "endpoint_if_running", lambda: None), patch.object(fc, "chrome_exe", lambda: None):
-        need("Chrome" in _raises(Exception, fc.ensure), "Chrome olmadığını söylemedi")
-    need(isinstance(arena_web.available(), bool) and issubclass(bg_chrome.PageError, RuntimeError) and tw.Telegram.__mro__[1].__name__ == "WhatsApp", "arka plan penceresi yok")
-    return True, "açık Chrome yeniden kullanıldı; Chrome yokken bunu söyledi"
+@trial("own_chrome", "eklenti bağlı değil")
+def _chrome(_tmp):
+    """The owner's Chrome is the only one: opened when it is closed, waited for, and what is missing is said. Nothing else is started."""
+    import subprocess
+
+    from core import arena_web, chrome_bridge as cb, telegram_web as tw
+    started = []
+    with patch.object(cb.Bridge, "_instance", Mock(connected=lambda: False, old_seen=("", 0.0))), patch.object(cb, "_chrome_running", lambda: False), \
+            patch.object(cb, "chrome_exe", lambda: "chrome"), patch.object(subprocess, "Popen", lambda a, **_k: started.append(a)):
+        why = cb.ready(0.2)
+        need("bağlı değil" in why and "chrome://extensions" in why, f"ne yapılacağını söylemedi: {why}")
+    need(started == [["chrome", "--start-minimized"]], f"sahibinin Chrome'u yerine: {started}")
+    with patch.object(cb.Bridge, "_instance", Mock(connected=lambda: True, version=cb.shipped_version())):
+        need(cb.ready(0.2) == "", "hazır Chrome'u beğenmedi")
+    need(isinstance(arena_web.available(), bool) and tw.Telegram.__mro__[1].__name__ == "WhatsApp", "arka plan penceresi yok")
+    return True, "kapalı Chrome'unu kendi profilinle açtı; uzantı gelmeyince ne yapılacağını söyledi, başka Chrome açmadı"
 
 
 @trial("book_by_hand", "sahte kamera")
@@ -575,8 +579,13 @@ def _blender_safety(tmp):
 def _bg_page(_tmp):
     """The page FRIDAY uses out of sight comes forward only when the owner must sign in, waits for it, and gives up in time."""
     from core import bg_chrome as bc
-    win, said, left = bc.BgWindow(), [], [2]
-    win.use_page(Mock())
+    asked, said, left = [], [], [2]
+
+    class Line:
+        async def acall(self, op, _seconds, **_what):
+            asked.append(op)
+            return True
+    win = bc.BgWindow(Line())
 
     async def quick(_s, real=asyncio.sleep):
         await real(0)
@@ -589,7 +598,7 @@ def _bg_page(_tmp):
         return True
     with patch.object(bc.asyncio, "sleep", quick):
         win.call(win.attention(said.append, "Giriş yap", still, time.monotonic() + 5), 10)
-        need(said == ["Giriş yap", "Teşekkürler, devam ediyorum."] and not win.visible, f"giriş beklenmedi: {said}")
+        need(said == ["Giriş yap", "Teşekkürler, devam ediyorum."] and asked == ["show", "hide"], f"giriş beklenmedi: {said} {asked}")
         need("tamamlanmadı" in _raises(bc.PageError, win.call, win.attention(said.append, "Doğrula", always, time.monotonic() + 0.3), 10), "sonsuza dek bekledi")
     from core import telegram_web as tw
     line = tw.Telegram.__new__(tw.Telegram)

@@ -311,7 +311,7 @@ def make(prompt: str, *, edit_from: str | Path | None = None, aspect: str = "",
     errors: list[str] = []
     web_note = ""
     last_route.update(engine="", web="", api="")
-    # ── 1. Gemini's own page in FRIDAY's Chrome, account after account ──
+    # ── 1. Gemini's own page in the owner's Chrome, account after account ──
     if web:
         try:
             from core import gemini_web

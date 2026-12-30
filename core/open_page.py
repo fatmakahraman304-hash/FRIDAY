@@ -21,13 +21,13 @@ def page(url: str) -> bool:
     url = str(url or "").strip()
     if not url.lower().startswith(("http://", "https://")):
         return False
-    from core import chrome_bridge, friday_chrome
+    from core import chrome_bridge
     try:
         if chrome_bridge.show_page(url):
             return True
     except Exception as exc:                            # noqa: BLE001 - the next way is tried
         _swallowed(exc)
-    exe = friday_chrome.chrome_exe()
+    exe = chrome_bridge.chrome_exe()
     if exe:
         try:
             subprocess.Popen([exe, url], **_QUIET)      # noqa: S603 - Chrome itself, with a web address

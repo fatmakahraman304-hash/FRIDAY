@@ -70,9 +70,9 @@ def chrome(url: str, app: bool = True):
     import subprocess
     import tempfile
 
-    from core import friday_chrome
+    from core import chrome_bridge
     folder = tempfile.mkdtemp(prefix="satranc-")
-    return subprocess.Popen([friday_chrome.chrome_exe(), f"--user-data-dir={folder}", "--no-first-run", "--no-default-browser-check", "--disable-features=SigninInterceptBubble", *(["--window-size=1000,700", "--window-position=5,5", f"--app={url}"] if app else ["--window-size=1100,760", "--window-position=0,0", url])])
+    return subprocess.Popen([chrome_bridge.chrome_exe(), f"--user-data-dir={folder}", "--no-first-run", "--no-default-browser-check", "--disable-features=SigninInterceptBubble", *(["--window-size=1000,700", "--window-position=5,5", f"--app={url}"] if app else ["--window-size=1100,760", "--window-position=0,0", url])])
 
 
 def no_model(*_a, **_k):

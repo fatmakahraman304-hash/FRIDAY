@@ -32,7 +32,7 @@
 - Sözü kesilince hemen kısılıp susma
 - Kaç kez başlatılırsa başlatılsın tek FRIDAY: ikincisi açık olanı öne getirir; takılıp kalan kapatılır
 - Tek soruya tek cevap: üst üste gelen bilgiler, yinelenen soru, kopan hattan sonrakiler bir kerede söylenir
-- Kapatınca bütün sesler aynı anda susar: konuşma, video, tartışma, WhatsApp araması, FRIDAY'in Chrome'u
+- Kapatınca bütün sesler aynı anda susar: konuşma, video, tartışma, WhatsApp araması
 - Bir iş sürerken de duyar; vazgeçilen iş iki kez yapılmaz
 - Yeniden açılınca ilk cümlede de sözünün kesilebilmesi (odanın yankısını hatırlar)
 - Sözden sonuca kadar: araç, soru, sözlü evet ya da hayır, ne olduğunun söylenmesi
@@ -111,12 +111,12 @@
 - Web araması, haber, fiyat, karşılaştırma — `web_search/news, web_search/price, web_search/compare`
 - Sonuçların sayfalarını açıp okuma, araştırmada birkaç açıdan arama, söylenen adresi ya da siteyi okuma — `web_search/read`
 - Çok adımlı web ajanı — `web_agent/start`
-- Kullanıcının kendi Chrome'u (eklenti köprüsü) — `chrome_bridge/status`
+- Her iş senin kendi Chrome'unda, açık oturumlarınla (FRIDAY Köprüsü): sayfa, tıklama, Gemini, YouTube kanalı; FRIDAY'in ayrı bir Chrome'u yok — `chrome_bridge/status`
 - Chrome köprüsü eşleştirmesi: iki yönlü doğrulama, sahte bağlantı reddi
 - YouTube'da arama ve oynatma — `youtube_video/play`
 - YouTube videosunu altyazısından özetleme — `youtube_video/summarize`
 - Videoda bir şeyin ne zaman anlatıldığını bulma; o saniyenin bağlantısıyla — `youtube_video/find`
-- Tarayıcı motoru
+- Pencere açmadan sayfa çizme motoru (site denemesi, ekran görüntüsü)
 
 ## G. Derin araştırma ve arka plan ajanları
 - Planlı, kaynaklı araştırma raporu — `web_search/research`
@@ -632,7 +632,7 @@
 - Süren işler (work_status)
 - Takvim (calendar_days): when, list, count, add, calendar
 - Tam yetki (full_authority): status, off
-- Tarayıcı (browser_control): go_to, search, click, type, scroll, fill_form, smart_click, smart_type, get_text, get_url, press, new_tab, close_tab, screenshot, back, forward, reload, switch, list_browsers, close, close_all
+- Tarayıcı (browser_control): go_to, search, click, type, scroll, fill_form, smart_click, smart_type, get_text, get_url, press, new_tab, close_tab, screenshot, back, forward, reload
 - Tartışma odası (debate_room): open, read, show, proof, last, say, continue, summary, stop, close, voice_on, voice_off
 - Tekrar kartları (flashcards): make, add, review, aloud, mark, list, remove
 - Teslim takvimi (deadlines): add, list, plan, move, done, remove, calendar
