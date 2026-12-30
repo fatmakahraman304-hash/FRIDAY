@@ -123,7 +123,8 @@ class OwnChrome:
 
     def windows(self) -> dict:
         """{window id: [addresses]} as Chrome itself says it."""
-        return self.ctx.service_workers[0].evaluate(
+        workers = self.ctx.service_workers or [self.ctx.wait_for_event("serviceworker", timeout=30_000)]      # Playwright may not have noticed it yet
+        return workers[0].evaluate(
             "async () => Object.fromEntries((await chrome.windows.getAll({populate: true})).map(w => [w.id, w.tabs.map(t => t.url)]))")
 
 
