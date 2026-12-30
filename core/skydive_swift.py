@@ -86,7 +86,7 @@ _KEY_WORDS = {"enter": r"\b(?:ara|arat|bul|git|enter|gir|ac)\w*", "esc": r"\b(?:
               "ctrl+z": r"\bgeri al\w*", "ctrl+y": r"\b(?:yinele|ileri al)\w*", "ctrl+a": r"\bsec\w*", "ctrl+f": r"\b(?:bul|ara)\w*", "ctrl+t": r"\bsekme\w*", "ctrl+n": r"\byeni\w*", "ctrl+s": r"\bkaydet\w*|\bkayded\w*", "ctrl+p": r"\byazdir\w*", "f5": r"\byenile\w*",
               "f11": r"\btam ekran\w*", "alt+left": r"\bgeri\w*", "alt+right": r"\bileri\w*", "ctrl++": r"\b(?:yakin|buyut)\w*", "ctrl+-": r"\b(?:uzak|kucult)\w*"}
 _KINDS = {"edit": r"\b(?:ara\w*|kutu\w*|alan\w*|yer\w*|adres\w*|yaz\w*)", "combobox": r"\b(?:liste\w*|secenek\w*)", "checkbox": r"\b(?:kutu\w*|isaret\w*)"}
-_ACTS = re.compile(r"\b(?:ac|kapat|kaydet|yaz|ara|arat|bul|sec|tikla|bas|git|gir|ekle|degistir|yap|isaretle|kopyala|yapistir|kaydir|in|cik|don|yenile|kaldir|getir)(?:ip|ver\w*|iver\w*|ar mis\w*|er mis\w*|ir mis\w*|sana|sene)?\b")
+_ACTS = re.compile(r"\b(?:ac|kapat|kaydet|yaz|ara|arat|bul|sec|tikla|bas|git|gir|ekle|degistir|yap|isaretle|kopyala|yapistir|kaydir|in|cik|don|yenile|kaldir|getir)(?:ip|ver\w*|iver\w*|ar mis\w*|er mis\w*|ir mis\w*|sana|sene)?\b(?! (?:dugme|buton|tus|menu|kutu)\w*)")
 SMALL = {"ve", "ile", "bir", "bu", "su", "o", "icin", "the", "and", "of", "to", "a", "da", "de", "mi", "ya", "en"}
 
 
@@ -125,6 +125,7 @@ def sure(raw: str, words: str, view) -> list[dict]:
         return []
     text = _plain(words)
     said, by_id, out = text.split(), {e.eid: e for e in view.elements}, []
+    wanted_too, reached = {d.get("element") for d in moves}, -1      # "kaydet ve yardımı aç" names two; both must be in the answer, in his order
     for d in moves:
         action = d.get("action")
         if action == "done":
@@ -135,15 +136,19 @@ def sure(raw: str, words: str, view) -> list[dict]:
                 return []
             mine = _named(e.name, said)
             alike = ("edit", "combobox", "document") if action in ("clear_and_type", "type", "select") else None      # one types into fields only
-            others = [_named(o.name, said) for o in view.elements if o.interactable and o.enabled and o.eid != e.eid and o.name and (alike is None or o.role in alike)]
+            others = [_named(o.name, said) for o in view.elements if o.interactable and o.enabled and o.eid != e.eid and o.eid not in wanted_too and o.name and (alike is None or o.role in alike)]
             same = [o for o in view.elements if o.interactable and o.enabled and o.role == e.role]
             kind = _KINDS.get(e.role)
             if not (mine >= 0.5 and mine > max(others, default=0.0)) and not (len(same) == 1 and kind and re.search(kind, text)):
                 return []
+            place = next((i for i, s in enumerate(said) if any(_near(w, s) for w in _plain(e.name).split() if w not in SMALL)), reached)
+            if place < reached:
+                return []
+            reached = place
             move = {"action": action, "element": e.eid}
             if action in ("clear_and_type", "type", "select"):
                 wanted = str(d.get("text") or "").strip()
-                if not wanted or not all(any(_near(w, s) for s in said) for w in _plain(wanted).split()):
+                if not re.search(r"\b(?:yaz|ara|arat|gir|doldur|yap|degistir|koy|ekle|olsun|sec|ayarla)\w*", text) or not wanted or not all(any(_near(w, s) for s in said) for w in _plain(wanted).split()):
                     return []                             # a word he did not say
                 move["text"] = wanted
         elif action == "press":

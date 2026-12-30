@@ -80,6 +80,7 @@ class ServiceNode(Node):
 
     moved = pyqtSignal(str, int)
     _tried = pyqtSignal(bool, str)
+    _going = pyqtSignal(str)
 
     def __init__(self, service: brains.Service, toggle):
         super().__init__(service.name, service.about)
@@ -99,7 +100,9 @@ class ServiceNode(Node):
         fields = QHBoxLayout()
         fields.setSpacing(8)
         self.key_edit = self.account_edit = self.model_box = None
-        if service.id == "ollama":
+        if service.id == "yerel":
+            fields.addStretch(1)
+        elif service.id == "ollama":
             self.model_box = QComboBox()
             self.model_box.setAccessibleName("Ollama modeli")
             fields.addWidget(self.model_box, 1)
@@ -119,7 +122,7 @@ class ServiceNode(Node):
         inside.addLayout(fields)
         row = QHBoxLayout()
         row.setSpacing(8)
-        self.save_btn = self._button("Kaydet ve dene", self.save)
+        self.save_btn = self._button("Kur ve aç" if service.id == "yerel" else "Kaydet ve dene", self.set_up if service.id == "yerel" else self.save)
         self.get_btn = self._button("Programı indir" if service.local or service.id == "freellmapi" else "Ücretsiz anahtar al",
                                     lambda: webbrowser.open(service.key_page))
         self.up_btn = self._button("Öne al", lambda: self.moved.emit(service.id, -1))
@@ -134,6 +137,7 @@ class ServiceNode(Node):
         self.box.addWidget(self.sheet)
         self.sheet.setVisible(False)
         self._tried.connect(self._said)
+        self._going.connect(self._tell)
         self.sync()
 
     @staticmethod
@@ -180,6 +184,22 @@ class ServiceNode(Node):
     def _flip(self, on: bool) -> None:
         brains.save(self.service.id, off=not on)
         self.sync()
+
+    def set_up(self) -> None:
+        """The model on this computer: installed, downloaded and opened once, while the page stays usable."""
+        self.save_btn.setEnabled(False)
+        self._tell("Başlıyor…")
+
+        def work():
+            from core import local_brain
+            try:
+                self._tried.emit(*local_brain.setup(self._going.emit))
+            except RuntimeError as exc:
+                _swallowed(exc)                                        # the page was closed meanwhile
+            except Exception as exc:                                   # noqa: BLE001 - said on the page
+                _swallowed(exc)
+                self._tried.emit(False, f"Kurulamadı: {type(exc).__name__}")
+        threading.Thread(target=work, daemon=True, name="local-brain-setup").start()
 
     def save(self) -> None:
         values = {"off": False}

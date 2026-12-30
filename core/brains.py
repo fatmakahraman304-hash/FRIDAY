@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from core import local_brain
 from core.swallowed import note as _swallowed
 
 PREFIX = "prov:"
@@ -62,12 +63,14 @@ SERVICES = (
     Service("zai", "Z.ai", "GLM'in kendi sitesi; Flash modeli ücretsiz. Bir anda tek istek alır, yedek olarak iyidir.",
             "https://api.z.ai/api/paas/v4", "https://z.ai/manage-apikey/apikey-list", "",
             {"fast": ("glm-4.7-flash",), "smart": ("glm-4.7-flash",), "coding": ("glm-4.7-flash",)}),
+    Service("yerel", "Bu bilgisayardaki hızlı model", "Qwen 4, internetsiz ve kotasız. Skydive'da basit işleri Gemini'yi beklemeden yapar. Yaklaşık 20-25 GB indirir; 8 GB ekran kartı ve 24 GB bellek ister.",
+            "http://127.0.0.1:47871/v1", "https://github.com/ggml-org/llama.cpp", local=True),
     Service("ollama", "Ollama", "Bilgisayarında, internetsiz. Yazdıkların dışarı çıkmaz; hızı bilgisayarına bağlıdır.",
             "http://127.0.0.1:11434/v1", "https://ollama.com/download", local=True),
 )
 BY_ID = {s.id: s for s in SERVICES}
 # For code the strongest come first; Groq's free tokens a minute are over after two or three steps of it.
-_CODING_ORDER = ("nvidia", "openrouter", "freellmapi", "mistral", "cloudflare", "groq", "zai", "ollama")
+_CODING_ORDER = ("nvidia", "openrouter", "freellmapi", "mistral", "cloudflare", "groq", "zai", "yerel", "ollama")
 
 
 # ── what is connected ────────────────────────────────────────────────────────
@@ -110,7 +113,7 @@ def base(service: str) -> str:
 
 def connected(service: str) -> bool:
     """Its key (and what else it needs) is saved."""
-    if service == "ollama":
+    if service in ("ollama", "yerel"):
         return bool(str(saved(service).get("model") or "").strip())
     if service == "cloudflare" and not base(service):
         return False
@@ -156,6 +159,8 @@ def move(service: str, by: int) -> list[str]:
 
 
 def models(service: str, job: str) -> tuple[str, ...]:
+    if service == "yerel":
+        return (local_brain.NAME,) if local_brain.ready() else ()      # it runs only while Skydive does; closed it is not in the line
     if service == "ollama":
         name = str(saved(service).get("model") or "").strip()
         return (name,) if name else ()
@@ -173,7 +178,7 @@ def specs(job: str = "smart") -> list[tuple[str, str, str, str]]:
     from memory.config_manager import get_provider_order
     row = [s for s in (_CODING_ORDER if job == "coding" and not get_provider_order() else order()) if is_on(s)]
     if job != "coding" and len(row) > 1:
-        row.sort(key=lambda s: s == "ollama" and s not in get_provider_order())      # the slow one on this computer last, unless placed
+        row.sort(key=lambda s: s in ("ollama", "yerel") and s not in get_provider_order())      # the slow one on this computer last, unless placed
     out = []
     for service in row:
         address = base(service)
@@ -328,6 +333,8 @@ def complete(spec, messages: list[dict], tools: list[dict] | None = None, *, tim
         body.update(tools=tools, tool_choice="auto")
     if temperature is not None:
         body["temperature"] = temperature
+    if service == "yerel":
+        body["chat_template_kwargs"] = {"enable_thinking": False}
     if service == "cloudflare":
         body["max_tokens"] = 16384                          # left out, Cloudflare stops every answer at 256 tokens
     headers = {"Content-Type": "application/json", **({"Authorization": f"Bearer {secret}"} if secret else {})}
@@ -346,18 +353,20 @@ def stream_here(contents: list, timeout: float = 120.0):
     """The answer of the model on this computer (Ollama), piece by piece. Nothing is sent anywhere else, whatever happens: when it is not
     set up, closed or silent, nothing is yielded. A model that cannot see is asked again with the words alone."""
     import httpx
-    name = str(saved("ollama").get("model") or "").strip()
+    name, address = str(saved("ollama").get("model") or "").strip(), BY_ID["ollama"].url
+    if local_brain.ready() and is_on("yerel"):
+        name, address = local_brain.NAME, BY_ID["yerel"].url
     if not name:
         print("[Beyinler] yerel beyin seçili ama Ollama modeli yok (Ayarlar → Zekâ)")
         return
-    address = BY_ID["ollama"].url
     if not re.match(r"https?://(?:127\.0\.0\.1|localhost|\[::1\])(?::|/)", address):
         return
     words = [p for p in contents if isinstance(p, str)]
     for given in ([contents, words] if len(words) < len(contents) else [contents]):
         said = False
         try:
-            body = {"model": name, "stream": True, "messages": [{"role": "user", "content": to_content(given)}]}
+            body = {"model": name, "stream": True, "messages": [{"role": "user", "content": to_content(given)}],
+                    **({"chat_template_kwargs": {"enable_thinking": False}} if name == local_brain.NAME else {})}
             with httpx.Client(timeout=timeout, trust_env=False) as http, http.stream("POST", f"{address}/chat/completions", json=body) as r:
                 if r.status_code >= 400:
                     raise RuntimeError(f"{r.status_code} {_terse(r.read().decode('utf-8', 'replace'))}")
@@ -420,6 +429,8 @@ def _plain(service: str, exc: Exception) -> str:
         return f"{name} şu an yanıt veremiyor ({n}). Birazdan yeniden dene."
     if service == "freellmapi":
         return "Program kapalı görünüyor. FreeLLMAPI'yi aç, sonra yeniden dene."
+    if service == "yerel":
+        return local_brain.why() or "Model açık değil; Skydive açılınca kendisi açılır."
     if service == "ollama":
         return "Ollama açık değil. Programı aç, sonra yeniden dene."
     return "Ulaşılamadı. İnternetini kontrol et."
@@ -433,6 +444,8 @@ def check(service: str) -> tuple[bool, str]:
         from core import freellmapi
         if not freellmapi.running():
             freellmapi.start(wait=20)
+    if service == "yerel" and not local_brain.ready() and not local_brain.start(wait=180):
+        return False, f"Açılamadı: {local_brain.why()}."
     last: Exception | None = None
     for model in dict.fromkeys(models(service, "fast") + models(service, "smart") + models(service, "coding")):
         spec = (service, model, base(service), key(service))

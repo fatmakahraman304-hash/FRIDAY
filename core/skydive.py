@@ -57,7 +57,7 @@ from collections import deque
 from urllib.parse import quote
 
 from core import chess_play as chess, screen_agent as sa, screen_watch, skydive_card as cards, skydive_meter as meters, skydive_play as play, skydive_programs as programs, skydive_text as texts, skydive_undo
-from core import skydive_hear as hearing
+from core import local_brain, skydive_hear as hearing, skydive_swift as swift
 from core.library import fold
 from core.screen_secrets import hide
 from core.swallowed import note as _swallowed
@@ -1184,7 +1184,7 @@ class Session:
     def __init__(self, *, show=None, say=None, log=None, open_app=None, brain=None, look=None, hands=None, mouse=None,
                  settle=None, stream=None, on_close=None, speed: str | None = None, rules: list | None = None,
                  recipes=sa.RECIPES, front=None, open_page=None, covered=None, clock=time.monotonic, run_tool=None, tools=None,
-                 read_text=None, writer=None, make_picture=None, front_title=None, asks: bool | None = None, online=None, watch=None, keep: bool | None = None, game_eyes=None, game_hands=None, missing=None, find_picture=None, plays_alone: bool = False, talker=None, hears: bool = False):
+                 read_text=None, writer=None, make_picture=None, front_title=None, asks: bool | None = None, online=None, watch=None, keep: bool | None = None, game_eyes=None, game_hands=None, missing=None, find_picture=None, plays_alone: bool = False, talker=None, hears: bool = False, quick_ones=None):
         conf = _config()
         self._show, self._say, self.log = show or (lambda *_a, **_k: None), say or (lambda _t: None), log or (lambda _t: None)
         self.speed = speed if speed in SPEEDS else conf.get("speed") if conf.get("speed") in SPEEDS else "fast"
@@ -1239,6 +1239,7 @@ class Session:
         self.humour = conf.get("humour") if conf.get("humour") in HUMOUR else "funny"
         self.find_picture, self.plays_alone = find_picture, plays_alone
         self.talker, self.hears, self.sound = talker, hears, (hearing.voice.clip if brain is None else lambda _now: b"")
+        self.quick_ones = quick_ones or ((lambda: swift.askers(_config().get("brain") == "local")) if brain is None else lambda: [])
         self.heard_as: dict[str, str] = {}               # what was written down → what he really said, by the model that listened
         self.clip = ("", b"")                            # (the words, their recording) of the sentence at hand
         self.chat: deque = deque(maxlen=5)               # (his words, hers)
@@ -1254,6 +1255,7 @@ class Session:
         self._thread.start()
         if self.brain is think:
             threading.Thread(target=self._warm, name="skydive-line", daemon=True).start()
+            local_brain.wake()
         threading.Thread(target=self._clockwork, name="skydive-ear", daemon=True).start()
         if self.watch is not None:
             self.watch.start()
@@ -1274,6 +1276,8 @@ class Session:
             return
         self.closed.set()
         hearing.voice.clear()
+        if self.brain is think:
+            local_brain.rest()
         self._drop_ahead()
         self.pilot.stop()
         self.jobs.put(None)
@@ -2458,7 +2462,21 @@ class Session:
             more["sound"] = self.clip[1]                  # once for a sentence; what she heard is written down after that
         words, extra, done = self._words_block(), self._extra(), list(p.history)
         self.meter.asked()
-        return lambda: self.brain(words, view, jpeg, mapping, done, extra, heavy, **more)
+        def ask():
+            return self.brain(words, view, jpeg, mapping, done, extra, heavy, **more)
+        short = None if heavy or more.get("film") else self._short(view, done)
+        return ask if short is None else lambda: swift.race(short, ask, self.meter.short)
+
+    def _short(self, view, done):
+        """The same order asked the short way (core/skydive_swift.py), or None when it is not one for it or nobody quick is there."""
+        said = self.heard_as.get(self.words[-1], self.words[-1]) if self.words else ""
+        if self.pilot.showing or self.following or self.held or len(done) > 6 or any(not s.ok for s in done) or not swift.fits(said, view) or cards.wanted(said) or wants_showing(said) or hearing.talk(said):
+            return None
+        who = self.quick_ones()
+        if not who:
+            return None
+        before = [f"{s.action} {s.target}" for s in done]
+        return lambda: swift.answer(who[0], hide(said), view, before)
 
     def _pieces(self, view, jpeg, mapping, ahead: dict | None = None):
         began, first = time.monotonic(), True

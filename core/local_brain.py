@@ -21,6 +21,7 @@ PORT = 47871
 URL = f"http://127.0.0.1:{PORT}"
 MODEL = "unsloth/Qwen4-35B-A3B-GGUF:UD-IQ3_XXS"
 NAME = "Qwen 4 (35B)"
+DISK_GB = 35
 FREE_RAM_GB = 9.0                                         # less than this and Windows begins to swap: slower than no model at all
 STAY_S = 600.0                                            # after Skydive is closed
 INSTALL = ["winget", "install", "--id", "ggml.llamacpp", "--exact", "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"]
@@ -154,6 +155,48 @@ def ask(still: str, new: str, most: int = 160, timeout: float = 6.0) -> str:
         "chat_template_kwargs": {"enable_thinking": False}, "response_format": {"type": "json_object"}})
     r.raise_for_status()
     return str(((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or "")
+
+
+def setup(say=print) -> tuple[bool, str]:
+    """Install llama.cpp, download the model and open it once: what the button in the settings does. `say(text)`: how far it is."""
+    import psutil
+    room = shutil.disk_usage(Path.home())
+    if not wanted() and room.free < DISK_GB * 1e9:
+        return False, f"Diskte yer yetmiyor: {DISK_GB} GB boş yer gerekir, {room.free / 1e9:.0f} GB var."
+    if psutil.virtual_memory().total < 15e9:
+        return False, "Bu bilgisayarın belleği (RAM) bu model için az; en az 16 GB gerekir."
+    if not program():
+        if os.name != "nt" or not shutil.which("winget"):
+            return False, "llama.cpp bulunamadı. Elle kur: github.com/ggml-org/llama.cpp"
+        say("llama.cpp kuruluyor…")
+        try:
+            got = subprocess.run(INSTALL, capture_output=True, timeout=900, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return False, f"llama.cpp kurulamadı: {type(exc).__name__}"
+        if not program():
+            return False, f"llama.cpp kurulamadı (winget {got.returncode}). Komut isteminde dene: winget install llama.cpp"
+    from core import brains
+    before = room.free
+    told = [0.0]
+
+    def progress():
+        if time.monotonic() - told[0] > 3:
+            told[0] = time.monotonic()
+            down = max(0.0, before - shutil.disk_usage(Path.home()).free) / 1e9
+            say(f"Model indiriliyor ve açılıyor… {down:.1f} GB indi. Bir kez iner; bu sayfayı kapatabilirsin.")
+    was = brains.saved("yerel").get("model")
+    brains.save("yerel", model=was or MODEL, off=False)
+    if not start(wait=6 * 3600, say=progress) or not ready():
+        if not was:
+            brains.save("yerel", model="")                # not set up: Skydive must not begin to download by itself
+        stop()
+        return False, f"Açılamadı: {why() or 'model cevap vermedi'}. Günlük: yerel_model.log"
+    began = time.monotonic()
+    from core import skydive_swift
+    ask(skydive_swift.HOW, 'EKRANDAKİLER:\n1 button "Ayarlar"\nSÖZ: ayarları aç')
+    took = time.monotonic() - began
+    rest()
+    return True, f"Hazır. Bir emre {took:.1f} saniyede cevap verdi. Skydive açılınca kendisi açılır, kapanınca belleği geri verir."
 
 
 def wake() -> None:
