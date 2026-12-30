@@ -1306,6 +1306,9 @@ class _ChannelPage:
         async def set_input_files(self, path):
             self[0]["file"] = path
 
+        async def evaluate(self, _js, **_k):
+            return True                                               # nothing of it stands at the top of the page
+
         async def input_value(self):
             return self[0].get("text", "")
 
@@ -1317,6 +1320,9 @@ class _ChannelPage:
 
         def get_by_role(self, role, name=None):
             return self[0]["page"].get_by_role(role, name) if self else self
+
+        def get_by_label(self, name):
+            return self[0]["page"].get_by_label(name) if self else self
 
     def __init__(self, new: str):
         self.url, self.open, self.made, self.new = "", False, [], new
@@ -1353,6 +1359,9 @@ class _ChannelPage:
 
     def get_by_text(self, _name):
         return self.Bits([])
+
+    def is_closed(self):
+        return False
 
 
 @trial("youtube_new_channel", "sahte tasarımcı, video motoru ve YouTube sayfası")

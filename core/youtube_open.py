@@ -32,6 +32,7 @@ _NEW = re.compile(r"^\s*\+?\s*((yeni )?(bir )?kanal oluştur(un)?|create a (new 
 _MAKE = re.compile(r"^\s*(kanal(ı)? oluştur|oluştur|create channel|create)\s*$", re.I)
 _NAME = re.compile(r"^\s*(ad|isim|kanal ad[ıi]|name|channel name)\b", re.I)
 _HANDLE = re.compile(r"(tutamaç|tutamac|kullanıcı adı|handle)", re.I)
+_BOXES = 'input[type="text"]:visible, input:not([type]):visible'
 _CHANNEL = re.compile(r"/channel/(UC[\w-]{22})")
 
 
@@ -247,26 +248,48 @@ class ChannelOpener(BgWindow):
         return set(re.findall(r"UC[\w-]{22}", html))
 
     # ── a new channel ───────────────────────────────────────────────────────
-    async def _button(self, name: re.Pattern):
+    async def _ours(self, hit) -> bool:
+        """Not one of the things at the top of every YouTube page: its search box and its own "Oluştur" belong to no form."""
+        return await hit.evaluate("""e => !e.closest('ytd-masthead, #masthead, #masthead-container, ytcp-header, header, [role="banner"], [role="search"], form[action="/results"]') && e.name !== 'search_query'""") is not False
+
+    async def _button(self, name: re.Pattern, inside=None):
         for role in ("button", "link"):
-            hit = self.page.get_by_role(role, name=name)
+            hit = (self.page if inside is None else inside).get_by_role(role, name=name)
             for i in range(await hit.count()):
-                if await hit.nth(i).is_visible() and await _still(hit.nth(i).is_enabled):
+                if await hit.nth(i).is_visible() and await _still(hit.nth(i).is_enabled) and await self._ours(hit.nth(i)):
                     return hit.nth(i)
         return None
 
+    async def _opening(self):
+        """What opens the form for a new channel: a button, or a tile that is only text."""
+        got = await self._button(_NEW)
+        if got is not None:
+            return got
+        hit = self.page.get_by_text(_NEW)
+        for i in range(await hit.count()):
+            if await hit.nth(i).is_visible() and await self._ours(hit.nth(i)):
+                return hit.nth(i)
+        return None
+
     async def _form(self):
-        """The open dialog, else the page's form: boxes elsewhere on the page are not this form's."""
-        inside = self.page.locator('[role="dialog"]:visible, tp-yt-paper-dialog:visible, ytd-channel-creation-dialog-renderer:visible').last
-        return inside if await inside.count() else self.page.locator("form").last
+        """The open dialog or form with a box to write in, None when there is none; the search box on top of the page is no form."""
+        for css in ('[role="dialog"]:visible, tp-yt-paper-dialog:visible, ytd-channel-creation-dialog-renderer:visible', "form:visible"):
+            hit = self.page.locator(css)
+            for i in reversed(range(await hit.count())):
+                if await self._ours(hit.nth(i)) and await hit.nth(i).locator(_BOXES).count():
+                    return hit.nth(i)
+        return None
 
     async def _field(self, name: re.Pattern, nth: int):
-        """The box that carries this label; without labels the nth text box of the open dialog."""
-        hit = self.page.get_by_label(name)
+        """The box that carries this label; without labels the nth text box of the open form, never one from elsewhere on the page."""
+        form = await self._form()
+        hit = (self.page if form is None else form).get_by_label(name)
         for i in range(await hit.count()):
-            if await hit.nth(i).is_visible() and await _still(hit.nth(i).is_editable):
+            if await hit.nth(i).is_visible() and await _still(hit.nth(i).is_editable) and await self._ours(hit.nth(i)):
                 return hit.nth(i)
-        rows = (await self._form()).locator('input[type="text"]:visible, input:not([type]):visible')
+        if form is None:
+            return None
+        rows = form.locator(_BOXES)
         return rows.nth(nth) if await rows.count() > nth else None
 
     async def open(self, account: str, brand: dict, picture: Path | None, say=lambda t: None) -> dict:
@@ -277,7 +300,7 @@ class ChannelOpener(BgWindow):
         before = await self._channels()
         await self.show()                                              # a minimised window is not painted, and a page that is not painted takes no clicks
         say("Kanal oluşturma penceresi açılıyor")
-        new = await self._until(lambda: self._button(_NEW), say, "'Kanal oluştur' düğmesini bulamadım; açtığım pencerede ona sen bas, devamını ben yaparım.") if not await self._field(_NAME, 0) else None
+        new = await self._until(self._opening, say, "'Kanal oluştur' düğmesini bulamadım; açtığım pencerede ona sen bas, devamını ben yaparım.") if not await self._field(_NAME, 0) else None
         if new is not None:
             await self._press(new)
         name = await self._until(lambda: self._field(_NAME, 0), say, f"Kanal adı kutusunu bulamadım; açtığım pencerede kanal oluşturma formunu aç. Ad: {brand['name']}")
@@ -292,30 +315,32 @@ class ChannelOpener(BgWindow):
                 await tag.fill(f"{brand['handle'][:24]}{time.strftime('%d%H%M')}")
                 await asyncio.sleep(0.3 if self._given else 2.5)
         put = await self._put(picture) if picture else False
-        for box in await (await self._form()).get_by_role("checkbox").all():     # "yeni bir Google hesabı oluşturduğumu anlıyorum": in the question the owner said yes to
+        form = await self._form()
+        for box in await form.get_by_role("checkbox").all() if form is not None else []:     # "yeni bir Google hesabı oluşturduğumu anlıyorum": in the question the owner said yes to
             if await box.is_visible() and not await box.is_checked():
                 await self._tick(box)
         say("Kanal oluşturuluyor")
-        make = await self._until(lambda: self._button(_MAKE), say, "Oluştur düğmesi açılmıyor; açtığım pencerede YouTube'un ne istediğine bak ve kendin bas.")
+        make = await self._until(lambda: self._button(_MAKE, form), say, "Oluştur düğmesi açılmıyor; açtığım pencerede YouTube'un ne istediğine bak ve kendin bas.")
         await self._is(n, account)                                      # looked at once more, right before the only step that cannot be taken back
+        before |= await self._channels()                               # every channel that is there now is an old one
         self.pressed = True
         await self._press(make)
         cid = await self._until(lambda: self._fresh(before), say, "YouTube kanalı henüz açmadı; açtığım pencerede bir şey soruyorsa cevapla, ben beklerim.", 45)
+        shown = await self._shown(cid)
+        if shown and shown.casefold() != brand["name"].casefold():     # it must not be dressed as the new one
+            raise PageError(f"YouTube yeni kanal yerine '{shown}' kanalını gösteriyor; hiçbir kanalın adına ya da resmine dokunmadım. youtube.com/channel_switcher sayfasında '{brand['name']}' var mı bak")
         if picture and not put:                                        # otherwise the channel would show the account's own picture
             say("Profil resmi Studio'dan konuyor")
             try:
                 put = "profil resmi" in await self._studio(cid, "", picture, say)
             except PageError as exc:
                 _swallowed(exc)
-        shown = await self._shown(cid)
         await self.hide()
-        return {"id": cid, "name": shown or brand["name"], "right": not shown or shown == brand["name"], "account": account, "picture": put}
+        return {"id": cid, "name": shown or brand["name"], "right": True, "account": account, "picture": put}
 
     async def _shown(self, cid: str) -> str:
         """The name everybody sees on the channel's page now."""
-        if self._given:
-            return ""
-        await self._go(f"https://www.youtube.com/channel/{cid}")
+        await self._go(f"{self.switcher.rsplit('/', 1)[0]}/channel/{cid}")
         return " ".join(str(await self._js("() => (document.querySelector('meta[property=\"og:title\"]') || {}).content || ''", "")).split())
 
     async def _refused(self) -> bool:
