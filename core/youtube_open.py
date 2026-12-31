@@ -312,6 +312,10 @@ class ChannelOpener(BgWindow):
             await asyncio.sleep(0.5)
         end = time.monotonic() + max(1.0, 15 * self.pace)              # the window in which it is cut round
         while not await self._press("done") and time.monotonic() < end:
+            wrong = str((await self._look()).get("fault") or "")
+            if wrong:                                                  # waiting for "Yayınla" would be waiting for nothing
+                await self._press("cancel")
+                raise PageError(f"Studio profil resmini almadı: {wrong}. Yayınlanan bir şey yok")
             await asyncio.sleep(0.4)
         await self._rest(2)
         return True

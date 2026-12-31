@@ -1266,13 +1266,14 @@ function opYoutube(kind, a) {
     return re.test(t.toLowerCase()) || re.test(t.toLocaleLowerCase('tr')); };
   const NAMES = {
     new: /^\+? ?((yeni )?(bir )?kanal oluştur(un)?|create a (new )?channel)$/, make: /^(kanalı? oluştur|oluştur|create channel|create)$/,
-    done: /^(bitti|tamam|done|save|kaydet)$/, publish: /^(yayınla|publish)$/};
+    done: /^(bitti|tamam|done|save|kaydet)$/, publish: /^(yayınla|publish)$/, cancel: /^(iptal|cancel)$/};
   const LABELS = {name: /^(ad|adı|isim|kanal adı|name|channel name)(?![\p{L}\d])/u, handle: /(tutamaç|tutamac|kullanıcı adı|handle)/};
   const BOX = 'input[type="text"], input:not([type]), textarea, [contenteditable="true"], [contenteditable=""]';
   const form = () => { for (const css of ['[role="dialog"], tp-yt-paper-dialog, ytd-channel-creation-dialog-renderer', 'form']) {
       const f = deep(css).filter(e => seen(e) && ours(e) && deep(BOX, e).some(seen)).pop();
       if (f) return f; } return null; };
-  const button = what => { const inside = what === 'make' ? form() : null, re = NAMES[what];
+  const fault = () => deep('[role="dialog"], tp-yt-paper-dialog, ytcp-dialog').filter(e => seen(e) && /^(hata|error)(\s|$)/i.test(String(e.innerText || '').trim())).pop() || null;
+  const button = what => { const inside = what === 'make' ? form() : what === 'cancel' ? fault() : null, re = NAMES[what];
     const hit = deep('button, [role="button"], a[href], [role="link"], input[type="submit"], input[type="button"]', inside)
       .find(e => seen(e) && ours(e) && !e.disabled && e.getAttribute('aria-disabled') !== 'true' && says(e, re));
     if (hit || what !== 'new') return hit || null;
@@ -1280,17 +1281,21 @@ function opYoutube(kind, a) {
   const field = what => { const f = form(), of = e => [e.getAttribute('aria-label'), ...[...(e.labels || [])].map(l => l.innerText),
         ...String(e.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map(id => (e.getRootNode().getElementById(id) || {}).innerText)].filter(Boolean);
     const all = deep(BOX, f).filter(e => seen(e) && ours(e) && !e.disabled && !e.readOnly);
+    const own = what === 'name' && all.find(e => e.closest('ytcp-channel-editing-channel-name'));      // Studio's name box carries no label
+    if (own) return own;
     const hit = all.find(e => of(e).some(t => LABELS[what].test(t.trim().toLowerCase()) || LABELS[what].test(t.trim().toLocaleLowerCase('tr'))));
     return hit || (f ? all[what === 'name' ? 0 : 1] : null) || null; };
   const value = e => (e.isContentEditable ? e.innerText : e.value).replace(/\s+/g, ' ').trim();
-  // Which file box is the round picture's is told by its own part of the page: YouTube's search has one too (search by picture),
-  // Studio has one each for banner and watermark. The first box found is never simply taken.
-  const round = e => { for (let x = e; x; x = x.parentElement || (x.getRootNode() || {}).host) {
-      const t = x.tagName.toLowerCase(), s = String(x.innerText || '').trim();
-      if (/profile-image|avatar/.test(t)) return true;
-      if (/banner|watermark/.test(t)) return false;
-      if (s.length > 12) return /profil|foto|picture|resim/i.test(s) && !/banner|filigran|watermark/i.test(s);
-    } return false; };
+  // The round picture's own file box. Studio names its parts (seen there on 31.12.2026: ytcp-banner-upload, ytcp-profile-image-upload,
+  // ytcp-video-watermark-upload); the words beside the banner's box speak of a "resim" too, and YouTube's search has a file box as well,
+  // so words only count where no part is named, and only "profil".
+  const round = () => { const all = deep('input[type="file"]').filter(ours);
+    const up = e => { const o = []; for (let x = e; x; x = x.parentElement || (x.getRootNode() || {}).host) o.push(x); return o; };
+    const named = all.filter(e => up(e).some(x => x.tagName.toLowerCase() === 'ytcp-profile-image-upload'));
+    if (named.length) return named[0];
+    return all.find(e => { const o = up(e); if (o.some(x => /-(banner|watermark)-/.test(x.tagName.toLowerCase()))) return false;
+      const near = o.map(x => String(x.innerText || '').trim()).find(t => t.length > 12) || '';
+      return /profil/i.test(near) && !/banner|filigran|watermark/i.test(near); }) || null; };
   const here = document.documentElement;
   if (kind === 'mark') { here.setAttribute('data-friday-left', '1'); return true; }
   if (kind === 'look') {
@@ -1305,6 +1310,7 @@ function opYoutube(kind, a) {
       session: cfg('SESSION_INDEX'), brand: cfg('DELEGATED_SESSION_ID'), channel: cfg('CHANNEL_ID'),
       channels: [...new Set(html.match(/UC[\w-]{22}/g) || [])], mails: google ? [] : [...new Set((html.toLowerCase().match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g) || []))].slice(0, 50),
       title: (document.querySelector('meta[property="og:title"]') || {}).content || '', face: (document.querySelector('meta[property="og:image"]') || {}).content || '',
+      fault: ((fault() || {}).innerText || '').replace(/\s+/g, ' ').trim().slice(0, 160),
       denied: /izniniz yok|don.t have permission|do not have permission/i.test(document.title + ' ' + text.slice(0, 1500)), text: google ? text.slice(0, 3000) : ''};
   }
   if (kind === 'has') return !!(a.what in NAMES ? button(a.what) : a.what in LABELS && field(a.what));
@@ -1341,7 +1347,7 @@ function opYoutube(kind, a) {
     return n;
   }
   if (kind === 'put') {
-    const box = deep('input[type="file"]').find(e => ours(e) && round(e));
+    const box = round();
     if (!box) return false;
     const bin = atob(a.data), u = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
