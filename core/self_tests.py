@@ -217,6 +217,7 @@ def run(timeout: float = 1500.0, leave_out=()) -> dict:
     busy computer and three other processes a test may only have been too slow."""
     if os.environ.get(GUARD):
         return {"skipped_run": True}
+    from core import audit_cover
     started = time.monotonic()
     work = Path(tempfile.mkdtemp(prefix="friday-testler-"))
     try:
@@ -233,6 +234,10 @@ def run(timeout: float = 1500.0, leave_out=()) -> dict:
             repo, own, _how = _place(work, str(n), first)
             _blender(own)
             places.append((repo, own))
+        reach = work / "ulasilan"
+        reach.mkdir()
+        for _repo, own in places:
+            own[audit_cover.REACHED] = str(reach)
         total = {"ran": 0, "seconds": 0.0, "skipped": 0, "broken": [], "reasons": {}, "causes": []}
         lock, outputs, unfinished, again = threading.Lock(), [], [], []
 
@@ -269,7 +274,7 @@ def run(timeout: float = 1500.0, leave_out=()) -> dict:
                 else:
                     unfinished.append(module)
         output = "\n".join(outputs)
-        res = dict(total, how=how, timed_out=bool(unfinished), unfinished=sorted(unfinished), files=len(modules),
+        res = dict(total, how=how, timed_out=bool(unfinished), unfinished=sorted(unfinished), files=len(modules), reached=audit_cover.gathered(reach),
                    ok=bool(total["ran"]) and not total["broken"] and not unfinished,
                    total_seconds=round(time.monotonic() - started, 1), workers=workers,
                    tail="\n".join(output.strip().splitlines()[-40:]))
@@ -287,9 +292,22 @@ def run(timeout: float = 1500.0, leave_out=()) -> dict:
         shutil.rmtree(work, ignore_errors=True)
 
 
+_row_lock = threading.Lock()                     # held while the tests run: whoever asks what they reached waits for them
+_last: dict = {}
+
+
+def reached() -> dict[str, list[str]]:
+    """{file: the functions the last run started}, after a run that is on now; {} when there was none."""
+    with _row_lock:
+        return dict(_last.get("reached") or {})
+
+
 def audit_row():
     """(status, detail, fix) for the system audit."""
-    res = run(leave_out=IN_THE_AUDIT)
+    with _row_lock:
+        res = run(leave_out=IN_THE_AUDIT)
+        _last.clear()
+        _last.update(reached=res.get("reached") or {})
     if res.get("skipped_run"):
         return "skip", "Testlerin içindeyken testler yeniden başlatılmaz", ""
     if res.get("error"):

@@ -283,7 +283,7 @@ class AuditPage(QWidget):
             try:
                 try:                               # Chrome closed? open it now so every bridge row can run
                     from core import chrome_bridge
-                    if chrome_bridge.own_only() and not audit_mode.stopping():
+                    if not audit_mode.stopping():
                         chrome_bridge.ensure()
                 except Exception as e:             # noqa: BLE001 - its own rows say what is wrong with it
                     _swallowed(e)

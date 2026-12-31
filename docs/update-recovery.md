@@ -26,7 +26,7 @@ python tools/publisher_keys.py sign-recovery --key <kök anahtar dosyası> --art
 
 ## Kök anahtar ele geçirildi
 Yedek kökünüz varsa: yedekle imzalı, `--next-root` ile yeni kök bildiren liste. Yoksa: her bilgisayarda
-güven deposunu (`%LOCALAPPDATA%\FRIDAY\update-trust\roots.json` ve `state.json`) sahip olarak elle
+güven deposunu (kullanıcı klasöründeki `FRIDAY\.sistem\guncelleme-guven\roots.json` ve `state.json`) sahip olarak elle
 silip yeni kökü `enroll-root` ile kaydedin. Bu elle ve bilinçli yapılmalıdır; FRIDAY bunu kendiliğinden yapmaz.
 
 ## Durum dosyası kayboldu

@@ -205,4 +205,4 @@ Verdiğin her evet ve hayır `onaylar.jsonl` dosyasına yazılır. Bir komut bil
 - `git push` ve veri gönderen ya da değiştiren bağlantılar Tam yetkide de her seferinde sorulur.
 - Geçmişi ya da değişiklikleri silen git komutları, `.env` gibi gizli dosyalar kapalıdır. Dosya araçları proje klasörünün dışına çıkmaz.
 
-Sohbetler, ekler ve geri alma kopyaları `%LOCALAPPDATA%\FRIDAY-KodAjani` içindedir; depoya girmez.
+Sohbetler, ekler ve geri alma kopyaları `FRIDAY\.sistem\kod-ajani` içindedir; depoya girmez.

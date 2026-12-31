@@ -64,14 +64,9 @@ def secret_places() -> list[Path]:
     home = Path.home()
     root = Path(__file__).resolve().parents[2]
     from core import identity
-    places = [root, home / ".ssh", home / ".gnupg", home / ".aws", home / ".config" / "gcloud",
+    places = [root, identity.system_home(), identity.data_home(), home / "FRIDAY-imza", home / ".ssh", home / ".gnupg", home / ".aws", home / ".config" / "gcloud",
               home / ".friday", home / ".friday_profiles", home / identity.LEGACY_HOME_DIR,
               home / identity.LEGACY_PROFILES_DIR, home / ".git-credentials", home / ".netrc"]
-    try:
-        from core.identity import data_home
-        places.append(data_home())
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
     for var in ("LOCALAPPDATA", "APPDATA"):
         base = os.environ.get(var)
         if base:

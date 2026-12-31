@@ -39,10 +39,8 @@ def schedule_restart(project_root: Path, current_pid: int,
             f"FRIDAY Python yürütülebilir dosyası bulunamadı: {python}"
         )
 
-    log_root = Path(os.environ.get("LOCALAPPDATA")
-                    or str(Path.home() / ".local" / "share"))
-    from core.identity import artifact_home
-    log_dir = artifact_home(log_root, logs=True) / "logs"
+    from core.identity import logs_home
+    log_dir = logs_home()
     log_dir.mkdir(parents=True, exist_ok=True)
     with (log_dir / "restart.log").open("a", encoding="utf-8") as log:
         helper_proc = subprocess.Popen(

@@ -277,6 +277,9 @@ class GitSide(QWidget):
         self._do(lambda: self.repo.commit(words), "Kaydedildi.")
 
     def _send(self) -> None:
+        if not self.now:                                     # pressed before git has answered
+            self.view.tell("Depo daha okunuyor; bir an sonra yeniden bas.")
+            return
         n = self.now.get("ahead", 0)
         what = f"{self.now['branch']} dalı" + (f" ({n} kayıt)" if n else "")
         if QMessageBox.question(self, "GitHub'a gönder", f"{what} GitHub'a gönderilsin mi?") == QMessageBox.StandardButton.Yes:

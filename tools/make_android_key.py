@@ -74,7 +74,10 @@ def make(folder: Path) -> dict:
 
 
 def main() -> None:
-    folder = Path.home() / "FRIDAY-imza"
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from core.identity import linked, system_home
+    old = Path.home() / "FRIDAY-imza"
+    folder = old if old.is_dir() and not linked(old) else system_home() / "imza"
     out = make(folder)
     print(f"\nAnahtar hazır: {out['store']}")
     print(f"GitHub'a yapıştırılacak 5 değer şu dosyada: {out['notes']}")
@@ -84,7 +87,7 @@ def main() -> None:
               "FRIDAY_ANDROID_KEY_ALIAS", "FRIDAY_ANDROID_KEY_PASSWORD"):
         print("   -", k)
     print("  'Add environment variable' ile şunu ekle:\n   - FRIDAY_ANDROID_CERT_SHA256 =", out["FRIDAY_ANDROID_CERT_SHA256"])
-    print("\nFRIDAY-imza klasörünü SAKLA ve kimseyle paylaşma; sonraki güncellemeler bu anahtarla imzalanır.")
+    print(f"\n{folder} klasörünü SAKLA ve kimseyle paylaşma; sonraki güncellemeler bu anahtarla imzalanır.")
 
 
 if __name__ == "__main__":

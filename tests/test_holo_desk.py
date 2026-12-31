@@ -61,6 +61,9 @@ class Base(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / "notes.json"
         self.kept = [0]
+        for other in self.app.allWidgets():                    # a table another test left behind must not start its page among these
+            if isinstance(other, holo_stage.HoloStage):
+                other.stop()
         Life.made = []
         for p in (patch.object(globe_view, "_Process", Life), patch.object(globe_view, "available", lambda: True),
                   patch("memory.config_manager.get_holo_way", lambda: self.kept[-1]), patch("memory.config_manager.save_holo_way", self.kept.append),
@@ -175,6 +178,15 @@ class Table(Base):
         self.desk.again.click()
         self.assertEqual(Life.made[-1].way, "card")
         self.assertFalse(self.desk.empty.isVisible())
+
+    def test_closed_right_after_a_crash_it_stays_closed(self):
+        Life.made[-1].dies()
+        self.desk.stage.stop()
+        end = time.monotonic() + .7
+        while time.monotonic() < end:
+            self.app.processEvents()
+            time.sleep(.01)
+        self.assertEqual(len(Life.made), 1)
 
     def test_a_page_that_cannot_draw_moves_on_as_well(self):
         Life.made[-1].page_says("broken", text="WebGL yok")

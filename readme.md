@@ -45,6 +45,8 @@ FRIDAY'in sunucusu, izleme sistemi ve hesabı yoktur.
 | Hafıza: yalnız "bunu hatırla" dediklerin | `memory/long_term.json`, Ayarlar → Hafıza'dan silinir |
 | Arka plan işleri ve raporları | `memory/tasks/`, `reports/` |
 | Rutinler | `memory/routines.json` |
+| Yaptıkları (çizim, video, oyun, resim, proje) | kullanıcı klasöründeki `FRIDAY/` |
+| Konuşma geçmişi, hatırlatıcılar, eklentiler, kayıtlar | `FRIDAY/.sistem/` |
 | Cihazlar arası ortak hafıza | kendi GitHub hesabında, [cihazda şifrelenmiş](docs/security-shared-memory.md) |
 
 Açık olduğu sürece sesin Google'ın Gemini Live hizmetine gider; mikrofonu kapatınca durur. Skydive ve ekran işleri ekran görüntüsünü
