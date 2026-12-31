@@ -12,7 +12,7 @@ try:
 except ImportError:
     _SEND2TRASH = False
 
-from core import places, turkish
+from core import identity as home_of_friday, places, turkish
 from core.statefile import put_text
 from core.undo import Snapshot, push_moves, push_trash, push_undo
 
@@ -59,7 +59,7 @@ def _get_downloads() -> Path:
     return places.known("downloads")
 
 def _get_documents() -> Path:
-    """Where FRIDAY's own results go too: the Documents folder already holding "FRIDAY", else the real one (OneDrive moves it)."""
+    """The folder that holds "FRIDAY", where her own results go."""
     return places.ours().parent
 
 def _get_pictures() -> Path:
@@ -75,7 +75,7 @@ def _get_videos() -> Path:
 def _shortcut(text: str) -> Path | None:
     kind = places.kind_of(text)
     if kind == "documents":
-        return places.known("documents") if places.known("documents").is_dir() else _get_documents()
+        return places.known("documents")
     make = {"desktop": _get_desktop, "downloads": _get_downloads, "pictures": _get_pictures, "music": _get_music, "videos": _get_videos, "home": Path.home}.get(kind)
     return make() if make else None
 
@@ -237,7 +237,7 @@ def delete_file(path: str, name: str = "") -> str:
 
         # Safe-directory check — protect critical user folders
         protected = {
-            _get_desktop(), _get_downloads(), _get_documents(),
+            _get_desktop(), _get_downloads(), places.known("documents"), places.ours(), home_of_friday.system_home(),
             _get_pictures(), _get_music(), _get_videos(), Path.home()
         }
         if target.resolve() in {p.resolve() for p in protected}:

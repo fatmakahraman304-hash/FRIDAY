@@ -15,7 +15,7 @@ FLUX) paints it. An edit on that path re-paints the same scene from the same
 seed with the change worked into the description. While Gemini says "no
 quota" it is not asked again for a few hours, so pictures come quickly.
 
-Every picture is saved under Pictures/FRIDAY. The last one is remembered across
+Every picture is saved under FRIDAY/Resimler. The last one is remembered across
 restarts (config/image_studio.json), so "change it" works the next day too.
 
 Standard library only; nothing raises — callers get (path | None, message).
@@ -49,18 +49,15 @@ ASPECTS = ("1:1", "3:2", "2:3", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:
 
 
 def out_dir() -> Path:
-    for base in (Path.home() / "Pictures", Path.home() / "Resimler", Path.home() / "Desktop", BASE_DIR):
-        if base.exists():
-            from core.identity import artifact_home
-            d = artifact_home(base)
-            try:
-                d.mkdir(parents=True, exist_ok=True)
-                return d
-            except OSError:
-                continue
-    d = BASE_DIR / "images"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    from core.identity import pictures_home
+    d = pictures_home()
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+    except OSError:
+        d = BASE_DIR / "images"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
 
 
 def _key() -> str:

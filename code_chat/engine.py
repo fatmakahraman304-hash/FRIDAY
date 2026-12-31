@@ -136,8 +136,8 @@ class Stopped(RuntimeError):
 
 
 def data_dir() -> Path:
-    base = os.environ.get("LOCALAPPDATA") if os.name == "nt" else os.environ.get("XDG_DATA_HOME")
-    return Path(base or Path.home() / ".local" / "share") / "FRIDAY-KodAjani"
+    from core.identity import coder_home
+    return coder_home()
 
 
 _models_seen: dict = {"at": 0.0, "models": []}

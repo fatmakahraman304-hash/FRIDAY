@@ -49,7 +49,7 @@ def t_own_chrome():
         return _r(WARN, why, "Chrome'u aç; chrome://extensions sayfasında FRIDAY Köprüsü açık olsun.")
     have, shipped = bridge.version or "?", chrome_bridge.shipped_version()
     # a throw-away page beside the user's sites, served by the same preview server
-    # (url_for serves Documents/FRIDAY), so an open site preview keeps working
+    # (url_for serves ~/FRIDAY), so an open site preview keeps working
     d = web_studio.GAMES_ROOT.parent / "_denetim" / "kopru"
     text = ""
     try:

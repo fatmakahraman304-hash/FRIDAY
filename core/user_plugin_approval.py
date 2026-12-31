@@ -23,7 +23,8 @@ _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}\Z")
 
 
 def directory() -> Path:
-    return Path.home() / ".friday" / "user_plugins"
+    from core.identity import plugins_home
+    return plugins_home()
 
 
 def inspect_bytes(raw: bytes) -> tuple[str, str]:

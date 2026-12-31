@@ -22,9 +22,10 @@ import shutil
 import time
 from pathlib import Path
 
+from core.identity import works_home
 from core.swallowed import note as _swallowed
 
-HOME = Path.home() / "Documents" / "FRIDAY" / "YouTube"
+HOME = works_home() / "YouTube"
 FPS = 30
 LONGEST = 600
 PLACES = ("forest", "city", "space", "sea", "room", "school", "beach", "snow", "desert", "castle", "farm")

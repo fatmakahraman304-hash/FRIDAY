@@ -64,8 +64,8 @@ def folders() -> list[Path]:
     named = get_plugin_config("library").get("folders")
     if isinstance(named, list) and named:
         return [Path(p) for p in named]
-    from actions.file_controller import _get_desktop, _get_documents
-    return [_get_documents(), _get_desktop()]
+    from core import places
+    return list(dict.fromkeys([places.known("documents"), places.known("desktop"), places.ours()]))
 
 
 def set_folders(paths: list[Path]) -> None:

@@ -16,7 +16,7 @@ class StartupGuardTests(unittest.TestCase):
         source = Path(__file__).resolve().parents[1]
         shutil.copy(source / "main.py", self.root / "main.py")
         (self.root / "core").mkdir()
-        for name in ("__init__.py", "app_updater.py", "startup_guard.py", "boot_watch.py", "identity.py", "one_friday.py", "swallowed.py"):
+        for name in ("__init__.py", "app_updater.py", "startup_guard.py", "boot_watch.py", "identity.py", "one_home.py", "move_program.py", "one_friday.py", "swallowed.py"):
             path = source / "core" / name
             if path.exists():
                 shutil.copy(path, self.root / "core" / name)
