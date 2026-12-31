@@ -177,6 +177,20 @@ def _enters(plan: dict, rooms: list[dict]) -> str:
                  and min(r["rect"][1], r["rect"][3]) <= p[1] <= max(r["rect"][1], r["rect"][3])), "")
 
 
+def _door_in(plan: dict, rooms: list[dict]) -> float | None:
+    """Metres the front door has to move so that its whole opening stands before the room it leads into; None when that room is too narrow for it."""
+    door = plan.get("entrance") or {}
+    room = next((r for r in rooms if str(r.get("name")) == _enters(plan, rooms)), None)
+    if room is None:
+        return 0.0
+    k = 0 if str(door.get("side", "front")) in ("front", "back") else 1
+    lo, hi = sorted((float(room["rect"][k]), float(room["rect"][k + 2])))
+    half, at = float(door.get("width") or 1.0) / 2 + 0.06, float(door.get("x", 0.0))
+    if hi - lo < 2 * half:
+        return None
+    return round(min(max(at, lo + half), hi - half) - at, 3)
+
+
 def resize(plan: dict, name: str, amount: float, area: bool, way: str | None = None) -> dict:
     """The room larger (amount > 0) or smaller by exactly that much: one inner wall is moved, the one that disturbs least. ValueError when none can be."""
     from plugins._blender_brain import check_plan
@@ -201,6 +215,11 @@ def resize(plan: dict, name: str, amount: float, area: bool, way: str | None = N
             new["floor_rooms"][level] = got
         if level == "0" and _enters(new, got) != _enters(plan, rooms):
             continue                                           # the front door would open into another room
+        door = _door_in(new, got) if level == "0" and _door_in(plan, rooms) == 0.0 else 0.0
+        if door is None:
+            continue                                           # ...or stand half in a wall
+        if door:
+            new["entrance"] = {**new["entrance"], "x": round(float(new["entrance"].get("x", 0.0)) + door, 3)}
         try:
             if [b for b in check_plan(new) if b not in was_bad]:
                 continue
@@ -208,13 +227,14 @@ def resize(plan: dict, name: str, amount: float, area: bool, way: str | None = N
         except (ValueError, KeyError, IndexError, TypeError, ZeroDivisionError):
             continue
         others = [r["name"] for r, o in zip(got, rooms) if r["rect"] != o["rect"] and r["name"] != name]
-        tried.append((len(worse), len(others), side, new, others))
+        tried.append((len(worse), len(others), side, new, others, door))
     if not tried:
         raise ValueError(f"{name} {'büyütülemiyor' if amount > 0 else 'küçültülemiyor'}: {'o yöndeki' if way else 'hiçbir'} iç duvar{'ı' if way else 'ını'} bu kadar oynatınca "
                          "yanındaki oda, merdiven ya da giriş bozuluyor. Daha küçük bir ölçü söyle ya da hangi odadan alacağımı yaz.")
-    _w, _n, side, new, others = min(tried, key=lambda x: x[:2])
+    _w, _n, side, new, others, door = min(tried, key=lambda x: x[:2])
     new["notes"] = [*(plan.get("notes") or []), f"{name}: {TR_SIDE[side]} duvarı {abs(step_of(rooms, new, level, i, side)):.2f} m {'dışa' if amount > 0 else 'içe'} aldım. "
-                                                + _others(rooms, new["rooms"] if level == "0" else new["floor_rooms"][level], others)]
+                                                + _others(rooms, new["rooms"] if level == "0" else new["floor_rooms"][level], others)
+                    + (f" Giriş kapısı duvara girmesin diye {abs(door) * 100:.0f} cm kaydı." if door else "")]
     return new
 
 

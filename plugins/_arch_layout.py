@@ -1151,10 +1151,15 @@ class Building:
                 o.bottom = round(head - o.height, 3)
 
     def _windows_for_all(self, walls, inner, rooms, blanks):
-        """No bedroom, living room or kitchen on an outer wall without a window: evenly spaced ones can all miss a room between two others."""
+        """No bedroom, living room or kitchen on an outer wall without a window: evenly spaced ones can all miss a room between two others.
+        A bathroom or a WC gets its small high one."""
         sides = set(self.win.get("sides") or [])
         for r in (_Room(r) for r in rooms if isinstance(r, dict) and r.get("rect")):
-            if not re.search(r"yatak|cocuk|misafir|ebeveyn|salon|oturma|mutfak|yemek|calisma|ofis|toplanti", _plain(r.name)) or r.kind in ("bath", "hub", "stair", "void"):
+            plain, size = _plain(r.name), (float(self.win["width"]), float(self.win["sill"]), float(self.win["height"]))
+            if r.kind == "bath":
+                wide, head = 0.6 if re.search(r"\bwc\b|tuvalet|hela", plain) else 1.0, min(self.wall_h - 0.3, 2.3)
+                size = (wide, round(head - 0.6, 3), 0.6)
+            elif r.kind in ("hub", "stair", "void") or not re.search(r"yatak|cocuk|misafir|ebeveyn|salon|oturma|mutfak|yemek|calisma|ofis|toplanti", plain):
                 continue
             best = None
             for w in walls:
@@ -1183,10 +1188,10 @@ class Building:
                 if best:
                     free, w, at, k = best
                     step = float(self.plan.get("module") or 0.05)
-                    width = max(0.6, math.floor(min(float(self.win["width"]), free) / step + 1e-6) * step)
+                    width = max(0.6, math.floor(min(size[0], free) / step + 1e-6) * step)
                     p = (at, w.a[1]) if k == 0 else (w.a[0], at)
                     u = round((w.u_of(p) - width / 2) / step) * step + width / 2
-                    w.add(u, width, float(self.win["sill"]), float(self.win["height"]), "window", self.wall_h)
+                    w.add(u, width, size[1], size[2], "window", self.wall_h)
 
     def _on_module(self, walls, inner, step):
         """The windows FRIDAY spaced out itself stand on whole steps from the corner (123.8 → 125), so a chain reads like an

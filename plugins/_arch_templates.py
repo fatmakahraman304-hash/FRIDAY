@@ -174,7 +174,12 @@ def _around_hall(w, x0, y0, x1, y1, beds, floors, use):
     y = y1 - deep
     hall = run + (1.7 if iw >= 12 else 1.3)
     rest = iw - hall
-    right = rest if rest < 4.9 else max(2.2, min(2.8, rest - 2.7)) if rest < 7.5 else rest * 0.37
+    if rest < 4.9 and beds > 2 * (floors - 1) and iw - 4.8 >= 4.6:      # a shorter flight, and the third bedroom stands beside the stair (10 × 9 m)
+        run, hall = 3.5, 4.8
+        rest = iw - hall
+        right = 1.95
+    else:
+        right = rest if rest < 4.9 else max(2.2, min(2.8, rest - 2.7)) if rest < 7.5 else rest * 0.37
     left = rest - right
     hx1 = x1 - right
     hx0 = hx1 - hall

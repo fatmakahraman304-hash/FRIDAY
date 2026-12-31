@@ -64,7 +64,16 @@ class Rooms(unittest.TestCase):
                 self.assertEqual(verify.edit_problems(said, self.plan, new), [])
                 self.assertEqual(brain.check_plan(new), [])
                 changed = {k for k in new if new[k] != self.plan.get(k)}
-                self.assertLessEqual(changed, {"rooms", "floor_rooms", "notes"})
+                self.assertLessEqual(changed, {"rooms", "floor_rooms", "notes", "entrance"})
+
+    def test_the_front_door_does_not_end_in_the_wall(self):
+        plan = ready.fallback_plan("3+1 iki katlı ev 10x9")
+        new = simple.wish("salonu 50 cm büyüt", plan)
+        a, _y, b, _z = rect(new, "Antre")
+        x, half = new["entrance"]["x"], new["entrance"]["width"] / 2
+        self.assertTrue(a <= x - half and x + half <= b, (a, x, b))
+        self.assertIn("Giriş kapısı", new["notes"][-1])
+        self.assertEqual(verify.edit_problems("salonu 50 cm büyüt", plan, new), [])
 
     def test_no_gap_and_no_overlap(self):
         whole = lambda p: sum((r["rect"][2] - r["rect"][0]) * (r["rect"][3] - r["rect"][1]) for r in p["rooms"])                             # noqa: E731
@@ -98,6 +107,18 @@ class Light(unittest.TestCase):
                 self.assertEqual(brain.check_plan(plan), [])
                 dark = [n for n in architect.check(plan) if "%0'i" in n and "Bodrum" not in n]
                 self.assertEqual(dark, [])
+
+    def test_three_bedrooms_in_ten_by_nine(self):
+        """It was said not to fit, and the bathroom was 16 m²."""
+        for said, beds in (("3+1 iki katlı ev 10x9", 3), ("3+1 dubleks 10x9 metre garajlı", 3), ("4+1 iki katlı ev 10x9", 4), ("2+1 iki katlı ev 10x9", 2)):
+            with self.subTest(said):
+                plan = dict(ready.fallback_plan(said), window_rule=3)
+                self.assertNotIn("short_of", {k: v for k, v in plan.items() if v})
+                rooms = [r["name"] for rs in (plan["rooms"], plan["floor_rooms"]["1"]) for r in rs]
+                self.assertEqual(sum(("Yatak" in n or "Misafir" in n) for n in rooms), beds)
+                self.assertEqual(brain.check_plan(plan), [])
+                from plugins import architect
+                self.assertFalse([n for n in architect.check(plan) if "penceresi yok" in n])
 
     def test_a_project_drawn_before_keeps_its_windows(self):
         from core import arch_drawings as ad
