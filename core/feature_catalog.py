@@ -570,7 +570,7 @@ CATALOG = [
          ["code:core/action_risk.py:classify", "run:action_risk"]),
         ("Bilgisayar güvenliği: virüs koruması, güvenlik duvarı, açılış programları, ağa açık programlar; sızmış parola sorgusu ve yeni parola (parola modele gitmez)", ["tool:pc_security/status", "tool:pc_security/password_check", "tool:pc_security/password_new", "code:core/pc_security.py:judge", "code:core/pc_security.py:leaked", "code:core/pc_security.py:listening"]),
         ("Dosya ve bağlantı denetimi (açmadan, gitmeden); son bakıştan beri açılışa ya da ağa eklenen programlar", ["tool:pc_security/file_check", "tool:pc_security/link_check", "code:core/pc_security.py:since_last"]),
-        ("Acil dur: tek sözle her şeyi durdurma, sen açana dek hiçbir iş başlamaz", ["tool:job_control/hold", "code:core/hold.py:engage", "code:core/hold.py:refuse", "code:core/hold.py:hear", "code:core/confirm.py:reject"]),
+        ("Acil dur: tek sözle her şeyi durdurma, sen açana dek hiçbir iş başlamaz", ["tool:job_control/hold", "code:core/hold.py:engage", "code:core/hold.py:refuse", "code:core/hold.py:hear", "code:core/hold.py:from_afar", "code:core/phone_panel.py:_hold", "code:core/confirm.py:reject"]),
         ("Onay penceresi: geç gelen 'evet' iptal sanılmaz (bekliyor/onaylandı/reddedildi/süresi doldu)",
          ["code:core/confirm.py:ask_and_wait", "run:confirm_race"]),
         ("Silme, gönderme ve ödev tesliminde önce tek cümleyle onay", ["code:core/confirm.py:hear", "run:boundary"]),
