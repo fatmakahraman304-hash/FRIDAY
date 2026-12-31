@@ -16,7 +16,6 @@ ROOT = Path(__file__).resolve().parent.parent
 MAIN, ICON, PICTURE = ROOT / "main.py", ROOT / "config" / "friday.ico", ROOT / "config" / "friday.png"
 _WITH_WINDOWS = r"Software\Microsoft\Windows\CurrentVersion\Run"
 _MAC_ID = "com.friday.assistant"
-_BEFORE = "AETHER_AI"                           # what the entry was called in this user's registry before FRIDAY had her name
 
 
 def _python() -> str:
@@ -111,16 +110,11 @@ def starts_with_computer() -> bool:
     if platform.system() != "Windows":
         return _start_file().exists()
     import winreg
-    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, _WITH_WINDOWS, 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as key:
-        def kept(name: str) -> str:
-            try:
-                return str(winreg.QueryValueEx(key, name)[0])
-            except OSError:                      # no such entry
-                return ""
-        if old := kept(_BEFORE):
-            winreg.SetValueEx(key, NAME, 0, winreg.REG_SZ, kept(NAME) or old)
-            winreg.DeleteValue(key, _BEFORE)
-        return bool(kept(NAME))
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _WITH_WINDOWS) as key:
+            return bool(winreg.QueryValueEx(key, NAME)[0])
+    except OSError:                              # no such entry
+        return False
 
 
 def start_with_computer(on: bool) -> None:
