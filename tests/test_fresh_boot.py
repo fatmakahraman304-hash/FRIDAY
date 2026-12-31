@@ -30,9 +30,9 @@ class FreshBoot(unittest.TestCase):
         from actions import proactive, system_monitor as sm
         with mock.patch.object(sm.time, "monotonic", return_value=40.0):
             m = sm.SystemMonitor()
-            self.assertTrue(m._can_alert("cpu"))
-            m._record("cpu")
-            self.assertFalse(m._can_alert("cpu"))
+            self.assertTrue(m._due("cpu"))
+            m._told["cpu"] = 40.0
+            self.assertFalse(m._due("cpu"))
         e = proactive.ProactiveEngine(min_silence_secs=10)
         with mock.patch.object(proactive.time, "monotonic", return_value=40.0):
             self.assertTrue(e.should_trigger(20.0))

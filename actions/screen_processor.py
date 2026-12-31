@@ -1,83 +1,44 @@
-"""
-Screen & webcam capture for FRIDAY vision.
+"""What FRIDAY sees when she is asked to look: the screen, or the camera. Both come back as a small JPEG ready to be sent.
 
-Provides the two capture entry points main.py uses — `_capture_screen()` and
-`_capture_camera()` — plus their helpers (compression, camera auto-detection,
-config access). main.py grabs a frame here on demand, then injects it into the
-main Gemini Live session; there is no separate vision session here.
+Every part of the app that needs a camera opens it through `open_camera`, so the owner's phone can take the place of the computer's own.
 """
 from __future__ import annotations
 
 import io
 
 import numpy as np
+from PIL import Image
 
+from config import get_config, get_os
 from core.lazyimport import LazyModule, installed
 
-# OpenCV is 224 ms and is only ever touched by the webcam path — see
-# core/lazyimport.py. Screen capture, which is what this action does on almost
-# every call, never reaches it. numpy above stays eager: main.py already
-# imports it for audio, so it is in memory before this file is read.
-_CV2 = installed("cv2")
+_HAS_CV2 = installed("cv2")
+cv2 = LazyModule("cv2")                          # a quarter of a second to load, and only the camera needs it
 
-cv2 = LazyModule("cv2")
-
-try:
-    import PIL.Image
-    _PIL = True
-except ImportError:
-    _PIL = False
+LARGEST = (1280, 720)                            # enough to read a screen by, small enough to send while talking
+QUALITY = 82
+DARK = 8                                         # mean brightness (of 255) under which a camera is taken for covered or not real
 
 
-from config import get_os as _get_os
-
-
-def _save_config_key(key: str, value) -> None:
-    try:
-        from memory.config_manager import _patch_config
-        _patch_config(**{key: value})
-    except Exception as e:
-        print(f"[Vision] ⚠️  Could not save config key '{key}': {e}")
-
-
-_IMG_MAX_W = 1280
-_IMG_MAX_H = 720
-_JPEG_Q    = 82
-
-
-def _compress(img_bytes: bytes, source_format: str = "PNG") -> tuple[bytes, str]:
-    if not _PIL:
-        return img_bytes, f"image/{source_format.lower()}"
-
-    try:
-        img = PIL.Image.open(io.BytesIO(img_bytes)).convert("RGB")
-        img.thumbnail((_IMG_MAX_W, _IMG_MAX_H), PIL.Image.BILINEAR)
-        buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=_JPEG_Q, optimize=False)
-        return buf.getvalue(), "image/jpeg"
-    except Exception as e:
-        print(f"[Vision] ⚠️  Image compress failed: {e}")
-        return img_bytes, f"image/{source_format.lower()}"
+def _jpeg(img: Image.Image) -> tuple[bytes, str]:
+    img = img if img.mode == "RGB" else img.convert("RGB")
+    img.thumbnail(LARGEST, Image.Resampling.BILINEAR)
+    held = io.BytesIO()
+    img.save(held, "JPEG", quality=QUALITY)
+    return held.getvalue(), "image/jpeg"
 
 
 def _capture_screen() -> tuple[bytes, str]:
-
     from core import this_pc
-    out = io.BytesIO()
-    this_pc.picture().save(out, format="BMP")            # kept whole; _compress makes the JPEG
-    return _compress(out.getvalue(), "BMP")
+    return _jpeg(this_pc.picture())
 
 
+# ── the camera ───────────────────────────────────────────────────────────────
 def _cv2_backend() -> int:
-    """Return the best OpenCV camera backend for the current OS."""
-    if not _CV2:
+    """The way of reaching a camera that opens fastest on this system."""
+    if not _HAS_CV2:
         return 0
-    os_name = _get_os()
-    if os_name == "windows":
-        return cv2.CAP_DSHOW
-    if os_name == "mac":
-        return cv2.CAP_AVFOUNDATION
-    return cv2.CAP_ANY
+    return getattr(cv2, {"windows": "CAP_DSHOW", "mac": "CAP_AVFOUNDATION"}.get(get_os(), "CAP_ANY"))
 
 
 def open_camera(index: int | None = None, backend: int | None = None):
@@ -88,72 +49,47 @@ def open_camera(index: int | None = None, backend: int | None = None):
     return cv2.VideoCapture(_get_camera_index() if index is None else index, _cv2_backend() if backend is None else backend)
 
 
-def _probe_camera(index: int, backend: int, warmup: int = 5) -> bool:
-
-    if not _CV2:
-        return False
-    cap = cv2.VideoCapture(index, backend)
-    if not cap.isOpened():
-        cap.release()
-        return False
-    for _ in range(warmup):
-        cap.read()
-    ret, frame = cap.read()
-    cap.release()
-    if not ret or frame is None:
-        return False
-    return bool(np.mean(frame) > 8)
-
-
-def _detect_camera_index() -> int:
-
-    backend = _cv2_backend()
-    print("[Vision] 🔍 Auto-detecting camera...")
-    for idx in range(6):
-        if _probe_camera(idx, backend):
-            print(f"[Vision] ✅ Camera found at index {idx}")
-            _save_config_key("camera_index", idx)
-            return idx
-        print(f"[Vision] ⚠️  Camera index {idx}: no usable frame")
-
-    print("[Vision] ⚠️  No camera found — defaulting to index 0")
-    _save_config_key("camera_index", 0)
-    return 0
+def _frame(camera, settle: int):
+    """One picture after `settle` thrown away (the first ones are dark or green), None when there is none. The camera is let go either way."""
+    try:
+        if not camera.isOpened():
+            return None
+        for _ in range(settle):
+            camera.read()
+        ok, picture = camera.read()
+        return picture if ok else None
+    finally:
+        camera.release()
 
 
 def _get_camera_index() -> int:
-    from config import get_config
-    cfg = get_config()
-    if "camera_index" in cfg:
-        return int(cfg["camera_index"])
-    return _detect_camera_index()
+    """The camera that was found to work; looked for once and then remembered."""
+    kept = get_config().get("camera_index")
+    if kept is not None:
+        return int(kept)
+    found = 0
+    for index in range(6) if _HAS_CV2 else ():
+        picture = _frame(cv2.VideoCapture(index, _cv2_backend()), 5)
+        if picture is not None and np.mean(picture) > DARK:
+            found = index
+            print(f"[Kamera] {index} numaralı kamera çalışıyor")
+            break
+    else:
+        print("[Kamera] görüntü veren kamera bulunamadı; 0 numara denenecek")
+    try:
+        from memory.config_manager import _patch_config
+        _patch_config(camera_index=found)
+    except Exception as exc:                     # noqa: BLE001 - it is only looked for again next time
+        print(f"[Kamera] seçim saklanamadı: {exc}")
+    return found
 
 
 def _capture_camera() -> tuple[bytes, str]:
-    if not _CV2:
+    if not _HAS_CV2:
         raise RuntimeError("OpenCV (cv2) is not installed. Run: pip install opencv-python")
-
-    cap = open_camera()
-
-    try:
-        if not cap.isOpened():
-            raise RuntimeError("Camera could not be opened.")
-        for _ in range(10):
-            cap.read()
-        ret, frame = cap.read()
-    finally:
-        cap.release()
-
-    if not ret or frame is None:
-        raise RuntimeError("Camera returned no frame.")
-
-    if _PIL:
-        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        img = PIL.Image.fromarray(rgb)
-        img.thumbnail((_IMG_MAX_W, _IMG_MAX_H), PIL.Image.BILINEAR)
-        buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=_JPEG_Q)
-        return buf.getvalue(), "image/jpeg"
-
-    _, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, _JPEG_Q])
-    return buf.tobytes(), "image/jpeg"
+    camera = open_camera()
+    opened = camera.isOpened()
+    picture = _frame(camera, 10)
+    if picture is None:
+        raise RuntimeError("Camera returned no frame." if opened else "Camera could not be opened.")
+    return _jpeg(Image.fromarray(cv2.cvtColor(picture, cv2.COLOR_BGR2RGB)))

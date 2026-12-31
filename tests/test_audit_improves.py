@@ -71,7 +71,7 @@ class Topics(unittest.TestCase):
         keys = [bm._slug(t) for t in ("ışık", "Αθήνα", "Москва", "ofis")]
         self.assertEqual(len(set(keys)), 4)
         self.assertNotIn("", keys)
-        self.assertEqual(bm._key({"eski": {"topic": "Işık Tasarımı"}}, "ışık tasarımı"), "eski")
+        self.assertEqual(bm._find({"eski": {"topic": "Işık Tasarımı"}}, "ışık tasarımı"), "eski")
 
 
 class Trending(unittest.TestCase):
