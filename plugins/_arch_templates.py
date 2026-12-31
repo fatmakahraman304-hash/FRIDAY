@@ -296,7 +296,13 @@ def _outside(plan, W, D):
 
 
 def fallback_plan(request: str) -> dict:
-    """A plan from the request's own words — only what it names (no pool or trees unless asked)."""
+    """A plan from the request's own words — only what it names (no pool or trees unless asked), the pool where they want it."""
+    from plugins import _arch_simple as simple
+    plan, side = _from_words(request), simple.pool_side(request)
+    return simple.put_pool(plan, side) if side and plan.get("pool") and simple.where_pool(plan) != side else plan
+
+
+def _from_words(request: str) -> dict:
     text = str(request or "")
     from plugins import _arch_levels as levels
     from plugins import _arch_modern as modern                             # L, U, courtyard, garage, a named style …

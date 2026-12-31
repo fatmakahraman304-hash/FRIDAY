@@ -247,7 +247,7 @@ class Editing(unittest.TestCase):
         answer["rooms"][0]["rect"][2] -= 0.5
         answer["user_rules"] = ["Balkon olmasın"]
         with mock.patch("core.gemini.as_json", return_value=answer):
-            new = brain.edit_plan(plan, "yalnız balkonu kaldır")
+            new = brain.edit_plan(plan, "yalnız balkonu kaldır çünkü beğenmedim")
         self.assertEqual(tr.changed(plan, new), ["balconies", "user_rules"])
 
     def test_a_model_cannot_lose_how_it_was_turned(self):

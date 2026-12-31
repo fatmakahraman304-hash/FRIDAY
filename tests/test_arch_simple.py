@@ -1,0 +1,92 @@
+"""Everyday changes to a building by arithmetic (plugins/_arch_simple.py): exact, and possible when no free brain answers (31.12.2026)."""
+import unittest
+from unittest import mock
+
+from core import verify
+from plugins import _arch_simple as simple
+from plugins import _arch_templates as ready
+from plugins import _blender_brain as brain
+
+VILLA = "3+1 iki katlı modern villa çiz, 12x10 metre, arkada havuz"
+
+
+def rect(plan, name, level="0"):
+    rooms = plan["rooms"] if level == "0" else plan["floor_rooms"][level]
+    return next(r["rect"] for r in rooms if r["name"] == name)
+
+
+class Pool(unittest.TestCase):
+    def test_where_the_words_want_it(self):
+        for said, want in {"arkada havuz olsun": "back", "havuzlu villa": None, "ön bahçede havuz": "front", "havuz sağ tarafta": "right", "evin solunda havuz": "left", "on metrelik havuz": None,
+                           "arkada garaj, önde havuz": "front", "havuzu arkaya al": "back", "arka cephede balkon, havuz yok": None, "sağlam bir havuz": None}.items():
+            with self.subTest(said):
+                self.assertEqual(simple.pool_side(said), want)
+
+    def test_the_plan_made_from_words_puts_it_there(self):
+        """"Arkada havuz" was drawn in front of the house."""
+        for word, side in (("arkada", "back"), ("önde", "front"), ("sağda", "right"), ("solda", "left")):
+            with self.subTest(word):
+                plan = ready.fallback_plan(f"3+1 iki katlı modern villa çiz, 12x10 metre, {word} havuz")
+                self.assertEqual(simple.where_pool(plan), side)
+                self.assertEqual(brain.check_plan(plan), [])
+                self.assertFalse([p for p in verify.request_problems(f"{word} havuz", plan) if "havuz" in p])
+
+    def test_a_models_plan_is_held_against_the_words(self):
+        plan = ready.fallback_plan(VILLA)
+        self.assertIn("havuz ön tarafta istendi, planda arka tarafta", verify.request_problems("önde havuzlu villa çiz", plan))
+
+    def test_moved_added_removed(self):
+        plan = ready.fallback_plan(VILLA)
+        moved = simple.wish("havuzu sağa al", plan)
+        self.assertEqual(simple.where_pool(moved), "right")
+        size = lambda p: sorted((abs(p["pool"]["rect"][2] - p["pool"]["rect"][0]), abs(p["pool"]["rect"][3] - p["pool"]["rect"][1])))      # noqa: E731
+        self.assertEqual([round(v, 2) for v in size(moved)], [round(v, 2) for v in size(plan)])
+        without = simple.wish("havuzu kaldır", plan)
+        self.assertNotIn("pool", without)
+        self.assertEqual({k: v for k, v in plan.items() if k != "pool"}, without)
+        self.assertEqual(simple.where_pool(simple.wish("öne havuz ekle", without)), "front")
+        with self.assertRaisesRegex(ValueError, "zaten arka"):
+            simple.wish("havuzu arkaya al", plan)
+        with self.assertRaisesRegex(ValueError, "balkon yok"):
+            simple.wish("balkonu kaldır", plan)
+
+
+class Rooms(unittest.TestCase):
+    def setUp(self):
+        self.plan = ready.fallback_plan(VILLA)
+
+    def test_exactly_as_much_as_was_said(self):
+        for said, name, level in (("mutfağı 3 m² küçült", "Mutfak", "0"), ("yatak odası 1'i 50 cm sağa doğru büyüt", "Yatak odası 1", "1"), ("salonu 5 metrekare büyüt", "Salon", "0"),
+                                  ("banyoyu bir buçuk metre küçült", "Banyo", "1"), ("salonu 1 metre büyüt", "Salon", "0"), ("antreyi 20 cm genişlet", "Antre", "0")):
+            with self.subTest(said):
+                new = simple.wish(said, self.plan)
+                self.assertNotEqual(rect(new, name, level), rect(self.plan, name, level))
+                self.assertEqual(verify.edit_problems(said, self.plan, new), [])
+                self.assertEqual(brain.check_plan(new), [])
+                changed = {k for k in new if new[k] != self.plan.get(k)}
+                self.assertLessEqual(changed, {"rooms", "floor_rooms", "notes"})
+
+    def test_no_gap_and_no_overlap(self):
+        whole = lambda p: sum((r["rect"][2] - r["rect"][0]) * (r["rect"][3] - r["rect"][1]) for r in p["rooms"])                             # noqa: E731
+        for said in ("salonu 1 metre büyüt", "holü 1 metre büyüt", "wc'yi 1 m küçült"):
+            with self.subTest(said):
+                self.assertAlmostEqual(whole(simple.wish(said, self.plan)), whole(self.plan), places=3)
+
+    def test_what_cannot_be_is_said_and_what_is_more_is_left_to_a_model(self):
+        with self.assertRaisesRegex(ValueError, "Salon büyütülemiyor"):
+            simple.wish("salonu 6 metre büyüt", self.plan)
+        for said in ("salonu büyüt", "salonu 1 metre büyüt ve pergola ekle", "mutfağa ada tezgah koy", "salon ile mutfağı 1 m büyüt", "ön balkonu kaldır çünkü çirkin", "merdiveni 1 m sağa al"):
+            with self.subTest(said):
+                self.assertIsNone(simple.wish(said, self.plan))
+
+    def test_no_brain_is_asked(self):
+        with mock.patch("core.gemini.as_json", side_effect=AssertionError("asked")):
+            new = brain.edit_plan(self.plan, "havuzu kaldır")
+            self.assertNotIn("pool", new)
+            self.assertNotEqual(brain.edit_plan(self.plan, "wc'yi 1 m küçült")["rooms"], self.plan["rooms"])
+        with mock.patch("core.gemini.as_json", return_value=None), self.assertRaisesRegex(ValueError, "hiçbir beyin cevap vermedi"):
+            brain.edit_plan(self.plan, "mutfağa ada tezgah koy")
+
+
+if __name__ == "__main__":
+    unittest.main()

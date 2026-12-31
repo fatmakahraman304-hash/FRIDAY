@@ -144,7 +144,7 @@ class Page(Own):
 
         from gui.brains_view import BrainsView
         from gui.settings_page import Toggle
-        app = QApplication.instance() or QApplication([])
+        app = self.app = QApplication.instance() or QApplication([])      # kept: the cleanup below still needs it
         view = BrainsView(Toggle, lambda: None)
         self.addCleanup(view.deleteLater)
         row = view.nodes["groq"]
