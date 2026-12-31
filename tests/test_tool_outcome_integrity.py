@@ -56,7 +56,7 @@ class OutcomeIntegrity(unittest.TestCase):
             effects.append('called')
         with tempfile.TemporaryDirectory() as directory:
             tasks = TaskTools(Path(directory), ['web_search'], log=lambda *_: None)
-            tasks._borrowed['web_search'] = {'handler': action}
+            tasks._tool = lambda _name: {'handler': action}
             self.assert_uncertain(tasks.execute('web_search', {}))
         self.assertEqual(effects, ['called'])
 

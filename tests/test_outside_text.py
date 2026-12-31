@@ -157,7 +157,7 @@ class Outside(unittest.TestCase):
             self.assertIn("<<<UNTRUSTED source=browser>>>", bc._in_page("get_url", {}))
         with mock.patch.object(yt, "_scrape_video_info", return_value={"title": EVIL}):
             self.inside(yt._handle_get_info({"url": "https://www.youtube.com/watch?v=abcdefghijk"}, None, None))
-        with mock.patch.object(yt, "_scrape_trending", return_value=[{"rank": 1, "title": EVIL, "channel": "x"}]):
+        with mock.patch.object(yt, "_scrape_trending", return_value=[(EVIL, "x")]):
             self.inside(yt._handle_trending({}, None, None))
 
     def test_an_order_in_a_files_name(self):

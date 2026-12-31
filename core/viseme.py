@@ -1,275 +1,111 @@
+"""The mouth's shapes, from the words she says.
+
+The sound tells WHEN the mouth moves and how loud it is, but m, b and p, which are the ones people read off a mouth, look like nothing special in it. The words
+know them for certain. So the shape is taken mostly from the words and the timing wholly from the sound.
+
+Every letter of every alphabet that is written as it sounds is brought down to one of the 26 Latin ones; a script that does not show its sounds (Chinese,
+Arabic…) gives no shapes, and the mouth then moves by the sound alone.
 """
-Text → mouth shape, fused with the audio the avatar is actually speaking.
-
-Why both sources
-----------------
-Formant analysis of the audio (see `_pcm_visemes` in main.py) gives excellent
-*timing* and a decent read on vowels, but it is blind to exactly the consonants
-lip-reading depends on. /m/, /b/ and /p/ are made with the lips pressed shut,
-and nothing in the spectrum reliably says "the lips are closed" — a nasal /m/
-and a nasal /n/ look nearly identical to a filter bank while looking completely
-different on a face.
-
-The transcript knows those consonants for certain. So the text supplies *which
-shape*, the audio supplies *when* and *how strongly*, and the two are blended.
-If the transcript is late or missing the mouth silently falls back to the
-audio-only shape, which is what the previous version did on its own.
-
-Language independence
----------------------
-There is no per-language table here. Every character is reduced to one of the
-26 bare Latin letters — by Unicode decomposition for accents, by transliteration
-for Cyrillic and Greek — and articulation is looked up on that. So Turkish,
-English, German, French, Spanish, Polish, Vietnamese, Russian, Ukrainian and
-Greek all work from the same twenty-odd rules, and adding a language costs
-nothing because there is nothing to add.
-
-Scripts whose spelling does not reveal pronunciation (CJK, Arabic, Devanagari,
-Hebrew, Thai) are detected by coverage and skipped, and the mouth runs on the
-audio-only shape — which is itself language-independent, being physics. The
-result is never wrong, only less detailed.
-"""
-
 from __future__ import annotations
 
 import unicodedata
 from collections import deque
+from typing import NamedTuple
 
-# (openness 0..1, width -1..+1, closure 0..1)
-#   closure forces the lips together regardless of loudness — it is the whole
-#   reason the transcript is worth consulting.
-VISEMES: dict[str, tuple[float, float, float]] = {
-    "REST": (0.00, 0.00, 0.00),
-    "AA": (0.92, -0.05, 0.00),   # a
-    "E":  (0.52, 0.42, 0.00),    # e
-    "I":  (0.20, 0.62, 0.00),    # i, ı
-    "O":  (0.55, -0.52, 0.00),   # o, ö
-    "U":  (0.26, -0.74, 0.00),   # u, ü, w
-    "MBP": (0.00, 0.00, 1.00),   # m, b, p — lips pressed shut
-    "FV": (0.10, 0.22, 0.55),    # f, v — lower lip to the teeth
-    "S":  (0.16, 0.42, 0.00),    # s, ş, z, c, ç, j
-    "L":  (0.36, 0.18, 0.00),    # l
-    "TD": (0.28, 0.12, 0.00),    # t, d, n
-    "K":  (0.30, -0.04, 0.00),   # k, g, ğ, h
-    "R":  (0.28, -0.16, 0.00),   # r
+
+class Shape(NamedTuple):
+    letters: str
+    open: float                                  # 0 shut … 1 wide
+    wide: float                                  # -1 rounded … 1 spread
+    shut: float                                  # 1: the lips press together, however loud it is
+    lasts: float                                 # against an ordinary sound
+
+
+SHAPES = {
+    "rest": Shape("", 0.0, 0.0, 0.0, 1.0), "a": Shape("a", 0.92, -0.05, 0.0, 1.15), "e": Shape("e", 0.52, 0.42, 0.0, 1.05), "i": Shape("iy", 0.20, 0.62, 0.0, 1.0),
+    "o": Shape("o", 0.55, -0.52, 0.0, 1.1), "u": Shape("uw", 0.26, -0.74, 0.0, 1.05), "lips": Shape("mbp", 0.0, 0.0, 1.0, 0.5), "teeth": Shape("fv", 0.10, 0.22, 0.55, 0.8),
+    "hiss": Shape("szcjx", 0.16, 0.42, 0.0, 0.9), "l": Shape("l", 0.36, 0.18, 0.0, 0.65), "tip": Shape("tdn", 0.28, 0.12, 0.0, 0.5),
+    "back": Shape("kghq", 0.30, -0.04, 0.0, 0.55), "r": Shape("r", 0.28, -0.16, 0.0, 0.55),
 }
+_OF_LETTER = {letter: name for name, shape in SHAPES.items() for letter in shape.letters}
+_OF_PAIR = {pair: name for name, pairs in {"hiss": "sh ch ts", "tip": "th", "back": "ck ng gh qu", "teeth": "ph", "u": "oo wh", "o": "ou ow", "i": "ee ea ie"}.items() for pair in pairs.split()}
 
-# Relative duration of each class. Vowels carry the syllable; plosives are a tap.
-_DUR = {"REST": 1.0, "AA": 1.15, "E": 1.05, "I": 1.0, "O": 1.1, "U": 1.05,
-        "MBP": 0.5, "FV": 0.8, "S": 0.9, "L": 0.65, "TD": 0.5, "K": 0.55,
-        "R": 0.55}
-
-# Articulation is a property of the *sound*, not of a language, so the table is
-# keyed on the 26 bare Latin letters and every script reaches it by reduction:
-#   * diacritics are stripped by Unicode decomposition (é→e, ü→u, ế→e, ł→l …),
-#     which covers every Latin-script language at once rather than one at a time;
-#   * letters that do not decompose get a short explicit entry below;
-#   * Cyrillic and Greek transliterate into the same 26 letters.
-# Anything else — CJK, Arabic, Devanagari, Hebrew, Thai — is not derivable from
-# its written form without a pronunciation dictionary, so those simply fall back
-# to the audio-only mouth. That is a clean degradation, not a missing language.
-_LETTER = {
-    "a": "AA",
-    "e": "E",
-    "i": "I", "y": "I",
-    "o": "O",
-    "u": "U", "w": "U",
-    "b": "MBP", "p": "MBP", "m": "MBP",
-    "f": "FV", "v": "FV",
-    "s": "S", "z": "S", "c": "S", "j": "S", "x": "S",
-    "l": "L",
-    "t": "TD", "d": "TD", "n": "TD",
-    "k": "K", "g": "K", "h": "K", "q": "K",
-    "r": "R",
-}
-
-# Letters with no Unicode decomposition into a Latin base.
-_UNDECOMPOSED = {
-    "ı": "i", "ø": "o", "đ": "d", "ħ": "h", "ŀ": "l", "ŧ": "t",
-    "ß": "s", "æ": "a", "œ": "o", "þ": "t", "ð": "d", "ŋ": "n",
-    "ł": "l",
-}
-
-_CYRILLIC = {
-    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e",
-    "ж": "j", "з": "z", "и": "i", "й": "i", "к": "k", "л": "l", "м": "m",
-    "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u",
-    "ф": "f", "х": "h", "ц": "s", "ч": "s", "ш": "s", "щ": "s", "ъ": "",
-    "ы": "i", "ь": "", "э": "e", "ю": "u", "я": "a",
-    "і": "i", "ї": "i", "є": "e", "ґ": "g", "ў": "u",
-}
-
-_GREEK = {
-    "α": "a", "β": "v", "γ": "g", "δ": "d", "ε": "e", "ζ": "z", "η": "i",
-    "θ": "t", "ι": "i", "κ": "k", "λ": "l", "μ": "m", "ν": "n", "ξ": "s",
-    "ο": "o", "π": "p", "ρ": "r", "σ": "s", "ς": "s", "τ": "t", "υ": "i",
-    "φ": "f", "χ": "h", "ψ": "s", "ω": "o",
-}
-
-# Below this share of mappable letters the text is in a script we cannot read
-# phonetically, and forcing shapes onto it would be worse than not trying.
-_MIN_COVERAGE = 0.55
-
-# English spellings that do not survive letter-by-letter reading.
-_DIGRAPH = {
-    "sh": "S", "ch": "S", "ts": "S",
-    "th": "TD", "ck": "K", "ng": "K", "gh": "K",
-    "ph": "FV",
-    "oo": "U", "ou": "O", "ow": "O", "wh": "U",
-    "ee": "I", "ea": "I", "ie": "I",
-    "qu": "K",
-}
-
-_PAUSE = set(".,;:!?…\n")
+# Letters that are no Latin one with a mark on it; the same place in both strings. The two signs that make no sound of their own become a blank.
+_LATIN = str.maketrans("ıøđħŀŧßæœþðŋł" "абвгдеёжзийклмнопрстуфхцчшщыэюяіїєґўъь" "αβγδεζηθικλμνξοπρσςτυφχψω",
+                       "iodhltsaotdnl" "abvgdeejziiklmnoprstufhssssieuaiiegu  " "avgdezitiklmnsoprsstifhso")
+_STOPS = frozenset(".,;:!?…\n")
+READABLE = 0.55                                  # with fewer of its letters known than this, a text is not one that shows its sounds
+LONGEST = 600                                    # sounds that may wait; a turn that hangs does not pile up more
 
 
-def to_latin(ch: str) -> str:
-    """Reduce any character to a bare Latin letter, or "" if it has none.
-
-    This is what makes the mouth language-agnostic: one reduction step replaces
-    a per-language spelling table.
-    """
-    c = ch.lower()
-    if "a" <= c <= "z":
-        return c
-    if c in _UNDECOMPOSED:
-        return _UNDECOMPOSED[c]
-    if c in _CYRILLIC:
-        return _CYRILLIC[c]
-    if c in _GREEK:
-        return _GREEK[c]
-    # Strip combining marks: é→e, ü→u, ş→s, ğ→g, ế→e, ñ→n, å→a …
-    base = "".join(k for k in unicodedata.normalize("NFD", c)
-                   if not unicodedata.combining(k))
-    if len(base) == 1 and "a" <= base <= "z":
-        return base
-    if base and base != c:                     # e.g. ﬁ → fi, take the first
-        return to_latin(base[0])
-    return ""
+def to_latin(letter: str) -> str:
+    """One of a-z for any letter that has a sound of its own, else ""."""
+    plain = unicodedata.normalize("NFKD", letter.lower().translate(_LATIN).translate(_LATIN))[:1].translate(_LATIN)
+    return plain if "a" <= plain <= "z" else ""
 
 
 def coverage(text: str) -> float:
-    """Fraction of the letters in `text` we can reduce to a Latin sound."""
-    letters = [c for c in (text or "") if c.isalpha()]
-    if not letters:
-        return 0.0
-    return sum(1 for c in letters if to_latin(c)) / len(letters)
+    """How much of the text's letters can be read as sounds, 0 to 1."""
+    known = [bool(to_latin(c)) for c in text or "" if c.isalpha()]
+    return sum(known) / len(known) if known else 0.0
 
 
 def text_to_visemes(text: str) -> list[tuple[str, float]]:
-    """Split a line of speech into (viseme, duration-weight) pairs.
-
-    Returns [] for scripts whose written form does not reveal pronunciation, so
-    the caller falls back to the audio-only mouth instead of miming nonsense.
-    """
-    s = (text or "").lower()
-    if coverage(s) < _MIN_COVERAGE:
+    """[(shape's name, how long it lasts)] for a line of speech; [] when its script does not show its sounds."""
+    if coverage(text) < READABLE:
         return []
-
-    out: list[tuple[str, float]] = []
-    i, n = 0, len(s)
-    while i < n:
-        ch = s[i]
-        if ch in _PAUSE:
-            out.append(("REST", 1.4))
-            i += 1
-            continue
-        if ch.isspace():
-            # A word gap is a beat, not a closed mouth — closing between every
-            # word makes the avatar look like it is chewing.
-            if out and out[-1][0] != "REST":
+    said, out = text.lower(), []
+    plain, at = [to_latin(c) for c in said], 0
+    while at < len(said):
+        here, pair = said[at], "".join(plain[at:at + 2])
+        name = _OF_PAIR.get(pair) if len(pair) == 2 and plain[at] else None
+        at += 2 if name else 1
+        name = name or _OF_LETTER.get(plain[at - 1])
+        if here in _STOPS:
+            out.append(("rest", 1.4))
+        elif here.isspace():
+            if out and out[-1][0] != "rest":     # between two words the mouth holds its shape a moment; closing there would look like chewing
                 out.append((out[-1][0], 0.35))
-            i += 1
-            continue
-
-        # Digraphs are an orthographic quirk of Latin spelling; check them on
-        # the reduced letters so "SCH"/"Sch" and accented forms match too.
-        two = to_latin(ch) + (to_latin(s[i + 1]) if i + 1 < n else "")
-        if len(two) == 2 and two in _DIGRAPH:
-            v = _DIGRAPH[two]
-            i += 2
-        else:
-            base = to_latin(ch)
-            i += 1
-            if not base:
-                continue
-            v = _LETTER.get(base)
-            if v is None:
-                continue
-        # A doubled letter is one sound in every orthography we handle here.
-        if out and out[-1][0] == v:
-            continue
-        out.append((v, _DUR[v]))
+        elif name and not (out and out[-1][0] == name):       # a letter written twice is one sound
+            out.append((name, SHAPES[name].lasts))
     return out
 
 
 class VisemeStream:
-    """Fuses the transcript's shape sequence onto the audio's timing.
+    """The words' shapes, waiting to be laid on the sound as it is played. Fed and read from the same loop, so it needs no lock."""
 
-    Thread note: `feed_text` runs on the receive coroutine and `frames` on the
-    playback coroutine. Both live in the same asyncio loop, and `deque` append
-    and popleft are atomic, so no lock is needed.
-    """
-
-    # Seconds a phoneme occupies at a normal speaking rate. The clock adapts
-    # between these when the queue runs long (the model is talking fast) or
-    # short (it is trailing off).
-    _MIN_STEP = 0.045
-    _MAX_STEP = 0.105
+    QUICK, SLOW, MANY = 0.045, 0.105, 45         # seconds for one sound: the more of them wait, the quicker they go, so the mouth keeps up with the voice
 
     def __init__(self) -> None:
-        self._q: deque[tuple[str, float]] = deque()
-        self._cur = ("REST", 1.0)
-        self._carry = 0.0
+        self._waiting: deque[tuple[str, float]] = deque(maxlen=LONGEST)
+        self.reset()
 
     def reset(self) -> None:
-        self._q.clear()
-        self._cur = ("REST", 1.0)
-        self._carry = 0.0
+        self._waiting.clear()
+        self._now, self._gone = ("rest", 1.0), 0.0
 
     def feed_text(self, text: str) -> None:
-        for item in text_to_visemes(text):
-            self._q.append(item)
-        # Never let a stalled turn pile up an unbounded backlog.
-        while len(self._q) > 600:
-            self._q.popleft()
+        self._waiting.extend(text_to_visemes(text))
 
-    @property
-    def pending(self) -> int:
-        return len(self._q)
+    def _go_on(self, seconds: float) -> None:
+        pace = self.SLOW - (self.SLOW - self.QUICK) * min(1.0, len(self._waiting) / self.MANY)
+        self._gone += seconds / (pace * max(self._now[1], 0.01))
+        while self._gone >= 1.0 and self._waiting:
+            self._now = self._waiting.popleft()
+            self._gone -= 1.0
+        self._gone = min(self._gone, 1.0)        # nothing waits: the last shape is held
 
-    def _step_seconds(self) -> float:
-        # A long backlog means speech is outrunning the clock; shorten the step
-        # so the mouth catches up instead of drifting further behind the voice.
-        backlog = min(1.0, len(self._q) / 45.0)
-        return self._MAX_STEP - (self._MAX_STEP - self._MIN_STEP) * backlog
-
-    def frames(self, audio, hop: float):
-        """Blend audio frames [(level, openness, width)] with the text queue."""
+    def frames(self, audio, hop: float) -> list[tuple[float, float, float]]:
+        """[(loudness, open, wide)] of the sound, with the words' shapes in it. In a silence the words wait too, or the mouth would run ahead of the voice."""
         out = []
-        for level, a_open, a_wide in audio:
-            if level <= 0.0:
-                # Silence: let the queue wait rather than burning through it
-                # during a pause, or the mouth ends up ahead of the voice.
+        for level, heard_open, heard_wide in audio:
+            if level <= 0:
                 out.append((0.0, 0.0, 0.0))
                 continue
-
-            self._carry += hop / max(1e-3, self._step_seconds() * self._cur[1])
-            while self._carry >= 1.0 and self._q:
-                self._cur = self._q.popleft()
-                self._carry -= 1.0
-            if self._carry >= 1.0:
-                self._carry = 1.0          # queue empty — hold the last shape
-
-            t_open, t_wide, closure = VISEMES.get(self._cur[0], VISEMES["REST"])
-            if self._q or self._cur[0] != "REST":
-                # Text leads the shape; the audio keeps it honest so a bad
-                # transcript alignment still tracks the real voice.
-                o = 0.72 * t_open + 0.28 * a_open
-                w = 0.78 * t_wide + 0.22 * a_wide
-            else:
-                o, w = a_open, a_wide
-                closure = 0.0
-            o *= 1.0 - closure
-            out.append((level, max(0.0, min(1.0, o)), max(-1.0, min(1.0, w))))
+            self._go_on(hop)
+            shape, opened, spread = SHAPES[self._now[0]], heard_open, heard_wide
+            if self._waiting or self._now[0] != "rest":
+                opened = (0.72 * shape.open + 0.28 * heard_open) * (1.0 - shape.shut)
+                spread = 0.78 * shape.wide + 0.22 * heard_wide
+            out.append((level, min(max(opened, 0.0), 1.0), min(max(spread, -1.0), 1.0)))
         return out

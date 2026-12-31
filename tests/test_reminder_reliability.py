@@ -56,7 +56,7 @@ class ReminderReliability(unittest.TestCase):
                 self.assertIn("Me & You", root.find(".//t:Arguments", ns).text)
                 return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
             with patch.object(reminder.subprocess, "run", side_effect=create):
-                job = reminder._schedule_windows(datetime(2030, 1, 1), "job", Path(directory) / "Me & You.py", "x")
+                job = reminder._schedule_windows(datetime(2030, 1, 1), "job", Path(directory) / "Me & You.py")
         self.assertEqual(job, "job")
 
     def test_linux_at_quotes_paths_with_spaces(self):
@@ -71,7 +71,7 @@ class ReminderReliability(unittest.TestCase):
              patch.object(reminder.subprocess, "run", side_effect=run):
             # This models a Linux path even when the test suite runs on Windows.
             reminder._schedule_linux(datetime(2030, 1, 1), "job", PurePosixPath("/some dir/task.py"))
-        self.assertEqual(calls, ["'/some dir/python' '/some dir/task.py'\n"])
+        self.assertEqual(calls, [b"'/some dir/python' '/some dir/task.py'\n"])
 
     def ring(self, os_name, shown=1):
         """Write the program that rings and run it alone, as the system would. (what it said, did it end well, is it still there)"""
@@ -118,7 +118,7 @@ class ReminderReliability(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch.object(reminder, "_scripts_dir", return_value=Path(folder)):
             path = reminder._write_notify_script(name, "çay", "windows", datetime.now())
             try:
-                self.assertEqual(reminder._schedule_windows(datetime.now() + timedelta(days=1), name, path, "çay"), name)
+                self.assertEqual(reminder._schedule_windows(datetime.now() + timedelta(days=1), name, path), name)
                 self.assertEqual(subprocess.run(["schtasks", "/Query", "/TN", name], capture_output=True).returncode, 0)
             finally:
                 subprocess.run(["schtasks", "/Delete", "/TN", name, "/F"], capture_output=True)

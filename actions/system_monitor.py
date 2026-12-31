@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import platform
+import threading
 import time
 from pathlib import Path
 
@@ -62,18 +63,20 @@ def _by_driver():
 
 _gpu_ways = [_by_package, _by_driver]            # what is still worth trying; a way that failed once is not tried again
 _gpu_read = [None]
+_gpu_lock = threading.Lock()                     # the window's meters ask from a thread of their own
 
 
 def _get_gpu_usage() -> float:
     """The graphics card's load in percent, -1 when it cannot be known (no NVIDIA card)."""
-    while _gpu_read[0] or _gpu_ways:
-        try:
-            _gpu_read[0] = _gpu_read[0] or _gpu_ways[0]()
-            return _gpu_read[0]()
-        except Exception as exc:                 # noqa: BLE001
-            _swallowed(exc)
-            _gpu_read[0] = None
-            _gpu_ways.pop(0)
+    with _gpu_lock:
+        while _gpu_ways:
+            try:
+                _gpu_read[0] = _gpu_read[0] or _gpu_ways[0]()
+                return _gpu_read[0]()
+            except Exception as exc:             # noqa: BLE001
+                _swallowed(exc)
+                _gpu_read[0] = None
+                _gpu_ways.pop(0)
     return -1.0
 
 
