@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import time
 
-FIRST, LAST = "12:00", "19:00"
+FIRST, LAST = "17:00", "20:00"          # the owner: "akşama doğru daha iyi olur" (31.12.2026)
 APART = 10                                   # minutes between two channels
 MOST = 3                                     # films a day on one channel
 SOON = 20 * 60                               # YouTube needs a while to work a film up before it opens by itself
@@ -43,6 +43,22 @@ def slots(place: int, count: int = 2, first: str = FIRST, last: str = LAST) -> l
     a, b = _minutes(first), max(_minutes(first), _minutes(last))
     shift = place % 12 * APART
     return [_clock(min(23 * 60 + 50, a + round((b - a) * (i / (count - 1) if count > 1 else 0)) + shift)) for i in range(count)]
+
+
+def hours(said, before=()) -> tuple[str, str]:
+    """The first and the last opening time out of what he said ("17:00, 20:00", one time alone, nothing); ValueError with words for him."""
+    import re
+    got = re.findall(r"(?<!\d)([01]?\d|2[0-3])[:.]([0-5]\d)(?!\d)", str(said or ""))
+    if not got:
+        if str(said or "").strip():
+            raise ValueError("Saati anlayamadım; '17:00 ve 20:00' gibi söyle.")
+        return tuple(before) if len(before or ()) == 2 else (FIRST, LAST)
+    times = sorted(f"{int(h):02d}:{m}" for h, m in got[:MOST])
+    if len(times) == 1:
+        times.append(_clock(min(22 * 60, _minutes(times[0]) + 180)))
+    if _minutes(times[0]) < 9 * 60 or _minutes(times[-1]) > 22 * 60 or _minutes(times[-1]) - _minutes(times[0]) < 60:
+        raise ValueError("Saatler 09:00 ile 22:00 arasında ve aralarında en az bir saat olsun; videolar sabah 8'den sonra yapılıyor.")
+    return times[0], times[-1]
 
 
 def opens_at(times: list[str], number: int, now: float | None = None) -> float:
