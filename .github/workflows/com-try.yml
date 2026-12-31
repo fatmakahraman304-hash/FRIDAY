@@ -4,14 +4,21 @@ permissions: {contents: read}
 jobs:
   t:
     runs-on: windows-latest
-    timeout-minutes: 25
-    strategy: {fail-fast: false, matrix: {code: [yeni]}}
-    env: {PYTHONUTF8: "1", PYTHONUNBUFFERED: "1"}
+    timeout-minutes: 30
+    strategy: {fail-fast: false, matrix: {code: [eski, yeni]}}
+    env: {PYTHONUTF8: "1", PYTHONUNBUFFERED: "1", QT_QPA_PLATFORM: windows}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with: {fetch-depth: 0, persist-credentials: false}
+        with: {persist-credentials: false}
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
-        with: {python-version: "3.13", check-latest: false}
+        with: {python-version: "3.13", cache: pip}
+      - run: python -m pip install -q -r requirements.txt
+      - if: matrix.code == 'eski'
+        shell: bash
+        run: sed -i 's/all_threads=False/all_threads=True/' core/logbook.py tools/skydive_*.py
       - shell: bash
         run: |
-          for m in hepsi hepsi hepsi hepsi biri biri biri biri; do python tools/com_try.py $m 2>&1 | tail -5; echo "$m ÇIKIŞ ${PIPESTATUS[0]}"; grep -c 'access violation' dump.log; tail -c 300 dump.log; echo; done
+          set +e
+          for k in 1 2 3; do python -m unittest tests.test_crash_record 2>&1 | grep "FAIL\|^OK\|ERROR\|Ran"; done
+          for k in $(seq 1 14); do python tools/skydive_games.py --own-profile --only akor > o.txt 2>&1; echo "oyun $k ÇIKIŞ $? $(grep -o 'fatal exception.*\|freed.*' o.txt | sort | uniq -c | tr '\n' ';')"; done
+          true

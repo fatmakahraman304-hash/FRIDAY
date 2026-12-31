@@ -3,8 +3,9 @@
 WHY
     UI Automation's objects are kept for the life of FRIDAY and used from whichever thread is looking at the screen. COM ties an object to
     the "apartment" of the thread that made it. comtypes and pywinauto open one for the thread that happens to import them first, a
-    single-threaded one if that thread already had it; when that thread ended, Windows took the apartment down, and the next use or release
-    of the kept objects answered "the object has disconnected" (0x80010108) or read freed memory: FRIDAY closed without a word.
+    single-threaded one if that thread already had it. When that thread ends, Windows may take the apartment down under the kept objects
+    ("the object has disconnected", 0x80010108). Two readers also closed COM for their thread while its objects were still held, and
+    released them afterwards, which COM does not allow.
 
 WHAT THIS DOES
     ready() has one short thread import both libraries in the shared (multithreaded) apartment and tells Windows to keep that apartment for
