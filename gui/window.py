@@ -407,7 +407,6 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(4000, self._refresh_shortcut_icon)
         QTimer.singleShot(20_000, self._planned_code)
 
-        self._log._ai_name_lc = self._assistant_name.lower()
 
         # Metric update timer
         self._metric_tmr = QTimer(self)
