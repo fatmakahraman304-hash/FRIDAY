@@ -810,7 +810,11 @@ def split_keys(keys) -> list[str]:
 
 def unknown_key(parts) -> str:
     """The first name no key goes by, or ''. pyautogui passes over such a name without a word, and the press was reported as done."""
-    known = getattr(pyautogui, "isValidKey", None)
+    try:
+        known = getattr(pyautogui, "isValidKey", None)
+    except Exception as exc:                               # no screen: the press itself says so, better than a word about its name
+        _swallowed(exc)
+        return ""
     return next((k for k in parts if known is not None and known(k) is False), "")
 
 

@@ -2258,6 +2258,12 @@ def _run_command(cid: str, text: str, sender: str, own: bool = False) -> None:
                 _reply_locked(cid, msg)
         threading.Thread(target=go, daemon=True, name="sync-adb").start()
         return
+    from core import hold
+    if hold.asked(text):                                 # "acil dur", passed on by the phone's model: nothing it could be mistaken for
+        said = hold.from_afar(True)
+        with _state["lock"]:
+            _reply_locked(cid, said)
+        return
     if text.startswith("quick:"):
         from core import remote_control
         ok, msg, extra = remote_control.perform(text.split(":", 1)[1].strip())

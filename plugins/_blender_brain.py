@@ -789,7 +789,7 @@ def _checked(request, plan, keep=None, words=None):
         return inside
     if bad:
         if not isinstance(plan, dict):
-            raise ValueError("Şu an hiçbir beyin cevap vermedi (ücretsiz kota dolmuş ya da internet kesilmiş olabilir); hiçbir şeyi değiştirmedim. "
+            raise ValueError("Bina planı üretilemedi: şu an hiçbir beyin cevap vermedi (ücretsiz kota dolmuş ya da internet kesilmiş olabilir). "
                              "Ayarlar → Zekâ'dan başka bir ücretsiz servis bağlarsan beklemeden sürer.")
         raise ValueError("Bina planını doğru kuramadım: " + "; ".join(bad[:3]))
     return plan

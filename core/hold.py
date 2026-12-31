@@ -71,6 +71,11 @@ def _said(text: str, what: re.Pattern) -> bool:
     return bool(re.fullmatch(rf"{one}(?: {one})*", words))
 
 
+def asked(text: str) -> bool:
+    """Do these words ask for the stop?"""
+    return _said(text, ON)
+
+
 def hear(text: str) -> str:
     """The user's own words, before anything else is made of them: 'held', 'released' or ''."""
     if _said(text, ON):
@@ -80,6 +85,32 @@ def hear(text: str) -> str:
         release()
         return "released"
     return ""
+
+
+_show = None                                                    # main.py: a line on this computer's screen
+
+
+def bind(show) -> None:
+    global _show
+    _show = show
+
+
+def from_afar(on_: bool) -> str:
+    """The owner's own words on another device ("acil dur" to the phone while the laptop works at home): the same stop and the same end.
+    Reached only from the page that heard him (core/phone_panel.py), never by a model's tool call. Returns what the phone says."""
+    was = on()
+    if on_:
+        stopped = engage("telefondan")
+        said = "Laptopta her şey durdu" + (": " + ", ".join(stopped[:4]) if stopped else "") + ". 'Çalışmaya devam et' diyene kadar yeni iş başlamaz."
+    else:
+        release()
+        said = "Laptopta kilit kalktı; çalışmaya devam ediyorum." if was else "Laptopta zaten kilit yoktu."
+    if _show and was != on_:
+        try:
+            _show("ACİL DUR — telefondan söylendi; süren işler durduruldu." if on_ else "Acil dur telefondan kaldırıldı; çalışmaya devam ediyorum.")
+        except Exception as exc:
+            _swallowed(exc)
+    return said
 
 
 def engage(why: str = "") -> list[str]:

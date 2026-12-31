@@ -2419,6 +2419,7 @@ S.name = "FRIDAY";
     const t = $('inp').value.trim(); if (!t) return;
     $('inp').value = ''; ensureOut(); claimHere(); Source.userSaid(t);
     closeTurns(); transcript.push({ role: 'user', text: t, open: false }); queueRecent('user', t); renderLog();
+    if (Source.holdWords(t) === 'on') return;            // carried out by the page itself (onHold): the model is not asked
     const directProjector = projectorCommand(t);
     if (directProjector) { await runProjectorChat(directProjector); return; }
     if (!navigator.onLine) { offlineQueue.push(t); toast('İnternet yok; bağlantı gelince göndereceğim.'); return; }
@@ -2426,6 +2427,15 @@ S.name = "FRIDAY";
     setState('thinking');
     send({ realtimeInput: { text: t } });
   });
+
+  /** "Acil dur" said to the phone: the phone is silent, and the laptop stops what it does — by the direct line when there is one. */
+  Source.onHold = async how => {
+    if (how === 'on') { stopPlayback(); for (const id of calls.keys()) callsOff.add(id); setState(micOn ? 'listening' : 'idle'); }
+    if (!Cloud.ok() || !findPc('') || !window.FridayLine) { if (how === 'on') toast('Durdum. Bağlı bir laptop yok.'); return; }
+    toast(how === 'on' ? 'Laptop durduruluyor…' : 'Laptopa söylüyorum…');
+    try { const { got } = await window.FridayLine.ask('hold', { on: how === 'on' }, { seconds: 45 }); sys('💻 ' + got.words); toast(got.words); }
+    catch (e) { const why = 'Laptop durdurulamadı: ' + (e.message || e); sys('💻 ' + why); toast(why); }
+  };
 
   // ── eyes: camera and screen, ~1 frame a second ───────────────────────────
   let vStream = null, vTimer = null, vKind = '';

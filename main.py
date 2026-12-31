@@ -4360,6 +4360,7 @@ class FridayLive:
         # The confirmation gate is useless without a way to ask, and a memory
         # trim is invisible without a way to say so. Both are bound once here
         # rather than passed down through every action signature.
+        hold.bind(lambda line: self.ui.write_log("SYS: " + line))          # "acil dur", said to the phone
         confirm_gate.bind(
             show = self.ui.show_confirm,
             hide = self.ui.hide_confirm,
