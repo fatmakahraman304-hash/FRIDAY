@@ -395,6 +395,8 @@ def _handle_install_dialog(game_name: str) -> str:
     print(f"[GameUpdater] 🏆 Target drive: {drive_label} ({best_drive['free_gb']:.1f} GB free)")
 
     try:
+        from core import com_home
+        com_home.ready()
         from pywinauto import Application, findwindows
         dialog = None
 

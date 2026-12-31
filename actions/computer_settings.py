@@ -163,6 +163,8 @@ def _win_endpoint_volume():
     number from decibels.
     """
     from ctypes import cast, POINTER
+    from core import com_home
+    com_home.ready()
     from comtypes import CLSCTX_ALL
     from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
 

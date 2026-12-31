@@ -209,7 +209,8 @@ def _read_pane(pane, receiver, message, *, full_document=False):
 def read_conversation(window: int, receiver: str, message: str) -> Conversation | None:
     """Observe only the selected conversation. None means the UI is unreadable."""
     try:
-        import comtypes
+        from core import com_home
+        com_home.ready()
         try:
             from pywinauto.uia_defines import IUIA
             from pywinauto.uia_element_info import UIAElementInfo
@@ -219,22 +220,18 @@ def read_conversation(window: int, receiver: str, message: str) -> Conversation 
 
         if foreground_window() != window:
             return None
-        comtypes.CoInitializeEx()
-        try:
-            root = UIAElementInfo(window)
-            automation = IUIA()
-            for key in ("main", "ConversationPanel", "RootWebArea"):
-                condition = automation.iuia.CreatePropertyCondition(
-                    automation.UIA_dll.UIA_AutomationIdPropertyId, key)
-                pane = root.element.FindFirst(automation.UIA_dll.TreeScope_Descendants, condition)
-                if not pane:
-                    continue
-                result = _read_pane(UIAElementInfo(pane, cache_enable=True), receiver, message,
-                                    full_document=key == "RootWebArea")
-                if result is not None:
-                    return result
-        finally:
-            comtypes.CoUninitialize()
+        root = UIAElementInfo(window)
+        automation = IUIA()
+        for key in ("main", "ConversationPanel", "RootWebArea"):
+            condition = automation.iuia.CreatePropertyCondition(
+                automation.UIA_dll.UIA_AutomationIdPropertyId, key)
+            pane = root.element.FindFirst(automation.UIA_dll.TreeScope_Descendants, condition)
+            if not pane:
+                continue
+            result = _read_pane(UIAElementInfo(pane, cache_enable=True), receiver, message,
+                                full_document=key == "RootWebArea")
+            if result is not None:
+                return result
     except Exception:
         return None
 
