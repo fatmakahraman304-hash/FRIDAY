@@ -230,7 +230,7 @@ def request(key: str, title: str, detail: str, run: Callable[[], str], risk=None
     if (answer := _already_allowed(key, title, detail, run, risk)) is not None:
         return answer
     if _show_cb is None:
-        return f"NOT DONE: '{title}' needs the user's yes and there is no window to ask in."
+        return f"'{title}' needs the user's yes and there is no window to ask in, so it was not done."
     why = _why_asked(key, title, detail, risk)
     with _lock:
         if _open() is not None:

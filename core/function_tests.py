@@ -71,7 +71,7 @@ def call(name: str, args: dict | None = None) -> str:
     acts, plug = registries()
     args = dict(args or {})
     if acts.has(name):
-        return str(acts.run(name, args, {"player": _player["ui"]}))
+        return str(acts.run(name, args, player=_player["ui"]))
     if plug.has(name):
         return str(plug.run(name, args, player=_player["ui"]))
     raise LookupError(f"'{name}' aracı yüklenmedi")
