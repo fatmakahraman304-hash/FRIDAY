@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-472 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
+473 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -452,6 +452,7 @@
 - Ağ kontrolü, disk temizliği — `network_check, disk_cleanup/scan`
 - İnternet hızını ölçme (indirme, yükleme) ve Wi-Fi çekimi — `network_check`
 - Hata kaydı ve sistem denetimi — `self_check/full, native_diagnostics`
+- Sessiz kapanmanın yerini kaydetme; kaydın kendisi FRIDAY'i düşürmez
 - İmzalı güncelleme — `self_update/check`
 - Testler yeşil olmadan imza yok (Windows + güvenlik + bağımlılık kilidi)
 - Yarıda kesilen güncellemeyi kendiliğinden toparlama (düzenlediğin dosyaya dokunmaz)

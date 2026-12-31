@@ -2210,3 +2210,36 @@ def _blender_modern(tmp):
     need(-7 < x < 0 and -4 < y < 4 and 0.5 < z < 2.5, f"iç mekân kamerası salonda değil: {dusk['cam']}")
     need(dusk["lamps"] >= 4 and day["lamps"] == 0, f"akşam oda ışıkları yanmadı: {dusk['lamps']}")
     return True, f"gerçek Blender'da {len(day['names'])} parça; gündüz bahçeden, akşam salondan; istenen her parça yerinde"
+
+
+@trial("crash_record")
+def _crash_record(tmp):
+    """A program below Python is really brought down: its place must be in the record. On Windows the screen is then read from a thread that ends and from this one."""
+    import os
+    import subprocess
+    import sys
+    import threading
+    from core import com_home, screenview
+    code = ("import faulthandler, sys\nfrom pathlib import Path\nfrom core import logbook\nlogbook._watch_hard_crashes(Path(sys.argv[1]))\n"
+            "def burada_dustu(): faulthandler._sigsegv()\nburada_dustu()\n")
+    done = subprocess.run([sys.executable, "-c", code, str(tmp)], cwd=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), capture_output=True, timeout=60)
+    log = (tmp / "cokme.log").read_text(encoding="utf-8", errors="replace")
+    need(done.returncode != 0 and "burada_dustu" in log, f"çökmenin yeri kaydolmadı: {log[-200:]}")
+    com_home.ready()
+    if os.name != "nt":
+        return True, "düşen programın yeri kaydoldu; Windows'un pencere okuması yalnız Windows'ta denenir"
+    import ctypes
+    import time
+    rows, wrong = [], []
+
+    def look():
+        try:
+            rows.append(len(screenview._scan_at_once(ctypes.windll.user32.GetDesktopWindow(), 1.0, time.monotonic() + 5)))
+        except Exception as exc:
+            wrong.append(repr(exc))
+    first = threading.Thread(target=look)
+    first.start()
+    first.join(30)
+    look()
+    need(len(rows) == 2 and not wrong, f"ilk okuyan bitince pencere okunamadı: {wrong}")
+    return True, "düşen programın yeri kaydoldu; pencere, ilk okuyan iş bittikten sonra da okundu"
