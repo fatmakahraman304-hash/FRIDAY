@@ -61,7 +61,7 @@ class EachModel(unittest.TestCase):
         with mock.patch.object(main.FridayLive, "_resume_interrupted_work", lambda *_a: None):
             live = main.FridayLive(mock.Mock(muted=False))
         live._tuned_live = live._enhanced_live = True
-        with mock.patch.object(main, "get_proactive_audio_enabled", lambda: True), mock.patch.object(main, "get_thinking_enabled", lambda: True):
+        with mock.patch("memory.config_manager.get_proactive_audio_enabled", lambda: True), mock.patch("memory.config_manager.get_thinking_enabled", lambda: True):
             for model, newer in ((OLD, False), (FOUR, True)):
                 with mock.patch.object(main, "LIVE_MODEL", model):
                     cfg = live._build_config()

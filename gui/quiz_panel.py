@@ -91,7 +91,7 @@ class QuizPanel(HoloPanel):
             field.returnPressed.connect(lambda: self._take(field.text()))
             row = QHBoxLayout()
             row.addWidget(field, 1)
-            row.addWidget(self._button("YANITLA", lambda: self._take(field.text()), main=True, wide=90))
+            row.addWidget(self._button("YANITLA", lambda: self._take(field.text()), main=True, wide=110))
             rows.addLayout(row)
             field.setFocus()
         self._slot.addWidget(self._choices)

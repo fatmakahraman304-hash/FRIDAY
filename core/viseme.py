@@ -12,7 +12,50 @@ import unicodedata
 from collections import deque
 from typing import NamedTuple
 
+import numpy as np
 
+# ── from the sound ───────────────────────────────────────────────────────────
+HOP, WINDOW = 480, 1024                          # at 24 kHz: a shape every 20 ms, seen in the 43 ms from there on
+_QUIET, _LOUD = 60.0, 2600.0                     # below the first it is the room, from the second on it is as loud as it gets
+_BANDS = {"shut": (150, 450), "jaw": (450, 1100), "round": (600, 1300), "spread": (1700, 3200), "hiss": (3800, 8000)}         # Hz, where a voice has its strength
+
+
+def loudness(samples) -> float:
+    """How loud 16-bit sound is, 0 to 1; 0 for the room alone."""
+    sound = np.asarray(samples, dtype=np.float32)
+    strength = float(np.sqrt(np.mean(sound * sound))) if sound.size else 0.0
+    return min(1.0, max(0.0, (strength - _QUIET) / (_LOUD - _QUIET)))
+
+
+def heard(samples, rate: int = 24000) -> list[tuple[float, float, float]]:
+    """[(loudness, open, wide)] every 20 ms of the sound; [] when it is too short to tell.
+
+    A voice shows its mouth in two places: the lower one rises as the jaw falls (a is open, i and u are nearly shut), the upper one is high for a spread mouth
+    (i, e) and low for a rounded one (o, u). No words and no language are needed for that. The last pieces look past the end of the sound: a silence is put there,
+    because a piece without a shape would leave the mouth behind the voice.
+    """
+    sound = np.asarray(samples, dtype=np.float32)
+    if sound.size < WINDOW:
+        return []
+    window, tones = np.hanning(WINDOW).astype(np.float32), np.fft.rfftfreq(WINDOW, 1.0 / rate)
+    places = [(tones >= low) & (tones < high) for low, high in _BANDS.values()]
+    padded, out = np.concatenate([sound, np.zeros(WINDOW, dtype=np.float32)]), []
+    for at in range(0, sound.size, HOP):
+        level = loudness(sound[at:at + HOP])
+        if not level:
+            out.append((0.0, 0.0, 0.0))
+            continue
+        piece = padded[at:at + WINDOW]
+        strength = np.abs(np.fft.rfft((piece - piece.mean()) * window))
+        shut, jaw, rounded, spread, hiss = (float(strength[place].sum()) for place in places)
+        opened = jaw / (shut + jaw + 1e-6)
+        wide = (spread - rounded) / (spread + rounded + 1e-6) * (1.0 - opened) ** 0.8            # a wide open jaw cannot purse, though a looks rounded here
+        opened *= 1.0 - 0.65 * min(1.0, 2.5 * hiss / (shut + jaw + rounded + spread + hiss + 1e-6))           # s and sh are made with the teeth together
+        out.append((level, min(1.0, max(0.0, opened)), min(1.0, max(-1.0, wide))))
+    return out
+
+
+# ── from the words ───────────────────────────────────────────────────────────
 class Shape(NamedTuple):
     letters: str
     open: float                                  # 0 shut … 1 wide
