@@ -1297,7 +1297,7 @@ class _ChannelPage:
     def _step(self, kind, what, text):
         if kind == "look":
             who = "Google Hesabı: Fatma Kahraman \n(fatmakahraman@gmail.com)" if "/u/0/" in self.url else "Google Hesabı: Kanal \n(b@gmail.com)"
-            return {"ready": True, "url": self.url, "session": self.session, "who": [who], "channels": ["UC" + "a" * 22], "face": "yeni" if self.published else "hesap fotoğrafı", "title": self.made[-1][1] if self.made and "/channel/" in self.url else ""}
+            return {"ready": True, "url": self.url, "session": self.session, "who": [who], "channels": ["UC" + "a" * 22], "listed": True, "inside": ["Eski"], "face": "yeni" if self.published else "hesap fotoğrafı", "title": self.made[-1][1] if self.made and "/channel/" in self.url else ""}
         if kind == "has":
             if what == "publish":
                 return bool(self.box.get("put")) and not self.published
@@ -1354,7 +1354,8 @@ def _youtube_new_channel(tmp):
         need("dokunmuyorum" in use("youtube_studio", {"action": "brand", "topic": "tarih"}, scr), "sahibinin kendi kanalına sormadan el attı")
         need("işaretli" in use("youtube_studio", {"action": "accounts", "account": "b@gmail.com", "mine": True}, scr), "hesap işaretlenmedi")
         use("youtube_studio", {"action": "accounts"}, scr)
-        need(over() and "senin" in ys._job["note"], f"hesaplar okunmadı: {ys._job}")
+        need(over() and "listede" in ys._job["note"], f"hesaplar okunmadı: {ys._job}")
+        need("b@gmail.com" in use("youtube_studio", {"action": "overview"}, scr) and "Eski" in use("youtube_studio", {"action": "overview"}, scr), "hesabın yanında kanalı yazmıyor")
         use("youtube_studio", {"action": "brand", "topic": "tarih", "own": True}, scr)
         need(_until(lambda: len(asked) > 2) and not dressed, "kanalın görünümünü sormadan değiştirdi")
         asked[2][3]()
@@ -1535,49 +1536,52 @@ def _youtube_race(tmp):
     return True, "iki kanala ayrı konu, tek onay, ayrı saatler; sayılar öndekini söyledi, öteki kanalın günlük videosu durdu"
 
 
-@trial("youtube_clipper", "sahte kampanya videosu, dinleyici, model, kanal ve video motoru")
-def _youtube_clipper(tmp):
-    """A clip channel set up with one yes; the day's clip is found, cut, sent as paid promotion; the next one is another moment."""
-    from types import SimpleNamespace
-    from PIL import Image
-    from core import confirm, media, video_studio as vs, youtube_channel as yc, youtube_clipper as cl, youtube_cut as cut, youtube_film as yf
+@trial("youtube_fleet", "sahte Gmail hesapları, tasarımcı, YouTube sayfası ve Google izni")
+def _youtube_fleet(tmp):
+    """One yes: a channel of its own in every account but the owner's, one of them after a second start; two Shorts a day on each."""
+    from core import confirm, video_studio as vs, youtube_brand as yb, youtube_channel as yc, youtube_film as yf, youtube_open as yo
     from core.routines import desktop
     from core.trials.assistant import _Host, _engine
     from core.trials.deep import _until
     from plugins import youtube_studio as ys
-    cfg, scr, asked, sent, eng, folder = _channels_vault(("Klipler",)), Screen(), [], [], _engine(tmp, _Host()), tmp / "kaynak"
-    folder.mkdir()
-    (folder / "bolum.mp4").write_bytes(b"x" * 100)
-    lines = [{"s": i * 5.0, "e": i * 5.0 + 4.5, "text": f"Line {i}."} for i in range(24)]
+    cfg, scr, asked, opened, eng, bad = _channels_vault(("Deneme",)), Screen(), [], [], _engine(tmp, _Host()), {"iki@gmail.com"}
+    mails = ["ben@gmail.com", "iki@gmail.com", "uc@gmail.com"]
+    rows = [{"n": i, "email": m, "name": "", "inside": ["Eski"] if i == 0 else []} for i, m in enumerate(mails)]
 
-    def model(prompt):
-        at = float(prompt.split("\n[", 1)[1].split("-")[0])
-        return {"moments": [{"start": at, "end": at + 24, "title": f"Moment {at:.0f}"}, {"start": at + 30, "end": at + 54, "title": f"Moment {at + 30:.0f}"}]}
+    def design(_w, **k):
+        n = len(k["others"])
+        return {"name": f"Kanal {n}", "handle": f"kanal{n}", "theme": f"konu {n}", "format": "ulkeler", "kids": True, "slogan": "", "about": "", "keywords": [], "country": "TR"}
 
-    def yes(_key, title, detail, run, **_k):
-        asked.append(f"{title}\n{detail}")
-        return run()
+    def draw(_b, folder, **_k):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "banner.jpg").write_bytes(b"x")
+        return {"round": folder / "profil.png", "banner": folder / "banner.jpg"}
 
-    def render(_e, _s, _p, out, **_k):
-        out.write_bytes(b"x" * 4000)
-        return True, ""
+    def open_channel(account, brand, *_a):
+        if account in bad:
+            raise yo.PageError("YouTube telefonla doğrulama istiyor")
+        opened.append(account)
+        return {"id": "UC" + account[0] * 22, "name": brand["name"], "picture": True, "right": True}
+
+    def sign_in(_o, expect="", **_k):
+        cfg["channels"] = {**cfg["channels"], expect: {"refresh_token": "r", "channel": expect, "channel_id": expect, "uploads": "U"}}
     over = lambda: _until(lambda: ys._job["state"] != "running", 60) and ys._job["state"] == "done"                   # noqa: E731
-    (tmp / "motor").mkdir()
     with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch("memory.config_manager.get_plugin_config", lambda _n: dict(cfg)), patch("memory.config_manager.save_plugin_config", lambda _n, v: cfg.update(v)), \
-            patch.object(confirm, "request", yes), patch.object(desktop, "_engine", eng), patch.object(yf, "_ask", model), patch.object(cl, "_see", lambda *_a: {"order": [2, 1], "side": {}}), patch.object(cut, "_hear", lambda _f: {"lines": lines}), \
-            patch.object(media, "probe", lambda _p: SimpleNamespace(film=True, sound=True, seconds=120.0)), patch.object(media, "speech", lambda *_a: [(0.0, folder / "bolum.mp4")]), patch.object(media, "upright", lambda _a, out, *_t, **_k: out.write_bytes(b"x")), \
-            patch.object(media, "frame", lambda _a, out, *_t: Image.new("RGB", (64, 36), "red").save(out)), patch.object(yc, "upload", lambda _v, **k: sent.append(k) or "V"), patch.object(yc, "cover", lambda *_a: None), patch.object(yc, "state", lambda _v: {"privacy": "public"}), \
-            patch.multiple(vs, engine_dir=lambda *_a: tmp / "motor", refresh_engine=lambda *_a: None, engine_ready=lambda *_a: True, node_exe=lambda: "node", browser=lambda: "", render=render):
-        need("İki yol var" in use("youtube_studio", {"action": "clip_channel", "topic": "MrBeast"}, scr) and not asked, "yol sorulmadan kurdu")
-        need("kuruldu" in use("youtube_studio", {"action": "clip_channel", "topic": "MrBeast", "mode": "kampanya", "folder": str(folder)}, scr) and "iznin olan" in asked[0], "klip kanalı kurulmadı")
-        ys.daily(eng.find_builtin("youtube_daily")["options"], scr)
-        need(over() and len(sent) == 1 and sent[0]["paid"] and "#mrbeastpartner" in sent[0]["description"], f"günün klibi gitmedi: {ys._job}")
-        first = ys._book()["films"][-1]["title"]
-        use("youtube_studio", {"action": "clip_next"}, scr)
-        need(over() and ys._book()["films"][-1]["title"] != first and len(sent) == 1, f"aynı anı yeniden kesti ya da sormadan yükledi: {ys._job}")
-        need("shorts/V" in use("youtube_studio", {"action": "clip_links"}, scr), "bağlantı verilmedi")
-        need("kapattım" in use("youtube_studio", {"action": "clip_off"}, scr), "günlük klip kapanmadı")
-    return True, "tek onayla kuruldu; günün klibi ücretli tanıtım olarak gitti, bağlantısı verildi; sıradaki klip başka bir andı ve yüklenmedi"
+            patch.object(confirm, "request", lambda *a: asked.append(a) or "SORULDU"), patch.object(desktop, "_engine", eng), patch.multiple(yb, design=design, draw=draw), patch.multiple(yc, sign_in=sign_in, dress=lambda **_k: ["banner"], has_client=lambda: True), \
+            patch.multiple(yo, look_in=lambda *_a: rows, open_channel=open_channel, was_pressed=lambda: False, put_away=lambda: None), patch.multiple(vs, engine_ready=lambda *_a: True, node_exe=lambda: "node"):
+        use("youtube_studio", {"action": "open_all"}, scr)
+        need(_until(lambda: asked) and over() and not opened, f"onay sorulmadan açtı ya da hiç sormadı: {ys._job}")
+        need("ben@gmail.com →" not in asked[0][2] and "iki@gmail.com →" in asked[0][2] and "uc@gmail.com →" in asked[0][2], f"hesaplar yanlış: {asked[0][2]}")
+        asked[0][3]()
+        need(over() and opened == ["uc@gmail.com"] and "telefonla" in ys._job["note"], f"biri olmayınca öteki de olmadı: {ys._job}")
+        bad.clear()
+        use("youtube_studio", {"action": "open_all"}, scr)
+        need(over() and opened == ["uc@gmail.com", "iki@gmail.com"] and len(asked) == 1, f"kaldığı yerden sürmedi: {opened}")
+        said = use("youtube_studio", {"action": "overview"}, scr)
+        need(said.count("günde 2 Shorts") == 2 and "ben@gmail.com (senin" in said, f"liste yanlış: {said}")
+        use("youtube_studio", {"action": "schedule", "channel": "Deneme", "topic": "uzay", "kids": False}, scr)
+        need("haftada 14" in asked[1][3](), "günde iki video kurulmadı")
+    return True, "senin hesabın dışındaki iki Gmail'de tek onayla kanal açtı, takılanı sonra sürdürdü; her kanala günde 2 Shorts kurdu, hepsini listeledi"
 
 
 @trial("youtube_kids", "sahte model, ses ve video motoru")
