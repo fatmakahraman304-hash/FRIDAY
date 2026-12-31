@@ -1105,8 +1105,6 @@ CATALOG = [(letter, title, [(feature, checks + TRIED_BY.get(feature, [])) for fe
 
 # ── tool declarations (what the voice session can call) ──────────────────────
 
-_MAIN_TOOLS = ("save_memory", "recall_memory", "screen_process", "close_camera", "system_status", "undo",
-               "manage_monitor")
 
 
 _LEARNED: set[str] = set()

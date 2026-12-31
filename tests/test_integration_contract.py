@@ -13,7 +13,6 @@ import collections
 import importlib
 import os
 import pkgutil
-import re
 import sys
 import unittest
 from pathlib import Path

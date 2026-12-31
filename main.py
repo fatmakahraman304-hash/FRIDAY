@@ -2232,7 +2232,10 @@ class FridayLive:
             speech_blocks.clear()
 
             loop.call_soon_threadsafe(self._queue_mic_audio, mic_queue, {"data": tone.apply(indata.tobytes()), "mime_type": "audio/pcm"})
-            self.ui.set_audio_level(viseme.loudness(indata))
+            try:
+                self.ui.set_audio_level(viseme.loudness(indata))
+            except Exception as exc:                 # noqa: BLE001 - the window is closing; an error in here would open a dialog of its own
+                _swallowed(exc)
 
         def opened(device, latency=None):
             if latency is None:
