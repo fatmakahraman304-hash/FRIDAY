@@ -1,527 +1,284 @@
-"""
-Play a video where the avatar normally is.
+"""A film or a picture where FRIDAY's face stands: a file, a film's own address, a YouTube link, or something looked for on YouTube.
 
-The HUD already had a surface for this — the live camera takes the centre of
-the screen and gives it back — so a video is the same idea with a different
-source, and it shares the same stack rather than inventing a second one. That
-means the avatar, the camera and a video can never be on screen together.
-
-WHAT IT ACCEPTS
-    a local file        C:\\Users\\me\\clip.mp4, ~/Videos/holiday.mkv
-    a direct media URL  https://example.com/trailer.mp4
-    a YouTube link      https://youtube.com/watch?v=...
-    a YouTube search    "play the new Dune trailer"
-
-    The first two are handed straight to Qt. The last two have to be resolved
-    to something playable first, which is what yt-dlp does; without it, this
-    says so and offers to open the video in the browser instead of failing.
-
-SOUND IS OFF UNTIL ASKED FOR
-    A soundtrack talking over the assistant is the one way this feature could
-    make FRIDAY worse rather than better, and the microphone is open while it
-    plays. So it starts muted, and the user turns sound on — from the button in
-    the video header, or by saying so. Closing it works both ways too.
+It begins without sound: the microphone is open and she may be speaking. The sound comes when the user wants it. What YouTube offers has to be found
+first, which takes a few seconds; so the answer is given at once and the film comes after it, unless the user has changed his mind by then. When it
+cannot be shown she says so and offers the browser, but never opens one by herself.
 """
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
+import itertools
 import re
 import threading
 import time
 from pathlib import Path
+from typing import Optional
+from urllib.parse import unquote, urlsplit
 
 from core import outcome
+from core.swallowed import note as _swallowed
 
-_YT = re.compile(r"(youtube\.com/|youtu\.be/)", re.I)
+_ME = "video_player"
+_PICTURES = frozenset(".jpg .jpeg .jfif .png .bmp .webp .gif .tif .tiff .avif .heic".split())
+_FILMS = frozenset(".mp4 .m4v .mkv .mov .avi .webm .wmv .flv .mpg .mpeg .ts .3gp .ogv".split())
+_MOST_LINES = 720                                              # of the picture: the panel is no larger, and a smaller one begins sooner
 
-# Which open request is the current one. Opening happens on a thread now, so
-# "stop" can arrive while a video is still being resolved — and without this the
-# stop would find nothing playing, say so, and then the video would appear
-# anyway a second later. Bumping the number abandons whatever is in flight.
-_open_lock = threading.Lock()
-_open_seq = 0
-
-
-def _begin_open() -> int:
-    global _open_seq
-    with _open_lock:
-        _open_seq += 1
-        return _open_seq
+_numbers = itertools.count(1)
+_wanted = [0]                                                  # the number of the last opening or closing; an older opening is dropped
 
 
-def _still_wanted(token: int) -> bool:
-    with _open_lock:
-        return token == _open_seq
+def _next_wish() -> int:
+    _wanted[0] = next(_numbers)
+    return _wanted[0]
 
 
-def _is_url(text: str) -> bool:
-    return text.lower().startswith(("http://", "https://", "file://"))
-
-
-_IMAGE_EXTS = {".jpg", ".jpeg", ".jfif", ".png", ".bmp", ".webp", ".gif",
-               ".tif", ".tiff", ".avif", ".heic"}
-_VIDEO_EXTS = {".mp4", ".m4v", ".mkv", ".mov", ".avi", ".webm", ".wmv",
-               ".flv", ".mpg", ".mpeg", ".ts", ".3gp", ".ogv"}
-
-
-def _local_path(text: str) -> str:
-    """The text as an existing file on disk, or ''. `file://` URIs included."""
-    from urllib.parse import unquote, urlparse
-    raw = (text or "").strip().strip('"').strip("'")
-    if raw.lower().startswith("file://"):
-        raw = unquote(urlparse(raw).path)
-        if len(raw) > 2 and raw[0] == "/" and raw[2] == ":":   # file:///C:/x
-            raw = raw[1:]
-    if not raw:
-        return ""
+def _say(player, order: str) -> None:
     try:
-        p = Path(raw).expanduser()
-        if p.is_file():
-            return str(p.resolve())
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
-    return ""
+        getattr(player, "request_say", lambda _order: None)(order)
+    except Exception as exc:                                   # noqa: BLE001 - the voice is gone
+        _swallowed(exc)
 
 
-def _looks_like_file(text: str) -> bool:
-    """A path or a file name, as opposed to something to search YouTube for.
-
-    Decided by shape - a folder separator, or a media extension on the end -
-    never by the words around it, so it holds in every language. This is the
-    check that was missing: "holiday.mp4" that was not found on disk fell
-    through to a YouTube search, and from there to the browser.
-    """
-    raw = text.strip().strip('"').strip("'")
-    if raw.lower().startswith("file://"):
-        return True
-    if _is_url(raw):
-        return False
-    suffix = Path(raw).suffix.lower()
-    return ("/" in raw or "\\" in raw
-            or suffix in _IMAGE_EXTS or suffix in _VIDEO_EXTS)
+# ── what is meant ────────────────────────────────────────────────────────────
+def _is_web(text: str) -> bool:
+    return text.lower().startswith(("http://", "https://"))
 
 
-def _seconds(value) -> float | None:
-    """A point or a distance in a video: 90, "90", "1:30", "01:02:03" -> seconds."""
+def _is_youtube(text: str) -> bool:
+    return bool(re.search(r"youtube\.com/|youtu\.be/", text, re.I))
+
+
+def _path(text: str) -> str:
+    """The words as a path: without quotes, and out of file:// (where Windows' C: has a slash before it)."""
+    path = text.strip().strip("\"'")
+    if path.lower().startswith("file://"):
+        path = unquote(urlsplit(path).path)
+        path = path[1:] if path[2:3] == ":" else path
+    return path
+
+
+def _file(text: str) -> Optional[Path]:
+    try:
+        path = Path(_path(text) or ".").expanduser()
+        return path.resolve() if path.is_file() else None
+    except (OSError, ValueError, RuntimeError) as exc:         # words that cannot be a path
+        _swallowed(exc)
+        return None
+
+
+def _names_a_file(text: str) -> bool:
+    """Does it look like one: a slash in it, or a film's or picture's ending? Then YouTube is not asked for it."""
+    return text.lower().startswith("file://") or not _is_web(text) and (bool(re.search(r"[/\\]", text)) or Path(_path(text)).suffix.lower() in _PICTURES | _FILMS)
+
+
+def _seconds(value) -> Optional[float]:
+    """90, "1:30", "01:02:03", "2 dakika 10 saniye", "5. dakikaya git" in seconds."""
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
         return float(value)
-    text = str(value).strip()
-    if ":" in text:
-        try:
-            parts = [float(p) for p in text.split(":")]
-        except ValueError:
-            return None
-        total = 0.0
-        for part in parts:
-            total = total * 60 + part
-        return total
     from core import turkish
-    if m := re.match(r"(\d+)\s*\.\s*(dakika|saniye)", text.lower()):          # "5. dakikaya git"
-        return float(m[1]) * (60 if m[2] == "dakika" else 1)
-    words = turkish.duration(re.sub(r"\s*(?:ileri|geri|sar|git|atla|sonraya|önceye)\b.*$", "", text.lower()))
-    if words is not None:                                                       # "2 dakika 10 saniye", "yarım dakika"
-        return float(words)
-    m = re.search(r"-?\d+(?:[.,]\d+)?", text)
-    return float(m.group(0).replace(",", ".")) if m else None
+    text = str(value).strip().lower()
+    if re.fullmatch(r"\d+(:\d+(?:\.\d+)?)+", text):
+        return sum(float(part) * 60 ** i for i, part in enumerate(reversed(text.split(":"))))
+    if ordinal := re.match(r"(\d+)\s*\.\s*(dakika|saniye)", text):
+        return float(ordinal[1]) * (60 if ordinal[2] == "dakika" else 1)
+    if (said := turkish.duration(re.sub(r"\s*\b(?:ileri|geri|sar|git|atla|sonraya|önceye)\b.*$", "", text))) is not None:
+        return float(said)
+    number = re.search(r"-?\d+(?:[.,]\d+)?", text)
+    return float(number[0].replace(",", ".")) if number else None
 
 
 def _clock(seconds: float) -> str:
-    s = int(max(0, seconds))
-    h, rest = divmod(s, 3600)
-    m, s = divmod(rest, 60)
-    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+    minutes, rest = divmod(int(max(seconds, 0)), 60)
+    return f"{minutes // 60}:{minutes % 60:02d}:{rest:02d}" if minutes >= 60 else f"{minutes}:{rest:02d}"
 
 
-def _show_local(player, path: Path) -> str:
-    """Put a file from this machine on the display: a picture or a video.
+# ── YouTube ──────────────────────────────────────────────────────────────────
+def _streams(formats: list) -> tuple[str, str]:
+    """(picture, sound) to play; sound is '' when it comes with the picture. YouTube hardly gives both in one any more.
 
-    The kind is decided by the file, not by the verb the user used. "Show",
-    "play", "open" and "put on the screen" are one request in every language,
-    and the only honest way to tell a photo from a film is its extension.
-    """
-    if path.suffix.lower() in _IMAGE_EXTS:
-        shower = getattr(player, "show_image", None)
-        if not callable(shower):
-            return outcome.failed("video_player",
-                                  "this build of the display cannot show "
-                                  "pictures", file=path.name)
-        _begin_open()               # a YouTube open still resolving is abandoned
-        shower(str(path), path.name)
-        return f"status=showing image={path.name} where=display"
-    _begin_open()
-    player.show_video(str(path), path.name, muted=True)
-    return f"status=playing file={path.name} where=display sound=muted"
+    Of the sounds the original counts, not a dubbing: YouTube marks it, and the dubbings come just as loud and good."""
+    usable = [f for f in formats if f.get("url") and str(f.get("protocol") or "").startswith("http")]
+
+    def best(picture: bool, sound: bool, ending: str) -> dict:
+        fits = [f for f in usable if (f.get("vcodec") not in (None, "none")) is picture and (f.get("acodec") not in (None, "none")) is sound]
+        easy = [f for f in fits if f.get("ext") == ending and (f.get("height") or 0) <= _MOST_LINES]
+        return max(easy or fits, key=lambda f: (f.get("language_preference") or 0, f.get("tbr") or 0), default={})
+    if both := best(True, True, ""):
+        return both["url"], ""
+    return best(True, False, "mp4").get("url", ""), best(False, True, "m4a").get("url", "")
 
 
-def _resolve_youtube(url_or_query: str) -> tuple[str, str, str, str]:
-    """(video_url, audio_url, title, error). Needs yt-dlp; says so when absent.
-
-    TWO urls, because YouTube no longer offers one.
-    The first version of this asked for a format carrying both picture and
-    sound and got "Requested format is not available". That was not a bad
-    selector, it was a wrong assumption: checked against three videos —
-    including the oldest upload on the site — every one offered ZERO combined
-    formats. Picture and sound are separate streams now, and both are returned
-    so the player can run them together.
-
-    `audio_url` comes back empty when only a combined or video-only stream
-    exists, which is the normal case for everything that is not YouTube.
-    """
+def _resolve_youtube(wanted: str) -> tuple[str, str, str, str]:
+    """(picture, sound, title, '') or ('', '', '', why not)."""
+    def no(why: str) -> tuple[str, str, str, str]:
+        return "", "", "", why
     try:
         import yt_dlp
-    except Exception:
-        return "", "", "", ("yt-dlp is not installed, so a YouTube video "
-                            "cannot be played inside the HUD. "
-                            "Run: pip install yt-dlp")
-
-    query = url_or_query
-    if not _YT.search(query):
+    except ImportError:
+        return no("yt-dlp is not installed, so a YouTube video cannot be played inside the HUD. Run: pip install yt-dlp")
+    link = wanted
+    if not _is_youtube(wanted):
         from core import youtube_find
-        video, _name = youtube_find.first(query)
-        if not video:
-            return "", "", "", "nothing was found for that."
-        query = youtube_find.link(video)
-    # No "format" here on purpose: ask for everything and choose below, so a
-    # video that lacks whatever was requested cannot fail outright.
-    opts = {"quiet": True, "no_warnings": True, "skip_download": True,
-            "noplaylist": True}
+        found = youtube_find.first(wanted)[0]
+        if not found:
+            return no("nothing was found for that.")
+        link = youtube_find.link(found)
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(query, download=False)
-        if info and info.get("entries"):                 # a link to a list: its first video
-            info = info["entries"][0]
-        if not info:
-            return "", "", "", "nothing was found for that."
-    except Exception as e:
-        return "", "", "", f"the video could not be resolved: {e}"
-
-    formats = [f for f in (info.get("formats") or [])
-               if str(f.get("protocol") or "").startswith("http") and f.get("url")]
-
-    def has(f, key):
-        return f.get(key) not in (None, "none")
-
-    def best(candidates):
-        """Highest quality — but the ORIGINAL language before quality.
-
-        YouTube auto-dubs a lot of videos now, and it offers every dub as its
-        own audio stream at the SAME bitrate as the original: measured on one
-        video, English original at 129.483 and Arabic, Bangla, German, Spanish,
-        French, Hindi and Indonesian all at 129.482. Choosing on bitrate alone
-        therefore came down to a thousandth of a kilobit, and a video would play
-        in Arabic one time and English the next for no reason the user could
-        see.
-
-        YouTube marks the original track with language_preference 10 and every
-        dub with -1, so that decides it first and bitrate only breaks ties
-        within the same track. Video formats carry no language, so this is the
-        same ordering for them with the first term always equal.
-        """
-        if not candidates:
-            return None
-        return max(candidates,
-                   key=lambda f: (f.get("language_preference") or 0,
-                                  f.get("tbr") or 0))
-
-    # Combined first — if a video still has one, one player is simpler and
-    # cannot drift. Then picture and sound separately.
-    combined = best([f for f in formats if has(f, "vcodec") and has(f, "acodec")])
-    if combined:
-        return combined["url"], "", info.get("title") or "", ""
-
-    # 720p is the ceiling on purpose: the HUD panel is nowhere near 4K, and a
-    # smaller stream starts sooner and drifts less.
-    video = best([f for f in formats
-                  if has(f, "vcodec") and not has(f, "acodec")
-                  and f.get("ext") == "mp4" and (f.get("height") or 0) <= 720])
-    if not video:
-        video = best([f for f in formats
-                      if has(f, "vcodec") and not has(f, "acodec")])
-    audio = best([f for f in formats
-                  if has(f, "acodec") and not has(f, "vcodec")
-                  and f.get("ext") == "m4a"])
-    if not audio:
-        audio = best([f for f in formats
-                      if has(f, "acodec") and not has(f, "vcodec")])
-
-    if not video:
-        return "", "", "", "no playable stream was offered for that video."
-    if audio and audio.get("language"):
-        print(f"[Video] audio track: {audio.get('language')} "
-              f"({audio.get('format_note') or audio.get('format_id')})")
-    return video["url"], (audio or {}).get("url", ""), info.get("title") or "", ""
+        with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "skip_download": True, "noplaylist": True}) as ydl:
+            info = ydl.extract_info(link, download=False) or {}
+    except Exception as exc:                                   # noqa: BLE001
+        return no(f"the video could not be resolved: {exc}")
+    info = next(iter(info.get("entries") or ()), info)         # a link to a list: its first film
+    picture, sound = _streams(info.get("formats") or [])
+    return (picture, sound, info.get("title") or "", "") if picture else no("no playable stream was offered for that video.")
 
 
-def video_player(parameters: dict = None, response=None, player=None,
-                 session_memory=None) -> str:
-    params = parameters or {}
-    action = (params.get("action") or "play").strip().lower()
-    # `source` is the declared name; a model that has just read another tool's
-    # answer often says `path` or `url` instead, and refusing over the key name
-    # is a failure the user cannot see the cause of.
-    source = str(params.get("source") or params.get("path")
-                 or params.get("url") or params.get("file")
-                 or params.get("query") or "").strip()
+def _play_youtube(player, wanted: str, wish: int) -> None:
+    try:
+        picture, sound, title, why = _resolve_youtube(wanted)
+        if wish != _wanted[0]:
+            return
+        if picture:
+            player.show_video(picture, title or wanted, muted=True, audio_source=sound)
+            return
+    except Exception as exc:                                   # noqa: BLE001 - said to the user
+        why = str(exc)
+    if wish == _wanted[0]:
+        _say(player, f"Tell the user in one short sentence, in their own language, that '{wanted}' could not be played on the display ({why}). Offer to open it in the browser, "
+                     "and do NOT open it unless they say yes.")
 
-    if player is None:
-        return "There is no display to play a video on."
 
-    # ---- stop -------------------------------------------------------------
-    if action in ("stop", "close", "hide"):
-        # Cancel an open that has not finished yet, so a video the user has
-        # already changed their mind about never reaches the screen.
-        was_opening = not player.video_is_playing()
-        _begin_open()
-        player.stop_video()
-        if was_opening:
-            return "Stopped it before it opened."
-        return "Closed what was on the display."
-
-    # ---- sound ------------------------------------------------------------
-    if action in ("mute", "unmute", "sound_on", "sound_off"):
-        if not player.video_is_playing():
-            return "Nothing is playing."
-        muted = action in ("mute", "sound_off")
-        player.set_video_muted(muted)
-        return "Muted the video." if muted else "Turned the video's sound on."
-
-    # ---- position and pause -----------------------------------------------
-    # Exact, because the display's own player knows where it is. Checked after:
-    # the answer is the position the player reports, not the one that was asked.
-    if action in ("seek", "forward", "back", "rewind", "seek_to", "pause", "resume", "speed"):
-        state = player.video_state() if callable(getattr(player, "video_state", None)) else {}
-        state = state if isinstance(state, dict) else {}
-        if state.get("kind") != "video":
-            return outcome.failed(
-                "video_player",
-                "no video is playing on the assistant's display - for a video in another "
-                "app or the browser, use computer_settings (seek_forward, seek_backward, "
-                "media_play_pause)", wanted=action)
-
-        if action == "speed":
-            try:
-                rate = float(str(params.get("speed") or "").replace(",", ".").rstrip("xX ") or 0)
-            except ValueError:
-                rate = 0
-            if not 0.25 <= rate <= 3:
-                return outcome.ask("video_player", "at what speed (0.25 to 3; 1 = normal)?")
-            if not callable(getattr(player, "video_speed", None)):
-                return outcome.failed("video_player", "this display cannot change the speed", wanted=action)
-            player.video_speed(rate)
-            time.sleep(0.3)
-            now = float(player.video_state().get("speed") or 0)
-            return (outcome.done("video_player", wanted=action, speed=now, verified=True) if abs(now - rate) < 0.01 else
-                    outcome.unverified("video_player", "the player has not reported the new speed", wanted=action))
-
-        if action in ("pause", "resume"):
-            player.pause_video(action == "pause")
-            time.sleep(0.4)
-            after = player.video_state()
-            if bool(after.get("paused")) == (action == "pause"):
-                return outcome.done("video_player", wanted=action,
-                                    position=_clock(after.get("position") or 0), verified=True)
-            return outcome.unverified("video_player", "the player has not reported the change yet",
-                                      wanted=action)
-
-        amount = _seconds(params.get("seconds"))
-        if action == "seek_to":
-            target = _seconds(params.get("position"))
-            if target is None:
-                target = amount
-            if target is None:
-                return outcome.ask("video_player", "to which point in the video (minutes:seconds)?")
-            relative = False
-        else:
-            if amount is None:
-                amount = 10.0
-            if action in ("back", "rewind"):
-                amount = -abs(amount)
-            elif action == "forward":
-                amount = abs(amount)
-            target, relative = amount, True
-
-        duration = float(state.get("duration") or 0)
-        expected = (float(state.get("position") or 0) + target) if relative else target
-        if duration:
-            expected = min(expected, duration)
-        expected = max(0.0, expected)
-        player.seek_video(float(target), relative)
-        time.sleep(0.5)
-        now = float(player.video_state().get("position") or 0)
-        if abs(now - expected) <= 3:
-            return outcome.done("video_player", wanted=action, position=_clock(now),
-                                duration=_clock(duration) if duration else None, verified=True)
-        return outcome.unverified(
-            "video_player",
-            "the jump was sent but the player has not reached that point yet - a stream "
-            "may still be buffering", wanted=action, position=_clock(now), asked=_clock(expected))
-
-    # ---- play / show ------------------------------------------------------
+# ── showing, and what is done while it runs ──────────────────────────────────
+def _show(player, params: dict, source: str) -> str:
     if not source:
-        return outcome.ask("video_player", "what should I play or show?")
-
-    # WHERE the user meant is the model's call, because it is a question about
-    # what they SAID, in whatever language they said it in. This file only
-    # acts on the answer: a file request never reaches YouTube or the browser.
-    where = (params.get("source_type") or "auto").strip().lower()
-    wants_file = where in ("file", "local", "computer", "disk")
-
-    local = _local_path(source)
-    if local:
-        return _show_local(player, Path(local))
-
-    if wants_file or _looks_like_file(source):
-        return outcome.failed(
-            "video_player",
-            f"there is no file at '{source}'. If the exact path is not known, "
-            f"find it with file_controller (action='find') and call again with "
-            f"the path it returns", asked=source)
-
-    if _is_url(source) and not _YT.search(source):
-        if Path(source.split("?")[0]).suffix.lower() in _IMAGE_EXTS:
-            return outcome.failed(
-                "video_player",
-                "a picture on the web cannot be shown on the display, only a "
-                "file on this computer - offer to open it in the browser",
-                url=source)
-        # A direct media URL can go straight to the player; a YouTube page cannot.
-        _begin_open()
-        player.show_video(source, source.rsplit("/", 1)[-1][:44], muted=True)
+        return outcome.ask(_ME, "what should I play or show?")
+    file = _file(source)
+    if file and file.suffix.lower() in _PICTURES:
+        if not callable(getattr(player, "show_image", None)):
+            return outcome.failed(_ME, "this build of the display cannot show pictures", file=file.name)
+        _next_wish()
+        player.show_image(str(file), file.name)
+        return f"status=showing image={file.name} where=display"
+    if file:
+        _next_wish()
+        player.show_video(str(file), file.name, muted=True)
+        return f"status=playing file={file.name} where=display sound=muted"
+    if _names_a_file(source) or str(params.get("source_type") or "").strip().lower() in ("file", "local", "computer", "disk"):
+        return outcome.failed(_ME, f"there is no file at '{source}'. If the exact path is not known, find it with file_controller (action='find') and call again with the path it "
+                              "returns", asked=source)
+    if _is_web(source) and not _is_youtube(source):
+        name = Path(urlsplit(source).path)
+        if name.suffix.lower() in _PICTURES:
+            return outcome.failed(_ME, "a picture on the web cannot be shown on the display, only a file on this computer - offer to open it in the browser", url=source)
+        _next_wish()
+        player.show_video(source, name.name[:44], muted=True)
         return "status=playing where=display sound=muted"
-
-    # ANSWER FIRST, OPEN SECOND.
-    #
-    # Working out what to play takes seconds that nothing can remove: measured
-    # against YouTube, 3.3s for a spoken phrase (a search, then the video) and
-    # 2.0s for a link, plus however long Qt spends buffering before the first
-    # frame. Restricting yt-dlp to a lighter client was tried and is not the
-    # answer — the fast clients came back with zero usable formats.
-    #
-    # So the seconds stay, and what changes is where the user spends them:
-    # listening to FRIDAY say it is coming, instead of watching nothing happen.
-    # The same shape whatsapp_call uses, and for the same reason.
-    threading.Thread(target=_play_youtube, args=(player, source, _begin_open()),
-                     daemon=True, name="video-open").start()
-    # Deliberately a status line rather than a finished English sentence: the
-    # model writes the words, in the user's own language.
+    threading.Thread(target=_play_youtube, args=(player, source, _next_wish()), name="video-open", daemon=True).start()
     return f"status=opening source={source}"
 
 
-def _play_youtube(player, source: str, token: int) -> None:
-    """The part that takes seconds. Speaks only if something goes wrong —
-    silence means the video is on screen, which the user can see for
-    themselves."""
-    try:
-        url, audio_url, title, err = _resolve_youtube(source)
-    except Exception as e:                                  # noqa: BLE001
-        url = audio_url = title = ""
-        err = str(e)
-
-    if not _still_wanted(token):
-        return                       # the user closed it while it was resolving
-
-    if url:
-        try:
-            player.show_video(url, title or source, muted=True,
-                              audio_source=audio_url)
-            return
-        except Exception as e:                              # noqa: BLE001
-            err = str(e)
-
-    # Resolution failed, and the reason is reported rather than swallowed.
-    #
-    # This used to open a browser on its own, and in use that was the worst
-    # thing it did: a request to watch something ON THE DISPLAY turned into a
-    # browser window appearing unasked, very often for a search page built
-    # out of the name of a file that was on the user's own disk. Whether to go
-    # to the browser instead is the user's decision, so it is offered, not
-    # taken — `browser_control` is one sentence away if they want it.
-    _say(player, "Tell the user, in one short sentence in their own language, "
-                 f"that '{source}' could not be played on the display ({err}). "
-                 "Offer to open it in the browser instead; do NOT open it "
-                 "unless they say yes.")
+def _stop(player) -> str:
+    shown = player.video_is_playing()
+    _next_wish()                                               # also what is still being looked for
+    player.stop_video()
+    return "Closed what was on the display." if shown else "Stopped it before it opened."
 
 
-def _say(player, instruction: str) -> None:
-    if player is not None and hasattr(player, "request_say"):
-        try:
-            player.request_say(instruction)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
+def _sound(player, on: bool) -> str:
+    if not player.video_is_playing():
+        return "Nothing is playing."
+    player.set_video_muted(not on)
+    return "Turned the video's sound on." if on else "Muted the video."
 
 
-# ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
+def _state(player) -> dict:
+    state = player.video_state() if callable(getattr(player, "video_state", None)) else None
+    return state if isinstance(state, dict) else {}
+
+
+def _pause(player, action: str) -> str:
+    player.pause_video(action == "pause")
+    time.sleep(0.4)
+    now = _state(player)
+    if bool(now.get("paused")) != (action == "pause"):
+        return outcome.unverified(_ME, "the player has not reported the change yet", wanted=action)
+    return outcome.done(_ME, wanted=action, position=_clock(now.get("position") or 0), verified=True)
+
+
+def _speed(player, asked) -> str:
+    number = re.search(r"\d+(?:[.,]\d+)?", str(asked or ""))
+    rate = float(number[0].replace(",", ".")) if number else 0.0
+    if not 0.25 <= rate <= 3:
+        return outcome.ask(_ME, "at what speed (0.25 to 3; 1 = normal)?")
+    if not callable(getattr(player, "video_speed", None)):
+        return outcome.failed(_ME, "this display cannot change the speed", wanted="speed")
+    player.video_speed(rate)
+    time.sleep(0.3)
+    now = float(_state(player).get("speed") or 0)
+    return outcome.done(_ME, wanted="speed", speed=now, verified=True) if abs(now - rate) < 0.01 else outcome.unverified(_ME, "the player has not reported the new speed", wanted="speed")
+
+
+def _seek(player, action: str, params: dict, state: dict) -> str:
+    amount, to = _seconds(params.get("seconds")), _seconds(params.get("position"))
+    absolute = action == "seek_to"
+    if absolute:
+        amount = amount if to is None else to
+        if amount is None:
+            return outcome.ask(_ME, "to which point in the video (minutes:seconds)?")
+    else:
+        amount = 10.0 if amount is None else amount
+        amount = -abs(amount) if action in ("back", "rewind") else abs(amount) if action == "forward" else amount
+    length = float(state.get("duration") or 0)
+    there = max(amount if absolute else float(state.get("position") or 0) + amount, 0.0)
+    there = min(there, length) if length else there
+    player.seek_video(float(amount), not absolute)
+    time.sleep(0.5)
+    now = float(_state(player).get("position") or 0)
+    if abs(now - there) <= 3:
+        return outcome.done(_ME, wanted=action, position=_clock(now), duration=_clock(length) if length else None, verified=True)
+    return outcome.unverified(_ME, "the jump was sent but the player has not reached that point yet - a stream may still be buffering", wanted=action, position=_clock(now), asked=_clock(there))
+
+
+def video_player(parameters: dict = None, response=None, player=None, session_memory=None) -> str:
+    params = parameters or {}
+    if player is None:
+        return "There is no display to play a video on."
+    action = str(params.get("action") or "play").strip().lower()
+    if action in ("stop", "close", "hide"):
+        return _stop(player)
+    if action in ("mute", "unmute", "sound_on", "sound_off"):
+        return _sound(player, action in ("unmute", "sound_on"))
+    if action not in ("pause", "resume", "speed", "seek", "forward", "back", "rewind", "seek_to"):
+        return _show(player, params, next((said for key in ("source", "path", "url", "file", "query") if (said := str(params.get(key) or "").strip())), ""))
+    state = _state(player)
+    if state.get("kind") != "video":
+        return outcome.failed(_ME, "no video is playing on the assistant's display - for a video in another app or the browser, use computer_settings (seek_forward, seek_backward, "
+                              "media_play_pause)", wanted=action)
+    if action == "speed":
+        return _speed(player, params.get("speed"))
+    return _pause(player, action) if action in ("pause", "resume") else _seek(player, action, params, state)
+
+
 TOOL = {
-    "name": "video_player",
+    "name": _ME,
     "description": (
-        "Puts a VIDEO or a PICTURE on the assistant's own display, where the "
-        "avatar normally is - and closes it, mutes it or unmutes it. Use it "
-        "whenever the user wants to watch or look at something on screen, "
-        "whatever words or language they use for it. "
-        "'source' accepts the full path of a file on this computer, a direct "
-        "video URL, a YouTube link, or a description to search YouTube for. "
-        "For a file, copy its path exactly from the tool that produced it; if "
-        "you do not have the path, find the file with file_controller "
-        "action='find' first - never invent one. Pictures (including one "
-        "generate_image just made) are shown; videos play. "
-        "Set 'source_type' from what the user MEANT: 'file' when it is "
-        "something on their own computer, 'web' when they mean YouTube or "
-        "something online, 'auto' when they did not say. "
-        "Video always starts MUTED - only call action='unmute' when the user "
-        "actually asks to hear it. action='stop' closes a picture as well. "
-        "While a video is on the display: 'forward' / 'back' with seconds "
-        "('skip 30 seconds' -> forward, seconds=30; no amount = 10), 'seek_to' "
-        "with position ('go to 1:20' -> position='1:20'), 'pause', 'resume', 'speed' "
-        "('1,5 hızla oynat' -> speed=1.5; 'normal hız' -> 1). "
-        "When it answers 'status=opening', say in one short sentence that you "
-        "are putting it on the display, and do not wait or call it again. "
-        "If it fails, report why; never open a browser instead unless the user "
-        "asks for that. Do NOT use 'youtube_video' for this: that plugin works "
-        "in the web browser and never shows anything on this display."
-    ),
+        "A VIDEO or a PICTURE on your own display, where your face is: showing it, closing it, its sound, and moving about in it. Use it whenever the user wants to see something on "
+        "the screen, in whatever words. source: the full path of a file, a film's own address, a YouTube link, or what to look for on YouTube. A file's path comes as it is from the "
+        "tool that made or found it (file_controller find); never make one up. source_type is what the user MEANT: file = on his computer, web = YouTube or the internet, auto = he did "
+        "not say. A video begins WITHOUT sound: unmute only when he asks to hear it. stop closes a picture too. While a video runs: forward and back by seconds (none = 10), seek_to a "
+        "position ('1:20'), pause, resume, speed ('1,5 hızla' → 1.5, 'normal' → 1). On status=opening say in one short sentence that it is coming, do not wait and do not call again. If "
+        "it fails say why, and open no browser unless he wants one. youtube_video is not for this: it works in the browser and shows nothing here."),
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {
-                "type": "STRING",
-                "description": ("'play' (default; also shows pictures), 'stop' "
-                                "to close it, 'unmute' to turn the sound on, "
-                                "'mute' to silence it, 'forward' / 'back' by "
-                                "seconds, 'seek_to' a position, 'pause', 'resume', 'speed'."),
-                "enum": ["play", "stop", "mute", "unmute", "forward", "back",
-                         "seek_to", "pause", "resume", "speed"],
-            },
-            "seconds": {
-                "type": "NUMBER",
-                "description": "For forward / back: how many seconds (default 10).",
-            },
-            "speed": {
-                "type": "NUMBER",
-                "description": "For speed: 0.25 - 3 (1 = normal).",
-            },
-            "position": {
-                "type": "STRING",
-                "description": "For seek_to: where to go, as minutes:seconds ('1:20') or seconds.",
-            },
-            "source": {
-                "type": "STRING",
-                "description": (
-                    "For action='play': a file path on this computer, a direct "
-                    "video URL, a YouTube link, or what to search "
-                    "YouTube for. Pass what the user actually named, in their "
-                    "own words."
-                ),
-            },
-            "source_type": {
-                "type": "STRING",
-                "description": (
-                    "Where the user means it is: 'file' on this computer, "
-                    "'web' for YouTube or online, 'auto' if they did not say."
-                ),
-                "enum": ["auto", "file", "web"],
-            },
+            "action": {"type": "STRING", "description": "play (shows pictures too) | stop | mute | unmute | forward | back | seek_to | pause | resume | speed",
+                       "enum": ["play", "stop", "mute", "unmute", "forward", "back", "seek_to", "pause", "resume", "speed"]},
+            "source": {"type": "STRING", "description": "play: a file's path, an address, a YouTube link, or what the user named, in his own words"},
+            "source_type": {"type": "STRING", "description": "Where he means it is", "enum": ["auto", "file", "web"]},
+            "seconds": {"type": "NUMBER", "description": "forward, back: how many seconds (10)"},
+            "position": {"type": "STRING", "description": "seek_to: minutes:seconds ('1:20'), or seconds"},
+            "speed": {"type": "NUMBER", "description": "speed: 0.25-3 (1 = normal)"},
         },
         "required": ["action"],
     },
