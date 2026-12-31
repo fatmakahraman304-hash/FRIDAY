@@ -52,7 +52,7 @@ def _days_off(today, day) -> str:
     return text + (": " + ", ".join(f"{n} {a.day}{f'–{b.day}' if b > a else ''}.{b.month:02d}" for n, a, b in lost[:6]) + " tatil." if lost else ".")
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from datetime import date
 

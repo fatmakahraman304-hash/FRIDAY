@@ -1,60 +1,64 @@
-from core.swallowed import note as _swallowed
+"""The settings: one small file (config/api_keys.json) with the keys and everything the user has chosen.
+
+It is never written in place. A new file is made ready beside it and takes its place in one step, so whoever reads it at that moment gets the old one or the new one
+and never half of either; and whoever changes a setting holds the lock from the reading to the writing, or two changes at once would lose one of them. The last
+good file stays beside it. On Windows the keys in it are bound to the user's account (memory/secret_storage.py).
+"""
+from __future__ import annotations
+
 import functools
 import json
 import os
 import sys
-import time
 import tempfile
-from contextlib import contextmanager, ExitStack
+import time
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from memory.process_lock import FileRLock
+
+from core.swallowed import note as _swallowed
 from memory import secret_storage as _storage
+from memory.process_lock import FileRLock
+
 
 def get_base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
+    return Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
 
-BASE_DIR    = get_base_dir()
-CONFIG_DIR  = BASE_DIR / "config"
+
+BASE_DIR = get_base_dir()
+CONFIG_DIR = BASE_DIR / "config"
 CONFIG_FILE = CONFIG_DIR / "api_keys.json"
+_lock = FileRLock(lambda: CONFIG_FILE.with_name(CONFIG_FILE.name + ".lock"))
+TRIES = 3                                        # a file that is being replaced at this moment is readable a moment later
+
 
 def ensure_config_dir() -> None:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
 
-# ── Reading and writing the file ─────────────────────────────────────────────
-# Many threads use this file at once: the interface, the conversation loop,
-# plugins polling a server, background tasks. Every setter read the file,
-# changed one key and rewrote it IN PLACE, which failed two ways:
-#
-#   * a reader that arrived mid-write saw half a file, parsed nothing, and
-#     treated every setting as unset — wake word off, no key, Gemini mode;
-#   * a SETTER that arrived mid-write did the same, then wrote its one key into
-#     an otherwise empty dict — erasing every other setting for good.
-#
-# Writes now go to a temporary file that replaces the real one in a single step,
-# so a reader sees the old file or the new one and never half of either, and
-# setters in cooperating local processes take turns across the whole change.
-_lock = FileRLock(lambda: CONFIG_FILE.with_name(CONFIG_FILE.name + ".lock"))
 
-
-def _locked(fn):
-    @functools.wraps(fn)
-    def wrapper(*args, **kwargs):
+def _lock_first(function):
+    @functools.wraps(function)
+    def held(*args, **more):
         with _lock:
-            return fn(*args, **kwargs)
-    return wrapper
+            return function(*args, **more)
+    return held
 
 
+# ── the file ─────────────────────────────────────────────────────────────────
 def _backup_file() -> Path:
     return CONFIG_FILE.with_name(CONFIG_FILE.name + ".bak")
 
 
+def _document(path: Path) -> dict:
+    data = _storage.read_document(path)
+    if not isinstance(data, dict):
+        raise ValueError("Settings file must contain a JSON object")
+    return data
+
+
 def _from_backup() -> dict | None:
-    """The last good settings (kept before every write) — keys and all."""
+    """The last good settings, keys and all; None when there are none."""
     try:
-        data = _storage.read_document(_backup_file())
-        return data if isinstance(data, dict) else None
+        return _document(_backup_file())
     except (OSError, ValueError):
         return None
 
@@ -80,14 +84,11 @@ def _staged_config(path, data):
 
 
 def _replace_config(temporary, target):
-    for attempt in range(20):
+    for left in reversed(range(20)):
         try:
-            os.replace(temporary, target)
-            return
-        except PermissionError:
-            # Windows: an antivirus scan or a reader can hold the file for a
-            # moment. Worth a short wait, never a lost setting.
-            if attempt == 19:
+            return os.replace(temporary, target)
+        except PermissionError:                  # on Windows an antivirus or a reader may hold it for a moment
+            if not left:
                 raise
             time.sleep(0.05)
 
@@ -103,8 +104,8 @@ def _write_config(data: dict) -> None:
     if CONFIG_FILE.exists():
         try:
             previous = _storage.read_document(CONFIG_FILE)
-        except (OSError, ValueError) as _swallowed_exc:
-            _swallowed(_swallowed_exc)  # A damaged primary must not replace a valid backup.
+        except (OSError, ValueError) as exc:
+            _swallowed(exc)  # A damaged primary must not replace a valid backup.
     inherited_backup = _from_backup()
     if (_storage.protected(data) or (previous is not None and _storage.protected(previous))
             or (inherited_backup is not None and _storage.protected(inherited_backup))):
@@ -122,7 +123,7 @@ def read_config(path=None) -> dict:
     return _storage.read_settings(CONFIG_FILE if path is None else path)
 
 
-@_locked
+@_lock_first
 def configure_credential_storage(enabled: bool) -> bool:
     """Explicit local opt-in/out. Preserve primary and backup values separately."""
     if enabled and not _storage.available():
@@ -179,44 +180,33 @@ def credential_storage_status() -> dict:
             'native_protection_available': _storage.available()}
 
 
-def _read_for_write() -> dict:
-    """The current settings, for a setter to change one of them.
-
-    A file that exists but cannot be parsed is set aside as
-    api_keys.json.broken-<time> rather than silently replaced by one key — it
-    may be a hand edit with a missing comma, and it still holds the user's key."""
-    if not CONFIG_FILE.exists():
-        return _from_backup() or {}
-    last = None
-    for _ in range(3):
-        try:
-            data = _storage.read_document(CONFIG_FILE)
-            if not isinstance(data, dict):
-                raise ValueError("Settings file must contain a JSON object")
-            return data
-        except (OSError, ValueError) as e:
-            last = e
+def _patiently() -> tuple[dict | None, Exception | None]:
+    """(the settings, None), or (None, why they cannot be read)."""
+    problem = None
+    for tried in range(TRIES):
+        if tried:
             time.sleep(0.05)
-    backup = CONFIG_FILE.with_name(f"{CONFIG_FILE.name}.broken-{time.time_ns()}")
-    try:
-        os.replace(CONFIG_FILE, backup)
-        print(f"[Config] api_keys.json could not be read ({last}) - kept as {backup.name}")
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
-    good = _from_backup()
-    if good is not None:
-        print("[Config] Settings restored from the last good copy")
-        return good
-    return {}
+        try:
+            return _document(CONFIG_FILE), None
+        except (OSError, ValueError) as exc:
+            problem = exc
+    return None, problem
 
-def normalized_assistant_name(value):
-    """FRIDAY is the single assistant identity, including upgraded settings."""
-    return "FRIDAY"
 
-def _normalize_identity(data):
-    if isinstance(data, dict) and "assistant_name" in data:
-        data["assistant_name"] = normalized_assistant_name(data["assistant_name"])
-    return data if isinstance(data, dict) else {}
+def _read_for_write() -> dict:
+    """The settings, for whoever is about to change one of them. A file that cannot be read is put aside and not written over: it may only lack a comma after
+    somebody edited it, and the user's key is still in it."""
+    if CONFIG_FILE.exists():
+        data, problem = _patiently()
+        if data is not None:
+            return data
+        aside = CONFIG_FILE.with_name(f"{CONFIG_FILE.name}.broken-{time.time_ns()}")
+        try:
+            os.replace(CONFIG_FILE, aside)
+            print(f"[Ayarlar] api_keys.json okunamadı ({problem}); {aside.name} adıyla saklandı")
+        except OSError as exc:
+            _swallowed(exc)
+    return _from_backup() or {}
 
 
 def _in_form(data: dict | None) -> dict | None:
@@ -228,114 +218,168 @@ def _in_form(data: dict | None) -> dict | None:
     return fit(data, {**dict.fromkeys(texts, Maybe("")), **dict.fromkeys(flags, Maybe(False)), "plugins_enabled": Maybe({})})
 
 
-def load_api_keys() -> dict:
-    if not CONFIG_FILE.exists():
-        return _in_form(_normalize_identity(_from_backup()))
-    for attempt in range(3):
-        try:
-            data = _storage.read_document(CONFIG_FILE)
-            if not isinstance(data, dict):
-                raise ValueError("Settings file must contain a JSON object")
-            return _in_form(_normalize_identity(data))
-        except _storage.StorageError:
-            raise  # Never turn a locked/unreadable vault into fresh empty settings.
-        except Exception as e:
-            if attempt == 2:
-                # Plain text: an emoji here raised UnicodeEncodeError on a
-                # Windows console, turning a failed read into a crash.
-                print(f"[Config] Failed to load api_keys.json: {e}")
-                good = _from_backup()            # the key and settings from the last good copy
-                if good is not None:
-                    print("[Config] Using the last good copy of the settings")
-                    return _in_form(_normalize_identity(good))
-                return {}
-            time.sleep(0.05)
-    return {}
+def normalized_assistant_name(value):
+    """Whatever an older settings file says, she is FRIDAY."""
+    return "FRIDAY"
 
+
+def load_api_keys() -> dict:
+    """The settings as they are now. A vault that cannot be opened raises: it must never be taken for "nothing is set"."""
+    data = None
+    if CONFIG_FILE.exists():
+        data, problem = _patiently()
+        if isinstance(problem, _storage.StorageError):
+            raise problem
+        if problem:
+            print(f"[Ayarlar] api_keys.json okunamadı: {problem}; son sağlam kopya kullanılıyor")
+    data = _in_form(data if data is not None else _from_backup() or {})
+    return {**data, "assistant_name": normalized_assistant_name(data["assistant_name"])} if "assistant_name" in data else data
+
+
+# ── changing a setting ───────────────────────────────────────────────────────
+@_lock_first
+def _patch_config(**fields) -> None:
+    """Set these and leave every other one as it is."""
+    ensure_config_dir()
+    _write_config({**_read_for_write(), **fields})
+
+
+def update_config(**fields) -> None:
+    """The same, for code outside this file."""
+    _patch_config(**fields)
+
+
+def _save_flag(name: str, value) -> None:
+    _patch_config(**{name: value})
+
+
+@_lock_first
+def _put_in(block: str, name: str, value) -> None:
+    """One entry of a setting that is itself a list of names (which plugins are on, what each has saved)."""
+    whole = _read_for_write().get(block)
+    _patch_config(**{block: {**(whole if isinstance(whole, dict) else {}), name: value}})
+
+
+def _entry(block: str, name: str) -> dict:
+    whole = load_api_keys().get(block)
+    value = whole.get(name) if isinstance(whole, dict) else None
+    return dict(value) if isinstance(value, dict) else {}
+
+
+# ── who ──────────────────────────────────────────────────────────────────────
 def get_gemini_key() -> str | None:
     return load_api_keys().get("gemini_api_key")
 
+
 def is_configured() -> bool:
-    key = get_gemini_key()
-    return bool(key and len(key) > 15)
-
-
-def get_assistant_name() -> str:
-    """Return the configured assistant name, or 'FRIDAY' if not set."""
-    return load_api_keys().get("assistant_name", "FRIDAY") or "FRIDAY"
+    return len(get_gemini_key() or "") > 15
 
 
 def get_user_name() -> str:
-    """Return the configured user name for addressing."""
     return load_api_keys().get("user_name", "")
 
 
-# ── Assistant voice ──────────────────────────────────────────────────────────
-# Only two voices exist: FRIDAY's own (Aoede) and JARVIS's own (Charon). The
-# user asked for every other voice — and their own recorded voice — to go.
-AVAILABLE_VOICES = ["Aoede", "Charon"]
-DEFAULT_VOICE    = "Aoede"
-FRIDAY_VOICE     = "Aoede"
-JARVIS_VOICE     = "Charon"
-ULTRON_VOICE     = "Algenib"          # heard only in the debate room; never FRIDAY's own
+def get_assistant_name() -> str:
+    return normalized_assistant_name(None)
+
+
+# ── her voice ────────────────────────────────────────────────────────────────
+FRIDAY_VOICE, JARVIS_VOICE, ULTRON_VOICE = "Aoede", "Charon", "Algenib"      # the other two are heard only in the debate room
+AVAILABLE_VOICES = [FRIDAY_VOICE, JARVIS_VOICE]
+DEFAULT_VOICE = FRIDAY_VOICE
 
 
 def get_voice() -> str:
-    """Return the configured Live voice, falling back to the default if unset
-    or if the stored value is not a voice we recognise."""
-    v = load_api_keys().get("voice_name", DEFAULT_VOICE) or DEFAULT_VOICE
-    # FRIDAY always speaks in her own voice; Charon is JARVIS's (debate room).
-    return v if v == FRIDAY_VOICE else DEFAULT_VOICE
+    """FRIDAY speaks in her own voice, whatever is written in the file."""
+    return FRIDAY_VOICE
+
+
+# ── yes or no ────────────────────────────────────────────────────────────────
+def _on(name: str, unsaid: bool = False) -> bool:
+    value = load_api_keys().get(name)
+    return unsaid if value is None else bool(value)
 
 
 def get_wake_word_enabled() -> bool:
-    """Whether local wake-word gating is on (assistant sleeps until 'Hey FRIDAY')."""
-    return load_api_keys().get("wake_word_enabled", False)
+    """She sleeps until "Hey FRIDAY" is heard."""
+    return _on("wake_word_enabled")
 
 
-@_locked
 def save_wake_word_enabled(enabled: bool) -> None:
-    ensure_config_dir()
-    data = _read_for_write()
-    data["wake_word_enabled"] = bool(enabled)
-    _write_config(data)
+    _save_flag("wake_word_enabled", bool(enabled))
 
 
 def get_push_to_talk_enabled() -> bool:
-    """Hold-a-key-to-speak. When on, the mic is closed unless the chord is held."""
-    return load_api_keys().get("push_to_talk_enabled", False)
+    """The microphone is open only while the key is held."""
+    return _on("push_to_talk_enabled")
 
 
 def save_push_to_talk_enabled(enabled: bool) -> None:
-    _save_flag("push_to_talk_enabled", enabled)
+    _save_flag("push_to_talk_enabled", bool(enabled))
 
 
 def get_quick_reply_enabled() -> bool:
     """Tell the server the moment a sentence is over (core/pace.py) instead of leaving it to its own longer wait."""
-    return load_api_keys().get("quick_reply", True) is not False
+    return _on("quick_reply", True)
 
 
 def save_quick_reply_enabled(enabled: bool) -> None:
     _save_flag("quick_reply", bool(enabled))
 
 
+def get_opening_enabled() -> bool:
+    """Show FRIDAY gathering herself ("FRIDAY açılıyor") when the program starts."""
+    return _on("opening_enabled", True)
+
+
+def save_opening_enabled(enabled: bool) -> None:
+    _save_flag("opening_enabled", bool(enabled))
+
+
+def get_caption_enabled() -> bool:
+    """Write what FRIDAY is saying beside the core while she says it."""
+    return _on("caption_enabled", True)
+
+
+def save_caption_enabled(enabled: bool) -> None:
+    _save_flag("caption_enabled", bool(enabled))
+
+
+def get_brief_enabled() -> bool:
+    return _on("morning_brief_enabled", True)
+
+
+def save_brief_enabled(enabled: bool) -> None:
+    _save_flag("morning_brief_enabled", bool(enabled))
+
+
+def get_thinking_enabled() -> bool:
+    """Let the voice model think before it answers. Off: a voice is judged by how soon it speaks, and what needs thought goes to other models anyway."""
+    return _on("thinking_enabled")
+
+
+def get_proactive_audio_enabled() -> bool:
+    """Let the voice model stay silent when it was not spoken to. The first thing to switch off should she ever answer one sentence late."""
+    return _on("proactive_audio", True)
+
+
+# ── how it looks ─────────────────────────────────────────────────────────────
 HUD_STYLES = ("core", "face")
+MEDIA_RESOLUTIONS = ("default", "low", "medium", "high")
+
+
+def _one_of(value, choices: tuple, unsaid: str) -> str:
+    word = str(value or "").strip().lower()
+    return word if word in choices else unsaid
 
 
 def get_hud_style() -> str:
-    """Which centrepiece the HUD draws: the animated head, or the reactor core.
-
-    Taste, not capability — both render in the same software painter and cost
-    about the same. Defaults to the animated reactor; the user can choose the code-rendered
-    female hologram in Controls and the choice persists after a restart.
-    """
-    v = str(load_api_keys().get("hud_style", "core")).strip().lower()
-    return v if v in HUD_STYLES else "core"
+    """What stands in the middle: the core, or her face."""
+    return _one_of(load_api_keys().get("hud_style"), HUD_STYLES, "core")
 
 
 def save_hud_style(style: str) -> None:
-    s = str(style or "").strip().lower()
-    _save_flag("hud_style", s if s in HUD_STYLES else "core")
+    _save_flag("hud_style", _one_of(style, HUD_STYLES, "core"))
 
 
 def get_core_style() -> str:
@@ -349,163 +393,64 @@ def save_core_style(kind: str) -> None:
     _save_flag("core_style", look.known(kind))
 
 
-def get_opening_enabled() -> bool:
-    """Show FRIDAY gathering herself ("FRIDAY açılıyor") when the program starts."""
-    return load_api_keys().get("opening_enabled", True) is not False
-
-
-def save_opening_enabled(enabled: bool) -> None:
-    _save_flag("opening_enabled", bool(enabled))
-
-
-def get_caption_enabled() -> bool:
-    """Write what FRIDAY is saying beside the core while she says it."""
-    return load_api_keys().get("caption_enabled", True) is not False
-
-
-def save_caption_enabled(enabled: bool) -> None:
-    _save_flag("caption_enabled", bool(enabled))
-
-
 def get_ui_scale() -> float:
-    """How much larger than designed the whole interface is drawn, or 0 for
-    'work it out from the screen'.
-
-    Read once, before the window exists — Qt only takes a scale factor at
-    start-up, so a change here applies on the next launch."""
+    """How much larger than drawn everything is, 0 for "as the screen needs it". Read once at the start, before there is a window."""
     try:
-        v = float(load_api_keys().get("ui_scale", 0) or 0)
+        scale = float(load_api_keys().get("ui_scale") or 0)
     except (TypeError, ValueError):
         return 0.0
-    return min(v, 3.0) if v >= 0.5 else 0.0
+    return min(scale, 3.0) if scale >= 0.5 else 0.0
 
 
 def save_ui_scale(scale: float) -> None:
-    """0 = work it out from the screen."""
     _save_flag("ui_scale", float(scale))
 
 
-# ── Live-session tuning ──────────────────────────────────────────────────────
-# Everything here is optional and has a working default, so an untouched
-# config behaves exactly like a configured one. Each value is also a way out:
-# if a future model dislikes one of these, set it back and nothing else changes.
-
-def get_thinking_enabled() -> bool:
-    """Whether the Live model may spend tokens thinking before it answers.
-
-    Off by default. A voice assistant is judged on how fast it starts talking,
-    and the reasoning that actually needs deliberation in this app is delegated
-    to the planning tools, which run on a separate non-Live model.
-    """
-    return bool(load_api_keys().get("thinking_enabled", False))
+# ── the voice connection ─────────────────────────────────────────────────────
+def get_media_resolution() -> str:
+    """How closely the model looks at what it is shown; on "medium" it still reads what stands on a screen."""
+    return _one_of(load_api_keys().get("media_resolution"), MEDIA_RESOLUTIONS, "medium")
 
 
 def get_turn_tuning() -> dict:
-    """How eagerly the server decides you have stopped speaking.
+    """How soon the server takes a sentence for finished ("turn_tuning": {"enabled": true, "silence_ms": …}). Off when nothing is said: a sentence cut short gives the
+    model too little to tell whether it was meant, so it keeps silent and answers with the next one."""
+    said = load_api_keys().get("turn_tuning")
+    said = said if isinstance(said, dict) else {}
 
-    OFF by default, and that default was earned. Cutting turns shorter looks
-    like a free speed win and is not: proactive audio has to judge whether an
-    utterance was even addressed to the assistant, and a turn clipped early
-    gives it less to judge, so it stays quiet — and the reply to your first
-    sentence only arrives once your second one has given it enough context.
-    That reads as the assistant being a turn behind, which is far worse than
-    the fraction of a second the tuning saves.
-
-    Turn it on with "turn_tuning": {"enabled": true} if your own microphone and
-    speaking pace suit it. `silence_ms` is the one that is felt: the pause the
-    server sits through before accepting your turn is over.
-    """
-    cfg = load_api_keys().get("turn_tuning")
-    cfg = cfg if isinstance(cfg, dict) else {}
-
-    def _int(key, default, lo, hi):
+    def number(name: str, unsaid: int, low: int, high: int) -> int:
         try:
-            return max(lo, min(hi, int(cfg.get(key, default))))
+            return min(max(int(said.get(name, unsaid)), low), high)
         except (TypeError, ValueError):
-            return default
-
-    return {
-        "enabled":    bool(cfg.get("enabled", False)),
-        "silence_ms": _int("silence_ms", 550, 200, 3000),
-        "prefix_ms":  _int("prefix_ms", 150, 0, 1000),
-        # "high" = quicker to decide speech has ended.
-        "end_sensitivity":   str(cfg.get("end_sensitivity", "high")).lower(),
-        "start_sensitivity": str(cfg.get("start_sensitivity", "default")).lower(),
-    }
+            return unsaid
+    return {"enabled": bool(said.get("enabled")), "silence_ms": number("silence_ms", 550, 200, 3000), "prefix_ms": number("prefix_ms", 150, 0, 1000),
+            "end_sensitivity": str(said.get("end_sensitivity") or "high").lower(), "start_sensitivity": str(said.get("start_sensitivity") or "default").lower()}
 
 
-def get_proactive_audio_enabled() -> bool:
-    """Whether the model gets to decide an utterance was not aimed at it and
-    stay quiet.
-
-    On by default — it is what stops the assistant answering the room. But it
-    is also the first thing to switch off if replies ever seem to arrive a turn
-    late: what looks like lag is usually the model having judged your previous
-    sentence as not addressed to it, and only changing its mind once the next
-    one arrives.
-    """
-    return bool(load_api_keys().get("proactive_audio", True))
+# ── microphone and speaker ───────────────────────────────────────────────────
+# Kept by name: their numbers change whenever something is plugged in or out. "" is whatever the system uses, and also what a start after a crash uses.
+def _device(name: str) -> str:
+    from core import boot_watch
+    return "" if boot_watch.SAFE else str(load_api_keys().get(name) or "").strip()
 
 
-MEDIA_RESOLUTIONS = ("default", "low", "medium", "high")
+def get_input_device() -> str:
+    return _device("input_device")
 
 
-def get_media_resolution() -> str:
-    """How finely the model tokenises the screenshots and camera frames it is
-    sent. 'medium' keeps on-screen text readable at a fraction of the tokens a
-    full-resolution frame costs; 'low' is cheaper still but starts losing small
-    text, which is most of what screen captures are for."""
-    v = str(load_api_keys().get("media_resolution", "medium")).strip().lower()
-    return v if v in MEDIA_RESOLUTIONS else "medium"
+def save_input_device(name: str) -> None:
+    _save_flag("input_device", (name or "").strip())
 
 
-@_locked
-def _save_flag(key: str, value) -> None:
-    """Read-modify-write one key without disturbing the rest of the config."""
-    ensure_config_dir()
-    data = _read_for_write()
-    data[key] = bool(value) if isinstance(value, bool) else value
-    _write_config(data)
+def get_output_device() -> str:
+    return _device("output_device")
 
 
-def get_brief_enabled() -> bool:
-    return load_api_keys().get("morning_brief_enabled", True)
+def save_output_device(name: str) -> None:
+    _save_flag("output_device", (name or "").strip())
 
 
-@_locked
-def save_brief_enabled(enabled: bool) -> None:
-    ensure_config_dir()
-    data = _read_for_write()
-    data["morning_brief_enabled"] = enabled
-    _write_config(data)
-
-
-# ── Audio devices ────────────────────────────────────────────────────────────
-# Stored as device NAMES, not sounddevice indices. Indices shift every time a
-# USB device is plugged in or removed, so a saved index silently starts pointing
-# at a different microphone. The empty string means "system default", which is
-# both the factory setting and what an unresolvable saved device falls back to —
-# so unplugging a headset degrades to the built-in speakers instead of crashing.
-
-@_locked
-def _patch_config(**fields) -> None:
-    """Read-modify-write one or more keys in api_keys.json.
-
-    Every setter in this file open-coded this. Collapsing it here means a new
-    setting is one line, and there is one place where a corrupt config file is
-    handled instead of nine."""
-    ensure_config_dir()
-    data = _read_for_write()
-    data.update(fields)
-    _write_config(data)
-
-
-def update_config(**fields) -> None:
-    """Set one or more top-level settings, leaving every other one as it is.
-    For code outside this file that used to rewrite api_keys.json itself."""
-    _patch_config(**fields)
-
-
+# ── what this computer can draw, and what may leave it ───────────────────────
 def _way(name: str) -> int:
     """Which way of drawing held on this computer (gui/globe_view.py, WAYS). After a week the first one is tried again: a
     driver may have been renewed."""
@@ -559,89 +504,37 @@ def save_cognitive_review_sharing(enabled: bool) -> None:
     _patch_config(cognitive_review_sharing=enabled is True)
 
 
-def get_input_device() -> str:
-    """Microphone device name, or '' for the system default."""
-    from core import boot_watch
-    if boot_watch.SAFE:
-        return ""
-    return (load_api_keys().get("input_device", "") or "").strip()
-
-
-def save_input_device(name: str) -> None:
-    _patch_config(input_device=(name or "").strip())
-
-
-def get_output_device() -> str:
-    """Speaker device name, or '' for the system default."""
-    from core import boot_watch
-    if boot_watch.SAFE:
-        return ""
-    return (load_api_keys().get("output_device", "") or "").strip()
-
-
-def save_output_device(name: str) -> None:
-    _patch_config(output_device=(name or "").strip())
-
-
+# ── the plugins ──────────────────────────────────────────────────────────────
 def get_plugin_enabled(plugin_name: str) -> bool:
-    """Plugins are enabled by default the moment they're discovered (opt-out model)."""
+    """On, unless the user switched it off."""
     return load_api_keys().get("plugins_enabled", {}).get(plugin_name, True)
 
 
-# ── Per-plugin settings ("tokens" / connection details) ───────────────────────
-# Generic store so a plugin can declare its own config fields (PLUGIN_SETTINGS)
-# and the settings UI renders + persists them WITHOUT any core edit — keeping the
-# drop-in model intact. Values live under plugin_config[<namespace>][<key>].
-# A namespace defaults to the plugin name, but a suite of plugins (e.g. the
-# several printer plugins) can share ONE namespace.
+def save_plugin_enabled(plugin_name: str, enabled: bool) -> None:
+    _put_in("plugins_enabled", plugin_name, enabled)
+
+
+def _without_gone(namespace: str, values: dict | None) -> dict:
+    """Settings of a service that is no longer used are neither given out nor kept."""
+    return {name: value for name, value in (values or {}).items() if namespace != "coding" or not str(name).casefold().startswith("deepseek")}
+
+
 def get_plugin_config(namespace: str) -> dict:
-    """All stored values for a namespace (empty dict if none set yet)."""
-    cfg = load_api_keys().get("plugin_config")
-    val = cfg.get(namespace) if isinstance(cfg, dict) else None
-    values = dict(val) if isinstance(val, dict) else {}
-    if namespace == "coding":
-        return {k: v for k, v in values.items() if not str(k).casefold().startswith("deepseek")}
-    return values
+    """All that is saved under a plugin's name (several plugins may share one)."""
+    return _without_gone(namespace, _entry("plugin_config", namespace))
 
 
 def get_plugin_setting(namespace: str, key: str, default=None):
-    """A single value from a namespace, or `default` if unset."""
     return get_plugin_config(namespace).get(key, default)
 
 
-@_locked
+@_lock_first
 def save_plugin_config(namespace: str, values: dict) -> None:
-    """Merge `values` into a namespace's stored config (read-modify-write, like
-    every other helper here). Only the provided keys are touched."""
-    ensure_config_dir()
-    data = _read_for_write()
-    pc = data.get("plugin_config")
-    if not isinstance(pc, dict):
-        pc = {}
-    cur = pc.get(namespace)
-    if not isinstance(cur, dict):
-        cur = {}
-    if namespace == "coding":
-        cur = {k: v for k, v in cur.items()
-               if not str(k).casefold().startswith("deepseek")}
-        values = {k: v for k, v in (values or {}).items()
-                  if not str(k).casefold().startswith("deepseek")}
-    cur.update(values)
-    pc[namespace] = cur
-    data["plugin_config"] = pc
-    _write_config(data)
+    """Set these and leave the others under that name as they are."""
+    whole = _read_for_write().get("plugin_config")
+    kept = whole.get(namespace) if isinstance(whole, dict) else None
+    _put_in("plugin_config", namespace, _without_gone(namespace, {**(kept if isinstance(kept, dict) else {}), **(values or {})}))
 
-
-@_locked
-def save_plugin_enabled(plugin_name: str, enabled: bool) -> None:
-    ensure_config_dir()
-    data = _read_for_write()
-    plugins_cfg = data.get("plugins_enabled")
-    if not isinstance(plugins_cfg, dict):
-        plugins_cfg = {}
-    plugins_cfg[plugin_name] = enabled
-    data["plugins_enabled"] = plugins_cfg
-    _write_config(data)
 
 # ── The services that think in the background (core/brains.py) ────────────────
 def get_providers() -> dict:
@@ -662,7 +555,7 @@ def get_provider_order() -> list:
     return [str(x) for x in val] if isinstance(val, list) else []
 
 
-@_locked
+@_lock_first
 def save_provider_config(provider_id: str, values: dict) -> None:
     """Merge settings of one service; the others are left alone."""
     block = get_providers()
@@ -672,7 +565,7 @@ def save_provider_config(provider_id: str, values: dict) -> None:
     _patch_config(providers={"creds": creds, "order": get_provider_order()})
 
 
-@_locked
+@_lock_first
 def save_provider_order(order: list) -> None:
     block = get_providers()
     _patch_config(providers={"creds": block.get("creds") or {}, "order": [str(x) for x in order]})

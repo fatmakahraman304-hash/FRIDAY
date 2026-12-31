@@ -1,140 +1,62 @@
-"""
-core/screenact.py — the hands. The twin of core/screenview.py, which is the eyes.
+"""The hands: mouse and keyboard, on what core/screenview.py found.
 
-THE ONE RULE THIS FILE EXISTS TO ENFORCE
-    A click lands on an ELEMENT, not on a coordinate a model made up.
+A click is given a control (`Element`), or a `Point` that says where it came from; both in the mouse's coordinates. Before anything is pressed
+the place is checked: a control that is off, has no size or stands outside the screens is refused, so is FRIDAY's own window, and nothing is
+ever typed into a field the system itself calls secret. An `Act` tells whether the input went out, not whether the program did what was
+hoped; that is seen by looking again.
 
-    That sentence is the difference between a screen agent that works and one
-    that occasionally buys something. A language model asked "where is the send
-    button" answers with two numbers, and those two numbers are a guess made
-    from a downscaled picture. When the guess is off by forty pixels it does not
-    fail — it clicks whatever is forty pixels away, reports success, and there
-    is no undo for a click.
-
-    So the model's job is reduced to naming what it wants. Finding it is
-    screenview's job, and it does that from the accessibility tree, which knows
-    the exact rectangle. This module then acts on that rectangle. A raw
-    coordinate can still be used — the vision fallback has to put one somewhere
-    — but it arrives as a Point that must declare where it came from, and every
-    result says which it was. Nothing here accepts an anonymous pair of numbers.
-
-WHY PERCEPTION AND ACTUATION ARE SEPARATE FILES BUT THE SAME PAIR
-    They share one contract and it is easy to break: every rectangle, every
-    click, every drag in this project is in LOGICAL coordinates, the space the
-    mouse is driven in, never the physical pixels a screenshot is made of.
-    screenview converts on the way out. This file assumes that and converts
-    nothing, which is why there is no scale factor anywhere below.
-
-    Keeping them apart is what makes perception free of side effects: look() can
-    be called in a loop, in a test, on a timer, and nothing moves.
-
-WHAT IT REFUSES TO DO, AND WHY REFUSING IS THE FEATURE
-    * A disabled control. Clicking one does nothing and the agent then believes
-      it did something.
-    * A control that is off screen. It needs scrolling into view first, and
-      clicking where it "would be" hits whatever is actually there.
-    * A control with no real area.
-    * Typing into a field the operating system marks as secret. Not because a
-      label said "password" — labels are in every language and can lie — but
-      because the platform itself flagged it. This one is unconditional: there
-      is no parameter that turns it off.
-    * Anything at all, on a system that does not permit it. Wayland and an
-      ungranted macOS both accept synthetic input and silently discard it, so
-      here it is an honest failure instead of a click that never happened.
-
-EVERY RESULT IS AN OBSERVATION, NOT AN INTENTION
-    An Act says what was attempted, whether it went, and what could be checked.
-    `ok` means the input was delivered. It does NOT mean the application did
-    what you hoped — nothing at this layer can know that, and pretending
-    otherwise is exactly the false success core/outcome.py was built to end.
-    Whether the goal advanced is the executor's question, answered by looking
-    again.
-
-NO LANGUAGE, ANYWHERE
-    Key names are ASCII identifiers from the pyautogui vocabulary plus aliases
-    for what people actually say. Modifier names are mapped per platform, so
-    "ctrl+s" is Command+S on a Mac without any caller knowing. Text is sent as
-    CHARACTERS through each platform's Unicode input, never as key presses,
-    because a key-press typist produces what a US keyboard produces and most of
-    the world does not use one.
+Text goes out as characters, never as the keys of an American keyboard, so ğ, ş and @ arrive on every layout. "ctrl+s" is Command+S on a Mac.
 """
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
+import functools
 import os
-import platform as _platform
+import platform
 import re
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Optional, Union
+from typing import Any, Callable, Optional, Union
 
 from core.lazyimport import LazyModule, installed
 from core.screenview import Element
+from core.swallowed import note as _swallowed
 
-_HAS_PYAUTOGUI = installed("pyautogui")
-_HAS_PYPERCLIP = installed("pyperclip")
-
-
-def _configure_pyautogui(module: Any) -> None:
-    # Slamming the mouse into the top-left corner aborts whatever is running.
-    # It is the only stop control that needs no software to be listening, which
-    # makes it the only one that still works when everything else is wedged.
-    module.FAILSAFE = True
-    # Settling is this module's job and it does it deliberately, per action.
-    # A blanket pause would be paid by every keystroke of a long paste.
-    module.PAUSE = 0.0
+_OS = {"Windows": "windows", "Darwin": "mac"}.get(platform.system(), "linux")
+_HAS_PYAUTOGUI, _HAS_PYPERCLIP = installed("pyautogui"), installed("pyperclip")
 
 
-pyautogui = LazyModule("pyautogui", _configure_pyautogui)
+def _set_up(module: Any) -> None:
+    module.FAILSAFE = True                                     # the mouse thrown into the corner stops everything, whatever else hangs
+    module.PAUSE = 0.0                                         # the waits below are enough
+
+
+pyautogui = LazyModule("pyautogui", _set_up)
 pyperclip = LazyModule("pyperclip")
 
-
-# ---------------------------------------------------------------------------
-# Timing.
-#
-# These are small on purpose. The executor waits for the SCREEN to settle after
-# an action, which is a measurement; these are only the millisecond-scale
-# waits that the input stack itself needs, and making them generous here would
-# be paying twice.
-# ---------------------------------------------------------------------------
-MOVE_S = 0.16          # cursor travel, long enough for hover states to fire
-HOVER_S = 0.05         # let a hover-activated control notice the cursor
-AFTER_CLICK_S = 0.05
-AFTER_KEY_S = 0.03
-CLIPBOARD_S = 0.07     # the clipboard is asynchronous on every platform
+# seconds the computer itself needs; whether the program has answered is seen by looking, not by waiting
+MOVE_S, HOVER_S = 0.16, 0.05
+AFTER_CLICK_S, AFTER_KEY_S = 0.05, 0.03
+CLIPBOARD_S = 0.07
 ASCII_INTERVAL = 0.012
+OVERSIZED_FRACTION = 0.6                                       # of the screen: the middle of such a control is no exact place
+
+SELF_POINT = "that spot is on the assistant's own window; bring the program the task is in to the front first"
+SELF_FOCUS = "the assistant's own window has the keyboard, so keys would go to the assistant; bring the program the task is in to the front first"
 
 
-# ---------------------------------------------------------------------------
-# Targets
-# ---------------------------------------------------------------------------
+# ── what is aimed at, and what came of it ────────────────────────────────────
 @dataclass(frozen=True)
 class Point:
-    """A bare coordinate, and a statement of where it came from.
-
-    `origin` is not decoration. When something clicks the wrong thing, the
-    first question is whether the coordinate was read from the accessibility
-    tree or guessed by a model, and a log that cannot answer that is a log that
-    cannot be debugged. It also lets a caller apply a stricter policy to
-    guessed points than to known ones without inspecting types.
-
-    Accepted origins:
-        "element"   the centre of a real control (built by from_element)
-        "vision"    a model looked at a marked-up screenshot and chose a box
-        "user"      a person pointed at it
-        "relative"  computed from another element, e.g. a drag destination
-    """
-
+    """A place, and who named it: "element" (a control's middle), "vision" (a model saw it in the picture), "user", "relative"."""
     x: int
     y: int
     origin: str = "vision"
     label: str = ""
 
-    @staticmethod
-    def from_element(el: Element) -> "Point":
-        cx, cy = el.center
-        return Point(cx, cy, origin="element", label=el.label)
+    @classmethod
+    def from_element(cls, el: Element) -> "Point":
+        return cls(*el.center, origin="element", label=el.label)
 
 
 Target = Union[Element, Point]
@@ -142,20 +64,13 @@ Target = Union[Element, Point]
 
 @dataclass
 class Act:
-    """What happened when we tried.
-
-    Deliberately shaped like core/outcome.py's vocabulary without importing it:
-    this layer reports facts, and the tool that called it turns those into the
-    done / unverified / failed line the model reads. Two translations of the
-    same event would be one too many.
-    """
-
+    """`ok`: the input went out. `target` is the control's name as the screen shows it, `origin` who named the place."""
     ok: bool
     action: str
     detail: str = ""
     error: str = ""
-    target: str = ""          # what we aimed at, in the screen's own language
-    origin: str = ""          # where the coordinate came from
+    target: str = ""
+    origin: str = ""
     point: tuple[int, int] = (0, 0)
     warnings: list[str] = field(default_factory=list)
 
@@ -163,639 +78,360 @@ class Act:
         return self.ok
 
     def __str__(self) -> str:
-        head = self.action if self.ok else f"{self.action} FAILED"
-        bits = [head]
-        if self.target:
-            bits.append(repr(self.target[:48]))
-        if self.detail:
-            bits.append(self.detail)
-        if self.error:
-            bits.append(f"({self.error})")
-        if self.warnings:
-            bits.append("warn: " + "; ".join(self.warnings))
-        return " ".join(bits)
+        said = (self.action + ("" if self.ok else " FAILED"), self.target and repr(self.target[:48]), self.detail, self.error and f"({self.error})",
+                self.warnings and "warn: " + "; ".join(self.warnings))
+        return " ".join(part for part in said if part)
 
 
-def _fail(action: str, error: str, **kw) -> Act:
-    return Act(ok=False, action=action, error=error, **kw)
+def _fail(action: str, error: str, **more) -> Act:
+    return Act(False, action, error=error, **more)
 
 
-# ---------------------------------------------------------------------------
-# Can this machine be driven at all?
-#
-# Asked once and cached. platform_support.detect() reads the environment and
-# the OS, neither of which changes inside a session, and asking it before every
-# keystroke would put a filesystem probe in the input path.
-# ---------------------------------------------------------------------------
-_support: Any = None
+class _No(Exception):
+    """Said before anything was pressed: why this is not done."""
+
+    def __init__(self, why: str, at: Optional[Target] = None):
+        super().__init__(why)
+        self.at = Point.from_element(at) if isinstance(at, Element) else at
+
+
+def _hand(action: str, trouble: str = ""):
+    """What every hand does around its own work: is the mouse there at all, and an Act instead of an error (`trouble`: how it is said)."""
+    def around(work: Callable[..., Act]) -> Callable[..., Act]:
+        @functools.wraps(work)
+        def hand(*args, **how) -> Act:
+            fine, why = available()
+            if not fine:
+                return _fail(action, why)
+            try:
+                return work(*args, **how)
+            except _No as no:
+                at = no.at
+                return _fail(action, str(no), **({"target": at.label, "origin": at.origin, "point": (at.x, at.y)} if at else {}))
+            except Exception as exc:                           # noqa: BLE001 - told in the Act
+                if type(exc).__name__ == "FailSafeException":
+                    return _fail(action, "aborted by the mouse-corner failsafe")
+                if not trouble:
+                    raise
+                return _fail(action, f"{trouble}: {exc}")
+        return hand
+    return around
+
+
+# ── may the mouse be used here? ──────────────────────────────────────────────
+_support: Any = None                                           # what the system allows, once asked; False: it could not be known
 _support_lock = threading.Lock()
 
 
 def _permitted() -> tuple[bool, str]:
-    """(may we drive input, why not). Never raises."""
     global _support
     with _support_lock:
         if _support is None:
             try:
                 from core import platform_support
                 _support = platform_support.detect()
-            except Exception:
-                _support = False        # sentinel: could not tell, assume yes
-    if _support is False or _support is None:
-        return True, ""
+            except Exception as exc:                           # noqa: BLE001 - it will be seen at the first click
+                _swallowed(exc)
+                _support = False
     if getattr(_support, "can_control_input", True):
         return True, ""
-    notes = "; ".join(getattr(_support, "notes", []) or [])
-    return False, (notes or "this session does not permit programs to drive "
-                            "the keyboard and mouse")
+    return False, "; ".join(getattr(_support, "notes", None) or ()) or "this session does not permit programs to drive the keyboard and mouse"
 
 
 def available() -> tuple[bool, str]:
-    """Is actuation possible here at all? ((True, "") when it is.)"""
-    if not _HAS_PYAUTOGUI:
-        return False, "pyautogui is not installed. Run: pip install pyautogui"
-    return _permitted()
+    """(True, '') or (False, why not)."""
+    return _permitted() if _HAS_PYAUTOGUI else (False, "pyautogui is not installed. Run: pip install pyautogui")
 
 
-# ---------------------------------------------------------------------------
-# Aiming
-# ---------------------------------------------------------------------------
+# ── is this the right place? ─────────────────────────────────────────────────
 def _screen_size() -> tuple[int, int]:
     try:
-        w, h = pyautogui.size()
-        return int(w), int(h)
-    except Exception:
+        width, height = pyautogui.size()
+        return int(width), int(height)
+    except Exception:                                          # noqa: BLE001 - no display
         return 0, 0
 
 
 def _on_screen(x: int, y: int) -> bool:
-    """Is this point on ANY monitor?
-
-    The primary monitor alone was the old test, so every control on a second
-    screen was refused as "outside the visible screen" — a whole display the
-    agent could see in a window list and never touch.
-    """
+    """On any of the monitors. When nobody knows their size the system keeps the mouse inside by itself."""
     try:
         from core import screenview
-        rect = screenview.virtual_rect()
-        left, top = int(rect["left"]), int(rect["top"])
-        width, height = int(rect["width"]), int(rect["height"])
-    except Exception:
-        left, top = 0, 0
-        width, height = _screen_size()
-    if not (width and height):
-        return True               # nobody could say; the OS clamps anyway
-    return left <= x < left + width and top <= y < top + height
+        left, top, width, height = (int(screenview.virtual_rect()[side]) for side in ("left", "top", "width", "height"))
+    except Exception:                                          # noqa: BLE001
+        left, top, (width, height) = 0, 0, _screen_size()
+    return not (width and height) or 0 <= x - left < width and 0 <= y - top < height
 
 
-# ---------------------------------------------------------------------------
-# The assistant's own windows are never a target
-#
-# The agent's HUD sits on the same desktop it works on, shows the goal and a log
-# of every step, and is very often the window in front when a task starts. A
-# click that lands on it, or keystrokes delivered while it has the keyboard, do
-# something to the assistant instead of to the task — and a vision model shown
-# the HUD is shown exactly the words it is looking for. So these two checks run
-# before input is delivered, on every platform, and refuse rather than warn.
-# ---------------------------------------------------------------------------
-SELF_POINT = ("that spot is on the assistant's own window; bring the program "
-              "the task is in to the front first")
-SELF_FOCUS = ("the assistant's own window has the keyboard, so keys would go to "
-              "the assistant; bring the program the task is in to the front "
-              "first")
+def _ours(whose: str, *at: int) -> bool:
+    try:
+        from core import screenview
+        pid = getattr(screenview, whose)(*at)
+        return bool(pid) and screenview.is_own_pid(pid)
+    except Exception:                                          # noqa: BLE001 - nobody says
+        return False
 
 
 def _lands_on_self(x: int, y: int) -> bool:
-    try:
-        from core import screenview
-        pid = screenview.window_pid_at(int(x), int(y))
-        return bool(pid) and screenview.is_own_pid(pid)
-    except Exception:
-        return False
+    return _ours("window_pid_at", int(x), int(y))
 
 
 def _self_has_keyboard() -> bool:
+    return _ours("foreground_pid")
+
+
+def _place(target: Target, typing: bool = False) -> Point:
+    """Where to press for this, or _No with the reason."""
+    if isinstance(target, Element):
+        if min(target.width, target.height) < 2:
+            raise _No("that control has no clickable area", target)
+        if not target.enabled:
+            raise _No("that control is disabled, so clicking it would do nothing", target)
+        if typing and target.protected:                        # nothing turns this off
+            raise _No("that is a password or other secret field; the user has to type in it themselves", target)
+    point = target if isinstance(target, Point) else Point.from_element(target)
+    if not _on_screen(point.x, point.y):
+        raise _No("that point is off the screen" if point is target else "that control is outside the visible screen; scroll it into view first", point)
+    return point
+
+
+def _resolve(target: Target, action: str, *, for_typing: bool = False) -> tuple[Optional[Point], Optional[Act]]:
+    """(the place, None) or (None, the refusal), without touching anything."""
     try:
-        from core import screenview
-        pid = screenview.foreground_pid()
-        return bool(pid) and screenview.is_own_pid(pid)
-    except Exception:
-        return False
+        return _place(target, for_typing), None
+    except _No as no:
+        return None, _fail(action, str(no), target=no.at.label, origin=no.at.origin, point=(no.at.x, no.at.y))
 
 
-def _resolve(target: Target, action: str, *, for_typing: bool = False
-             ) -> tuple[Optional[Point], Optional[Act]]:
-    """A target to a point, or a refusal that says exactly what was wrong.
-
-    Every guard here answers a failure that has actually been seen in screen
-    agents, and each one is cheap: none of them costs a model call, a
-    screenshot or a round trip.
-    """
-    if isinstance(target, Point):
-        # A bare point has already skipped every check an element allows, which
-        # is precisely why its origin is recorded and surfaced.
-        if not _on_screen(target.x, target.y):
-            return None, _fail(action, "that point is off the screen",
-                               origin=target.origin, point=(target.x, target.y))
-        return target, None
-
-    el = target
-    if el.width < 2 or el.height < 2:
-        return None, _fail(action, "that control has no clickable area",
-                           target=el.label, origin="element")
-
-    if not el.enabled:
-        return None, _fail(
-            action,
-            "that control is disabled, so clicking it would do nothing",
-            target=el.label, origin="element")
-
-    if for_typing and el.protected:
-        # The one refusal with no override. See the module docstring.
-        return None, _fail(
-            action,
-            "that is a password or other secret field; the user has to type "
-            "in it themselves",
-            target=el.label, origin="element")
-
-    cx, cy = el.center
-    if not _on_screen(cx, cy):
-        return None, _fail(
-            action,
-            "that control is outside the visible screen; scroll it into view "
-            "first",
-            target=el.label, origin="element", point=(cx, cy))
-
-    return Point.from_element(el), None
+def _go(target: Target, *, settle: bool = True) -> Point:
+    """The mouse to this place, and only if the place is not FRIDAY's own window."""
+    point = _place(target)
+    pyautogui.moveTo(point.x, point.y, duration=MOVE_S)
+    if settle and HOVER_S:
+        time.sleep(HOVER_S)
+    if _lands_on_self(point.x, point.y):
+        raise _No(SELF_POINT, point)
+    return point
 
 
-# A control this large is a container wearing a control's role: a page body, a
-# canvas, an editor surface. Its centre is the middle of the screen and clicking
-# there hits whatever happens to be under it. The aim is reported as imprecise
-# rather than refused, because a maximised text editor really is one big field
-# and clicking it to focus is a legitimate thing to want.
-OVERSIZED_FRACTION = 0.6
-
-
-def _aim_warnings(target: Target) -> list[str]:
-    if not isinstance(target, Element):
-        return []
-    width, height = _screen_size()
-    if not (width and height):
-        return []
-    if target.area >= OVERSIZED_FRACTION * width * height:
-        return ["that control covers most of the screen, so its centre is not "
-                "a precise place to click"]
-    return []
+def _done(action: str, at: Optional[Point] = None, detail: str = "", **more) -> Act:
+    if at is not None:
+        more = {"target": at.label, "origin": at.origin, "point": (at.x, at.y), **more}
+    return Act(True, action, detail=detail, **more)
 
 
 def _occluding_process(point: Point) -> str:
-    """The process owning whatever is actually at this point, when the platform
-    will say cheaply. Empty string when it will not.
-
-    A BEST EFFORT ON PURPOSE
-        A control can be perfectly real, enabled and on screen and still be
-        underneath something — a notification, a dropdown, a dialog that opened
-        between the look and the click. Windows will name the window at a point
-        for the cost of one call, which is worth taking.
-
-        It is reported, never enforced. The check has false positives of its
-        own (layered windows, a click-through overlay), and refusing to act on
-        one would trade a rare misclick for a common refusal. The executor sees
-        the warning next to the outcome and decides.
-    """
+    """The program whose window really lies at this place; '' when nobody says."""
     try:
+        import psutil
         from core import screenview
         pid = screenview.window_pid_at(int(point.x), int(point.y))
-        if not pid:
-            return ""
-        import psutil
-        return str(psutil.Process(int(pid)).name() or "")
-    except Exception:
+        return str(psutil.Process(int(pid)).name() or "") if pid else ""
+    except Exception:                                          # noqa: BLE001
         return ""
 
 
-def _move_to(point: Point) -> None:
-    pyautogui.moveTo(point.x, point.y, duration=MOVE_S)
-    if HOVER_S:
-        time.sleep(HOVER_S)
+def _differs(one: str, other: str) -> bool:
+    from core.appidentity import fold
+    a, b = (fold(str(name).rsplit(".", 1)[0]) for name in (one, other))
+    return bool(a and b) and a not in b and b not in a
 
 
-# ---------------------------------------------------------------------------
-# Pointer
-# ---------------------------------------------------------------------------
-def click(target: Target, *, button: str = "left", clicks: int = 1,
-          expect_process: str = "") -> Act:
-    """Click a control.
+# ── mouse ────────────────────────────────────────────────────────────────────
+def click(target: Target, *, button: str = "left", clicks: int = 1, expect_process: str = "") -> Act:
+    """Press on it. With `expect_process` the Act warns when another program's window lies over the place."""
+    action = "right_click" if button == "right" else {2: "double_click", 3: "triple_click"}.get(clicks, "click")
 
-    `expect_process` is the executable the caller believes owns this control.
-    When given, and when the platform can answer, the process actually at that
-    point is compared and a mismatch is attached as a warning. It is how "a
-    notification slid over the button" stops being invisible.
-    """
-    action = {1: "click", 2: "double_click", 3: "triple_click"}.get(clicks, "click")
-    if button == "right":
-        action = "right_click"
-
-    ok, why = available()
-    if not ok:
-        return _fail(action, why)
-
-    point, refusal = _resolve(target, action)
-    if refusal is not None:
-        return refusal
-    assert point is not None
-
-    warnings: list[str] = _aim_warnings(target)
-    try:
-        _move_to(point)
-
-        if _lands_on_self(point.x, point.y):
-            return _fail(action, SELF_POINT, target=point.label,
-                         origin=point.origin, point=(point.x, point.y))
-
-        if expect_process:
-            actual = _occluding_process(point)
-            if actual and _differs(actual, expect_process):
-                warnings.append(
-                    f"the window at that point belongs to {actual}, not "
-                    f"{expect_process}; something may be covering it")
-
-        pyautogui.click(button=button, clicks=max(1, clicks),
-                        interval=0.06 if clicks > 1 else 0.0)
+    @_hand(action, "the click could not be delivered")
+    def press_it() -> Act:
+        point, doubts = _go(target), []
+        width, height = _screen_size()
+        if isinstance(target, Element) and width and target.area >= OVERSIZED_FRACTION * width * height:
+            doubts.append("that control covers most of the screen, so its centre is not a precise place to click")
+        there = _occluding_process(point) if expect_process else ""
+        if there and _differs(there, expect_process):
+            doubts.append(f"the window at that point belongs to {there}, not {expect_process}; something may be covering it")
+        pyautogui.click(button=button, clicks=max(clicks, 1), interval=0.06 if clicks > 1 else 0.0)
         time.sleep(AFTER_CLICK_S)
-    except Exception as e:
-        if type(e).__name__ == "FailSafeException":
-            return _fail(action, "aborted by the mouse-corner failsafe",
-                         target=point.label, origin=point.origin,
-                         point=(point.x, point.y))
-        return _fail(action, f"the click could not be delivered: {e}",
-                     target=point.label, origin=point.origin,
-                     point=(point.x, point.y))
-
-    return Act(ok=True, action=action, target=point.label, origin=point.origin,
-               point=(point.x, point.y), warnings=warnings,
-               detail=f"at {point.x},{point.y}")
+        return _done(action, point, f"at {point.x},{point.y}", warnings=doubts)
+    return press_it()
 
 
-def double_click(target: Target, **kw) -> Act:
-    return click(target, clicks=2, **kw)
+def double_click(target: Target, **how) -> Act:
+    return click(target, clicks=2, **how)
 
 
-def right_click(target: Target, **kw) -> Act:
-    return click(target, button="right", **kw)
+def right_click(target: Target, **how) -> Act:
+    return click(target, button="right", **how)
 
 
+@_hand("hover", "the cursor could not be moved")
 def hover(target: Target) -> Act:
-    """Move the cursor onto something without pressing anything.
-
-    Menus that open on hover, tooltips that hold the only readable label, a
-    control that only appears once the row under the cursor lights up: all of
-    them need this, and none of them needs a click that might commit to
-    something.
-    """
-    ok, why = available()
-    if not ok:
-        return _fail("hover", why)
-    point, refusal = _resolve(target, "hover")
-    if refusal is not None:
-        return refusal
-    assert point is not None
-    try:
-        _move_to(point)
-    except Exception as e:
-        return _fail("hover", f"the cursor could not be moved: {e}",
-                     target=point.label, origin=point.origin)
-    return Act(ok=True, action="hover", target=point.label, origin=point.origin,
-               point=(point.x, point.y))
+    """Only stand on it: some menus and names show themselves then."""
+    point = _place(target)
+    pyautogui.moveTo(point.x, point.y, duration=MOVE_S)
+    time.sleep(HOVER_S)
+    return _done("hover", point)
 
 
+@_hand("drag", "the drag could not be delivered")
 def drag(start: Target, end: Target, *, duration: float = 0.45) -> Act:
-    ok, why = available()
-    if not ok:
-        return _fail("drag", why)
-
-    a, refusal = _resolve(start, "drag")
-    if refusal is not None:
-        return refusal
-    b, refusal = _resolve(end, "drag")
-    if refusal is not None:
-        return refusal
-    assert a is not None and b is not None
-
-    try:
-        # The destination is checked before anything is pressed: a drag that
-        # has started cannot be taken back halfway.
-        if _lands_on_self(b.x, b.y):
-            return _fail("drag", SELF_POINT, target=b.label, origin=b.origin)
-        pyautogui.moveTo(a.x, a.y, duration=MOVE_S)
-        if _lands_on_self(a.x, a.y):
-            return _fail("drag", SELF_POINT, target=a.label, origin=a.origin)
-        time.sleep(HOVER_S)
-        pyautogui.dragTo(b.x, b.y, duration=max(0.1, duration), button="left")
-    except Exception as e:
-        if type(e).__name__ == "FailSafeException":
-            return _fail("drag", "aborted by the mouse-corner failsafe")
-        return _fail("drag", f"the drag could not be delivered: {e}",
-                     target=a.label, origin=a.origin)
-    return Act(ok=True, action="drag", target=a.label, origin=a.origin,
-               point=(b.x, b.y), detail=f"{a.x},{a.y} -> {b.x},{b.y}")
+    _place(start)
+    there = _place(end)                                        # where it ends is checked first: a drag cannot be taken back half way
+    if _lands_on_self(there.x, there.y):
+        raise _No(SELF_POINT, there)
+    here = _go(start)
+    pyautogui.dragTo(there.x, there.y, duration=max(duration, 0.1), button="left")
+    return _done("drag", here, f"{here.x},{here.y} -> {there.x},{there.y}", point=(there.x, there.y))
 
 
+@_hand("draw", "the stroke could not be drawn")
 def stroke(points, *, stop=None) -> Act:
     """The pressed mouse drawn through `points` (screen pixels), like a pencil. `stop()` true lifts it at once."""
-    ok, why = available()
-    if not ok:
-        return _fail("draw", why)
     spots = [(int(round(x)), int(round(y))) for x, y in points]
     if not spots:
-        return _fail("draw", "no points to draw through")
+        raise _No("no points to draw through")
     outside = next((p for p in spots if not _on_screen(*p)), None)
     if outside is not None:
-        return _fail("draw", f"{outside[0]},{outside[1]} is outside the screen")
+        raise _No(f"{outside[0]},{outside[1]} is outside the screen")
     if any(_lands_on_self(*p) for p in (spots[0], spots[len(spots) // 2], spots[-1])):
-        return _fail("draw", SELF_POINT)
+        raise _No(SELF_POINT)
+    pyautogui.moveTo(*spots[0], _pause=False)
+    time.sleep(0.015)
+    pyautogui.mouseDown(_pause=False)
+    _held["buttons"].add("left")
     try:
-        pyautogui.moveTo(*spots[0], _pause=False)
-        time.sleep(0.015)
-        pyautogui.mouseDown(_pause=False)
-        _held["buttons"].add("left")
-        try:
-            time.sleep(0.01)
-            way = [spots[0], *(spots[1:] or spots), spots[-1]]
-            for before, spot, after in zip(way, way[1:], way[2:]):
-                if stop is not None and stop():
-                    return _fail("draw", "stopped")
-                pyautogui.moveTo(*spot, _pause=False)
-                # A web page looks at the mouse sixty times a second: it is given the time to see a bend, and a corner for certain.
-                x, y, u, v = spot[0] - before[0], spot[1] - before[1], after[0] - spot[0], after[1] - spot[1]
-                time.sleep(0.02 if x * u + y * v <= abs(x * v - y * u) * 1.7 else 0.009 if abs(x * v - y * u) > 1 else 0.003)
-            time.sleep(0.01)
-        finally:
-            pyautogui.mouseUp(_pause=False)
-            _held["buttons"].discard("left")
-    except Exception as e:
-        return _fail("draw", "aborted by the mouse-corner failsafe" if type(e).__name__ == "FailSafeException" else f"the stroke could not be drawn: {e}")
-    return Act(ok=True, action="draw", target="", origin="", point=spots[-1], detail=f"{len(spots)} points")
-
-
-# ---------------------------------------------------------------------------
-# Holding: the mouse button or keys stay down across steps
-# ---------------------------------------------------------------------------
-# A drag in one call (drag) covers most cases. Some need the button held while
-# the agent looks again — dragging a file onto a folder it has to find, a
-# selection box over several icons, a slider moved until a value shows. These
-# keep track of what is held and let it all go in release_all(), which the
-# agent calls whenever a run ends, so nothing stays pressed after FRIDAY stops.
-_held = {"buttons": set(), "keys": set()}
-
-
-def mouse_down(target: Target, *, button: str = "left") -> Act:
-    ok, why = available()
-    if not ok:
-        return _fail("mouse_down", why)
-    point, refusal = _resolve(target, "mouse_down")
-    if refusal is not None:
-        return refusal
-    assert point is not None
-    try:
-        _move_to(point)
-        if _lands_on_self(point.x, point.y):
-            return _fail("mouse_down", SELF_POINT, target=point.label, origin=point.origin)
-        pyautogui.mouseDown(button=button)
-        _held["buttons"].add(button)
-    except Exception as e:
-        return _fail("mouse_down", f"the button could not be pressed: {e}", target=point.label)
-    return Act(ok=True, action="mouse_down", target=point.label, origin=point.origin,
-               point=(point.x, point.y), detail=f"{button} held at {point.x},{point.y}")
-
-
-def mouse_up(target: Optional[Target] = None, *, button: str = "left", duration: float = 0.35) -> Act:
-    """Move (with the button still down) to `target`, then let go. No target: let go here."""
-    ok, why = available()
-    if not ok:
-        return _fail("mouse_up", why)
-    label, xy = "here", None
-    try:
-        if target is not None:
-            point, refusal = _resolve(target, "mouse_up")
-            if refusal is not None:
-                pyautogui.mouseUp(button=button)
-                _held["buttons"].discard(button)
-                return refusal
-            assert point is not None
-            if _lands_on_self(point.x, point.y):
-                pyautogui.mouseUp(button=button)
-                _held["buttons"].discard(button)
-                return _fail("mouse_up", SELF_POINT, target=point.label)
-            pyautogui.moveTo(point.x, point.y, duration=max(0.1, duration))
-            label, xy = point.label, (point.x, point.y)
-        pyautogui.mouseUp(button=button)
-        _held["buttons"].discard(button)
-    except Exception as e:
-        return _fail("mouse_up", f"the button could not be released: {e}")
-    return Act(ok=True, action="mouse_up", target=label, point=xy, detail=f"{button} released")
-
-
-def modifier_click(target: Target, modifiers: str, *, button: str = "left") -> Act:
-    """Click while holding keys: ctrl+click (add to a selection, open in a new tab),
-    shift+click (select a range), alt+click."""
-    mods = [normalise_key(k) for k in re.split(r"[+\s,]+", str(modifiers or "")) if k.strip()]
-    if not mods:
-        return click(target, button=button)
-    ok, why = available()
-    if not ok:
-        return _fail("modifier_click", why)
-    point, refusal = _resolve(target, "modifier_click")
-    if refusal is not None:
-        return refusal
-    assert point is not None
-    try:
-        _move_to(point)
-        if _lands_on_self(point.x, point.y):
-            return _fail("modifier_click", SELF_POINT, target=point.label)
-        for k in mods:
-            pyautogui.keyDown(k)
-        try:
-            pyautogui.click(button=button)
-        finally:
-            for k in reversed(mods):
-                pyautogui.keyUp(k)
-        time.sleep(AFTER_CLICK_S)
-    except Exception as e:
-        return _fail("modifier_click", f"the click could not be delivered: {e}", target=point.label)
-    return Act(ok=True, action="modifier_click", target=point.label, origin=point.origin,
-               point=(point.x, point.y), detail="+".join(mods) + f"+{button} click")
-
-
-def hold_key(keys: str, seconds: float = 0.5) -> Act:
-    """Hold a key (or chord) down for a while: a game's arrow key, shift while
-    selecting, a key that repeats."""
-    ok, why = available()
-    if not ok:
-        return _fail("hold_key", why)
-    parts = split_keys(keys)
-    if not parts:
-        return _fail("hold_key", "no key was given")
-    if bad := unknown_key(parts):
-        return _fail("hold_key", f"there is no key called '{bad}'", target="+".join(parts))
-    if _self_has_keyboard():
-        return _fail("hold_key", SELF_FOCUS, target="+".join(parts))
-    seconds = max(0.05, min(10.0, float(seconds or 0.5)))
-    try:
-        for k in parts:
-            pyautogui.keyDown(k)
-            _held["keys"].add(k)
-        time.sleep(seconds)
+        time.sleep(0.01)
+        way = [spots[0], *(spots[1:] or spots), spots[-1]]
+        for before, spot, after in zip(way, way[1:], way[2:]):
+            if stop is not None and stop():
+                raise _No("stopped")
+            pyautogui.moveTo(*spot, _pause=False)
+            # A web page looks at the mouse sixty times a second: it is given the time to see a bend, and a corner for certain.
+            x, y, u, v = spot[0] - before[0], spot[1] - before[1], after[0] - spot[0], after[1] - spot[1]
+            time.sleep(0.02 if x * u + y * v <= abs(x * v - y * u) * 1.7 else 0.009 if abs(x * v - y * u) > 1 else 0.003)
+        time.sleep(0.01)
     finally:
-        for k in reversed(parts):
-            try:
-                pyautogui.keyUp(k)
-            except Exception as _e:
-                print(f"[screenact] key up failed: {_e}")
-            _held["keys"].discard(k)
-    return Act(ok=True, action="hold_key", target="+".join(parts), detail=f"{seconds:.1f}s")
+        pyautogui.mouseUp(_pause=False)
+        _held["buttons"].discard("left")
+    return _done("draw", None, f"{len(spots)} points", point=spots[-1])
 
 
-def release_all() -> None:
-    """Let go of every held button and key (end of a run, stop, failure)."""
-    for b in list(_held["buttons"]):
-        try:
-            pyautogui.mouseUp(button=b)
-        except Exception as e:
-            print(f"[screenact] mouse up failed: {e}")
-        _held["buttons"].discard(b)
-    for k in list(_held["keys"]):
-        try:
-            pyautogui.keyUp(k)
-        except Exception as e:
-            print(f"[screenact] key up failed: {e}")
-        _held["keys"].discard(k)
+# ── held down over several steps ─────────────────────────────────────────────
+_held: dict[str, set] = {"buttons": set(), "keys": set()}      # release_all() lets go of these when a run ends, however it ends
+
+
+def _hold(kind: str, name: str) -> None:
+    pyautogui.mouseDown(button=name) if kind == "buttons" else pyautogui.keyDown(name)
+    _held[kind].add(name)
+
+
+def _let_go(kind: str, name: str) -> None:
+    try:
+        pyautogui.mouseUp(button=name) if kind == "buttons" else pyautogui.keyUp(name)
+    finally:
+        _held[kind].discard(name)
 
 
 def held() -> dict:
-    return {"buttons": sorted(_held["buttons"]), "keys": sorted(_held["keys"])}
+    return {kind: sorted(names) for kind, names in _held.items()}
 
 
-# What one notch of a mouse wheel is, in the unit each platform's scroll call
-# counts in. pyautogui passes its number straight through, and the three
-# platforms read it three different ways:
-#
-#     Windows   wheel delta; one notch is 120 (WHEEL_DELTA)
-#     macOS     lines; a notch is about three
-#     X11       button 4/5 clicks; one click is one notch
-#
-# The old code sent 120 everywhere, which was right on Windows and asked macOS
-# for 360 lines and X11 for 360 separate wheel clicks per notch.
-_NOTCH = {"windows": 120, "mac": 3, "linux": 1}
+def release_all() -> None:
+    for kind, names in _held.items():
+        for name in sorted(names):
+            try:
+                _let_go(kind, name)
+            except Exception as exc:                           # noqa: BLE001 - the others are still let go
+                print(f"[screenact] {name} bırakılamadı: {exc}")
+
+
+@_hand("mouse_down", "the button could not be pressed")
+def mouse_down(target: Target, *, button: str = "left") -> Act:
+    point = _go(target)
+    _hold("buttons", button)
+    return _done("mouse_down", point, f"{button} held at {point.x},{point.y}")
+
+
+@_hand("mouse_up", "the button could not be released")
+def mouse_up(target: Optional[Target] = None, *, button: str = "left", duration: float = 0.35) -> Act:
+    """Carry what is held to `target` and let go; without one, or when the place is refused, let go where it is."""
+    point = None
+    try:
+        if target is not None:
+            point = _place(target)
+            if _lands_on_self(point.x, point.y):
+                raise _No(SELF_POINT, point)
+            pyautogui.moveTo(point.x, point.y, duration=max(duration, 0.1))
+    finally:
+        _let_go("buttons", button)
+    return _done("mouse_up", point, f"{button} released") if point else _done("mouse_up", None, f"{button} released", target="here", point=None)
+
+
+@_hand("modifier_click", "the click could not be delivered")
+def modifier_click(target: Target, modifiers: str, *, button: str = "left") -> Act:
+    """Ctrl+click, shift+click and the like."""
+    keys = _keys(modifiers)
+    if not keys:
+        return click(target, button=button)
+    point, down = _go(target), []
+    try:
+        for key in keys:
+            down.append(key)
+            pyautogui.keyDown(key)
+        pyautogui.click(button=button)
+    finally:
+        for key in reversed(down):
+            pyautogui.keyUp(key)
+    time.sleep(AFTER_CLICK_S)
+    return _done("modifier_click", point, f"{'+'.join(keys)}+{button} click")
+
+
+_NOTCH = {"windows": 120, "mac": 3, "linux": 1}                # one step of the wheel in each system's own unit
 
 
 def _wheel(direction: str, notches: int) -> None:
-    """Turn the wheel `notches` times, in any of the four directions."""
-    d = direction.strip().lower()
-    horizontal = d.startswith(("l", "r"))
-    # Up and right are positive on every platform's scroll API.
-    sign = 1 if d.startswith(("u", "r")) else -1
-    amount = sign * notches * _NOTCH.get(_OS, 1)
-    if not horizontal:
+    way = direction.strip().lower()[:1]
+    amount = notches * _NOTCH[_OS] * (1 if way in ("u", "r") else -1)
+    if way not in ("l", "r"):
         pyautogui.scroll(amount)
-        return
-    if _OS == "windows":
-        # pyautogui's Windows hscroll is literally its vertical scroll, so a
-        # horizontal request scrolled the page down. MOUSEEVENTF_HWHEEL is the
-        # real horizontal wheel.
+    elif _OS == "windows":                                     # pyautogui turns the ordinary wheel for this; 0x1000 is the sideways one
         import ctypes
-        ctypes.WinDLL("user32").mouse_event(0x01000, 0, 0, int(amount), 0)
-        return
-    pyautogui.hscroll(amount)
+        ctypes.WinDLL("user32").mouse_event(0x01000, 0, 0, amount, 0)
+    else:
+        pyautogui.hscroll(amount)
 
 
-def scroll(direction: str = "down", amount: int = 3, *,
-           target: Optional[Target] = None) -> Act:
-    """Scroll, optionally with the cursor parked over a particular container.
-
-    Where the cursor is matters: a page with a scrollable sidebar scrolls
-    whichever of the two the pointer is over, and an agent that scrolls the
-    wrong panel then reports that the item it wanted is still not visible.
-    """
-    ok, why = available()
-    if not ok:
-        return _fail("scroll", why)
-
-    label, origin = "", ""
-    if target is not None:
-        point, refusal = _resolve(target, "scroll")
-        if refusal is not None:
-            return refusal
-        assert point is not None
-        label, origin = point.label, point.origin
-        try:
-            pyautogui.moveTo(point.x, point.y, duration=MOVE_S)
-        except Exception as e:
-            return _fail("scroll", f"the cursor could not be moved: {e}")
-        if _lands_on_self(point.x, point.y):
-            return _fail("scroll", SELF_POINT, target=label, origin=origin)
-
-    clicks = max(1, min(20, int(amount or 3)))
-    try:
-        _wheel(str(direction or "down"), clicks)
-        time.sleep(AFTER_KEY_S)
-    except Exception as e:
-        return _fail("scroll", f"the scroll could not be delivered: {e}")
-
-    return Act(ok=True, action="scroll", target=label, origin=origin,
-               detail=f"{direction} x{clicks}")
+@_hand("scroll", "the scroll could not be delivered")
+def scroll(direction: str = "down", amount: int = 3, *, target: Optional[Target] = None) -> Act:
+    """Turn the wheel, over `target` when given: of two lists the one under the mouse moves."""
+    point = _go(target, settle=False) if target is not None else None
+    steps = min(max(int(amount or 3), 1), 20)
+    _wheel(str(direction or "down"), steps)
+    time.sleep(AFTER_KEY_S)
+    return _done("scroll", point, f"{direction} x{steps}", point=(0, 0))
 
 
-# ---------------------------------------------------------------------------
-# Keyboard
-#
-# The alias table maps what people and models actually write onto what
-# pyautogui accepts. Everything in it is an ASCII identifier, not a word in
-# anybody's language: "enter" is the name of a key in the library's vocabulary,
-# the same way "Button" is the name of a role in UIA's.
-# ---------------------------------------------------------------------------
-_OS = {"Windows": "windows", "Darwin": "mac"}.get(_platform.system(), "linux")
-
-_KEY_ALIASES = {
-    "return": "enter", "cr": "enter", "newline": "enter",
-    "escape": "esc",
-    "del": "delete", "ins": "insert",
-    "pgup": "pageup", "pgdn": "pagedown", "pagedn": "pagedown",
-    "control": "ctrl", "ctl": "ctrl",
-    "option": "alt", "opt": "alt",
-    "cmd": "command", "meta": "command", "apple": "command",
-    "super": "winleft", "win": "winleft", "windows": "winleft", "start": "winleft",
-    "spacebar": "space", "spc": "space",
-    "caps": "capslock",
-    "back": "backspace", "bksp": "backspace",
-    "arrowup": "up", "arrowdown": "down",
-    "arrowleft": "left", "arrowright": "right",
-}
+# ── keys ─────────────────────────────────────────────────────────────────────
+_KEY_ALIASES = {said: key for key, all_said in {
+    "enter": "return cr newline", "esc": "escape", "delete": "del", "insert": "ins", "pageup": "pgup", "pagedown": "pgdn pagedn",
+    "ctrl": "control ctl", "alt": "option opt", "command": "cmd meta apple", "winleft": "super win windows start", "space": "spacebar spc",
+    "capslock": "caps", "backspace": "back bksp", "up": "arrowup", "down": "arrowdown", "left": "arrowleft", "right": "arrowright",
+}.items() for said in all_said.split()}
 
 
 def normalise_key(name: str) -> str:
-    """One key name, in pyautogui's vocabulary, correct for this platform.
-
-    The platform swap is the point. A caller writes "ctrl+s" once and it is
-    Command+S on macOS and Control+S everywhere else, so no plugin, prompt or
-    plan ever has to branch on the operating system to save a file.
-
-    That promise was only half kept: "cmd" became Control off the Mac, but
-    "ctrl" stayed Control ON the Mac, so every "ctrl+s", "ctrl+a" and "ctrl+v" a
-    planner wrote did nothing there. "ctrl" and "cmd" are now both the
-    platform's shortcut modifier. The rare shortcut that needs the physical
-    Control key on a Mac is written "macctrl".
-    """
+    """A key by pyautogui's name. Ctrl and Cmd are both "the key for shortcuts" of this computer; "macctrl" is the Mac's real Control."""
     key = str(name or "").strip().lower()
     if key == "macctrl":
         return "ctrl"
     key = _KEY_ALIASES.get(key, key)
-    if key in ("ctrl", "command"):
-        return "command" if _OS == "mac" else "ctrl"
-    if key == "winleft" and _OS == "mac":
-        key = "command"
-    return key
+    if _OS == "mac":
+        return "command" if key in ("ctrl", "winleft") else key
+    return "ctrl" if key == "command" else key
+
+
+def _keys(said: str) -> list[str]:
+    return [normalise_key(key) for key in re.split(r"[+\s,]+", str(said or "")) if key]
 
 
 def split_keys(keys) -> list[str]:
@@ -804,7 +440,8 @@ def split_keys(keys) -> list[str]:
     said = re.sub(r"(?:^|(?<=[+\s]))\+$", "plus", " ".join(str(keys or "").split()))
     parts = [k for k in re.split(r"[+\s]+", said) if k]
     chord = len(parts) > 1
-    sign = {"plus": "add" if chord else "+", "arti": "add" if chord else "+", "artı": "add" if chord else "+", **({"-": "subtract", "minus": "subtract"} if chord else {})}
+    plus = "add" if chord else "+"
+    sign = {"plus": plus, "arti": plus, "artı": plus, **({"-": "subtract", "minus": "subtract"} if chord else {})}
     return [normalise_key(sign.get(k.lower(), k)) for k in parts]
 
 
@@ -818,420 +455,205 @@ def unknown_key(parts) -> str:
     return next((k for k in parts if known is not None and known(k) is False), "")
 
 
-def press(keys: str, *, presses: int = 1) -> Act:
-    """A key or a chord: "enter", "esc", "ctrl+s", "alt+tab", "ctrl+shift+n"."""
-    ok, why = available()
-    if not ok:
-        return _fail("press", why)
-
-    parts = split_keys(keys)
-    if not parts:
-        return _fail("press", "no key was given")
-    if bad := unknown_key(parts):
-        return _fail("press", f"there is no key called '{bad}'", target="+".join(parts))
+def _keys_for_others(said: str) -> list[str]:
+    keys = split_keys(said)
+    if not keys:
+        raise _No("no key was given")
+    if bad := unknown_key(keys):
+        raise _No(f"there is no key called '{bad}'", Point(0, 0, "", "+".join(keys)))
     if _self_has_keyboard():
-        return _fail("press", SELF_FOCUS, target="+".join(parts))
+        raise _No(SELF_FOCUS, Point(0, 0, "", "+".join(keys)))
+    return keys
 
-    presses = max(1, min(50, int(presses or 1)))
+
+@_hand("press", "the keystroke could not be delivered")
+def press(keys: str, *, presses: int = 1) -> Act:
+    """One key or several together: "enter", "ctrl+shift+n"."""
+    together = _keys_for_others(keys)
+    times = min(max(int(presses or 1), 1), 50)
+    for _ in range(times):
+        pyautogui.press(*together) if len(together) == 1 else pyautogui.hotkey(*together)
+        time.sleep(AFTER_KEY_S)
+    shown = "+".join(together)
+    return _done("press", None, shown if times == 1 else f"{shown} x{times}", target=shown)
+
+
+@_hand("hold_key")
+def hold_key(keys: str, seconds: float = 0.5) -> Act:
+    """Keep them down for a while (at most ten seconds), and let go whatever happens."""
+    together = _keys_for_others(keys)
+    seconds = min(max(float(seconds or 0.5), 0.05), 10.0)
     try:
-        for _ in range(presses):
-            if len(parts) == 1:
-                pyautogui.press(parts[0])
-            else:
-                pyautogui.hotkey(*parts)
-            time.sleep(AFTER_KEY_S)
-    except Exception as e:
-        if type(e).__name__ == "FailSafeException":
-            return _fail("press", "aborted by the mouse-corner failsafe")
-        return _fail("press", f"the keystroke could not be delivered: {e}")
-
-    shown = "+".join(parts)
-    return Act(ok=True, action="press", target=shown,
-               detail=shown if presses == 1 else f"{shown} x{presses}")
+        for key in together:
+            _hold("keys", key)
+        time.sleep(seconds)
+    finally:
+        for key in reversed(together):
+            try:
+                _let_go("keys", key)
+            except Exception as exc:                           # noqa: BLE001 - the others are still let go
+                print(f"[screenact] {key} bırakılamadı: {exc}")
+    return _done("hold_key", None, f"{seconds:.1f}s", target="+".join(together))
 
 
-# ---------------------------------------------------------------------------
-# Typing
-# ---------------------------------------------------------------------------
-def _is_ascii(text: str) -> bool:
-    try:
-        text.encode("ascii")
-        return True
-    except Exception:
-        return False
-
-
-def type_text(text: str, *, target: Optional[Target] = None,
-              clear_first: bool = False) -> Act:
-    """Type into the focused field, or into `target` after clicking it.
-
-    TEXT IS SENT AS CHARACTERS, NOT AS KEYS
-        pyautogui types by pressing the keys a US keyboard would need, and asks
-        the active layout which key that is — then adds Shift whenever the
-        character needs Shift on a US keyboard. Measured on a Turkish Q layout:
-        "@" went out as Ctrl+Alt+Shift+Q and '"' as Shift+the key left of 1,
-        both wrong characters, silently. A web address with an @ in it could not
-        be typed at all. The same happens on German, French, Nordic and most
-        other layouts, and on every non-Latin one.
-
-        So text never goes through key presses. Each platform has a way to
-        deliver a character itself, independent of the layout:
-
-            Windows   SendInput with KEYEVENTF_UNICODE
-            macOS     a keyboard event carrying a Unicode string
-            X11       xdotool type, when it is installed
-
-        When that route is unavailable the clipboard carries it instead, and
-        the clipboard the user had is put back afterwards.
-
-    CLEARING A FIELD NEEDS A FIELD
-        `clear_first` selects everything and deletes it. With a named field it
-        empties that field. Without one it would select all of whatever has the
-        keyboard — every file in a folder window, a whole document — and delete
-        it. So without a target nothing is cleared, and the result says so.
-
-    A field the platform marks as secret is refused before any of this, and
-    that refusal has no override.
-    """
-    ok, why = available()
-    if not ok:
-        return _fail("type", why)
-
-    text = str(text if text is not None else "")
-    label, origin = "", ""
-    warnings: list[str] = []
-
+# ── writing ──────────────────────────────────────────────────────────────────
+@_hand("type", "the text could not be typed")
+def type_text(text: str, *, target: Optional[Target] = None, clear_first: bool = False) -> Act:
+    """Write where the keyboard is, or into `target`. Emptying needs a field that was named: without one, select-all and delete would take
+    a whole document, or every file in a folder."""
+    text, doubts, point = "" if text is None else str(text), [], None
     if target is not None:
-        point, refusal = _resolve(target, "type", for_typing=True)
-        if refusal is not None:
-            return refusal
-        assert point is not None
-        label, origin = point.label, point.origin
+        point = _place(target, typing=True)
         clicked = click(target)
-        if not clicked.ok:
-            return _fail("type", f"the field could not be focused: {clicked.error}",
-                         target=label, origin=origin)
+        if not clicked:
+            raise _No(f"the field could not be focused: {clicked.error}", point)
         time.sleep(HOVER_S)
+        if clear_first and press("ctrl+a"):
+            press("delete")
     elif _self_has_keyboard():
-        return _fail("type", SELF_FOCUS)
-
-    if clear_first:
-        if target is None:
-            warnings.append("nothing was cleared first, because no field was "
-                            "named and select-all would have hit whatever has "
-                            "the keyboard")
-        else:
-            cleared = press("ctrl+a")
-            if cleared.ok:
-                press("delete")
-
-    try:
-        how, error = _deliver_text(text)
-    except Exception as e:
-        if type(e).__name__ == "FailSafeException":
-            return _fail("type", "aborted by the mouse-corner failsafe")
-        how, error = "", str(e)
-    if error:
-        return _fail("type", f"the text could not be typed: {error}",
-                     target=label, origin=origin)
-
-    shown = text if len(text) <= 40 else text[:40] + "..."
-    return Act(ok=True, action="type", target=label, origin=origin,
-               warnings=warnings,
-               detail=f"typed {shown!r} ({len(text)} chars, {how})")
+        raise _No(SELF_FOCUS)
+    elif clear_first:
+        doubts.append("nothing was cleared first, because no field was named and select-all would have hit whatever has the keyboard")
+    how, trouble = _deliver_text(text)
+    if trouble:
+        raise _No(f"the text could not be typed: {trouble}", point)
+    shown = text[:40] + "..." * (len(text) > 40)
+    return _done("type", None, f"typed {shown!r} ({len(text)} chars, {how})", target=point.label if point else "", origin=point.origin if point else "", warnings=doubts)
 
 
 def _deliver_text(text: str) -> tuple[str, str]:
-    """(how it was delivered, "") or ("", why it could not be)."""
+    """(how it went out, '') or ('', why it did not): as characters, else through the clipboard, else plain letters as keys."""
     if not text:
-        return "nothing to type", ""
-    reasons: list[str] = []
-    native = {"windows": _type_windows, "mac": _type_mac,
-              "linux": _type_linux}.get(_OS)
-    if native is not None:
+        return "there is no text to type", ""
+    reasons = []
+    for how, way in (("unicode input", {"windows": _type_windows, "mac": _type_mac, "linux": _type_linux}[_OS]), ("clipboard", _paste)):
         try:
-            problem = native(text)
-        except Exception as e:
-            problem = str(e)
-        if problem is None:
-            return "unicode input", ""
-        reasons.append(problem)
-
-    problem = _paste(text)
-    if problem is None:
-        return "clipboard", ""
-    reasons.append(problem)
-
-    # The last resort, and only for plain ASCII: key presses, which are right
-    # on a US layout and may alter symbols on others. Said in the result.
-    if _is_ascii(text):
+            trouble = way(text)
+        except Exception as exc:                               # noqa: BLE001 - the next way is tried
+            if type(exc).__name__ == "FailSafeException":
+                raise
+            trouble = str(exc) or type(exc).__name__
+        if trouble is None:
+            return how, ""
+        reasons.append(trouble)
+    if text.isascii():
         pyautogui.write(text, interval=ASCII_INTERVAL)
-        return "key presses (symbols may differ on non-US keyboard layouts)", ""
+        return "key by key (signs may differ on this keyboard)", ""
     return "", "; ".join(reasons)
 
 
+def _lines(text: str) -> list[str]:
+    """The text in runs of letters, with each line end and tab by itself: those two are pressed as keys, a program takes nothing else for them."""
+    return [run for run in re.split(r"([\n\t])", text.replace("\r\n", "\n").replace("\r", "\n")) if run]
+
+
+def _units(text: str) -> list[int]:
+    """UTF-16, two for an emoji: what both Windows and macOS count in."""
+    raw = text.encode("utf-16-le")
+    return [raw[i] | raw[i + 1] << 8 for i in range(0, len(raw), 2)]
+
+
 def _type_windows(text: str) -> Optional[str]:
-    """SendInput with KEYEVENTF_UNICODE. None on success, else why not.
-
-    Every character goes as its UTF-16 code units, so a character outside the
-    Basic Multilingual Plane (most emoji) travels as its surrogate pair, which
-    is exactly what the receiving window expects. Line breaks and tabs are sent
-    as the real Enter and Tab keys: a Unicode "\\n" is not a keystroke to most
-    applications.
-    """
+    """SendInput with the characters themselves. None: sent."""
     import ctypes
-    from ctypes import wintypes
+    from ctypes import wintypes as w
 
-    ulong_ptr = ctypes.c_size_t
+    class Key(ctypes.Structure):
+        _fields_ = [("vk", w.WORD), ("scan", w.WORD), ("flags", w.DWORD), ("time", w.DWORD), ("extra", ctypes.c_size_t)]
 
-    class KEYBDINPUT(ctypes.Structure):
-        _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD),
-                    ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD),
-                    ("dwExtraInfo", ulong_ptr)]
+    class Input(ctypes.Structure):                             # Windows takes a record only at its full size, which is that of a mouse event
+        class Body(ctypes.Union):
+            _fields_ = [("key", Key), ("mouse", ctypes.c_byte * (ctypes.sizeof(Key) + 8))]
+        _fields_ = [("type", w.DWORD), ("body", Body)]
 
-    class MOUSEINPUT(ctypes.Structure):
-        _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG),
-                    ("mouseData", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
-                    ("time", wintypes.DWORD), ("dwExtraInfo", ulong_ptr)]
-
-    class _UNION(ctypes.Union):
-        # MOUSEINPUT is the largest member, and the union has to be that size
-        # or SendInput rejects every record with ERROR_INVALID_PARAMETER.
-        _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT)]
-
-    class INPUT(ctypes.Structure):
-        _anonymous_ = ("u",)
-        _fields_ = [("type", wintypes.DWORD), ("u", _UNION)]
-
-    INPUT_KEYBOARD, KEYUP, UNICODE = 1, 0x0002, 0x0004
-    VK_RETURN, VK_TAB = 0x0D, 0x09
-
+    up, letter, events = 0x0002, 0x0004, []
+    for run in _lines(text):
+        if run in "\n\t":
+            vk = 0x0D if run == "\n" else 0x09
+            events += [(vk, 0, 0), (vk, 0, up)]
+        else:
+            events += [(0, unit, letter | way) for unit in _units(run) for way in (0, up)]
     user32 = ctypes.WinDLL("user32", use_last_error=True)
-    user32.SendInput.argtypes = (wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int)
-    user32.SendInput.restype = wintypes.UINT
-
-    records: list[INPUT] = []
-
-    def key(vk: int = 0, scan: int = 0, flags: int = 0) -> None:
-        record = INPUT(type=INPUT_KEYBOARD)
-        record.ki = KEYBDINPUT(wVk=vk, wScan=scan, dwFlags=flags, time=0,
-                               dwExtraInfo=0)
-        records.append(record)
-
-    for ch in text.replace("\r\n", "\n").replace("\r", "\n"):
-        if ch == "\n" or ch == "\t":
-            vk = VK_RETURN if ch == "\n" else VK_TAB
-            key(vk=vk)
-            key(vk=vk, flags=KEYUP)
-            continue
-        data = ch.encode("utf-16-le")
-        for i in range(0, len(data), 2):
-            unit = int.from_bytes(data[i:i + 2], "little")
-            key(scan=unit, flags=UNICODE)
-            key(scan=unit, flags=UNICODE | KEYUP)
-
-    # In batches, with a breath between them: an application reading its
-    # message queue slowly drops characters from one enormous burst.
-    batch = 64
-    for start in range(0, len(records), batch):
-        chunk = records[start:start + batch]
-        array = (INPUT * len(chunk))(*chunk)
-        sent = user32.SendInput(len(chunk), array, ctypes.sizeof(INPUT))
-        if sent != len(chunk):
-            return (f"Windows accepted {sent} of {len(chunk)} input records "
-                    f"(error {ctypes.get_last_error()})")
+    for at in range(0, len(events), 64):                       # a slow program loses letters out of one great burst
+        some = events[at:at + 64]
+        records = (Input * len(some))()
+        for record, (vk, scan, flags) in zip(records, some):
+            record.type, record.body.key = 1, Key(vk, scan, flags, 0, 0)
+        sent = user32.SendInput(w.UINT(len(some)), records, ctypes.sizeof(Input))
+        if sent != len(some):
+            return f"Windows accepted {sent} of {len(some)} input records (error {ctypes.get_last_error()})"
         time.sleep(0.01)
     return None
 
 
 def _type_mac(text: str) -> Optional[str]:
-    """Quartz keyboard events carrying Unicode strings. None on success."""
+    """Quartz key events that carry the letters; one event takes at most twenty units. None: sent."""
     import Quartz
 
-    RETURN, TAB = 36, 48          # virtual key codes; positions, not letters
-
-    def post_string(chunk: str) -> None:
-        units = len(chunk.encode("utf-16-le")) // 2
+    def send(code: int, letters: str = "") -> None:
         for down in (True, False):
-            event = Quartz.CGEventCreateKeyboardEvent(None, 0, down)
-            Quartz.CGEventKeyboardSetUnicodeString(event, units, chunk)
+            event = Quartz.CGEventCreateKeyboardEvent(None, code, down)
+            if letters:
+                Quartz.CGEventKeyboardSetUnicodeString(event, len(_units(letters)), letters)
             Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
         time.sleep(0.008)
-
-    def post_key(code: int) -> None:
-        for down in (True, False):
-            Quartz.CGEventPost(Quartz.kCGHIDEventTap,
-                               Quartz.CGEventCreateKeyboardEvent(None, code, down))
-        time.sleep(0.008)
-
-    # macOS reads at most 20 UTF-16 units from one event, so text goes in short
-    # runs that never split a character.
-    run = ""
-    for ch in text.replace("\r\n", "\n").replace("\r", "\n"):
-        if ch in "\n\t":
-            if run:
-                post_string(run)
-                run = ""
-            post_key(RETURN if ch == "\n" else TAB)
-            continue
-        if len((run + ch).encode("utf-16-le")) // 2 > 16:
-            post_string(run)
-            run = ""
-        run += ch
-    if run:
-        post_string(run)
+    for run in _lines(text):
+        if run in "\n\t":
+            send(36 if run == "\n" else 48)
+        else:
+            for at in range(0, len(run), 8):                   # eight letters are never more than sixteen units
+                send(0, run[at:at + 8])
     return None
 
 
 def _type_linux(text: str) -> Optional[str]:
-    """xdotool on X11. None on success, else why not."""
+    """xdotool. None: sent."""
     import shutil
     import subprocess
-
     if os.environ.get("WAYLAND_DISPLAY") and not os.environ.get("DISPLAY"):
-        return "a Wayland session does not accept typed input from programs"
+        return "under Wayland no program may type into another"
     tool = shutil.which("xdotool")
     if not tool:
-        return "xdotool is not installed"
-    result = subprocess.run(
-        [tool, "type", "--clearmodifiers", "--delay", "8", "--", text],
-        capture_output=True, timeout=max(10.0, len(text) * 0.05))
-    if result.returncode != 0:
-        return (result.stderr or b"").decode("utf-8", "replace").strip() \
-            or f"xdotool exited with {result.returncode}"
-    return None
+        return "xdotool is missing"
+    ran = subprocess.run([tool, "type", "--clearmodifiers", "--delay", "8", "--", text], capture_output=True, timeout=max(10.0, len(text) / 20))
+    return None if ran.returncode == 0 else ran.stderr.decode("utf-8", "replace").strip() or f"xdotool exited with {ran.returncode}"
 
 
 def _paste(text: str) -> Optional[str]:
-    """Put `text` in the field through the clipboard. None on success, else why not."""
+    """Through the clipboard, and what was on it comes back. A picture reads as '' and is left alone. None: pasted."""
     if not _HAS_PYPERCLIP:
-        return "pyperclip is not installed. Run: pip install pyperclip"
-
-    previous = None
+        return "pyperclip is missing: pip install pyperclip"
+    before = ""
     try:
-        previous = pyperclip.paste()
-    except Exception:
-        previous = None
-
+        before = pyperclip.paste()
+    except Exception as exc:                                   # noqa: BLE001 - then there is nothing to give back
+        _swallowed(exc)
     try:
         pyperclip.copy(text)
-    except Exception as e:
-        return f"the clipboard could not be written: {e}"
-
-    time.sleep(CLIPBOARD_S)
+    except Exception as exc:                                   # noqa: BLE001
+        return f"the clipboard could not be written: {exc}"
     try:
+        time.sleep(CLIPBOARD_S)
         pyautogui.hotkey(normalise_key("ctrl"), "v")
-        time.sleep(CLIPBOARD_S * 2)
+        time.sleep(2 * CLIPBOARD_S)
     finally:
-        # Restored in a finally block on purpose: a failed paste is no reason
-        # to also keep somebody else's text on the user's clipboard. An empty
-        # reading is not restored, because text is all pyperclip can read: an
-        # image on the clipboard reads as "" and writing "" back would erase it.
-        if previous:
+        if before:
             try:
-                pyperclip.copy(previous)
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
+                pyperclip.copy(before)
+            except Exception as exc:                           # noqa: BLE001
+                _swallowed(exc)
     return None
 
 
-# ---------------------------------------------------------------------------
-# Windows
-# ---------------------------------------------------------------------------
-def _differs(a: str, b: str) -> bool:
-    from core.appidentity import fold
-    sa = fold(str(a).rsplit(".", 1)[0])
-    sb = fold(str(b).rsplit(".", 1)[0])
-    if not sa or not sb:
-        return False
-    return sa not in sb and sb not in sa
-
-
+# ── windows ──────────────────────────────────────────────────────────────────
+@_hand("focus_app", "the window could not be raised")
 def focus_app(name: str) -> Act:
-    """Bring an application's window to the front, by name, on any platform.
-
-    Delegated to core/appidentity.py rather than reimplemented: that module
-    already matches a spoken name against what is actually running, already
-    knows the Windows foreground-lock dance, and already refuses to touch the
-    assistant's own processes. Two implementations of "which app did they
-    mean" would be one too many, and the second one would be the one without
-    the guards.
-    """
-    ok, why = available()
-    if not ok:
-        return _fail("focus_app", why)
-    try:
-        from core import appidentity
-        matches = appidentity.running(name)
-        if not matches:
-            return _fail("focus_app", f"nothing called {name!r} appears to be running",
-                         target=name)
-        if appidentity.focus(matches[0]):
-            return Act(ok=True, action="focus_app", target=name,
-                       detail="window raised")
-        return _fail("focus_app",
-                     "the window could not be raised; the system refused the "
-                     "request", target=name)
-    except Exception as e:
-        return _fail("focus_app", f"the window could not be raised: {e}", target=name)
-
-
-# ---------------------------------------------------------------------------
-# Self test — `python -m core.screenact`
-#
-# It moves the mouse and it never presses anything. That is the only honest way
-# to check aim: a probe that clicks to prove it can click has already done the
-# thing you were trying to find out whether it should do.
-# ---------------------------------------------------------------------------
-def _self_test() -> None:
-    from core import screenview
-
-    ok, why = available()
-    print(f"actuation available: {ok}" + (f" ({why})" if why else ""))
-    print(f"platform key mapping: ctrl+s -> "
-          f"{'+'.join(normalise_key(k) for k in ('ctrl', 's'))}")
-    print(f"                      cmd+q  -> "
-          f"{'+'.join(normalise_key(k) for k in ('cmd', 'q'))}")
-    if not ok:
-        return
-
-    view = screenview.look()
-    print(f"\n{view.summary()}")
-
-    buttons = [el for el in view.elements if el.interactable]
-    if not buttons:
-        print("nothing interactable to aim at; open a window with buttons in it")
-        return
-
-    # A named control of ordinary size. Picking the LARGEST was the first
-    # version and it picked a full-window content surface every time, which is
-    # exactly the target this module warns about rather than a fair test of aim.
-    named = [el for el in buttons if el.label and el.area < 120_000] or buttons
-    biggest = max(named, key=lambda el: el.area)
-    print(f"\naiming at [{biggest.eid}] {biggest.role} {biggest.label[:50]!r} "
-          f"rect={biggest.rect}")
-    result = hover(biggest)
-    print(f"  {result}")
-
-    print("\nguards (nothing is clicked):")
-    disabled = Element(999, screenview.ROLE_BUTTON, "pretend", "", 10, 10, 40, 20,
-                       enabled=False)
-    print(f"  disabled control -> {click(disabled)}")
-    secret = Element(998, screenview.ROLE_EDIT, "pretend", "", 10, 10, 40, 20,
-                     protected=True)
-    print(f"  secret field     -> {type_text('hunter2', target=secret)}")
-    offscreen = Element(997, screenview.ROLE_BUTTON, "pretend", "",
-                        -5000, -5000, 40, 20)
-    print(f"  off screen       -> {click(offscreen)}")
-
-    # Resolved but NOT clicked. A self test that proves it can click by
-    # clicking has already done the thing you were checking whether it should
-    # do, and at these coordinates that would be a click on the user's desktop.
-    guessed = Point(120, 120, origin="vision", label="a box a model chose")
-    resolved, refusal = _resolve(guessed, "click")
-    verdict = refusal.error if refusal else f"allowed, origin={resolved.origin}"
-    print(f"  guessed point    -> {verdict}   [resolved only, not clicked]")
-
-
-if __name__ == "__main__":
-    _self_test()
+    """The program with this name to the front (core/appidentity.py finds and raises it)."""
+    from core import appidentity
+    named = Point(0, 0, "", name)
+    found = appidentity.running(name)
+    if not found:
+        raise _No(f"nothing called {name!r} appears to be running", named)
+    if not appidentity.focus(found[0]):
+        raise _No("the window could not be raised; the system refused the request", named)
+    return _done("focus_app", None, "window raised", target=name)

@@ -399,7 +399,7 @@ def run_due_timers(now: float | None = None) -> list[str]:
     return out
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         return _run(parameters or {})
     except LookupError:

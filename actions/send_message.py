@@ -1,124 +1,131 @@
-from core.swallowed import note as _swallowed
+"""A message to somebody, after the user has seen it on the screen and said yes. WhatsApp and Telegram go through their pages in the user's Chrome, where
+every step is seen; without that, and for the other programs, the message is typed into the program itself, and what was not seen is never told as sent.
+"""
+from __future__ import annotations
+
 import sys
 import threading
 import time
 
+from config import get_os
 from core import activity, confirm, outcome
 from core.action_risk import fold
 from core.lazyimport import LazyModule, installed
+from core.swallowed import note as _swallowed
 
-# Imported on first USE, not at launch — see core/lazyimport.py. PAUSE is 0.06
-# here rather than computer_control's 0.05, as it always was: typing into
-# somebody else's chat window wants a little more room than a hotkey does.
-_PYAUTOGUI = installed("pyautogui")
-_PYPERCLIP = installed("pyperclip")
-_SEND_LOCK = threading.Lock()
+_PYAUTOGUI, _PYPERCLIP = installed("pyautogui"), installed("pyperclip")
 
 
-def _configure_pyautogui(module) -> None:
-    module.FAILSAFE = True
-    module.PAUSE    = 0.06
+def _settle(module) -> None:
+    module.FAILSAFE, module.PAUSE = True, 0.06   # a chat program wants a little longer between two keys than a shortcut does
 
 
-pyautogui = LazyModule("pyautogui", _configure_pyautogui)
-pyperclip = LazyModule("pyperclip")
-
-from config import get_os as _get_os
+pyautogui, pyperclip = LazyModule("pyautogui", _settle), LazyModule("pyperclip")
+_SEND_LOCK = threading.Lock()                    # two messages are never typed into each other
 
 
-def _require_pyautogui():
-    if not _PYAUTOGUI:
-        raise RuntimeError("PyAutoGUI not installed. Run: pip install pyautogui")
+# ── the keyboard ─────────────────────────────────────────────────────────────
+def _with_main_key(letter: str) -> None:
+    pyautogui.hotkey("command" if get_os() == "mac" else "ctrl", letter)
+
+
+def _press(key: str, then: float, times: int = 1) -> None:
+    for _ in range(times):
+        pyautogui.press(key)
+        time.sleep(then)
 
 
 def _paste_text(text: str) -> None:
-    _require_pyautogui()
-
-    os_name = _get_os()
-    paste_hotkey = ("command", "v") if os_name == "mac" else ("ctrl", "v")
-
-    if _PYPERCLIP:
-        pyperclip.copy(text)
-        time.sleep(0.15)
-        pyautogui.hotkey(*paste_hotkey)
-        time.sleep(0.1)
-    else:
+    if not _PYPERCLIP:
         pyautogui.write(text, interval=0.03)
-
-
-def _clear_and_paste(text: str) -> None:
-    _require_pyautogui()
-    os_name = _get_os()
-    select_all = ("command", "a") if os_name == "mac" else ("ctrl", "a")
-    pyautogui.hotkey(*select_all)
+        return
+    pyperclip.copy(text)
+    time.sleep(0.15)
+    _with_main_key("v")
     time.sleep(0.1)
-    pyautogui.press("delete")
-    time.sleep(0.1)
-    _paste_text(text)
 
-def _open_app(app_name: str) -> bool:
-    _require_pyautogui()
+
+def _search_in_app(name: str) -> None:
+    """Into the program's own search box, over whatever stands there."""
+    _with_main_key("f")
+    time.sleep(0.5)
+    _with_main_key("a")
+    time.sleep(0.1)
+    _press("delete", 0.1)
+    _paste_text(name)
+    time.sleep(1.0)
+
+
+def _type_and_send(message: str) -> None:
+    _paste_text(message)
+    time.sleep(0.2)
+    _press("enter", 0.3)
+
+
+def _open_app(name: str) -> bool:
     from actions import open_app
     from core import appidentity
-    asked = open_app._LAUNCHERS[open_app._SYSTEM](appidentity.launcher_name(app_name))
+    asked = open_app._LAUNCHERS[open_app._SYSTEM](appidentity.launcher_name(name))
     time.sleep(2.5)
     return asked
 
 
 def _open_browser_url(url: str) -> bool:
     from core import open_page
-    if not open_page.page(url):
-        return False
-    time.sleep(4.0)
-    return True
+    opened = open_page.page(url)
+    if opened:
+        time.sleep(4.0)
+    return bool(opened)
 
-def _search_in_app(query: str) -> None:
-    _require_pyautogui()
-    os_name = _get_os()
-    search_hotkey = ("command", "f") if os_name == "mac" else ("ctrl", "f")
 
-    pyautogui.hotkey(*search_hotkey)
-    time.sleep(0.5)
-    _clear_and_paste(query)
-    time.sleep(1.0)
+# ── one way for each program ─────────────────────────────────────────────────
+def _blind(app: str, receiver: str, opened: bool, steps) -> str:
+    """Do the typing, and say plainly that nobody saw where it went: none of these programs tells whether the message left."""
+    facts = {"platform": app, "to": receiver}
+    if not opened:
+        return outcome.failed("send_message", f"{app} could not be opened, so nothing was typed and no message was sent", **facts)
+    steps()
+    return outcome.unverified("send_message", f"the message was typed into {app} blind - no confirmation is available there, so it is NOT known to have been sent", **facts)
 
-def _desktop_send(app_name: str, receiver: str, message: str) -> str:
-    if not _open_app(app_name):
-        return outcome.failed(
-            "send_message", f"{app_name} could not be opened, so nothing was "
-            f"typed and no message was sent",
-            platform=app_name, to=receiver,
-        )
 
-    time.sleep(1.0)
-    _search_in_app(receiver)
-    pyautogui.press("enter")
-    time.sleep(0.8)
+def _desktop_send(app: str, receiver: str, message: str) -> str:
+    def steps():
+        time.sleep(1.0)
+        _search_in_app(receiver)
+        _press("enter", 0.8)
+        _type_and_send(message)
+    return _blind(app, receiver, _open_app(app), steps)
 
-    _paste_text(message)
-    time.sleep(0.2)
-    pyautogui.press("enter")
-    time.sleep(0.3)
 
-    # UNVERIFIED, AND THAT IS THE HONEST ANSWER.
-    #
-    # Everything above is keystrokes with sleeps between them: press Win, type
-    # the app name, Ctrl+F, type the contact, Enter, paste, Enter. Nothing
-    # reads back which window received any of it. On a machine one second
-    # slower than these sleeps assume, the whole sequence lands somewhere else
-    # — and the old code still returned "Message sent to X via Y."
-    #
-    # There is no read-back to add here without a driver per application, and
-    # `_send_whatsapp` shows what that costs to build. Until one exists for a
-    # given app, the truthful thing is to say the keystrokes went out and the
-    # result is unconfirmed, which is something the user can glance at their
-    # screen and check.
-    return outcome.unverified(
-        "send_message",
-        f"the message was typed into {app_name} blind - no confirmation is "
-        f"available for this app, so it is NOT known to have been sent",
-        platform=app_name, to=receiver,
-    )
+def _send_signal(receiver: str, message: str) -> str:
+    return _desktop_send("Signal", receiver, message)
+
+
+def _send_discord(receiver: str, message: str) -> str:
+    return _desktop_send("Discord", receiver, message)
+
+
+def _send_instagram(receiver: str, message: str) -> str:
+    def steps():
+        _paste_text(receiver)                    # the page opens with the cursor in "to whom"
+        time.sleep(1.5)
+        _press("down", 0.3)
+        _press("enter", 0.4)
+        _press("tab", 0.15, times=4)
+        _press("enter", 2.0)
+        _type_and_send(message)
+    return _blind("Instagram", receiver, _open_browser_url("https://www.instagram.com/direct/new/"), steps)
+
+
+def _send_messenger(receiver: str, message: str) -> str:
+    def steps():
+        _search_in_app(receiver)
+        time.sleep(0.5)
+        _press("down", 0.3)
+        _press("enter", 1.0)
+        _type_and_send(message)
+    return _blind("Messenger", receiver, _open_browser_url("https://www.messenger.com/"), steps)
+
 
 def _send_on_page(page, receiver: str, message: str) -> str | None:
     """Through WhatsApp Web / Telegram Web in the owner's Chrome, where every step is seen: the chat that opened, the text in
@@ -151,14 +158,17 @@ def _send_on_page(page, receiver: str, message: str) -> str | None:
                                            "changed": "new messages kept arriving; nothing was sent"}.get(said, detail), **facts)
 
 
+def _send_telegram(receiver: str, message: str) -> str:
+    from core.telegram_web import Telegram
+    return _send_on_page(Telegram(), receiver, message) or _desktop_send("Telegram", receiver, message)
+
+
 def _send_whatsapp(receiver: str, message: str) -> str:
     from core.whatsapp_web import WhatsApp
-    done = _send_on_page(WhatsApp(), receiver, message)
-    if done is not None:
-        return done
+    if seen := _send_on_page(WhatsApp(), receiver, message):
+        return seen
     if sys.platform != "win32":
         return _desktop_send("WhatsApp", receiver, message)
-
     from core import whatsapp_receipts as receipts
 
     facts = {"platform": "WhatsApp", "to": receiver}
@@ -199,228 +209,83 @@ def _send_whatsapp(receiver: str, message: str) -> str:
                               receipt=status or "unknown", **facts)
 
 
-def _send_telegram(receiver: str, message: str) -> str:
-    from core.telegram_web import Telegram
-    done = _send_on_page(Telegram(), receiver, message)
-    if done is not None:
-        return done
-    return _desktop_send("Telegram", receiver, message)
-
-def _send_signal(receiver: str, message: str) -> str:
-    return _desktop_send("Signal", receiver, message)
+_WAYS = {"whatsapp": _send_whatsapp, "wapp": _send_whatsapp, "wp": _send_whatsapp, "telegram": _send_telegram, "tg": _send_telegram, "instagram": _send_instagram,
+         "insta": _send_instagram, "ig": _send_instagram, "signal": _send_signal, "discord": _send_discord, "messenger": _send_messenger, "facebook": _send_messenger, "fb": _send_messenger}
 
 
-def _send_discord(receiver: str, message: str) -> str:
-    return _desktop_send("Discord", receiver, message)
+def _way(platform: str):
+    said = platform.strip()
+    return next((way for name, way in _WAYS.items() if name in said.lower()), None) or (lambda receiver, message: _desktop_send(said.title(), receiver, message))
 
 
-def _send_instagram(receiver: str, message: str) -> str:
-    _require_pyautogui()
-
-    if not _open_browser_url("https://www.instagram.com/direct/new/"):
-        return outcome.failed(
-            "send_message", "Instagram could not be opened in the browser, so "
-            "nothing was sent", platform="Instagram", to=receiver)
-
-    _paste_text(receiver)
-    time.sleep(1.5)
-
-    pyautogui.press("down")
-    time.sleep(0.3)
-    pyautogui.press("enter")   
-    time.sleep(0.4)
-
-    for _ in range(4):
-        pyautogui.press("tab")
-        time.sleep(0.15)
-    pyautogui.press("enter")
-    time.sleep(2.0)
-
-    _paste_text(message)
-    time.sleep(0.2)
-    pyautogui.press("enter")
-    time.sleep(0.3)
-
-    return outcome.unverified(
-        "send_message",
-        "the message was typed into Instagram in the browser blind - the page "
-        "was never read back, so it is NOT known to have been sent",
-        platform="Instagram", to=receiver)
-
-
-def _send_messenger(receiver: str, message: str) -> str:
-    _require_pyautogui()
-
-    if not _open_browser_url("https://www.messenger.com/"):
-        return outcome.failed(
-            "send_message", "Messenger could not be opened in the browser, so "
-            "nothing was sent", platform="Messenger", to=receiver)
-
-
-    _search_in_app(receiver)
-    time.sleep(0.5)
-    pyautogui.press("down")
-    time.sleep(0.3)
-    pyautogui.press("enter")
-    time.sleep(1.0)
-
-    _paste_text(message)
-    time.sleep(0.2)
-    pyautogui.press("enter")
-    time.sleep(0.3)
-
-    return outcome.unverified(
-        "send_message",
-        "the message was typed into Messenger in the browser blind - the page "
-        "was never read back, so it is NOT known to have been sent",
-        platform="Messenger", to=receiver)
-
-_PLATFORM_MAP = [
-    ({"whatsapp", "wp", "wapp"},              _send_whatsapp),
-    ({"telegram", "tg"},                      _send_telegram),
-    ({"instagram", "ig", "insta"},            _send_instagram),
-    ({"signal"},                               _send_signal),
-    ({"discord"},                              _send_discord),
-    ({"messenger", "facebook", "fb"},         _send_messenger),
-]
-
-
-def _resolve_platform(platform_str: str):
-    key = platform_str.lower().strip()
-    for keywords, handler in _PLATFORM_MAP:
-        if any(k in key for k in keywords):
-            return handler
-    return lambda r, m: _desktop_send(platform_str.strip().title(), r, m)
-
-
-def send_message(
-    parameters: dict,
-    response=None,
-    player=None,
-    session_memory=None,
-) -> str:
-    params       = parameters or {}
-    receiver     = str(params.get("receiver") or "").strip()
-    message_text = str(params.get("message_text") or "").strip()
-    platform     = str(params.get("platform") or "whatsapp").strip()
-
+# ── ask, send, tell ──────────────────────────────────────────────────────────
+def send_message(parameters: dict, player=None) -> str:
+    receiver, message, platform = (str((parameters or {}).get(name) or "").strip() for name in ("receiver", "message_text", "platform"))
+    platform = platform or "whatsapp"
     if not receiver:
-        return outcome.failed("send_message", "no recipient was given")
-    if not message_text:
-        return outcome.failed("send_message", "no message text was given",
-                              to=receiver)
+        return outcome.failed("send_message", "to whom was not said")
+    if not message:
+        return outcome.failed("send_message", "no message text was given", to=receiver)
     if not _PYAUTOGUI:
-        return outcome.failed(
-            "send_message",
-            "PyAutoGUI is not installed, so the desktop cannot be driven - "
-            "run: pip install pyautogui",
-            to=receiver, platform=platform,
-        )
-
+        return outcome.failed("send_message", "PyAutoGUI is not installed, so the desktop cannot be driven - run: pip install pyautogui", to=receiver, platform=platform)
     number = ""
-    if _resolve_platform(platform) is _send_whatsapp:              # "Ahmet'e" is the "Ahmet Yılmaz" of the address book; two Ahmets are asked about
+    if _way(platform) is _send_whatsapp:         # "Ahmet'e" is the "Ahmet Yılmaz" of the address book; two Ahmets are asked about
         from plugins.whatsapp import _who
         person, question = _who(receiver)
         if question:
             return question.replace("action=whatsapp", "action=send_message", 1)
         receiver, number = person["name"], person["phone"]
-    detail = f"Platform: {platform}\nAlıcı: {receiver}" + (f" (+{number})" if number and number not in receiver else "") + f"\nMesaj: {message_text}"
-    return confirm.request("send_message", "Mesaj gönderilsin mi?", detail,
-                           lambda: _send_and_report(player, platform, receiver, message_text))
+    detail = f"Platform: {platform}\nAlıcı: {receiver}" + (f" (+{number})" if number and number not in receiver else "") + f"\nMesaj: {message}"
+    return confirm.request("send_message", "Mesaj gönderilsin mi?", detail, lambda: _send_and_report(player, platform, receiver, message))
 
 
-def _send_and_report(player, platform: str, receiver: str,
-                     message_text: str) -> str:
-    """Do the sending, then say what actually happened — including when it did
-    not happen, and including when nobody can tell.
+_RECEIPTS = {"sent": "Gönderildi", "delivered": "Teslim edildi", "read": "Okundu", "pending": "Gönderim bekliyor", "visible": "Sohbette göründü, WhatsApp onayı görünmüyor",
+             "failed": "Gönderilemedi", "unknown": "Gönderim doğrulanamadı"}
 
-    Every path here reports. A tool that says `started` and then goes quiet on
-    failure has only moved the false success one step later, which is the whole
-    thing this rewrite exists to stop.
-    """
+
+def _receipt(result: str) -> str:
+    """What WhatsApp showed, read from the head of our own answer, never from its free text."""
+    head = result.split(maxsplit=4)[2:4]
+    said = next((word.removeprefix("receipt=") for word in head if word.startswith("receipt=") and (word is head[0] or head[0] == "verified=true")), "unknown")
+    return "failed" if said == "unknown" and result.startswith(f"status={outcome.FAILED} ") else said
+
+
+def _send_and_report(player, platform: str, receiver: str, message: str) -> str:
+    """Send it, then say what happened, also when it did not and when nobody can tell."""
     try:
         with _SEND_LOCK:
-            result = _resolve_platform(platform)(receiver, message_text)
-    except Exception as exc:
-        print(f"[SendMessage] {type(exc).__name__}: {exc}")
-        result = outcome.failed("send_message", f"it failed: {exc}",
-                                to=receiver, platform=platform)
-
-    print(f"[SendMessage] {result[:200]}")
-    node = activity.node_for_tool("send_message", {"platform": platform})
-    if node == "whatsapp":
-        fields = result.split(maxsplit=4)[2:4]
-        if fields[:1] == ["verified=true"]:
-            fields = fields[1:]
-        receipt = fields[0][8:] if fields and fields[0].startswith("receipt=") else "unknown"
-        labels = {
-            "sent": "Gönderildi",
-            "delivered": "Teslim edildi",
-            "read": "Okundu",
-            "pending": "Gönderim bekliyor",
-            "visible": "Sohbette göründü, WhatsApp onayı görünmüyor",
-            "failed": "Gönderilemedi",
-            "unknown": "Gönderim doğrulanamadı",
-        }
-        if receipt == "unknown" and result.startswith(f"status={outcome.FAILED} "):
-            receipt = "failed"
-        line = f"WhatsApp → {receiver} · {labels.get(receipt, labels['unknown'])}"
+            result = _way(platform)(receiver, message)
+    except Exception as exc:                     # noqa: BLE001
+        result = outcome.failed("send_message", f"it failed: {exc}", to=receiver, platform=platform)
+    print(f"[Mesaj] {result[:200]}")
+    line = ""
+    if (node := activity.node_for_tool("send_message", {"platform": platform})) == "whatsapp":
+        line = f"WhatsApp → {receiver} · {_RECEIPTS.get(_receipt(result), _RECEIPTS['unknown'])}"
         activity.record(node, line, activity.status_of(result), count=False)
-        if player:
-            player.write_log(f"[msg] {line}")
-    elif player and outcome.is_problem(result):
-        player.write_log(f"[msg] {receiver} için mesaj gönderimi doğrulanamadı.")
-
-    if player and hasattr(player, "request_say"):
+    elif outcome.is_problem(result):
+        line = f"{receiver} için mesaj gönderimi doğrulanamadı."
+    if player and line:
+        player.write_log(f"[msg] {line}")
+    if hasattr(player, "request_say"):
         try:
-            player.request_say(
-                "Tell the user the result in their language. WhatsApp receipt=sent means sent, "
-                "receipt=delivered means delivered, and receipt=read means read. Report only "
-                "the observed status and do not send or retry anything: " + result
-            )
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-
+            player.request_say("Tell the user in their language how the message went, only as far as this says and without sending or trying anything again. "
+                               "receipt=sent is sent, receipt=delivered is delivered, receipt=read is read: " + result)
+        except Exception as exc:                 # noqa: BLE001
+            _swallowed(exc)
     return result
 
 
-# ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "send_message",
-    "description": (
-        "Sends a text message via WhatsApp, Telegram, or another messaging "
-        "platform. Write 'message_text' in the USER'S OWN LANGUAGE, exactly "
-        "what they asked to be said. Only send on an explicit request with a recipient and message. "
-        "A request to connect or configure messaging does not request a test message. "
-        "This tool answers immediately and sends in the background. On "
-        "status=started say only that you are sending it, never that it is "
-        "sent. The result follows separately. For WhatsApp, status=done carries the exact "
-        "receipt: sent, delivered or read. Status=unverified means the send is pending "
-        "or a receipt could not be checked. Status=failed means the send failed. "
-        "Never claim that a message was delivered unless the receipt confirms it. "
-        "Ask the user to review the recipient and full text on the HUD. Only the user can authorize sending."
-    ),
-    "parameters": {
-        "type": "OBJECT",
-        "properties": {
-            "receiver": {
-                "type": "STRING",
-                "description": "Recipient contact name"
-            },
-            "message_text": {
-                "type": "STRING",
-                "description": "The message to send"
-            },
-            "platform": {
-                "type": "STRING",
-                "description": "Platform: WhatsApp, Telegram, etc."
-            },
-
-        },
-        "required": [
-            "receiver",
-            "message_text"
-        ]
-    },
+    "description": "Sends a text message through WhatsApp, Telegram or another messaging program, only when the user asked for it and said to whom and what. 'message_text' is what they want "
+                   "said, in THEIR OWN LANGUAGE. Asking to connect or set up a program is not asking for a trial message. The full text and the recipient appear on the screen "
+                   "and only the user can let it go: ask them to look. The tool answers at once and sends afterwards: on status=started say that you are sending it, never that it "
+                   "is sent; the result comes by itself. WhatsApp's status=done carries the receipt (sent, delivered, read); status=unverified: it waits or could not be checked; "
+                   "status=failed: it was not sent. Never say delivered without that receipt.",
+    "parameters": {"type": "OBJECT", "required": ["receiver", "message_text"], "properties": {
+        "receiver": {"type": "STRING", "description": "Whom it goes to, by name"},
+        "message_text": {"type": "STRING", "description": "The message itself"},
+        "platform": {"type": "STRING", "description": "WhatsApp (default), Telegram, Instagram, Signal, Discord, Messenger"},
+    }},
     "handler": send_message,
 }

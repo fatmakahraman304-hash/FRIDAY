@@ -51,7 +51,7 @@ def _find(name: str, among: list):
         next((p for p in among if words and all(w in p.name.casefold() for w in words)), None)
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core import ifc_read, outcome
         p = parameters or {}

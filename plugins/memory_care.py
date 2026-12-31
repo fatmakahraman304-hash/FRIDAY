@@ -86,7 +86,7 @@ def _doubles(mm) -> str:
     return "\n".join(out[:12]) + "\nHiçbirini silmedim; hangisi doğru, söyle, ötekini unutayım."
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from memory import memory_copies as mc
         from memory import memory_manager as mm

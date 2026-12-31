@@ -1,75 +1,42 @@
-"""gui/theme.py — Palette, typography and the configuration values every part of the HUD reads.
-
-Split out of ui.py; behaviour unchanged."""
+"""What every part of the window needs to know: its colours, its sizes, the system it runs on, and what of Qt is there."""
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
-import os
 import platform
 import re
-import subprocess
 
+from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import QApplication
 
 from core import look
+from core.swallowed import note as _swallowed
+from memory.config_manager import load_api_keys
 
-if platform.system() == "Windows":
-    _WIN_HIDE: dict = {"creationflags": subprocess.CREATE_NO_WINDOW}
-else:
-    _WIN_HIDE: dict = {}
-
-# Qt's video backend prints the ffmpeg stream banner — codec, bitrate, the
-# whole signed googlevideo URL — to the console for every stream it opens. That
-# is two screenfuls per video, it looks like an error to anyone reading the log,
-# and it puts a URL carrying the viewer's IP address into a terminal people
-# paste into bug reports. Silenced here, before Qt initialises its logging.
-# An explicit setting from the user is left alone.
-os.environ.setdefault("QT_LOGGING_RULES", "qt.multimedia.*=false")
-
-from PyQt6.QtGui import (
-    QColor,
-)
-# Video playback for the HUD. Part of PyQt6, so it costs no new dependency —
-# but the multimedia plugins are a separate piece of the Qt install and can be
-# absent on a stripped-down system, so a failure here disables one feature
-# rather than stopping FRIDAY from starting.
-try:
+try:                                             # a part of Qt that a lean installation leaves out: without it there is no film in the window, and everything else
     from PyQt6.QtMultimedia import QAudioOutput, QMediaPlayer
     from PyQt6.QtMultimediaWidgets import QGraphicsVideoItem
-    HAVE_VIDEO = True
-except Exception as _e:            # noqa: BLE001 - reported, never fatal
+except Exception as _missing:                    # noqa: BLE001
     QAudioOutput = QMediaPlayer = QGraphicsVideoItem = None
-    HAVE_VIDEO = False
-    print(f"[Video] playback unavailable ({_e}) — the HUD will not show video.")
-
-from PyQt6.QtWidgets import (
-    QApplication,
-)
+    print(f"[Pencere] film gösterilemeyecek: {_missing}")
+HAVE_VIDEO = QMediaPlayer is not None
 
 try:
     from core.avatar import HoloAvatar
-except Exception:      # pragma: no cover — HUD must never die over cosmetics
+except Exception as _missing:                    # noqa: BLE001 - her face is an ornament
     HoloAvatar = None
-
-
-from memory.config_manager import BASE_DIR
-CONFIG_DIR = BASE_DIR / "config"
-def _read_full_config() -> dict:
-    """Read api_keys.json config dict. Returns {} on any error."""
-    try:
-        from memory.config_manager import load_api_keys
-        return load_api_keys()
-    except Exception:
-        return {}
-
-
-# Single source of truth for the release name — the window title, the header
-# badge and the readme must never disagree again.
-APP_VERSION  = "FRIDAY"
-APP_PROTOCOL = APP_VERSION
+    print(f"[Pencere] yüz çizilemeyecek: {_missing}")
 
 _DEFAULT_W, _DEFAULT_H = 1760, 960
-_MIN_W,     _MIN_H     = 820, 580
-_OS = platform.system()  # "Windows" | "Darwin" | "Linux"
+_MIN_W, _MIN_H = 820, 580
+_OS = platform.system()                          # Windows, Darwin or Linux
+
+
+def _read_full_config() -> dict:
+    """The settings, {} when they cannot be read: the window opens all the same."""
+    try:
+        return load_api_keys()
+    except Exception as exc:                     # noqa: BLE001
+        _swallowed(exc)
+        return {}
 
 
 class C:
@@ -105,25 +72,26 @@ wear_core(look.DEFAULT)
 
 
 def retheme_all_widgets(old: dict[str, str], new: dict[str, str]) -> None:
-    """Replace the old palette's colours with the new ones in every widget's stylesheet and repaint. Each colour is
-    replaced once, so a new colour that happens to equal another old one is not changed again."""
-    mapping = {old[k].lower(): new[k].lower() for k in old if old[k].lower() != new.get(k, old[k]).lower()}
+    """Bring what is already on the screen along: the old core's colours in every stylesheet become the new one's. All in one pass, or a new colour that is also an
+    old one would be changed twice."""
+    turns = {old[name].lower(): new.get(name, old[name]).lower() for name in old}
+    turns = {was: now for was, now in turns.items() if was != now}
     app = QApplication.instance()
-    if not mapping or app is None:
+    if app is None or not turns:
         return
-    find = re.compile("|".join(map(re.escape, mapping)), re.IGNORECASE)
-    for w in app.allWidgets():
+    find = re.compile("|".join(map(re.escape, turns)), re.IGNORECASE)
+    for widget in app.allWidgets():
         try:
-            ss = w.styleSheet()
-            s2 = find.sub(lambda m: mapping[m.group(0).lower()], ss) if ss else ss
-            if s2 != ss:
-                w.setStyleSheet(s2)
-            w.update()
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
+            css = widget.styleSheet()
+            changed = find.sub(lambda hit: turns[hit[0].lower()], css)
+            if changed != css:
+                widget.setStyleSheet(changed)
+            widget.update()
+        except RuntimeError as exc:              # taken down in the meantime
+            _swallowed(exc)
 
 
-def qcol(h: str, a: int = 255) -> QColor:
-    c = QColor(h); c.setAlpha(a); return c
-
-
+def qcol(colour: str, alpha: int = 255) -> QColor:
+    out = QColor(colour)
+    out.setAlpha(alpha)
+    return out

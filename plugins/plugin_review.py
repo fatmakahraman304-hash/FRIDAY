@@ -89,7 +89,7 @@ def inspect_source(raw: bytes) -> dict:
     }
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     value = parameters.get("path") if isinstance(parameters, dict) else None
     if not isinstance(value, str) or not value.strip():
         return "İncelemek için bir yerel .py dosyası seç."

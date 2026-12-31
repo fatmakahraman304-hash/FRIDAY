@@ -111,7 +111,7 @@ def free_text() -> str:
     return f"Ana diskte {kit.human_size(free)} boş ({round(free / total * 100)}%)."
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         p = parameters or {}
         act = str(p.get("action") or "scan").lower()

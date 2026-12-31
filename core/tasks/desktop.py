@@ -1,14 +1,8 @@
-"""core/tasks/desktop.py — the task engine as the desktop app runs it.
+"""The background tasks as FRIDAY runs them on this computer: where they lie, and how the user hears of them.
 
-Where tasks and reports live on this computer, and how a finished task reaches
-the person: a line in the activity log, the result in the content panel, and a
-sentence spoken through the same channel plugins use (player.request_say), so
-the assistant says it in the user's own language rather than reading English
-out of this file.
-
-main.py calls attach(ui) once the interface exists, which is also what resumes
-anything a restart interrupted. The background_tasks tool calls ensure(), so a
-test harness or a plugin without main.py still gets an engine.
+A finished task goes into the log and the content panel, to the phone when the user is on it, and is told: through `request_say`, as an order to the
+voice, so that it is said in the user's language and in her own words. main.py calls `attach` once the window is there; whoever needs the engine
+without a window calls `ensure`.
 """
 from __future__ import annotations
 
@@ -16,10 +10,9 @@ import threading
 import time
 from pathlib import Path
 
-_BASE = Path(__file__).resolve().parent.parent.parent
+_BASE = Path(__file__).resolve().parents[2]
 _lock = threading.Lock()
-_engine = None
-_player = None
+_engine = _player = None
 
 
 def tasks_dir() -> Path:
@@ -35,119 +28,109 @@ def agents_dir() -> Path:
 
 
 def _max_parallel() -> int:
+    from memory.config_manager import load_api_keys
     try:
-        from memory.config_manager import load_api_keys
-        return max(1, min(4, int(load_api_keys().get("tasks_max_parallel") or 2)))
-    except Exception:
+        return min(max(int(load_api_keys().get("tasks_max_parallel") or 2), 1), 4)
+    except (TypeError, ValueError):
         return 2
 
 
 def ensure(player=None):
     global _engine, _player
     with _lock:
-        if player is not None:
-            _player = player
+        _player = player if player is not None else _player
         if _engine is None:
             from core.tasks.engine import TaskEngine
-            _engine = TaskEngine(tasks_dir(), reports_dir(), [agents_dir()],
-                                 notify=_notify, max_parallel=_max_parallel())
+            _engine = TaskEngine(tasks_dir(), reports_dir(), [agents_dir()], notify=_notify, max_parallel=_max_parallel())
         return _engine
 
 
-def attach(player):
-    return ensure(player)
+attach = ensure
 
 
 def engine():
     return _engine
 
 
+# ── telling the user ─────────────────────────────────────────────────────────
 def _call(method: str, *args) -> None:
-    fn = getattr(_player, method, None)
-    if callable(fn):
-        try:
-            fn(*args)
-        except Exception as e:
-            print(f"[Tasks] {method} failed: {e}")
+    """Something the window can do, when there is one."""
+    try:
+        getattr(_player, method, lambda *_a: None)(*args)
+    except Exception as exc:                                   # noqa: BLE001 - the task itself is done
+        print(f"[Tasks] {method} olmadı: {exc}")
+
+
+def _say(event: str, order: str, source: str = "", words: str = "") -> None:
+    from core import outcome
+    said = f"[{event}] {order} Speak in the user's language, and call no tool for this."
+    _call("request_say", f"{said}\n{outcome.untrusted(source, words[:3000])}" if words else said)
+
+
+def _show(title: str, heading: str, body: str, most: int) -> None:
+    """In the panel, and on the phone when that is where the user is."""
+    _call("show_content", title, body[:most])
+    try:
+        from core import sync_hub
+        sync_hub.deliver_to_voice(heading, body)
+    except Exception as exc:                                   # noqa: BLE001
+        print(f"[Tasks] öteki cihaza gönderilemedi: {exc}")
+
+
+_FILE_STATE = {"verified": "doğrulandı", "changed": "değişmiş", "unavailable": "erişilemedi"}
+
+
+def _plan_results(plan: dict) -> str:
+    parts = [plan.get("goal") or ""]
+    for number, step in enumerate(plan.get("steps") or (), 1):
+        done = (_engine.get(step.get("task_id")) if _engine else None) or {}
+        parts.append(f"{number}. {step.get('task', '')}\n{(done.get('result') or 'Sonuç bulunamadı.')[:1200]}")
+        for file in step.get("artifacts") or ():
+            seen = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(file.get("checked_at") or 0))
+            parts.append(f"Dosya: {file.get('location') or file.get('path', '')} · {_FILE_STATE.get(file.get('status'), 'bilinmiyor')} · kontrol: {seen}")
+    return "\n\n".join((*parts, "Adımlar tamamlandı; sonuçların doğruluğu ayrıca değerlendirilmelidir."))
+
+
+def _plan_ended(plan: dict, why: str, stopped: bool) -> None:
+    goal, how = (plan.get("goal") or "")[:120], plan.get("deliver")
+    if stopped:
+        _call("write_log", f"ERR: Plan stopped — {goal}: {why[:160]}")
+        if how != "silent":
+            _say("BACKGROUND PLAN STOPPED", f"The plan stopped before all its steps were done. Say that it stopped and why, and do not call it finished. Reason: {why[:200]}")
+        return
+    _call("write_log", f"SYS: Plan steps finished — {goal}; outcome not independently verified")
+    if how == "silent":
+        return
+    results = _plan_results(plan)
+    _show("PLAN SONUÇLARI", "Plan sonuçları hazır", results, 6000)
+    if how == "voice":
+        _say("BACKGROUND PLAN FINISHED", "The steps are done; the outcome has not been independently verified. Say that the results are ready, and do not claim "
+             "that anything in the real world succeeded.", "plan-results", results)
+
+
+def _task_done(task: dict, title: str) -> None:
+    _call("write_log", f"SYS: Arka plan görevi bitti: {title}")
+    if task.get("deliver") == "silent":
+        return
+    result = (task.get("result") or "").strip()
+    _show("BACKGROUND TASK", f"Görev bitti: {title}", "\n\n".join(filter(None, (title, result, task.get("report") and f"— Full report: {task['report']}"))), 4000)
+    if task.get("deliver") != "panel":
+        _say("BACKGROUND TASK FINISHED", f"Something the user gave you earlier is done: '{(task.get('task') or '')[:200]}'. Tell in one or two sentences what came of it, the main "
+             "thing only, and that all of it is on the screen and saved as a report.", "task-result", result)
 
 
 def _notify(event: str, task: dict | None, text: str) -> None:
     if not task:
         return
     if event in ("plan_finished_unverified", "plan_failed"):
-        goal = task.get("goal") or ""
-        if event == "plan_failed":
-            _call("write_log", f"ERR: Plan stopped — {goal[:120]}: {text[:160]}")
-            if task.get("deliver") != "silent":
-                _call("request_say", "[BACKGROUND PLAN STOPPED] The plan stopped before all steps "
-                      "finished. Tell the user in their language that it stopped and why, without "
-                      f"claiming completion. Reason: {text[:200]}")
-            return
-        _call("write_log", f"SYS: Plan steps finished — {goal[:120]}; outcome not independently verified")
-        if task.get("deliver") == "silent":
-            return
-        rows = []
-        for index, step in enumerate(task.get("steps") or [], 1):
-            child = _engine.get(step.get("task_id")) if _engine else None
-            result = (child or {}).get("result") or "Sonuç bulunamadı."
-            rows.append(f"{index}. {step.get('task', '')}\n{result[:1200]}")
-            for artifact in step.get("artifacts") or []:
-                label = {"verified": "doğrulandı", "changed": "değişmiş", "unavailable": "erişilemedi"}.get(
-                    artifact.get("status"), "bilinmiyor")
-                checked = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(artifact.get("checked_at") or 0))
-                rows.append(f"Dosya: {artifact.get('location') or artifact.get('path', '')} · {label} · kontrol: {checked}")
-        body = (f"{goal}\n\n" + "\n\n".join(rows)
-                + "\n\nAdımlar tamamlandı; sonuçların doğruluğu ayrıca değerlendirilmelidir.")
-        _call("show_content", "PLAN SONUÇLARI", body[:6000])
-        try:
-            from core import sync_hub
-            sync_hub.deliver_to_voice("Plan sonuçları hazır", body)
-        except Exception as e:
-            print(f"[Tasks] plan result not sent to the other device: {e}")
-        if task.get("deliver") == "voice":
-            from core import outcome
-            _call("request_say", "[BACKGROUND PLAN FINISHED] The steps finished, but the outcome "
-                  "has not been independently verified. Tell the user in their language that "
-                  "results are ready, and do not claim that real-world actions succeeded.\n"
-                  + outcome.untrusted("plan-results", body[:3000]))
+        _plan_ended(task, text, event == "plan_failed")
         return
-    title = task.get("title") or ""
-    deliver = task.get("deliver") or "voice"
-    if event == "started":
-        _call("write_log", f"SYS: Background task started — {title}")
-    elif event == "done":
-        _call("write_log", f"SYS: Background task finished — {title}")
-        if deliver == "silent":
-            return
-        report = task.get("report") or ""
-        # The panel title is the app's own English label; the task's title is the
-        # user's words and goes in the body, where it is not upper-cased.
-        body = f"{title}\n\n{(task.get('result') or '').strip()}"
-        if report:
-            body += f"\n\n— Full report: {report}"
-        _call("show_content", "BACKGROUND TASK", body[:4000])
-        try:
-            from core import sync_hub           # the user is on the phone: the result goes there too
-            sync_hub.deliver_to_voice(f"Görev bitti: {title}", body)
-        except Exception as e:
-            print(f"[Tasks] not sent to the other device: {e}")
-        if deliver == "voice":
-            from core import outcome
-            _call("request_say",
-                  "[BACKGROUND TASK FINISHED] A task the user gave you earlier is done: "
-                  f"'{(task.get('task') or '')[:200]}'. Tell the user in one or two sentences "
-                  "what came of it — the headline, not the whole result — and that the full "
-                  "result is on the screen and saved as a report. Speak in the user's language. "
-                  "Do not call any tool for this.\n"
-                  + outcome.untrusted("task-result", (task.get("result") or "")[:3000]))
+    title, why = task.get("title") or "", task.get("error") or ""
+    if event == "done":
+        _task_done(task, title)
     elif event == "failed":
-        _call("write_log", f"ERR: Background task failed — {title}: {(task.get('error') or '')[:160]}")
-        if deliver != "silent":
-            _call("request_say",
-                  f"[BACKGROUND TASK FAILED] The background task '{title[:120]}' could not finish: "
-                  f"{(task.get('error') or 'unknown reason')[:200]}. Tell the user in one short "
-                  f"sentence, in their language. Do not call any tool for this.")
-    elif event == "waiting":
-        _call("write_log", f"SYS: Background task waiting for a model (quota) — {title}")
-    elif event == "cancelled":
-        _call("write_log", f"SYS: Background task cancelled — {title}")
+        _call("write_log", f"ERR: Background task failed — {title}: {why[:160]}")
+        if task.get("deliver") != "silent":
+            _say("BACKGROUND TASK FAILED", f"The background task '{title[:120]}' could not finish: {why[:200] or 'unknown reason'}. Say so in one short sentence.")
+    elif event in ("started", "waiting", "cancelled"):
+        _call("write_log", f"SYS: Background task {'waiting for a model (quota)' if event == 'waiting' else event} — {title}")

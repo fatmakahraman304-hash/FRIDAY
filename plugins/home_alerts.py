@@ -20,7 +20,7 @@ PLUGIN = {
 }
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core import home_watch
         from memory.config_manager import save_plugin_config

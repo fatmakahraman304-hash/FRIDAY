@@ -25,7 +25,7 @@ PLUGIN = {
 }
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core import away
         action = str((parameters or {}).get("action") or "report").strip().lower()

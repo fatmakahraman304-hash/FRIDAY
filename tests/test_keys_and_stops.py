@@ -39,7 +39,7 @@ class Keys(unittest.TestCase):
     def test_the_computer_control_tool_says_so_too(self):
         from actions import computer_control as cc
         with mock.patch.object(cc, "pyautogui", screenact.pyautogui), mock.patch.object(cc, "_require_pyautogui", lambda: None):
-            cc._hotkey(*screenact.split_keys("ctrl++"))
+            cc._hotkey("ctrl++")
             cc._press("escape")
             self.assertEqual(self.sent, ["ctrl+add", "esc"])
             with self.assertRaisesRegex(ValueError, "tuş yok"):

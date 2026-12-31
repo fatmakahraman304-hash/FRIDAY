@@ -26,7 +26,7 @@ PLUGIN = {
     }, "required": ["operation","arguments"]},
 }
 
-def run(parameters, player=None, session_memory=None):
+def run(parameters, player=None):
     try:
         raw = parameters.get("arguments", "{}")
         if isinstance(raw, str):

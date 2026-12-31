@@ -221,7 +221,7 @@ def _keep(on: bool) -> None:
         kit.save("pc_extras.json", cfg)
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         p = parameters or {}
         act = str(p.get("action") or "report").lower()

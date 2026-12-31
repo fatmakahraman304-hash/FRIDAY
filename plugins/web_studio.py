@@ -76,7 +76,7 @@ def begin(prompt: str, game: bool, gemini: bool = False) -> tuple[Path, str]:
     return d, f"{prompt}\n\n({'Baştan bir web oyunu' if game else 'Baştan bir web sitesi'}. {how})"
 
 
-def run(parameters: dict, player=None, session_memory=None, speak=None) -> str:
+def run(parameters: dict, player=None, speak=None) -> str:
     try:
         from actions import dev_agent
         from code_chat import arena

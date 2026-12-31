@@ -36,7 +36,7 @@ def _say(player, text):
             _swallowed(_swallowed_exc)
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core import gemini_web
         action = str((parameters or {}).get("action") or "status").strip().lower()

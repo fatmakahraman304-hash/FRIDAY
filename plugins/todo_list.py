@@ -95,7 +95,7 @@ def _key(name: str, item: str) -> str:
     return PREFIX + (f"[{name}] " if name else "") + item[:120]
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core.turkish import find, fold, nth
         from core.turkish import items as split

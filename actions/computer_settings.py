@@ -1,642 +1,398 @@
-from core.swallowed import note as _swallowed
-#computer_settings.py
+"""One command for this computer: sound, brightness, theme, media keys, windows and tabs, Wi-Fi, Bluetooth, power.
+
+What can be read back (sound, brightness, theme, radios) is read back and has an undo; the rest are keys for the window in front, and are told
+as keys. Shutting down, sleeping and switching Wi-Fi off wait for the owner's yes. The words of the user are understood here, without a model.
+"""
+from __future__ import annotations
+
+import ctypes
+import difflib
+import platform
 import re
 import shutil
-import time
 import subprocess
-import platform
+import time
 from pathlib import Path
-
-from core.lazyimport import LazyModule, installed
-
-# Imported on first USE, not at launch. This file has eighty-six `pyautogui.`
-# call sites; not one of them changes — see core/lazyimport.py.
-_PYAUTOGUI = installed("pyautogui")
-_PYPERCLIP = installed("pyperclip")
-
-
-def _configure_pyautogui(module) -> None:
-    module.FAILSAFE = True
-    module.PAUSE    = 0.05
-
-
-pyautogui = LazyModule("pyautogui", _configure_pyautogui)
-pyperclip = LazyModule("pyperclip")
+from typing import Callable, Optional
 
 from core import confirm, outcome, this_pc
+from core.lazyimport import LazyModule, installed
+from core.swallowed import note as _swallowed
 from core.undo import push_undo
 
-_OS = platform.system()  # "Windows" | "Darwin" | "Linux"
-
-if _OS == "Windows":
-    _WIN_HIDE: dict = {"creationflags": subprocess.CREATE_NO_WINDOW}
-else:
-    _WIN_HIDE: dict = {}
+_OS = platform.system()                                        # "Windows", "Darwin" or "Linux"
+_PYAUTOGUI = installed("pyautogui")
+_ME = "computer_settings"
 
 
-def _number(value) -> int | None:
-    """The whole number in a value: 40, 40.0, "40", "40%", "%40" -> 40.
-    None when there is no number in it."""
+def _set_up(module) -> None:
+    module.FAILSAFE, module.PAUSE = True, 0.05
+
+
+pyautogui = LazyModule("pyautogui", _set_up)
+
+
+# ── small helpers ────────────────────────────────────────────────────────────
+def _hidden() -> dict:
+    return {"creationflags": 0x08000000} if _OS == "Windows" else {}        # no black window for a moment
+
+
+def _ask(*command: str, timeout: float = 5) -> str:
+    """What a program of this system answers; '' when it fails."""
+    ran = subprocess.run(list(command), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, **_hidden())
+    return ran.stdout.strip() if ran.returncode == 0 else ""
+
+
+def _apple(*lines: str, timeout: float = 20) -> str:
+    return _ask("osascript", *(part for line in lines for part in ("-e", line)), timeout=timeout)
+
+
+def _percent(value: float) -> int:
+    return min(max(round(value), 0), 100)
+
+
+def _number(value) -> Optional[int]:
+    """The number in 40, "40%", "%40", "yüzde kırk", "sonuna kadar"; None without one."""
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        return int(round(value))
-    m = re.search(r"-?\d+(?:[.,]\d+)?", str(value))
-    if m:
-        return int(round(float(m.group(0).replace(",", "."))))
+        return round(value)
+    if digits := re.search(r"-?\d+(?:[.,]\d+)?", str(value)):
+        return round(float(digits[0].replace(",", ".")))
     from core import turkish
-    got = turkish.level(value)                                          # "yüzde kırk", "sesi otuz beşe getir", "sonuna kadar"
-    return got[0] if got else None
+    level = turkish.level(value)
+    return level[0] if level else None
 
 
-def _volume_step(delta: int) -> None:
+# ── sound ────────────────────────────────────────────────────────────────────
+def _win_endpoint_volume():
+    """The master volume of Windows. pycaw hands it over ready since 2025; before that it has to be opened."""
+    from core import com_home
+    com_home.ready()
+    from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
+    speakers = AudioUtilities.GetSpeakers()
+    if (ready := getattr(speakers, "EndpointVolume", None)) is not None:
+        return ready
+    from comtypes import CLSCTX_ALL
+    opened = getattr(speakers, "_dev", speakers).Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
+    return ctypes.cast(opened, ctypes.POINTER(IAudioEndpointVolume))
+
+
+def _sink(what: str, *to: str) -> str:
+    return _ask("pactl", f"{'set' if to else 'get'}-sink-{what}", "@DEFAULT_SINK@", *to)
+
+
+def volume_get() -> Optional[int]:
+    """0-100, or None when the system does not say."""
+    try:
+        if _OS == "Windows":
+            return _percent(100 * _win_endpoint_volume().GetMasterVolumeLevelScalar())       # the number the slider shows, not decibels
+        said = _apple("output volume of (get volume settings)") + "%" if _OS == "Darwin" else _sink("volume")
+        level = re.search(r"(\d+)%", said)
+        return _percent(int(level[1])) if level else None
+    except Exception as exc:                                   # noqa: BLE001 - no sound card, or its tool is missing
+        _swallowed(exc)
+        return None
+
+
+def volume_set(value: int) -> None:
+    """To this level, and to be heard: a muted computer is unmuted, as its own keys do it."""
+    level = _percent(int(value))
+    if _OS == "Windows":
+        try:
+            sound = _win_endpoint_volume()
+            sound.SetMasterVolumeLevelScalar(level / 100, None)
+            if level and sound.GetMute():
+                sound.SetMute(0, None)
+        except Exception as exc:                               # noqa: BLE001
+            print(f"[Settings] ses doğrudan ayarlanamadı, tuşlarla yapılıyor: {exc}")
+            for key, times in (("volumedown", 50), ("volumeup", round(level / 2))):          # a press is two points
+                for _ in range(times):
+                    pyautogui.press(key)
+    elif _OS == "Darwin":
+        _apple(f"set volume output volume {level}", *(["set volume output muted false"] if level else []))
+    else:
+        _sink("volume", f"{level}%")
+        if level:
+            _sink("mute", "0")
+
+
+def _volume_step(by: int) -> None:
     now = volume_get()
     if now is not None:
-        volume_set(now + delta)
-        return
-    sign = "+" if delta > 0 else "-"
-    if _OS == "Windows":
-        key = "volumeup" if delta > 0 else "volumedown"
-        for _ in range(max(1, round(abs(delta) / 2))):      # 2 points a press
-            pyautogui.press(key)
+        volume_set(now + by)
+    elif _OS == "Windows":
+        for _ in range(max(round(abs(by) / 2), 1)):
+            pyautogui.press("volumeup" if by > 0 else "volumedown")
     elif _OS == "Darwin":
-        subprocess.run(["osascript", "-e",
-            f"set volume output volume (output volume of (get volume settings) {sign} {abs(delta)})"],
-            capture_output=True)
+        _apple(f"set volume output volume (output volume of (get volume settings) {by:+d})")
     else:
-        subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{sign}{abs(delta)}%"],
-            capture_output=True)
+        _sink("volume", f"{by:+d}%")
 
 
-def volume_up(step: int = 10):
+def volume_up(step: int = 10) -> None:
     _volume_step(abs(int(step)))
 
 
-def volume_down(step: int = 10):
+def volume_down(step: int = 10) -> None:
     _volume_step(-abs(int(step)))
 
 
-def mute_get() -> bool | None:
-    """Whether the sound is muted, or None where this system will not say."""
+def mute_get() -> Optional[bool]:
     try:
         if _OS == "Windows":
             return bool(_win_endpoint_volume().GetMute())
-        if _OS == "Darwin":
-            r = subprocess.run(["osascript", "-e", "output muted of (get volume settings)"],
-                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
-            out = r.stdout.strip().lower()
-            return True if out == "true" else False if out == "false" else None
-        r = subprocess.run(["pactl", "get-sink-mute", "@DEFAULT_SINK@"],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
-        low = r.stdout.lower()
-        return True if "yes" in low else False if "no" in low else None
-    except Exception:
+        said = (_apple("output muted of (get volume settings)") if _OS == "Darwin" else _sink("mute")).lower().split()[-1:]
+        return {"true": True, "yes": True, "false": False, "no": False}.get(*said) if said else None
+    except Exception as exc:                                   # noqa: BLE001
+        _swallowed(exc)
         return None
 
 
 def mute_set(muted: bool) -> None:
-    """Muted, or not — as asked, never a toggle.
-
-    'unmute' used to press the mute KEY, which is a toggle: on a machine that was
-    not muted, asking to unmute muted it. The same was true of macOS, where both
-    words ran "set volume with output muted"."""
-    muted = bool(muted)
+    """Silent or not, as asked. The key on the keyboard only turns it round, so it is the last resort."""
     if _OS == "Windows":
         try:
-            _win_endpoint_volume().SetMute(1 if muted else 0, None)
-            return
-        except Exception as e:
-            print(f"[Settings] pycaw mute failed, using the mute key: {e}")
+            _win_endpoint_volume().SetMute(int(bool(muted)), None)
+        except Exception as exc:                               # noqa: BLE001
+            print(f"[Settings] sessize alma doğrudan olmadı, tuşla yapılıyor: {exc}")
             pyautogui.press("volumemute")
     elif _OS == "Darwin":
-        subprocess.run(["osascript", "-e",
-                        f"set volume output muted {'true' if muted else 'false'}"],
-                       capture_output=True)
+        _apple(f"set volume output muted {str(bool(muted)).lower()}")
     else:
-        subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "1" if muted else "0"],
-                       capture_output=True)
+        _sink("mute", str(int(bool(muted))))
 
 
-def volume_mute():
+def volume_mute() -> None:
     mute_set(True)
 
 
-def volume_unmute():
+def volume_unmute() -> None:
     mute_set(False)
 
 
-def volume_toggle_mute():
-    state = mute_get()
-    if state is not None:
-        mute_set(not state)
+def volume_toggle_mute() -> None:
+    now = mute_get()
+    if now is not None or _OS == "Darwin":
+        mute_set(not now)
     elif _OS == "Windows":
         pyautogui.press("volumemute")
-    elif _OS == "Darwin":
-        subprocess.run(["osascript", "-e",
-                        "set volume output muted not (output muted of (get volume settings))"],
-                       capture_output=True)
     else:
-        subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"],
-                       capture_output=True)
+        _sink("mute", "toggle")
 
 
-def _win_endpoint_volume():
-    """The Windows master-volume interface, across pycaw versions.
-
-    TWO BUGS LIVED HERE, AND NEITHER ANNOUNCED ITSELF.
-
-    1. `AudioUtilities.GetSpeakers()` used to return the raw COM device, and
-       the code called `.Activate(...)` on it. Newer pycaw returns an
-       `AudioDevice` WRAPPER instead, which has no `.Activate` — so every call
-       raised AttributeError, was swallowed by the `except Exception: return
-       None` around it, and `volume_get()` answered "this system does not
-       report its volume" on a system that reports it fine. Undo for volume
-       silently stopped registering, and so did every verification built on it.
-
-    2. The percentage was computed as `10 ** (db / 20) * 100`, which converts
-       decibels to an amplitude RATIO. That is not what the Windows slider
-       shows: the slider is the scalar, and the two disagree by a lot —
-       measured here, scalar 43% against a formula answering 0%.
-
-    So: prefer the wrapper's own `EndpointVolume`, fall back to activating the
-    inner device for older pycaw, and read the scalar rather than deriving a
-    number from decibels.
-    """
-    from ctypes import cast, POINTER
-    from core import com_home
-    com_home.ready()
-    from comtypes import CLSCTX_ALL
-    from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
-
-    speakers = AudioUtilities.GetSpeakers()
-    endpoint = getattr(speakers, "EndpointVolume", None)
-    if endpoint is not None:
-        return endpoint
-    dev = getattr(speakers, "_dev", speakers)
-    return cast(dev.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None),
-                POINTER(IAudioEndpointVolume))
+# ── brightness ───────────────────────────────────────────────────────────────
+def _wmi(what: str) -> str:
+    return _ask("powershell", "-NoProfile", "-Command", f"(Get-WmiObject -Namespace root/wmi -Class WmiMonitorBrightness{what}")
 
 
-def volume_get() -> int | None:
-    """Current master volume 0-100, or None if this platform will not say.
+def _xrandr() -> tuple[str, float]:
+    """(the first screen that is plugged in, its brightness 0-1); ('', 1) without xrandr."""
+    said = _ask("xrandr", "--verbose") if shutil.which("xrandr") else ""
+    screen, level = re.search(r"^(\S+) connected", said, re.M), re.search(r"Brightness:\s*([\d.]+)", said)
+    return screen[1] if screen else "", float(level[1]) if level else 1.0
 
-    Undo needs a "before" value, and reading one is cheap on every OS we
-    support. Where it is not readable the action simply is not registered as
-    undoable — a wrong undo is worse than no undo."""
+
+def brightness_get() -> Optional[int]:
+    """0-100, or None: a screen on a cable mostly does not say."""
     try:
         if _OS == "Windows":
-            return max(0, min(100, round(
-                _win_endpoint_volume().GetMasterVolumeLevelScalar() * 100)))
-        if _OS == "Darwin":
-            r = subprocess.run(["osascript", "-e", "output volume of (get volume settings)"],
-                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
-            return max(0, min(100, int(r.stdout.strip())))
-        r = subprocess.run(["pactl", "get-sink-volume", "@DEFAULT_SINK@"],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
-        m = re.search(r"(\d+)%", r.stdout)
-        return max(0, min(100, int(m.group(1)))) if m else None
-    except Exception:
-        return None
-
-
-def brightness_get() -> int | None:
-    """Current brightness 0-100, or None where it cannot be read."""
-    try:
-        if _OS == "Windows":
-            r = subprocess.run(
-                ["powershell", "-Command",
-                 "(Get-WmiObject -Namespace root/wmi -Class WmiMonitorBrightness)"
-                 ".CurrentBrightness"],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, **_WIN_HIDE
-            )
-            return max(0, min(100, int(r.stdout.strip())))
+            return _percent(int(_wmi(").CurrentBrightness").split()[0]))
         if _OS == "Linux" and shutil.which("brightnessctl"):
-            cur = int(subprocess.run(["brightnessctl", "get"],
-                                     capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5).stdout.strip())
-            mx  = int(subprocess.run(["brightnessctl", "max"],
-                                     capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5).stdout.strip())
-            return max(0, min(100, round(cur * 100 / mx))) if mx else None
-        if _OS == "Linux" and shutil.which("xrandr"):
-            out = subprocess.run(["xrandr", "--verbose"], capture_output=True, text=True,
-                                 encoding="utf-8", errors="replace", timeout=5).stdout
-            m = re.search(r"Brightness:\s*([\d.]+)", out)
-            return max(0, min(100, round(float(m.group(1)) * 100))) if m else None
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
+            return _percent(100 * int(_ask("brightnessctl", "get")) / int(_ask("brightnessctl", "max")))
+        if _OS == "Linux":
+            screen, level = _xrandr()
+            return _percent(100 * level) if screen else None
+    except Exception as exc:                                   # noqa: BLE001
+        _swallowed(exc)
     return None
 
 
+def _brightness_keys(up: int) -> None:
+    """The Mac takes no level, only its two keys; sixteen presses are the whole way."""
+    _apple('tell application "System Events"', f"repeat {abs(up)} times", f"key code {144 if up > 0 else 145}", "end repeat", "end tell")
+
+
 def brightness_set(value: int) -> None:
-    """Set brightness to an absolute percentage — "brightness to 70" — and the
-    way undo puts back a value captured before a change."""
-    value = max(0, min(100, int(value)))
+    level = _percent(int(value))
     if _OS == "Windows":
-        subprocess.run(
-            ["powershell", "-Command",
-             "(Get-WmiObject -Namespace root/wmi -Class WmiMonitorBrightnessMethods)"
-             f".WmiSetBrightness(1, {value})"],
-            capture_output=True, timeout=5, **_WIN_HIDE
-        )
+        _wmi(f"Methods).WmiSetBrightness(1, {level})")
     elif _OS == "Darwin":
-        # macOS has no command that takes a level, and its brightness keys move
-        # it in sixteenths: to the bottom, then up to the level. Was a no-op.
-        ups = round(value / 6.25)
-        subprocess.run(["osascript",
-                        "-e", 'tell application "System Events"',
-                        "-e", "repeat 16 times", "-e", "key code 145", "-e", "end repeat",
-                        "-e", f"repeat {ups} times", "-e", "key code 144", "-e", "end repeat",
-                        "-e", "end tell"], capture_output=True, timeout=20)
-    elif _OS == "Linux":
-        if shutil.which("brightnessctl"):
-            subprocess.run(["brightnessctl", "set", f"{value}%"], capture_output=True)
-        elif shutil.which("xrandr"):
-            _xrandr_brightness(target=value / 100)
+        _brightness_keys(-16)
+        if level >= 4:
+            _brightness_keys(round(level / 6.25))
+    elif shutil.which("brightnessctl"):
+        _ask("brightnessctl", "set", f"{level}%")
+    elif screen := _xrandr()[0]:
+        _ask("xrandr", "--output", screen, "--brightness", f"{max(level / 100, 0.1):.2f}")           # darker than that cannot be seen any more
 
 
-def volume_set(value: int):
-    value = max(0, min(100, int(value)))
-    if _OS == "Windows":
-        try:
-            # Scalar, not decibels: this is the number the Windows slider shows,
-            # so "set the volume to 40" lands where the user expects rather than
-            # wherever a dB conversion happens to put it.
-            endpoint = _win_endpoint_volume()
-            endpoint.SetMasterVolumeLevelScalar(value / 100.0, None)
-            # A level asked for is a level to be heard — the volume keys unmute
-            # too. Setting 60 on a muted machine used to leave it silent.
-            if value > 0 and endpoint.GetMute():
-                endpoint.SetMute(0, None)
-            return
-        except Exception as e:
-            # The old fallback pressed mute twice, which changes nothing. Each
-            # volume key moves the slider two points: to the bottom, then up.
-            print(f"[Settings] pycaw failed, using the volume keys: {e}")
-            for _ in range(50):
-                pyautogui.press("volumedown")
-            for _ in range(round(value / 2)):
-                pyautogui.press("volumeup")
-    elif _OS == "Darwin":
-        subprocess.run(["osascript", "-e", f"set volume output volume {value}"],
-            capture_output=True)
-        if value > 0:
-            subprocess.run(["osascript", "-e", "set volume output muted false"],
-                capture_output=True)
-        return
-    else:
-        subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{value}%"],
-            capture_output=True)
-        if value > 0:
-            subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "0"],
-                capture_output=True)
-        return
-
-def _xrandr_brightness(target: float | None = None, delta: float = 0.0) -> None:
-    """Linux without brightnessctl: xrandr's brightness on the first connected
-    output, 0.1-1.0.
-
-    Done in Python rather than the shell one-liner it replaces, which could never
-    have worked: the Python it ran was inside double quotes and contained
-    unescaped double quotes, so the shell stripped them and Python saw
-    `[xrandr,--verbose]` — a NameError, every time."""
-    out = subprocess.run(["xrandr", "--verbose"], capture_output=True, text=True,
-                         encoding="utf-8", errors="replace", timeout=5).stdout
-    name = next((line.split()[0] for line in out.splitlines() if " connected" in line), None)
-    if not name:
-        return
-    m = re.search(r"Brightness:\s*([\d.]+)", out)
-    current = float(m.group(1)) if m else 1.0
-    new = target if target is not None else current + delta
-    subprocess.run(["xrandr", "--output", name, "--brightness", f"{max(0.1, min(1.0, new)):.2f}"],
-                   capture_output=True, timeout=5)
-
-
-def _brightness_step(delta: int) -> None:
-    if _OS == "Darwin":
-        code = 144 if delta > 0 else 145
-        presses = max(1, round(abs(delta) / 6.25))        # a key press is a sixteenth
-        subprocess.run(["osascript", "-e", 'tell application "System Events"',
-                        "-e", f"repeat {presses} times", "-e", f"key code {code}",
-                        "-e", "end repeat", "-e", "end tell"], capture_output=True, timeout=15)
-        return
+def _brightness_step(by: int) -> None:
     now = brightness_get()
     if now is not None:
-        brightness_set(now + delta)
-        return
-    if _OS == "Linux" and shutil.which("xrandr"):
-        _xrandr_brightness(delta=delta / 100)
-    # Windows with no readable brightness is an external monitor, which WMI
-    # cannot drive; the caller reports that it could not be read back.
+        brightness_set(now + by)
+    elif _OS == "Darwin":
+        _brightness_keys((1 if by > 0 else -1) * max(round(abs(by) / 6.25), 1))
 
 
-def brightness_up(step: int = 10):
+def brightness_up(step: int = 10) -> None:
     _brightness_step(abs(int(step)))
 
 
-def brightness_down(step: int = 10):
+def brightness_down(step: int = 10) -> None:
     _brightness_step(-abs(int(step)))
 
-def close_window():
-    if _OS == "Darwin": pyautogui.hotkey("command", "w")
-    else:               pyautogui.hotkey("ctrl", "w")
 
-def full_screen():
-    if _OS == "Darwin": pyautogui.hotkey("ctrl", "command", "f")
-    else:               pyautogui.press("f11")
-
-def minimize_window():
-    if _OS == "Darwin": pyautogui.hotkey("command", "m")
-    else:               pyautogui.hotkey("win", "down")
-
-def maximize_window():
-    if _OS == "Darwin":
-        subprocess.run(["osascript", "-e",
-            'tell application "System Events" to keystroke "f" '
-            'using {control down, command down}'],
-            capture_output=True)
-    elif _OS == "Windows":
-        pyautogui.hotkey("win", "up")
-    else:
-        try:
-            subprocess.run(["wmctrl", "-r", ":ACTIVE:", "-b", "add,maximized_vert,maximized_horz"],
-                capture_output=True)
-        except Exception:
-            pyautogui.hotkey("super", "up")
-
-def snap_left():
-    if _OS == "Windows":
-        pyautogui.hotkey("win", "left")
-    elif _OS == "Darwin":
-        # macOS has no built-in snap; try Rectangle app shortcut if installed
-        try:
-            subprocess.run(["open", "-a", "Rectangle"], capture_output=True, timeout=1)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        pyautogui.hotkey("ctrl", "option", "left")
-    else:  # Linux
-        try:
-            subprocess.run(["wmctrl", "-r", ":ACTIVE:", "-e", "0,0,0,960,1080"],
-                capture_output=True)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-
-def snap_right():
-    if _OS == "Windows":
-        pyautogui.hotkey("win", "right")
-    elif _OS == "Darwin":
-        try:
-            subprocess.run(["open", "-a", "Rectangle"], capture_output=True, timeout=1)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        pyautogui.hotkey("ctrl", "option", "right")
-    else:  # Linux
-        try:
-            subprocess.run(["wmctrl", "-r", ":ACTIVE:", "-e", "0,960,0,960,1080"],
-                capture_output=True)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-
-def switch_window():
-    if _OS == "Darwin": pyautogui.hotkey("command", "tab")
-    else:               pyautogui.hotkey("alt", "tab")
-
-def show_desktop():
-    if _OS == "Darwin":   pyautogui.hotkey("fn", "f11")
-    elif _OS == "Windows": pyautogui.hotkey("win", "d")
-    else:                  pyautogui.hotkey("super", "d")
-
-def open_task_manager():
-    if _OS == "Windows":
-        pyautogui.hotkey("ctrl", "shift", "esc")
-    elif _OS == "Darwin":
-        subprocess.Popen(["open", "-a", "Activity Monitor"])
-    else:
-        for cmd in [["gnome-system-monitor"], ["xfce4-taskmanager"], ["htop"]]:
-            if subprocess.run(["which", cmd[0]], capture_output=True).returncode == 0:
-                subprocess.Popen(cmd)
-                break
+# ── dark or light ────────────────────────────────────────────────────────────
+_THEME_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+_THEME_GNOME = ("org.gnome.desktop.interface", "color-scheme")
+_THEME_MAC = 'tell app "System Events" to tell appearance preferences to '
 
 
-def focus_search():
-    if _OS == "Darwin": pyautogui.hotkey("command", "l")
-    else:               pyautogui.hotkey("ctrl", "l")
-
-def pause_video():      pyautogui.press("space")
-
-
-# ── Media ────────────────────────────────────────────────────────────────────
-# The system media keys reach whatever is playing — music, a browser tab, a
-# video app — without its window having focus. On Linux, playerctl talks to the
-# players directly (MPRIS), where an X key name may not exist.
-
-def _media(key: str, playerctl_cmd: str) -> None:
-    if _OS == "Linux" and shutil.which("playerctl"):
-        subprocess.run(["playerctl", playerctl_cmd], capture_output=True, timeout=5)
-        return
-    pyautogui.press(key)
-
-
-def media_play_pause(): _media("playpause", "play-pause")
-def media_next():       _media("nexttrack", "next")
-def media_previous():   _media("prevtrack", "previous")
-def media_stop():       _media("stop", "stop")
-
-
-# Seconds one arrow key moves YouTube and most web players. Players differ and
-# none reports where it is, so a seek in another application says it is an
-# estimate. A video on the assistant's own display is exact: video_player.
-SEEK_PER_PRESS = 5
-
-
-def seek_presses(seconds: int) -> int:
-    """Arrow keys to the window in front, about `seconds` worth. Returns presses."""
-    presses = max(1, min(120, round(abs(seconds) / SEEK_PER_PRESS)))
-    key = "right" if seconds > 0 else "left"
-    for _ in range(presses):
-        pyautogui.press(key)
-    return presses
-
-
-def _playerctl_position() -> float | None:
-    try:
-        r = subprocess.run(["playerctl", "position"], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=5)
-        return float(r.stdout.strip()) if r.returncode == 0 else None
-    except Exception:
-        return None
-
-def refresh_page():
-    if _OS == "Darwin": pyautogui.hotkey("command", "r")
-    else:               pyautogui.press("f5")
-
-def close_tab():
-    if _OS == "Darwin": pyautogui.hotkey("command", "w")
-    else:               pyautogui.hotkey("ctrl", "w")
-
-def new_tab():
-    if _OS == "Darwin": pyautogui.hotkey("command", "t")
-    else:               pyautogui.hotkey("ctrl", "t")
-
-def next_tab():
-    if _OS == "Darwin": pyautogui.hotkey("command", "shift", "bracketright")
-    else:               pyautogui.hotkey("ctrl", "tab")
-
-def prev_tab():
-    if _OS == "Darwin": pyautogui.hotkey("command", "shift", "bracketleft")
-    else:               pyautogui.hotkey("ctrl", "shift", "tab")
-
-def go_back():
-    if _OS == "Darwin": pyautogui.hotkey("command", "left")
-    else:               pyautogui.hotkey("alt", "left")
-
-def go_forward():
-    if _OS == "Darwin": pyautogui.hotkey("command", "right")
-    else:               pyautogui.hotkey("alt", "right")
-
-def zoom_in():
-    if _OS == "Darwin": pyautogui.hotkey("command", "equal")
-    else:               pyautogui.hotkey("ctrl", "equal")
-
-def zoom_out():
-    if _OS == "Darwin": pyautogui.hotkey("command", "minus")
-    else:               pyautogui.hotkey("ctrl", "minus")
-
-def zoom_reset():
-    if _OS == "Darwin": pyautogui.hotkey("command", "0")
-    else:               pyautogui.hotkey("ctrl", "0")
-
-def find_on_page():
-    if _OS == "Darwin": pyautogui.hotkey("command", "f")
-    else:               pyautogui.hotkey("ctrl", "f")
-
-def reload_page_n(n: int):
-    for _ in range(max(1, n)):
-        refresh_page()
-        time.sleep(0.8)
-
-
-def _wheel(notches: int) -> None:
-    """Scroll by whole wheel notches — the same distance on every OS.
-
-    pyautogui's unit is not: on Windows it is 1/120 of a notch, elsewhere a whole
-    notch. The old scroll(500) therefore moved about four notches on Windows and
-    five hundred on Linux."""
-    pyautogui.scroll(notches * 120 if _OS == "Windows" else notches)
-
-
-def scroll_up(notches: int = 5):    _wheel(abs(int(notches)))
-def scroll_down(notches: int = 5):  _wheel(-abs(int(notches)))
-
-def scroll_top():
-    if _OS == "Darwin": pyautogui.hotkey("command", "up")
-    else:               pyautogui.hotkey("ctrl", "home")
-
-def scroll_bottom():
-    if _OS == "Darwin": pyautogui.hotkey("command", "down")
-    else:               pyautogui.hotkey("ctrl", "end")
-
-def page_up():   pyautogui.press("pageup")
-def page_down(): pyautogui.press("pagedown")
-
-
-def copy():
-    if _OS == "Darwin": pyautogui.hotkey("command", "c")
-    else:               pyautogui.hotkey("ctrl", "c")
-
-def paste():
-    if _OS == "Darwin": pyautogui.hotkey("command", "v")
-    else:               pyautogui.hotkey("ctrl", "v")
-
-def cut():
-    if _OS == "Darwin": pyautogui.hotkey("command", "x")
-    else:               pyautogui.hotkey("ctrl", "x")
-
-def undo():
-    if _OS == "Darwin": pyautogui.hotkey("command", "z")
-    else:               pyautogui.hotkey("ctrl", "z")
-
-def redo():
-    if _OS == "Darwin": pyautogui.hotkey("command", "shift", "z")
-    else:               pyautogui.hotkey("ctrl", "y")
-
-def select_all():
-    if _OS == "Darwin": pyautogui.hotkey("command", "a")
-    else:               pyautogui.hotkey("ctrl", "a")
-
-def save_file():
-    if _OS == "Darwin": pyautogui.hotkey("command", "s")
-    else:               pyautogui.hotkey("ctrl", "s")
-
-def press_enter():   pyautogui.press("enter")
-def press_escape():  pyautogui.press("escape")
-
-def open_system_settings():
-    if _OS == "Windows":
-        pyautogui.hotkey("win", "i")
-    elif _OS == "Darwin":
-        subprocess.Popen(["open", "-a", "System Preferences"])
-    else:
-        for cmd in [["gnome-control-center"], ["xfce4-settings-manager"], ["kcmshell5"]]:
-            if subprocess.run(["which", cmd[0]], capture_output=True).returncode == 0:
-                subprocess.Popen(cmd)
-                return
-
-def open_file_explorer():
-    if _OS == "Windows":
-        pyautogui.hotkey("win", "e")
-    else:
-        from core import open_page
-        open_page.path(Path.home())
-
-def sleep_display():
-    if _OS == "Windows":
-        try:
-            import ctypes
-            ctypes.windll.user32.SendMessageW(0xFFFF, 0x0112, 0xF170, 2)
-        except Exception as e:
-            print(f"[Settings] sleep_display failed: {e}")
-    elif _OS == "Darwin":
-        subprocess.run(["pmset", "displaysleepnow"], capture_output=True)
-    else:
-        subprocess.run(["xset", "dpms", "force", "off"], capture_output=True)
-
-def open_run():
-    if _OS == "Windows":
-        pyautogui.hotkey("win", "r")
-
-def dark_mode_get() -> bool | None:
-    """Is the computer dark now? None when it does not say."""
+def dark_mode_get() -> Optional[bool]:
     try:
         if _OS == "Windows":
             import winreg
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
-                return winreg.QueryValueEx(key, "AppsUseLightTheme")[0] == 0
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _THEME_KEY) as key:
+                return not winreg.QueryValueEx(key, "AppsUseLightTheme")[0]
         if _OS == "Darwin":
-            out = subprocess.run(["osascript", "-e", 'tell app "System Events" to tell appearance preferences to get dark mode'],
-                                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10).stdout.strip()
-            return {"true": True, "false": False}.get(out)
-        out = subprocess.run(["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"],
-                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
-        return "dark" in out.stdout if out.returncode == 0 else None
-    except (OSError, subprocess.SubprocessError) as e:
-        print(f"[Settings] theme not read: {e}")
+            return {"true": True, "false": False}.get(_apple(_THEME_MAC + "get dark mode"))
+        said = _ask("gsettings", "get", *_THEME_GNOME)
+        return "dark" in said if said else None
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"[Settings] tema okunamadı: {exc}")
         return None
 
 
 def dark_mode_set(dark: bool) -> None:
-    if _OS == "Darwin":
-        subprocess.run(["osascript", "-e", f'tell app "System Events" to tell appearance preferences to set dark mode to {str(dark).lower()}'], capture_output=True, timeout=10)
-    elif _OS == "Windows":
+    if _OS == "Windows":
         import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize", 0, winreg.KEY_ALL_ACCESS) as key:
-            for name in ("AppsUseLightTheme", "SystemUsesLightTheme"):
-                winreg.SetValueEx(key, name, 0, winreg.REG_DWORD, 0 if dark else 1)
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _THEME_KEY, 0, winreg.KEY_SET_VALUE) as key:
+            for whose in ("AppsUseLightTheme", "SystemUsesLightTheme"):
+                winreg.SetValueEx(key, whose, 0, winreg.REG_DWORD, int(not dark))
+    elif _OS == "Darwin":
+        _apple(f"{_THEME_MAC}set dark mode to {str(bool(dark)).lower()}")
     else:
-        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", "'prefer-dark'" if dark else "'default'"], capture_output=True, timeout=10)
+        _ask("gsettings", "set", *_THEME_GNOME, "'prefer-dark'" if dark else "'default'")
 
 
-def dark_mode():
-    """The other theme than the one now."""
+def dark_mode() -> None:
     dark_mode_set(not dark_mode_get())
+
+
+# ── keys for the window in front ─────────────────────────────────────────────
+# the action(s) | keys on Windows and Linux | on the Mac ("=": the same with command for ctrl)
+_SHORTCUTS = """
+close_window, close_tab | ctrl+w | =
+full_screen, fullscreen | f11 | ctrl+command+f
+switch_window | alt+tab | command+tab
+focus_search | ctrl+l | =
+pause_video, play_pause | space | space
+refresh_page, reload | f5 | command+r
+new_tab | ctrl+t | =
+next_tab | ctrl+tab | command+shift+bracketright
+prev_tab | ctrl+shift+tab | command+shift+bracketleft
+go_back | alt+left | command+left
+go_forward | alt+right | command+right
+zoom_in | ctrl+equal | =
+zoom_out | ctrl+minus | =
+zoom_reset | ctrl+0 | =
+find_on_page | ctrl+f | =
+scroll_top | ctrl+home | command+up
+scroll_bottom | ctrl+end | command+down
+page_up | pageup | pageup
+page_down | pagedown | pagedown
+copy | ctrl+c | =
+paste | ctrl+v | =
+cut | ctrl+x | =
+undo | ctrl+z | =
+redo | ctrl+y | command+shift+z
+select_all | ctrl+a | =
+save | ctrl+s | =
+enter | enter | enter
+escape | escape | escape
+minimize | win+down | command+m
+maximize | win+up | ctrl+command+f
+snap_left | win+left | ctrl+option+left
+snap_right | win+right | ctrl+option+right
+show_desktop | win+d | fn+f11
+task_manager | ctrl+shift+esc |
+open_settings | win+i |
+file_explorer | win+e |
+open_run | win+r |
+"""
+
+
+def _keys(line: str) -> tuple[list[str], str, str]:
+    names, here, mac = (cell.strip() for cell in line.split("|"))
+    return [name.strip() for name in names.split(",")], here, here.replace("ctrl", "command") if mac == "=" else mac
+
+
+_KEYS = {name: (here, mac) for names, here, mac in map(_keys, _SHORTCUTS.strip().splitlines()) for name in names}
+
+# Where the keys above are missing or mean something else, a program of that system does it: (the first one installed is taken).
+_PROGRAMS = {
+    ("task_manager", "Darwin"): (["open", "-a", "Activity Monitor"],),
+    ("task_manager", "Linux"): (["gnome-system-monitor"], ["xfce4-taskmanager"], ["htop"]),
+    ("open_settings", "Darwin"): (["open", "-a", "System Preferences"],),
+    ("open_settings", "Linux"): (["gnome-control-center"], ["xfce4-settings-manager"], ["kcmshell5"]),
+    ("maximize", "Linux"): (["wmctrl", "-r", ":ACTIVE:", "-b", "add,maximized_vert,maximized_horz"],),
+    ("snap_left", "Linux"): (["wmctrl", "-r", ":ACTIVE:", "-e", "0,0,0,960,1080"],),
+    ("snap_right", "Linux"): (["wmctrl", "-r", ":ACTIVE:", "-e", "0,960,0,960,1080"],),
+}
+
+
+def _shortcut(name: str) -> None:
+    if command := next((c for c in _PROGRAMS.get((name, _OS), ()) if shutil.which(c[0])), None):
+        subprocess.Popen(command)
+        return
+    if name == "file_explorer" and _OS != "Windows":
+        from core import open_page
+        open_page.path(Path.home())
+        return
+    keys = _KEYS[name][_OS == "Darwin"].split("+")
+    if _OS == "Linux":
+        keys = ["super" if key == "win" else key for key in keys]
+    if keys != [""]:
+        pyautogui.press(keys[0]) if len(keys) == 1 else pyautogui.hotkey(*keys)
+
+
+def _media(key: str, word: str) -> None:
+    """The media keys reach whatever plays, wherever its window is. On Linux the players are asked themselves."""
+    if _OS == "Linux" and shutil.which("playerctl"):
+        _ask("playerctl", word)
+    else:
+        pyautogui.press(key)
+
+
+def media_play_pause() -> None:
+    _media("playpause", "play-pause")
+
+
+def media_next() -> None:
+    _media("nexttrack", "next")
+
+
+def media_previous() -> None:
+    _media("prevtrack", "previous")
+
+
+def media_stop() -> None:
+    _media("stop", "stop")
+
+
+SEEK_PER_PRESS = 5                                             # seconds an arrow key moves YouTube and most players of the web
+
+
+def _wheel(notches: int) -> None:
+    pyautogui.scroll(notches * 120 if _OS == "Windows" else notches)        # Windows counts a notch as 120
+
+
+def sleep_display() -> None:
+    if _OS == "Windows":
+        ctypes.windll.user32.PostMessageW(0xFFFF, 0x0112, 0xF170, 2)        # to all windows: the monitor off
+    else:
+        _ask(*(("pmset", "displaysleepnow") if _OS == "Darwin" else ("xset", "dpms", "force", "off")))
 
 
 def _radio(action: str, value) -> str:
@@ -672,130 +428,38 @@ def _radio(action: str, value) -> str:
     title, detail = _WIFI_OFF
     return confirm.request(key="toggle_wifi", title=title, detail=detail, run=switch)
 
-
-ACTION_MAP: dict[str, callable] = {
-    "volume_up":           volume_up,
-    "volume_down":         volume_down,
-    "mute":                volume_mute,
-    "unmute":              volume_unmute,
-    "toggle_mute":         volume_toggle_mute,
-    "media_play_pause":    media_play_pause,
-    "media_next":          media_next,
-    "next_track":          media_next,
-    "media_previous":      media_previous,
-    "previous_track":      media_previous,
-    "media_stop":          media_stop,
-    "brightness_up":       brightness_up,
-    "brightness_down":     brightness_down,
-    "sleep_display":       sleep_display,
-    "screen_off":          sleep_display,
-    "pause_video":         pause_video,
-    "play_pause":          pause_video,
-    "close_window":        close_window,
-    "full_screen":         full_screen,
-    "fullscreen":          full_screen,
-    "minimize":            minimize_window,
-    "maximize":            maximize_window,
-    "snap_left":           snap_left,
-    "snap_right":          snap_right,
-    "switch_window":       switch_window,
-    "show_desktop":        show_desktop,
-    "task_manager":        open_task_manager,
-    "focus_search":        focus_search,
-    "refresh_page":        refresh_page,
-    "reload":              refresh_page,
-    "close_tab":           close_tab,
-    "new_tab":             new_tab,
-    "next_tab":            next_tab,
-    "prev_tab":            prev_tab,
-    "go_back":             go_back,
-    "go_forward":          go_forward,
-    "zoom_in":             zoom_in,
-    "zoom_out":            zoom_out,
-    "zoom_reset":          zoom_reset,
-    "find_on_page":        find_on_page,
-    "scroll_up":           scroll_up,
-    "scroll_down":         scroll_down,
-    "scroll_top":          scroll_top,
-    "scroll_bottom":       scroll_bottom,
-    "page_up":             page_up,
-    "page_down":           page_down,
-    "copy":                copy,
-    "paste":               paste,
-    "cut":                 cut,
-    "undo":                undo,
-    "redo":                redo,
-    "select_all":          select_all,
-    "save":                save_file,
-    "enter":               press_enter,
-    "escape":              press_escape,
-    "lock_screen":         this_pc.lock,
-    "open_settings":       open_system_settings,
-    "file_explorer":       open_file_explorer,
-    "open_run":            open_run,
-    "dark_mode":           dark_mode,
+# ── every action by its name ─────────────────────────────────────────────────
+ACTION_MAP: dict[str, Callable] = {
+    **{name: (lambda name=name: _shortcut(name)) for name in _KEYS},
+    "volume_up": volume_up, "volume_down": volume_down, "brightness_up": brightness_up, "brightness_down": brightness_down,
+    "mute": volume_mute, "unmute": volume_unmute, "toggle_mute": volume_toggle_mute, "dark_mode": dark_mode,
+    "media_play_pause": media_play_pause, "media_stop": media_stop, **dict.fromkeys(("media_next", "next_track"), media_next),
+    **dict.fromkeys(("media_previous", "previous_track"), media_previous), **dict.fromkeys(("sleep_display", "screen_off"), sleep_display),
+    "lock_screen": this_pc.lock,
 }
 
-# ── What needs a human, and what just needs an undo ──────────────────────────
-#
-# What cannot be taken back (restart, shutdown, sleep, Wi-Fi off: FRIDAY's own line goes with it) waits for a press on the HUD;
-# the model's word is no yes. Everything else is done at once, with an undo where there is one: undo is faster than a question.
 _WIFI_OFF = ("Wi-Fi kapatılsın mı?", "Wi-Fi kapanırsa FRIDAY'in bağlantısı kesilir; yeniden sesle açamaz.")
 
-# What is done elsewhere, under the name it may be asked for here.
+RADIOS = {"toggle_wifi", "toggle_bluetooth"}
+_POWER = {"shutdown", "restart", "sleep", "cancel_shutdown"}
+_WIFI = {"wifi_status", "wifi_list", "wifi_connect"}
+_SEEK = {"seek_forward": 1, "fast_forward": 1, "seek_backward": -1, "rewind": -1}
+_LEVEL = {"volume_set": "volume", "set_volume": "volume", "brightness_set": "brightness", "set_brightness": "brightness"}
+_RELOAD = {"reload_n", "refresh_n", "reload_page_n"}
+_REPEATABLE = {"zoom_in", "zoom_out", "next_tab", "prev_tab", "go_back", "go_forward", "page_up", "page_down", "undo", "redo", "enter", "escape",
+               "close_tab", "new_tab", "media_next", "media_previous"}                               # worth doing three times when asked so
+
+# Done by another tool, under the name it may be asked for here.
 _ELSEWHERE = {
     "screenshot": lambda p, v: {"action": "screenshot"},
     "type_text": lambda p, v: {"action": "type", "text": str(v or p.get("text") or "")},
     "press_key": lambda p, v: {"action": "press", "key": str(v or p.get("key") or "")},
     "close_app": lambda p, v: {"action": "close_app", "app_name": str(v or p.get("app_name") or "")},
 }
+KNOWN = {*ACTION_MAP, *RADIOS, *_POWER, *_WIFI, *_SEEK, *_LEVEL, *_RELOAD, *_ELSEWHERE, "list_windows", "scroll_up", "scroll_down"}
 
 
-def _power(action: str, value) -> str:
-    return this_pc.power({"cancel_shutdown": "cancel"}.get(action, action), _number(value) or 0)
-
-
-def _wifi(action: str, value, password: str) -> str:
-    return this_pc.wifi(action.removeprefix("wifi_"), str(value or "").strip(), password)
-
-
-# ── Local intent resolution ──────────────────────────────────────────────────
-#
-# This used to be an entire extra Gemini call, made INSIDE the tool: the Live
-# model called computer_settings, and computer_settings then asked a second
-# model which action was meant. Every "turn the volume down" paid for two round
-# trips — and when that second call failed, the fallback was
-# `description.lower().replace(" ", "_")`, which turns the Turkish for "turn it
-# down" into `sesi_kis`, i.e. straight to "Unknown action".
-#
-# Nothing here needs a language model. The Live model already understands the
-# sentence; it only needed the vocabulary, which the tool declaration now spells
-# out in full. What is left is spelling tolerance, and difflib does that in
-# microseconds instead of ~600 ms and a quota unit.
-_ALIASES = {
-    "volume_up":       ("louder", "raise volume", "turn it up", "increase volume"),
-    "volume_down":     ("quieter", "lower volume", "turn it down", "decrease volume"),
-    "mute":            ("silence", "sound off", "no sound"),
-    "brightness_up":   ("brighter", "raise brightness", "increase brightness"),
-    "brightness_down": ("dimmer", "dim", "lower brightness", "decrease brightness"),
-    "close_window":    ("close this", "close it"),
-    "full_screen":     ("fullscreen", "maximise screen"),
-    "show_desktop":    ("minimise everything", "go to desktop"),
-    "lock_screen":     ("lock", "lock the pc", "lock computer"),
-    "sleep_display":   ("screen off", "turn off the screen", "display off"),
-    "dark_mode":       ("night mode", "light mode", "toggle theme"),
-    "toggle_wifi":     ("wifi", "wi-fi", "internet off", "internet on"),
-    "task_manager":    ("processes", "task list"),
-    "screenshot":      ("capture screen", "take a screenshot", "snip"),
-    "refresh_page":    ("refresh", "reload page"),
-    "new_tab":         ("open a tab", "open new tab"),
-    "shutdown":        ("power off", "turn off the computer", "switch off the pc"),
-    "restart":         ("reboot", "restart the pc"),
-    "unmute":          ("sound on", "unmute"),
-    "media_next":      ("next song", "next track", "skip song"),
-    "media_previous":  ("previous song", "previous track"),
-}
-
+# ── what was meant ───────────────────────────────────────────────────────────
 # What is said in Turkish: every word-beginning of a row must be there. The first row that fits wins, so the narrower ones come first.
 _TURKISH = (
     ("toggle_wifi", ("wifi",)), ("toggle_wifi", ("wi-fi",)), ("toggle_bluetooth", ("bluetooth",)), ("toggle_bluetooth", ("blutut",)),
@@ -840,439 +504,255 @@ def _turkish_action(description: str) -> dict | None:
         return {"action": action, "value": "status" if asks else "off" if fits(("kapa",)) or "off" in words else "on" if fits(("ac",)) or "on" in words else None}
     return {"action": action, "value": level} if action else None
 
-
-RADIOS = {"toggle_wifi", "toggle_bluetooth"}
-_POWER = {"shutdown", "restart", "sleep", "cancel_shutdown"}
-_WIFI = {"wifi_status", "wifi_list", "wifi_connect"}
-_VALUE_ACTIONS = {*RADIOS, *_POWER, *_WIFI, *_ELSEWHERE, "list_windows", "volume_set", "reload_n",
-                  "scroll_up", "scroll_down", "brightness_set",
-                  "seek_forward", "seek_backward"}
-
-# `value` is how far these move, not how many times to call them.
-_STEP_ACTIONS = {"volume_up", "volume_down", "brightness_up", "brightness_down"}
-
-# A key press worth repeating: "zoom in three times", "back two pages".
-_REPEATABLE = {"zoom_in", "zoom_out", "next_tab", "prev_tab", "go_back", "go_forward",
-               "page_up", "page_down", "undo", "redo", "enter", "escape", "close_tab",
-               "new_tab", "media_next", "media_previous"}
+_ENGLISH = {said.strip(): action for action, all_said in {
+    "volume_up": "louder, raise volume, turn it up, increase volume", "volume_down": "quieter, lower volume, turn it down, decrease volume",
+    "mute": "silence, sound off, no sound", "unmute": "sound on", "brightness_up": "brighter, raise brightness, increase brightness",
+    "brightness_down": "dimmer, dim, lower brightness, decrease brightness", "close_window": "close this, close it", "full_screen": "maximise screen",
+    "show_desktop": "minimise everything, go to desktop", "lock_screen": "lock, lock the pc, lock computer",
+    "sleep_display": "screen off, turn off the screen, display off", "dark_mode": "night mode, light mode, toggle theme",
+    "toggle_wifi": "wifi, wi-fi, internet off, internet on", "task_manager": "processes, task list", "screenshot": "capture screen, take a screenshot, snip",
+    "refresh_page": "refresh, reload page", "new_tab": "open a tab, open new tab", "shutdown": "power off, turn off the computer, switch off the pc",
+    "restart": "reboot, restart the pc", "media_next": "next song, next track, skip song", "media_previous": "previous song, previous track",
+}.items() for said in all_said.split(",")}
 
 
-def _normalise(text: str) -> str:
-    return (text or "").strip().lower().replace("-", "_").replace(" ", "_")
+def _name(text: str) -> str:
+    return re.sub(r"[\s-]+", "_", (text or "").strip().lower())
 
 
 def _detect_action(description: str) -> dict:
-    """Resolve a free-text description to an action name, locally.
+    """{"action", "value"} for what was said, "" when it is none of these: a name, Turkish, English, and at last something spelled nearly so."""
+    said, name = (description or "").strip(), _name(description)
 
-    Returns {"action": name, "value": ...}; `action` is "" when nothing matched,
-    which the caller turns into a message naming real candidates — one round
-    trip, and only in the case that used to cost one anyway."""
-    raw  = (description or "").strip()
-    norm = _normalise(raw)
-    if not norm:
-        return {"action": "", "value": None}
-
-    known = set(ACTION_MAP) | _VALUE_ACTIONS
-
-    # 1. Already an action name.
-    if norm in known:
-        return {"action": norm, "value": None}
-
-    # 1b. Said in Turkish.
-    said = _turkish_action(raw)
-    if said is not None:
-        return said
-
-    low = raw.lower()
-
-    # 2. "set volume to 30", "sesi 30 yap" — a number next to a volume word.
-    num = re.search(r"(\d{1,3})\s*%?", low)
-    if num and any(w in low for w in ("volume", "ses", "sound", "lautstark", "громкость")):
-        return {"action": "volume_set", "value": max(0, min(100, int(num.group(1))))}
-
-    # 3. Alias phrases.
-    for action, phrases in _ALIASES.items():
-        if any(_normalise(p) == norm or re.search(rf"(?<!\w){re.escape(p)}(?!\w)", low) for p in phrases):          # "dim" is not in "adım"
-            on = re.search(r"\b(on|off)\b", low) if action in RADIOS else None                      # "internet off"
-            return {"action": action, "value": on and on[1]}
-
-    # 4. Fuzzy match on the action names — catches "fullscren", "volumeup".
-    import difflib
-    close = difflib.get_close_matches(norm, sorted(known), n=1, cutoff=0.72)
-    if close:
-        return {"action": close[0], "value": None}
-
-    # 5. Substring: "increase_the_brightness" contains "brightness".
-    for action in sorted(known, key=len, reverse=True):
-        if len(action) > 4 and (action in norm or norm in action):
-            return {"action": action, "value": None}
-
-    return {"action": "", "value": None}
+    def is_(action: str = "", value=None) -> dict:
+        return {"action": action, "value": value}
+    if not name or name in KNOWN:
+        return is_(name)
+    if (turkish_ := _turkish_action(said)) is not None:
+        return turkish_
+    low = said.lower()
+    level = re.search(r"\d{1,3}", low)
+    if level and re.search(r"volume|sound|\bses|lautstärke|громкость", low):
+        return is_("volume_set", _percent(int(level[0])))
+    for phrase, action in _ENGLISH.items():
+        if re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", low):
+            way = re.search(r"\b(on|off)\b", low) if action in RADIOS else None
+            return is_(action, way and way[1])
+    near = difflib.get_close_matches(name, sorted(KNOWN), n=1, cutoff=0.72)
+    inside = [action for action in sorted(KNOWN, key=len, reverse=True) if len(action) > 4 and (action in name or name in action)]
+    return is_(next(iter(near + inside), ""))
 
 
-def _suggest(description: str) -> str:
-    """What to tell the model when nothing matched. Names real actions so its
-    retry lands, instead of the old 'Unknown action' dead end."""
-    import difflib
-    near = difflib.get_close_matches(_normalise(description),
-                                     sorted(ACTION_MAP), n=5, cutoff=0.3)
-    hint = ", ".join(near) if near else ", ".join(sorted(ACTION_MAP)[:12])
-    return outcome.ask(
-        "computer_settings",
-        f"'{description}' does not match any computer action - the closest "
-        f"are: {hint}. Which was meant?",
-        said=description)
+def _suggest(said: str) -> str:
+    near = difflib.get_close_matches(_name(said), sorted(ACTION_MAP), n=5, cutoff=0.3) or sorted(ACTION_MAP)[:12]
+    return outcome.ask(_ME, f"'{said}' does not match any computer action - the closest are: {', '.join(near)}. Which was meant?", said=said)
 
-def computer_settings(
-    parameters: dict = None,
-    response=None,
-    player=None,
-    session_memory=None,
-) -> str:
+
+# ── doing it ─────────────────────────────────────────────────────────────────
+def _gauge(kind: str) -> tuple[Callable, Callable, str]:
+    """(read it, put it, its name) for what can be read back and undone."""
+    return {"volume": (volume_get, volume_set, "Volume"), "brightness": (brightness_get, brightness_set, "Brightness"),
+            "mute": (mute_get, mute_set, "Sound"), "theme": (dark_mode_get, dark_mode_set, "Theme")}[kind]
+
+
+def _can_undo(kind: str, what: str, before) -> None:
+    """The value it had is what undo puts back; without one there is nothing to put back."""
+    if before is not None:
+        put, name = _gauge(kind)[1:]
+        back = f"{name} back to {before}%." if kind in ("volume", "brightness") else f"{name} back as it was."
+        push_undo(what, lambda: (put(before), back)[1])
+
+
+def _to_level(action: str, value) -> str:
+    kind, level = _LEVEL[action], _number(value)
+    if level is None:
+        return outcome.ask(_ME, "what level should the volume be, from 0 to 100?" if kind == "volume" else "what brightness, from 0 to 100?", wanted=f"{kind}_set")
+    level, (read, put, _) = _percent(level), _gauge(kind)
+    before = read()
+    try:
+        put(level)
+    except Exception as exc:                                   # noqa: BLE001
+        return outcome.failed(_ME, f"the {kind} could not be set: {exc}", wanted=action)
+    _can_undo(kind, f"{kind} {before}% → {level}%", before)
+    now = read()
+    if now is not None:
+        return outcome.done(_ME, wanted=action, **{kind: now}, verified=True)
+    why = ("this system does not report its volume, so the new level could not be read back" if kind == "volume" else
+           "this display does not report its brightness, so the new level could not be read back - an external monitor usually cannot be set from the computer at all")
+    return outcome.unverified(_ME, why, wanted=action, asked=level)
+
+
+def _by_a_step(action: str, value) -> str:
+    kind = action.partition("_")[0]
+    read, step = _gauge(kind)[0], min(max(abs(_number(value) or 0) or 10, 1), 100)
+    before = read()
+    ACTION_MAP[action](step)
+    now = read()
+    if before is None or now is None:
+        return outcome.unverified(_ME, f"this system does not report its {kind}, so the change could not be read back", wanted=action)
+    _can_undo(kind, f"{kind} ({action})", before)
+    if now == before:
+        return outcome.unverified(_ME, f"the {kind} still reads {now}% - it may already have been at the limit, or this system may not have accepted the change",
+                                  wanted=action, value=now)
+    return outcome.done(_ME, wanted=action, **{kind: now}, changed_by=step, verified=True)
+
+
+def _mute(action: str) -> str:
+    before = mute_get()
+    ACTION_MAP[action]()
+    now = mute_get()
+    _can_undo("mute", f"sound ({action})", before)
+    if now is None:
+        return outcome.unverified(_ME, "this system does not report whether its sound is muted, so the change could not be read back", wanted=action)
+    if now != {"mute": True, "unmute": False}.get(action, now if before is None else not before):
+        return outcome.unverified(_ME, f"the sound still reads {'muted' if now else 'not muted'}", wanted=action, muted=now)
+    return outcome.done(_ME, wanted=action, muted=now, verified=True)
+
+
+def _theme(value) -> str:
+    want, before = str(value).strip().lower() not in ("off", "light", "false", "0", "kapat", "kapali", "kapalı", "açık", "acik"), dark_mode_get()
+    named = "dark" if want else "light"
+    if before == want:
+        return outcome.done(_ME, wanted="dark_mode", already=named, verified=True)
+    dark_mode_set(want)
+    now = dark_mode_get()
+    if now != want:
+        return outcome.unverified(_ME, "the theme could not be read back" if now is None else "the theme still reads as before", wanted="dark_mode")
+    _can_undo("theme", "theme changed", bool(before))
+    return outcome.done(_ME, wanted="dark_mode", theme=named, verified=True)
+
+
+def _played() -> Optional[float]:
+    """Where the player on Linux is, in seconds."""
+    try:
+        return float(_ask("playerctl", "position"))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def _seek(action: str, value) -> str:
+    seconds, way = max(abs(_number(value) or 0) or 10, 1), _SEEK[action]
+    if _OS == "Linux" and shutil.which("playerctl"):
+        before = _played()
+        _ask("playerctl", "position", f"{seconds}{'+' if way > 0 else '-'}")
+        after = _played()
+        if before is not None and after is not None and abs(after - before - way * seconds) <= 3:
+            return outcome.done(_ME, wanted=action, seconds=seconds, position=round(after), verified=True)
+    presses = min(max(round(seconds / SEEK_PER_PRESS), 1), 120)
+    for _ in range(presses):
+        pyautogui.press("right" if way > 0 else "left")
+    return outcome.unverified(_ME, f"sent {presses} arrow-key presses to the window in front - most web players move {SEEK_PER_PRESS} seconds a press, but players "
+                              "differ and none reports its position. If the video is on the assistant's own display, use video_player action='seek' instead, "
+                              "which is exact", wanted=action, seconds=seconds)
+
+
+def _scroll(action: str, value) -> str:
+    notches = abs(_number(value) or 0) or 5
+    notches = min(max(round(notches / 120) if notches > 60 else notches, 1), 60)          # a very large number is in Windows' own unit
+    _wheel(notches if action == "scroll_up" else -notches)
+    return outcome.done(_ME, wanted=action, notches=notches)
+
+
+def _press(action: str, value, times) -> str:
+    """The rest: keys for the window in front, some of them more than once."""
+    count = min(max(_number(times) or _number(value) or 1, 1), 20) if action in _REPEATABLE else 1
+    for left in reversed(range(count)):
+        ACTION_MAP[action]()
+        if left:
+            time.sleep(0.08)
+    if action == "dark_mode":
+        push_undo("dark mode toggled", lambda: (dark_mode(), "Theme switched back.")[1])
+    return outcome.done(_ME, wanted=action, times=count if count > 1 else None)
+
+
+def _do(action: str, value, params: dict) -> str:
+    if action in _LEVEL:
+        return _to_level(action, value)
+    if action in ("volume_up", "volume_down", "brightness_up", "brightness_down"):
+        return _by_a_step(action, value)
+    if action in ("mute", "unmute", "toggle_mute"):
+        return _mute(action)
+    if action in _SEEK:
+        return _seek(action, value)
+    if action in ("scroll_up", "scroll_down"):
+        return _scroll(action, value)
+    if action in _RELOAD:
+        times = max(_number(value) or 1, 1)
+        for _ in range(times):
+            ACTION_MAP["refresh_page"]()
+            time.sleep(0.8)
+        return outcome.done(_ME, wanted=action, times=times)
+    if action == "dark_mode" and str(value or "").strip():
+        return _theme(value)
+    if action in ("minimize", "maximize") and str(value or "").strip():
+        there = this_pc.show_window(str(value), action)
+        return outcome.done(_ME, wanted=action, window=str(value)) if there else outcome.failed(_ME, "no open window has that title", wanted=action, window=str(value))
+    return _press(action, value, params.get("times"))
+
+
+def computer_settings(parameters: dict = None, player=None) -> str:
     if not _PYAUTOGUI:
-        return outcome.failed(
-            "computer_settings",
-            "pyautogui is not installed, so the keyboard cannot be driven - "
-            "run: pip install pyautogui")
+        return outcome.failed(_ME, "pyautogui is not installed, so the keyboard cannot be driven - run: pip install pyautogui")
+    params = parameters or {}
+    said, value = (str(params.get(key) or "").strip() for key in ("action", "description")), params.get("value")
+    named, described = said
+    action = _name(named)
+    if action not in KNOWN:                                    # the user's own words, wherever the model has put them
+        meant = _detect_action(named.replace("_", " ") or described)
+        action, value = meant["action"], meant["value"] if value is None else value
+        if not action:
+            return _suggest(named or described)
+    print(f"[Settings] {action}: {'…' if action in _ELSEWHERE else value} ({_OS})")
 
-    params      = parameters or {}
-    raw_action  = str(params.get("action") or "").strip()
-    description = str(params.get("description") or "").strip()
-    value       = params.get("value", None)
-
-    if not raw_action and description:
-        detected   = _detect_action(description)
-        raw_action = detected.get("action", "")
-        if value is None:
-            value = detected.get("value")
-
-    action = raw_action.lower().strip().replace(" ", "_").replace("-", "_")
-
-    if not action:
-        return _suggest(description or raw_action)
-
-    print(f"[Settings] Action: {action}  Value: {'…' if action in _ELSEWHERE else value}  OS: {_OS}")
-    if player:
-        print(f"[Settings] {action}")            # terminal, not the HUD
-
-    # ── The gate ─────────────────────────────────────────────────────────────
-    # A human presses a button, or this does not happen. The model can no longer
-    # write its own permission slip, and the action itself is handed to the UI
-    # rather than performed here — so returning early is not "declining", it is
-    # "parked until someone says yes".
     if action in RADIOS:
         return _radio(action, value)
     if action in _POWER:
-        return _power(action, value)
+        return this_pc.power("cancel" if action == "cancel_shutdown" else action, _number(value) or 0)
     if action in _WIFI:
-        return _wifi(action, value, str(params.get("password") or ""))
+        return this_pc.wifi(action.removeprefix("wifi_"), str(value or "").strip(), str(params.get("password") or ""))
     if action == "list_windows":
         return this_pc.window_list()
     if action in _ELSEWHERE:
         from actions.computer_control import computer_control
-        return computer_control(_ELSEWHERE[action](params, value), response, player, session_memory)
-    if action in ("minimize", "maximize") and str(value or "").strip():
-        done = this_pc.show_window(str(value), action)
-        return outcome.done("computer_settings", wanted=action, window=str(value)) if done else \
-            outcome.failed("computer_settings", "no open window has that title", wanted=action, window=str(value))
-
-    if action in ("volume_set", "set_volume"):
-        # No level means no guess: the old default of 50 turned "set the volume"
-        # with a lost value into a volume change nobody asked for.
-        target = _number(value)
-        if target is None:
-            return outcome.ask("computer_settings",
-                               "what level should the volume be, from 0 to 100?",
-                               wanted="volume_set")
-        target = max(0, min(100, target))
-        try:
-            before = volume_get()
-            volume_set(target)
-            if before is not None:
-                push_undo(f"volume {before}% → {target}%",
-                          lambda b=before: (volume_set(b), f"Back to {b}%.")[1])
-            now = volume_get()
-            if now is None:
-                return outcome.unverified(
-                    "computer_settings",
-                    "this system does not report its volume, so the new "
-                    "level could not be read back", wanted=action, asked=target)
-            return outcome.done("computer_settings", wanted=action,
-                                volume=now, verified=True)
-        except Exception as e:
-            return outcome.failed("computer_settings",
-                                  f"the volume could not be set: {e}", wanted=action)
-
-    if action in ("reload_n", "refresh_n", "reload_page_n"):
-        try:
-            reload_page_n(int(value or 1))
-            return outcome.done("computer_settings", wanted=action,
-                                times=value or 1)
-        except Exception as e:
-            return outcome.failed("computer_settings",
-                                  f"the reload failed: {e}", wanted=action)
-
-    if action in ("scroll_up", "scroll_down"):
-        notches = _number(value)
-        notches = 5 if notches is None else abs(notches)
-        if notches > 60:
-            # An amount in pyautogui's Windows units, as the old default (500) was.
-            notches = max(1, round(notches / 120))
-        notches = max(1, min(60, notches))
-        (scroll_up if action == "scroll_up" else scroll_down)(notches)
-        return outcome.done("computer_settings", wanted=action, notches=notches)
-
-    if action in ("brightness_set", "set_brightness"):
-        target = _number(value)
-        if target is None:
-            return outcome.ask("computer_settings",
-                               "what brightness, from 0 to 100?", wanted="brightness_set")
-        target = max(0, min(100, target))
-        before = brightness_get()
-        try:
-            brightness_set(target)
-        except Exception as e:
-            return outcome.failed("computer_settings",
-                                  f"the brightness could not be set: {e}", wanted=action)
-        if before is not None:
-            push_undo(f"brightness {before}% → {target}%",
-                      lambda b=before: (brightness_set(b), f"Brightness back to {b}%.")[1])
-        now = brightness_get()
-        if now is None:
-            return outcome.unverified(
-                "computer_settings",
-                "this display does not report its brightness, so the new level could "
-                "not be read back - an external monitor usually cannot be set from the "
-                "computer at all", wanted=action, asked=target)
-        return outcome.done("computer_settings", wanted=action, brightness=now, verified=True)
-
-    if action in ("seek_forward", "seek_backward", "fast_forward", "rewind"):
-        seconds = _number(value)
-        seconds = 10 if seconds is None else max(1, abs(seconds))
-        forward = action in ("seek_forward", "fast_forward")
-        if _OS == "Linux" and shutil.which("playerctl"):
-            before = _playerctl_position()
-            r = subprocess.run(["playerctl", "position", f"{seconds}{'+' if forward else '-'}"],
-                               capture_output=True, timeout=5)
-            after = _playerctl_position()
-            if r.returncode == 0 and before is not None and after is not None:
-                moved = after - before
-                if abs(moved - (seconds if forward else -seconds)) <= 3:
-                    return outcome.done("computer_settings", wanted=action,
-                                        seconds=seconds, position=round(after), verified=True)
-        try:
-            presses = seek_presses(seconds if forward else -seconds)
-        except Exception as e:
-            return outcome.failed("computer_settings", f"it failed: {e}", wanted=action)
-        return outcome.unverified(
-            "computer_settings",
-            f"sent {presses} arrow-key presses to the window in front - most web players "
-            f"move {SEEK_PER_PRESS} seconds a press, but players differ and none reports "
-            f"its position. If the video is on the assistant's own display, use "
-            f"video_player action='seek' instead, which is exact",
-            wanted=action, seconds=seconds)
-
-    if action not in ACTION_MAP and action not in _VALUE_ACTIONS:           # the user's own words where the action's name goes
-        said = _detect_action(raw_action.replace("_", " "))
-        if said["action"]:
-            return computer_settings({**params, "action": said["action"], "value": said["value"] if value is None else value}, response, player, session_memory)
-
-    if action == "dark_mode" and str(value or "").strip():
-        want = str(value).strip().lower() not in ("off", "light", "false", "0", "kapat", "kapali", "açık", "acik")
-        before = dark_mode_get()
-        if before == want:
-            return outcome.done("computer_settings", wanted=action, already="dark" if want else "light", verified=True)
-        try:
-            dark_mode_set(want)
-        except Exception as e:
-            return outcome.failed("computer_settings", f"the theme could not be changed: {e}", wanted=action)
-        now = dark_mode_get()
-        if now != want:
-            return outcome.unverified("computer_settings", "the theme could not be read back" if now is None else "the theme still reads as before", wanted=action)
-        push_undo("theme changed", lambda b=bool(before): (dark_mode_set(b), "Theme back as it was.")[1])
-        return outcome.done("computer_settings", wanted=action, theme="dark" if want else "light", verified=True)
-
-    func = ACTION_MAP.get(action)
-    if not func:
-        return _suggest(raw_action or description)
-
-    # ── Capture "before" so the change can be taken back ─────────────────────
-    # Read-then-write is the whole mechanism for settings: there is no clever
-    # inverse to compute, just a value to remember. Where the platform will not
-    # tell us the current value, nothing is registered — an undo that restores
-    # a guess is worse than no undo at all.
-    _before = None
-    if action in ("volume_up", "volume_down"):
-        _before = ("volume", volume_get())
-    elif action in ("mute", "unmute", "toggle_mute"):
-        _before = ("mute", mute_get())
-    elif action in ("brightness_up", "brightness_down"):
-        _before = ("brightness", brightness_get())
-
-    # How far, and how many times. "Louder by 30" is a step of 30; "zoom in three
-    # times" is three presses. Neither number used to reach the action at all.
-    step = _number(value)
-    step = 10 if step is None else max(1, min(100, abs(step)))
-    times = 1
-    if action in _REPEATABLE:
-        times = _number(params.get("times"))
-        if times is None:
-            times = _number(value)
-        times = max(1, min(20, times or 1))
-
+        return computer_control(_ELSEWHERE[action](params, value), player)
     try:
-        if action in _STEP_ACTIONS:
-            func(step)
-        else:
-            for i in range(times):
-                func()
-                if i + 1 < times:
-                    time.sleep(0.08)
-    except Exception as e:
-        print(f"[Settings] Action failed ({action}): {e}")
-        return outcome.failed("computer_settings", f"it failed: {e}",
-                              wanted=action)
-
-    if _before:
-        kind, old = _before
-        if old is not None:
-            if kind == "mute":
-                push_undo(f"sound ({action})",
-                          lambda b=old: (mute_set(b), "Sound back as it was.")[1])
-            elif kind == "volume":
-                push_undo(f"volume ({action})",
-                          lambda b=old: (volume_set(b), f"Volume back to {b}%.")[1])
-            elif kind == "brightness":
-                push_undo(f"brightness ({action})",
-                          lambda b=old: (brightness_set(b), f"Brightness back to {b}%.")[1])
-    elif action == "dark_mode":
-        # A pure toggle: calling it again is the undo.
-        push_undo("dark mode toggled",
-                  lambda: (dark_mode(), "Theme switched back.")[1])
-
-    # ── Say what is known, and only that ─────────────────────────────────────
-    #
-    # This used to be `return f"Done: {action}."`, sent whether or not anything
-    # had changed, because `func()` returns nothing and nobody looked.
-    #
-    # WHERE THE LINE IS, AND WHY IT IS NOT "VERIFY EVERYTHING"
-    #     Volume and brightness are a state the machine will read back, and the
-    #     "before" value has ALREADY been read two blocks above for undo — so
-    #     checking costs one more call and turns a claim into a fact.
-    #
-    #     Most of the other fifty-odd actions are a keystroke sent to whatever
-    #     has focus, and there is nothing to read. But they are also things the
-    #     user is looking straight at: scrolling, switching tabs, snapping a
-    #     window. Hedging on those would have the assistant say "I sent a scroll
-    #     and cannot confirm it" about something the person just watched happen,
-    #     which is noise dressed as honesty.
-    #
-    #     So the rule is not "verify everything", it is: claim an OUTCOME only
-    #     where the outcome was observed, and otherwise claim only what was
-    #     actually done. `open_app` lied because it reported an application
-    #     opening from a shell starting — two different events. Reporting a
-    #     keystroke as a keystroke is not that.
-    if _before and _before[0] == "mute":
-        old_state = _before[1]
-        now_muted = mute_get()
-        if now_muted is None:
-            return outcome.unverified(
-                "computer_settings",
-                "this system does not report whether its sound is muted, so the "
-                "change could not be read back", wanted=action)
-        wanted_state = {"mute": True, "unmute": False}.get(
-            action, (not old_state) if old_state is not None else now_muted)
-        if now_muted != wanted_state:
-            return outcome.unverified(
-                "computer_settings",
-                f"the sound still reads {'muted' if now_muted else 'not muted'}",
-                wanted=action, muted=now_muted)
-        return outcome.done("computer_settings", wanted=action, muted=now_muted, verified=True)
-
-    if _before:
-        kind, old_value = _before
-        now = volume_get() if kind == "volume" else brightness_get()
-        if old_value is None or now is None:
-            return outcome.unverified(
-                "computer_settings",
-                f"this system does not report its {kind}, so the change could "
-                f"not be read back",
-                wanted=action)
-        if now == old_value:
-            return outcome.unverified(
-                "computer_settings",
-                f"the {kind} still reads {now}% - it may already have been at "
-                f"the limit, or this system may not have accepted the change",
-                wanted=action, value=now)
-        return outcome.done("computer_settings", wanted=action,
-                            **{kind: now}, changed_by=step, verified=True)
-
-    return outcome.done("computer_settings", wanted=action,
-                        times=times if times > 1 else None)
+        return _do(action, value, params)
+    except Exception as exc:                                   # noqa: BLE001 - told, never thrown at the voice
+        print(f"[Settings] {action} olmadı: {exc}")
+        return outcome.failed(_ME, f"it failed: {exc}", wanted=action)
 
 
-# ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
+_OFFERED = """volume_set volume_up volume_down mute unmute toggle_mute brightness_set brightness_up brightness_down sleep_display media_play_pause
+media_next media_previous media_stop seek_forward seek_backward pause_video close_window full_screen minimize maximize snap_left snap_right
+switch_window show_desktop task_manager focus_search refresh_page close_tab new_tab next_tab prev_tab go_back go_forward zoom_in zoom_out zoom_reset
+find_on_page scroll_up scroll_down scroll_top scroll_bottom page_up page_down copy paste cut undo redo select_all save enter escape lock_screen
+open_settings file_explorer open_run dark_mode toggle_wifi toggle_bluetooth wifi_status wifi_list wifi_connect list_windows restart shutdown sleep
+cancel_shutdown"""
+
 TOOL = {
-    "name": "computer_settings",
-    "description": "Controls the computer: volume, mute, brightness, media playback (play/pause, next, previous, seek), window management, keyboard shortcuts, fullscreen, dark mode, WiFi and Bluetooth on or off, which Wi-Fi networks there are and joining one, restart, shutdown (also in N minutes, and calling it off), sleep, scrolling, tab management, zoom, lock screen, refresh/reload page. Typing words, pressing a named key, screenshots, the clipboard and closing a program are computer_control. Use for ANY single computer control command. NUMBERS MATTER: a level the user names is volume_set / brightness_set with value = that level ('volume to 100', 'max' = 100, 'half' = 50); an amount to change by is volume_up / volume_down / brightness_up / brightness_down with value = the amount ('30 louder' = 30; no amount = 10). Never approximate a level with repeated up/down calls. For a key worth repeating (zoom_in, next_tab, go_back, page_down, undo...) pass `times`. Media keys reach music and video apps without focusing them; seek_forward / seek_backward take value = seconds and act on the app in front (for a video on the assistant's own display use video_player instead). restart, shutdown, sleep and switching WiFi off put a confirmation on the user's screen and do NOT happen until they press it — never claim they are done. Volume, mute, brightness and dark mode can be reversed with the `undo` tool.",
+    "name": _ME,
+    "description": (
+        "One command for this computer: sound and mute, brightness, dark or light theme, media keys (play/pause, next, previous, seek), windows, browser tabs, "
+        "zoom, scrolling, common shortcuts, lock, Wi-Fi and Bluetooth on or off, the Wi-Fi networks and joining one, shutdown or restart (also in N minutes, "
+        "and calling it off), sleep. Typing words, pressing a named key, screenshots, the clipboard and closing a program belong to computer_control. "
+        "A level the user names is volume_set or brightness_set with that number ('sesi 100 yap', 'sonuna kadar' = 100, 'yarıya' = 50); an amount to change "
+        "by is the _up or _down action with the amount (no amount = 10); never reach a level by repeating up or down. `times` repeats a key (zoom_in, "
+        "next_tab, go_back, undo...). Media keys reach the player without its window; seek_forward and seek_backward take seconds and act on the window in "
+        "front (a video on the assistant's own display is video_player's). restart, shutdown, sleep and switching Wi-Fi off only put a question on the "
+        "user's screen: never say they are done. Sound, brightness and theme can be taken back with the `undo` tool."),
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            # The exact vocabulary, spelled out.
-            #
-            # This used to say only "The action to perform", so the model
-            # usually filled `description` instead — and computer_settings then
-            # made a SECOND Gemini call, inside the tool, purely to translate
-            # that sentence into one of these names. Every "turn the volume
-            # down" cost two model round trips.
-            #
-            # Naming the actions here costs ~600 characters once per session and
-            # removes a whole round trip from every computer command.
-            "action": {
-                "type": "STRING",
-                "description": (
-                    "The exact action. Prefer this over `description` — pick one of: "
-                    "volume_set | volume_up | volume_down | mute | unmute | toggle_mute | "
-                    "brightness_set | brightness_up | brightness_down | sleep_display | "
-                    "media_play_pause | media_next | media_previous | media_stop | "
-                    "seek_forward | seek_backward | "
-                    "pause_video | close_window | full_screen | "
-                    "minimize | maximize | snap_left | snap_right | "
-                    "switch_window | show_desktop | task_manager | focus_search | "
-                    "refresh_page | close_tab | new_tab | next_tab | prev_tab | "
-                    "go_back | go_forward | zoom_in | zoom_out | zoom_reset | "
-                    "find_on_page | scroll_up | scroll_down | scroll_top | "
-                    "scroll_bottom | page_up | page_down | copy | paste | cut | "
-                    "undo | redo | select_all | save | enter | escape | lock_screen | open_settings | "
-                    "file_explorer | open_run | dark_mode | toggle_wifi | toggle_bluetooth | "
-                    "wifi_status | wifi_list | wifi_connect | list_windows | "
-                    "restart | shutdown | sleep | cancel_shutdown"
-                )
-            },
-            "description": {
-                "type": "STRING",
-                "description": (
-                    "Fallback only, when no action name above fits. "
-                    "Resolved locally — no extra model call."
-                )
-            },
-            "value": {
-                "type": "STRING",
-                "description": (
-                    "volume_set / brightness_set: the level, 0-100. volume_up/down, "
-                    "brightness_up/down: how much to change by (default 10). "
-                    "seek_forward/backward: seconds. scroll_up/down: wheel notches. dark_mode: on (dark) | off (light). toggle_wifi / toggle_bluetooth: on | off | status. "
-                    "restart / shutdown: in how many minutes (default now). wifi_connect: the network's name. "
-                    "minimize / maximize: a word of the window's title (empty: the window in front)."
-                )
-            },
-            "password": {"type": "STRING", "description": "wifi_connect: the network's password, if it is a new one"},
-            "times": {
-                "type": "INTEGER",
-                "description": "How many times to repeat a key action (zoom_in, next_tab, go_back, press_key...). Default 1."
-            }
+            "action": {"type": "STRING", "description": "One of: " + " | ".join(_OFFERED.split())},
+            "description": {"type": "STRING", "description": "Only when no action fits: what the user said."},
+            "value": {"type": "STRING", "description": (
+                "volume_set, brightness_set: the level 0-100. The _up and _down actions: how much (10). seek: seconds. scroll: notches of the wheel. "
+                "dark_mode: on | off (light). toggle_wifi, toggle_bluetooth: on | off | status. shutdown, restart: in how many minutes (now). "
+                "wifi_connect: the network's name. minimize, maximize: a word of the window's title (none: the window in front).")},
+            "password": {"type": "STRING", "description": "wifi_connect: the password of a new network"},
+            "times": {"type": "INTEGER", "description": "How often to press a repeatable key (1)."},
         },
-        "required": []
+        "required": [],
     },
     "handler": computer_settings,
 }

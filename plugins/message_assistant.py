@@ -81,7 +81,7 @@ def _learn(platform: str, player) -> str:
             "Bu dosyayı geliştiren kişiye ver.")
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     global _called_at, _called_for
     _called_at, _called_for = time.monotonic(), str((parameters or {}).get("action") or "").strip().lower()
     try:
@@ -96,7 +96,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return _learn(platform, player)
         if platform == "whatsapp":
             from plugins import whatsapp
-            return whatsapp.run({k: v for k, v in p.items() if k != "platform"}, player, session_memory)
+            return whatsapp.run({k: v for k, v in p.items() if k != "platform"}, player)
         if platform != "telegram":
             app, address = PAGES[platform]
             return (f"{app}'da yazışmayı henüz bilmiyorum. Chrome'da {address} adresinde bir sohbet açıp '{app} sayfasını öğren' dersen "

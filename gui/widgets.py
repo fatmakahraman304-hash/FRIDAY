@@ -1,85 +1,119 @@
-"""gui/widgets.py — Small building blocks of the HUD: metric bars, the activity log, file drop, camera preview.
+"""The window's own small parts: the conversation, the place a file is dropped on, plates, rings, rows and buttons.
 
-Split out of ui.py; behaviour unchanged."""
+They are painted and not styled: a stylesheet cannot cut a corner, and what is painted takes the core's colours at the moment it is painted. Each says in `draw`
+what it looks like; `Painted` opens the painter, and redraws when the mouse comes or goes for the ones that are pressed.
+"""
 from __future__ import annotations
-from core import turkish
-from core.swallowed import note as _swallowed
 
-import math
 import os
 import time
+from collections import deque
 from pathlib import Path
 
+from PyQt6.QtCore import QLineF, QPointF, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QBrush, QColor, QConicalGradient, QCursor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient, QTextBlockFormat, QTextCharFormat
+from PyQt6.QtWidgets import QApplication, QFileDialog, QFrame, QMenu, QPushButton, QSizePolicy, QTextEdit, QVBoxLayout, QWidget
 
-from PyQt6.QtCore import (
-    QLineF, QPointF,
-    QRectF, Qt, QTimer,
-    pyqtSignal,
-)
-from PyQt6.QtGui import (
-    QBrush, QColor, QConicalGradient, QCursor, QDragEnterEvent, QDropEvent, QFont,
-    QLinearGradient, QPainter, QPainterPath,
-    QPen, QRadialGradient,
-)
-from PyQt6.QtWidgets import (
-    QApplication, QFileDialog, QFrame, QMenu, QPushButton, QSizePolicy, QTextEdit, QVBoxLayout, QWidget,
-)
-
-from gui.theme import (
-    C,
-    _OS,
-    qcol,
-)
-
-from collections import deque
-
-from PyQt6.QtGui import QPolygonF, QTextBlockFormat, QTextCharFormat
-
-from gui.style import (blend, chamfer, px_font, scroll_css, with_alpha)
+from core import turkish
 from core.identity import BACKUP_DIRS
+from core.swallowed import note as _swallowed
+from gui.icons import paint_icon
+from gui.style import blend, chamfer, px_font, scroll_css, with_alpha
+from gui.theme import _OS, C, qcol
+
+BOLD, MEDIUM = QFont.Weight.DemiBold, QFont.Weight.Medium
+MIDDLE, LEFT, RIGHT = Qt.AlignmentFlag.AlignCenter, Qt.AlignmentFlag.AlignVCenter, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight
+LONG = 5000                                      # a folder with more files than this is not counted to its end
 
 
+def sentence(text: str) -> str:
+    """'SİSTEM DURUMU' → 'Sistem durumu' (Turkish letters right): Gece Moru writes like a sentence."""
+    t = str(text or "")
+    if not t or t != t.upper() or len(t) <= 4:          # CPU, GPU, AĞ stay as they are
+        return t
+    low = t.replace("I", "ı").replace("İ", "i").lower()
+    first = low[0]
+    first = "İ" if first == "i" else "I" if first == "ı" else first.upper()
+    return first + low[1:]
+
+
+def _pal(colour):
+    """A name of the core's palette ("GREEN") or a colour as it is. Looked up when painted, so it changes with the core."""
+    return getattr(C, colour, None) if isinstance(colour, str) and colour and not colour.startswith("#") else colour
+
+
+class Painted(QWidget):
+    HAND = False                                 # pressed with the mouse: shows a hand and lights up
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        if self.HAND:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def draw(self, p: QPainter, W: int, H: int) -> None:
+        raise NotImplementedError
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        if p.isActive():
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            self.draw(p, self.width(), self.height())
+            p.end()
+
+    def enterEvent(self, e):
+        super().enterEvent(e)
+        if self.HAND:
+            self.update()
+
+    def leaveEvent(self, e):
+        super().leaveEvent(e)
+        if self.HAND:
+            self.update()
+
+
+def _write(p: QPainter, box: QRectF, words: str, font: QFont, colour, align=LEFT, cut=Qt.TextElideMode.ElideRight) -> None:
+    """Words in a box, cut short with … when they are longer."""
+    p.setFont(font)
+    p.setPen(QPen(qcol(colour) if isinstance(colour, str) else colour))
+    p.drawText(box, align, p.fontMetrics().elidedText(words, cut, int(box.width())))
+
+
+def _dot(p: QPainter, x: float, y: float, r: float, colour) -> None:
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QBrush(qcol(colour) if isinstance(colour, str) else colour))
+    p.drawEllipse(QPointF(x, y), r, r)
+
+
+def _across(x0: float, y0: float, x1: float, y1: float, *stops) -> QBrush:
+    fade = QLinearGradient(x0, y0, x1, y1)
+    for at, colour in stops:
+        fade.setColorAt(at, qcol(colour) if isinstance(colour, str) else colour)
+    return QBrush(fade)
+
+
+# ── the conversation ─────────────────────────────────────────────────────────
 class LogWidget(QTextEdit):
-    """The activity log, laid out as a transcript.
-
-    Every line still arrives as the plain "Speaker: text" string it always has
-    — through append_log, from any thread — so nothing that writes to the log
-    or listens to it changes. What changed is the reading: the speaker becomes
-    a small label with the time beside it, and the words are typed out beneath
-    in the speaker's colour."""
+    """What was said, a small name with the hour over each line. Lines come from any thread as "Who: words" and are written out one after the other."""
 
     _sig = pyqtSignal(str)
-    # The short all-caps prefixes the app itself writes, shown as the label.
-    _TAGS = {"sys": "SİSTEM", "err": "HATA", "file": "DOSYA", "quiz": "SINAV"}
+    LINES = 1200                                 # what is older falls off the top
+    _NOTES = {"sys": ("sys", "SİSTEM"), "err": ("err", "HATA"), "file": ("file", "DOSYA"), "quiz": ("sys", "SINAV")}
+    _LOOKS = {"you": ("WHITE", "WHITE"), "ai": ("PRI", "TEXT"), "err": ("RED", "RED"), "file": ("GREEN", "TEXT"), "sys": ("TEXT_DIM", "TEXT_MED")}      # (name, words)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setReadOnly(True)
-        # Cap scrollback so an hours-long session can't grow the document
-        # without bound. Each line is two blocks now (label, then words), so
-        # the cap is twice the old one-block-per-line figure.
-        self.document().setMaximumBlockCount(1200)
-        self.document().setDocumentMargin(10)
-        self.setFont(px_font(15))
         self.setFrameShape(QFrame.Shape.NoFrame)
-        self.setStyleSheet(f"""
-            QTextEdit {{
-                background: transparent;
-                color: {C.TEXT};
-                border: none;
-                selection-background-color: {C.PRI_GHO};
-            }}
-        """ + scroll_css())
-        self._queue: list[str] = []
-        self._typing  = False
-        self._text    = ""
-        self._pos     = 0
-        self._tag     = "sys"
-        self._fmt     = QTextCharFormat()
-        self._ai_name_lc = "friday"   # updated when assistant name changes
+        self.setFont(px_font(15))
+        self.document().setMaximumBlockCount(self.LINES)
+        self.document().setDocumentMargin(10)
+        self.setStyleSheet(f"QTextEdit {{ background: transparent; border: none; color: {C.TEXT}; selection-background-color: {C.PRI_GHO}; }} " + scroll_css())
+        self._waiting: list[str] = []
+        self._text, self._pos, self._letters = "", 0, QTextCharFormat()
         self._tmr = QTimer(self)
+        self._tmr.setInterval(20)
         self._tmr.timeout.connect(self._step)
-        self._sig.connect(self._enqueue)
+        self._sig.connect(self._take)
 
     HINT = ("Konuştuklarımız burada görünür.\n\nMikrofona bas ya da aşağıya yaz. Örneğin:\n·  Yarın 9'da toplantıyı hatırlat\n·  Bu arsaya iki katlı villa çiz\n"
             "·  Skydive aç\n·  Neler yapabiliyorsun?")
@@ -94,397 +128,252 @@ class LogWidget(QTextEdit):
             p.end()
 
     def append_log(self, text: str):
-        from core.redact import clean                # the log is on screen, in screenshots and copied out
+        from core.redact import clean            # the log is on screen, in screenshots and copied out
         self._sig.emit(clean(text))
 
-    def _enqueue(self, text: str):
-        self._queue.append(text)
-        if not self._typing:
-            self._next()
+    def _take(self, text: str):
+        self._waiting.append(text)
+        if not self._tmr.isActive():
+            self._begin()
 
     def _split(self, text: str) -> tuple[str, str, str]:
-        """(tag, label, words) for one log line."""
-        head, sep, rest = text.partition(":")
-        tl = text.lower()
-        if tl.startswith("you:"):
-            return "you", "SİZ", rest.strip()
-        if sep and (tl.startswith(f"{self._ai_name_lc}:") or tl.startswith("friday:")):
-            return "ai", head.strip().upper(), rest.strip()
-        key = head.strip().lower()
-        if sep and key in self._TAGS:
-            tag = key if key in ("err", "file") else "sys"
-            return tag, self._TAGS[key], rest.strip()
-        # Anything else keeps the old rule: an error if it says so — shown in words for a person
-        # ("[FileProcessor] IMAGE | x.jpg | action=describe" never reaches the chat as it is).
-        try:
+        """(what kind of line it is, the name over it, its words)"""
+        who, colon, words = text.partition(":")
+        key, words = who.strip().lower() if colon else "", words.strip()
+        if key == "you":
+            return "you", "SİZ", words
+        if key == "friday":
+            return "ai", "FRIDAY", words
+        if key in self._NOTES:
+            return *self._NOTES[key], words
+        try:                                     # a line made for the console never reaches the user as it is
             from core.chat_text import humanize
             words = humanize(text)
-        except Exception:
+        except Exception as exc:                 # noqa: BLE001
+            _swallowed(exc)
             words = text.strip()
-        return ("err" if "err" in tl else "sys"), "SİSTEM", words
+        return "err" if "err" in text.lower() else "sys", "SİSTEM", words
 
-    @staticmethod
-    def _colours(tag: str) -> tuple[QColor, QColor]:
-        """(label colour, words colour) for a tag."""
-        return {
-            "you":  (qcol(C.WHITE), qcol(C.WHITE)),
-            "ai":   (qcol(C.PRI), qcol(C.TEXT)),
-            "err":  (qcol(C.RED), qcol(C.RED)),
-            "file": (qcol(C.GREEN), qcol(C.TEXT)),
-            # SYS lines are the bulk of the log, so they sit back. TEXT_MED
-            # follows the theme and drops the contrast to a level you read past.
-            "sys":  (qcol(C.TEXT_DIM), qcol(C.TEXT_MED)),
-        }.get(tag, (qcol(C.TEXT_DIM), qcol(C.TEXT)))
-
-    def _next(self):
-        if not self._queue:
-            self._typing = False
-            return
-        self._typing = True
-        tag, label, words = self._split(self._queue.pop(0))
-        self._tag, self._text, self._pos = tag, words, 0
-        label_col, text_col = self._colours(tag)
-
-        cur = self.textCursor()
-        cur.movePosition(cur.MoveOperation.End)
-        head = QTextBlockFormat()
-        if self.document().isEmpty():
-            cur.setBlockFormat(head)
-        else:
-            head.setTopMargin(15)
-            cur.insertBlock(head)
-        lf = QTextCharFormat()
-        lf.setFont(px_font(10, QFont.Weight.DemiBold, spacing=1.6))
-        lf.setForeground(QBrush(label_col))
-        cur.insertText(label, lf)
-        sf = QTextCharFormat()
-        sf.setFont(px_font(10, mono=True))
-        sf.setForeground(QBrush(qcol(C.TEXT_DIM)))
-        cur.insertText("   " + time.strftime("%H:%M:%S"), sf)
-        body = QTextBlockFormat()
+    def _begin(self):
+        kind, name, self._text = self._split(self._waiting.pop(0))
+        self._pos = 0
+        over, under = (getattr(C, colour) for colour in self._LOOKS[kind])
+        head, body = QTextBlockFormat(), QTextBlockFormat()
+        head.setTopMargin(0 if self.document().isEmpty() else 15)
         body.setTopMargin(4)
         body.setLineHeight(125, 1)
-        cur.insertBlock(body)
-        self._fmt = QTextCharFormat()
-        self._fmt.setFont(px_font(15))
-        self._fmt.setForeground(QBrush(text_col))
-        self.setTextCursor(cur)
+        cursor = self._end()
+        if self.document().isEmpty():
+            cursor.setBlockFormat(head)
+        else:
+            cursor.insertBlock(head)
+        cursor.insertText(name, self._letter(px_font(10, BOLD, spacing=1.6), over))
+        cursor.insertText("   " + time.strftime("%H:%M:%S"), self._letter(px_font(10, mono=True), C.TEXT_DIM))
+        cursor.insertBlock(body)
+        self._letters = self._letter(px_font(15), under)
+        self._show(cursor)
+        self._tmr.start()
+
+    @staticmethod
+    def _letter(font: QFont, colour: str) -> QTextCharFormat:
+        out = QTextCharFormat()
+        out.setFont(font)
+        out.setForeground(QBrush(qcol(colour)))
+        return out
+
+    def _end(self):
+        cursor = self.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        return cursor
+
+    def _show(self, cursor) -> None:
+        self.setTextCursor(cursor)
         self.ensureCursorVisible()
-        self._tmr.start(20)
 
     def _step(self):
-        if self._pos < len(self._text):
-            cur = self.textCursor()
-            cur.movePosition(cur.MoveOperation.End)
-            # A letter every 6 ms laid the whole page out 160 times a second while she was speaking. Now a few letters at a
-            # time, more when much is waiting, so a long answer never lags behind and the window stays free.
-            n = max(3, (len(self._text) - self._pos) // 25, 40 * len(self._queue))
-            cur.insertText(self._text[self._pos:self._pos + n], self._fmt)
-            self.setTextCursor(cur)
-            self.ensureCursorVisible()
-            self._pos += n
+        """A few letters at a time, more of them when much is waiting: a long answer does not lag behind, and the page is not laid out anew for every letter."""
+        left = len(self._text) - self._pos
+        if left > 0:
+            many = max(3, left // 25, 40 * len(self._waiting))
+            cursor = self._end()
+            cursor.insertText(self._text[self._pos:self._pos + many], self._letters)
+            self._show(cursor)
+            self._pos += many
+        elif self._waiting:
+            self._begin()
         else:
             self._tmr.stop()
-            QTimer.singleShot(20, self._next)
 
-_FILE_ICONS = {
-    "image":   ("🖼", "#00d4ff"), "video":   ("🎬", "#ff6b00"),
-    "audio":   ("🎵", "#cc44ff"), "pdf":     ("📄", "#ff4444"),
-    "word":    ("📝", "#4488ff"), "excel":   ("📊", "#44bb44"),
-    "code":    ("💻", "#ffcc00"), "archive": ("📦", "#ff8844"),
-    "pptx":    ("📊", "#ff6622"), "text":    ("📃", "#aaaaaa"),
-    "data":    ("🔧", "#88ddff"), "unknown": ("📎", "#888888"),
-    "folder":  ("📁", "#ffcc00"),
-}
-_EXT_TO_CAT = {
-    **dict.fromkeys(["jpg","jpeg","png","gif","webp","bmp","tiff","svg","ico"], "image"),
-    **dict.fromkeys(["mp4","avi","mov","mkv","wmv","flv","webm","m4v"],         "video"),
-    **dict.fromkeys(["mp3","wav","ogg","m4a","aac","flac","wma","opus"],        "audio"),
-    **dict.fromkeys(["pdf"],                                                     "pdf"),
-    **dict.fromkeys(["doc","docx"],                                              "word"),
-    **dict.fromkeys(["xls","xlsx","ods"],                                        "excel"),
-    **dict.fromkeys(["ppt","pptx"],                                              "pptx"),
-    **dict.fromkeys(["py","js","ts","jsx","tsx","html","css","java","c","cpp",
-                     "cs","go","rs","rb","php","swift","kt","sh","sql","lua"],   "code"),
-    **dict.fromkeys(["zip","rar","tar","gz","7z","bz2","xz"],                   "archive"),
-    **dict.fromkeys(["txt","md","rst","log"],                                    "text"),
-    **dict.fromkeys(["csv","tsv","json","xml"],                                  "data"),
-}
+
+# ── files ────────────────────────────────────────────────────────────────────
+_FILE_ICONS = {"image": ("🖼", "#7cc8ff"), "video": ("🎬", "#ff8a4c"), "audio": ("🎵", "#c98bff"), "pdf": ("📄", "#ff6464"), "word": ("📝", "#6aa0ff"), "excel": ("📊", "#5ccf7a"),
+               "pptx": ("📊", "#ff8f5a"), "code": ("💻", "#ffd35c"), "archive": ("📦", "#ffab73"), "text": ("📃", "#b9b9c4"), "data": ("🔧", "#9adfff"), "folder": ("📁", "#ffd35c"),
+               "unknown": ("📎", "#9a9aa6")}
+_KIND_OF = {ending: kind for kind, endings in {
+    "image": "jpg jpeg png gif webp bmp tiff svg ico", "video": "mp4 avi mov mkv wmv flv webm m4v", "audio": "mp3 wav ogg m4a aac flac wma opus", "pdf": "pdf", "word": "doc docx",
+    "excel": "xls xlsx ods", "pptx": "ppt pptx", "code": "py js ts jsx tsx html css java c cpp cs go rs rb php swift kt sh sql lua", "archive": "zip rar tar gz 7z bz2 xz",
+    "text": "txt md rst log", "data": "csv tsv json xml"}.items() for ending in endings.split()}
+# What nobody means by "this project": what it was built from and into, and its history. The same as the coding agent leaves out.
+_LEFT_OUT = frozenset((".git", ".hg", ".svn", "node_modules", "venv", ".venv", "env", "__pycache__", ".mypy_cache", ".pytest_cache", "dist", "build", ".idea", ".vscode", ".next",
+                       "target", *BACKUP_DIRS))
+
 
 def _file_category(path: Path) -> str:
-    if path.is_dir():
-        return "folder"
-    return _EXT_TO_CAT.get(path.suffix.lower().lstrip("."), "unknown")
+    return "folder" if path.is_dir() else _KIND_OF.get(path.suffix.lower()[1:], "unknown")
+
 
 def _fmt_size(size: int) -> str:
-    if   size < 1024:    return f"{size} B"
-    elif size < 1024**2: return f"{size/1024:.1f} KB"
-    elif size < 1024**3: return f"{size/1024**2:.1f} MB"
-    else:                return f"{size/1024**3:.1f} GB"
+    amount, units = float(size), ["B", "KB", "MB", "GB"]
+    while amount >= 1024 and len(units) > 1:
+        amount, units = amount / 1024, units[1:]
+    return f"{amount:.0f} B" if units[0] == "B" else f"{amount:.1f} {units[0]}"
 
 
-# Folders nobody means when they say "this project": dependencies, build output,
-# version control. The same list dev_agent skips, so the count on the card is
-# the count of files the coding model will actually look at.
-_SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", "venv", ".venv", "env",
-              "__pycache__", ".mypy_cache", ".pytest_cache", "dist", "build",
-              ".idea", ".vscode", ".next", "target", *BACKUP_DIRS}
+def _count_files(folder: Path, most: int = LONG) -> int:
+    many = 0
+    for _where, folders, files in os.walk(folder):
+        folders[:] = [name for name in folders if name not in _LEFT_OUT]
+        many += len(files)
+        if many >= most:                         # a whole drive let fall here must not hold the window up
+            return most
+    return many
 
 
-def _count_files(folder: Path, cap: int = 5000) -> int:
-    """Files in a project folder, stopping at `cap` — a whole drive dropped by
-    mistake must not freeze the window while it is counted."""
-    n = 0
-    for _root, dirs, files in os.walk(folder):
-        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS]
-        n += len(files)
-        if n >= cap:
-            return cap
-    return n
+class FileDropZone(Painted):
+    """A slim row to drop a file or a folder on, or to press and choose one; then it shows which, with a cross at the end to take it away again."""
 
-
-class FileDropZone(QWidget):
+    HAND = True
+    CROSS = 34                                   # as wide as the cross's place
     file_selected = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAcceptDrops(True)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedHeight(46)
         self._current_file: str | None = None
         self._folder_files = 0
-        self._hovering  = False
-        self._drag_over = False
-        self._dash_offset = 0.0
-        self._anim_tmr = QTimer(self)
-        self._anim_tmr.timeout.connect(self._animate)
-        self._anim_tmr.start(40)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        self._canvas = _DropCanvas(self)
-        layout.addWidget(self._canvas)
+        self._over, self._dash = False, 0.0
+        self._march = QTimer(self)               # the dashes walk only while something is over the row
+        self._march.setInterval(40)
+        self._march.timeout.connect(self._walk)
 
-    def _animate(self):
-        # The marching-ants dashed border is only meaningful while the user is
-        # hovering or dragging a file over the zone. When idle, skip the repaint
-        # entirely instead of redrawing the whole zone 25×/s forever — that idle
-        # repaint held the GIL and stole time from the audio/response threads.
-        if not (self._hovering or self._drag_over):
-            return
-        self._dash_offset = (self._dash_offset + 0.8) % 20
-        self._canvas.update()
-
-    def dragEnterEvent(self, e: QDragEnterEvent):
-        if e.mimeData().hasUrls():
-            e.acceptProposedAction()
-            self._drag_over = True; self._canvas.update()
-
-    def dragLeaveEvent(self, e):
-        self._drag_over = False; self._canvas.update()
-
-    def dropEvent(self, e: QDropEvent):
-        self._drag_over = False
-        urls = e.mimeData().urls()
-        if urls:
-            path = urls[0].toLocalFile()
-            if Path(path).is_file() or Path(path).is_dir():
-                self._set_file(path)
-        self._canvas.update()
-
-    def mousePressEvent(self, e):
-        if e.button() == Qt.MouseButton.LeftButton:
-            self._browse()
+    def _walk(self):
+        if self._over or self.underMouse():
+            self._dash = (self._dash + 0.8) % 20
+            self.update()
+        else:
+            self._march.stop()
 
     def enterEvent(self, e):
-        self._hovering = True; self._canvas.update()
+        super().enterEvent(e)
+        self._march.start()
 
-    def leaveEvent(self, e):
-        self._hovering = False; self._canvas.update()
-
+    # what is chosen
     def current_file(self) -> str | None:
         return self._current_file
 
     def clear_file(self):
-        self._current_file = None; self._canvas.update()
+        self._current_file = None
+        self.update()
+
+    def _set_file(self, path: str):
+        self._current_file, self._folder_files = path, _count_files(Path(path)) if Path(path).is_dir() else 0
+        self.update()
+        self.file_selected.emit(path)
 
     def _browse(self):
-        # Qt has no single dialog that picks "a file or a folder", so the click
-        # asks which — a folder is what the coding model works on.
-        menu = QMenu(self)
-        menu.setStyleSheet(
-            f"QMenu {{ background: {C.DARK}; color: {C.TEXT}; "
-            f"border: 1px solid {C.BORDER_B}; }}"
-            f"QMenu::item {{ padding: 6px 18px; }}"
-            f"QMenu::item:selected {{ background: {C.PRI_GHO}; }}")
-        pick_file = menu.addAction("📄  Choose a file…")
-        pick_dir = menu.addAction("📁  Choose a folder…  (for coding)")
-        chosen = menu.exec(QCursor.pos())
-        if chosen is pick_dir:
-            path = QFileDialog.getExistingDirectory(
-                self, "Select a project folder for FRIDAY", str(Path.home()))
-            if path:
-                self._set_file(path)
-            return
-        if chosen is not pick_file:
-            return
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Select a file for FRIDAY", str(Path.home()),
-            "All Files (*.*);;"
-            "Images (*.jpg *.jpeg *.png *.gif *.webp *.bmp *.svg);;"
-            "Documents (*.pdf *.docx *.txt *.md *.pptx);;"
-            "Data (*.csv *.xlsx *.json *.xml);;"
-            "Code (*.py *.js *.ts *.html *.css *.java *.cpp *.go);;"
-            "Audio (*.mp3 *.wav *.ogg *.m4a *.aac *.flac);;"
-            "Video (*.mp4 *.avi *.mov *.mkv *.wmv *.webm);;"
-            "Archives (*.zip *.rar *.tar *.gz *.7z)",
-        )
+        """Qt has no window that takes a file as well as a folder, so it is asked first; a folder is for writing code."""
+        menu, home = QMenu(self), str(Path.home())
+        menu.setStyleSheet(f"QMenu {{ background: {C.DARK}; color: {C.TEXT}; border: 1px solid {C.BORDER_B}; }} QMenu::item {{ padding: 6px 18px; }} "
+                           f"QMenu::item:selected {{ background: {C.PRI_GHO}; }}")
+        a_file, a_folder = menu.addAction("📄  Dosya seç…"), menu.addAction("📁  Klasör seç…  (kod için)")
+        chosen, path = menu.exec(QCursor.pos()), ""
+        if chosen is a_folder:
+            path = QFileDialog.getExistingDirectory(self, "FRIDAY için proje klasörü seç", home)
+        elif chosen is a_file:
+            kinds = (("Bütün dosyalar", "*"), ("Resimler", "*.jpg *.jpeg *.png *.gif *.webp *.bmp *.svg"), ("Belgeler", "*.pdf *.docx *.txt *.md *.pptx"),
+                     ("Tablolar ve veri", "*.csv *.xlsx *.json *.xml"), ("Kod", "*.py *.js *.ts *.html *.css *.java *.cpp *.go"), ("Ses", "*.mp3 *.wav *.ogg *.m4a *.aac *.flac"),
+                     ("Video", "*.mp4 *.avi *.mov *.mkv *.wmv *.webm"), ("Arşivler", "*.zip *.rar *.tar *.gz *.7z"))
+            path, _kind = QFileDialog.getOpenFileName(self, "FRIDAY için dosya seç", home, ";;".join(f"{name} ({ends})" for name, ends in kinds))
         if path:
             self._set_file(path)
 
-    def _set_file(self, path: str):
-        self._current_file = path
-        self._folder_files = _count_files(Path(path)) if Path(path).is_dir() else 0
-        self._canvas.update()
-        self.file_selected.emit(path)
-
-
-class _DropCanvas(QWidget):
-    """The drop zone as one slim row: an icon and a line of text — or, once a
-    file is loaded, its name and size with a ✕ at the right end to clear it."""
-
-    def __init__(self, zone: FileDropZone):
-        super().__init__(zone)
-        self._z = zone
-
-    def paintEvent(self, _):
-        p = QPainter(self)
-        if not p.isActive():
-            return
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        z = self._z
-        W, H = self.width(), self.height()
-
-        if z._current_file:
-            edge, fill = qcol(C.GREEN), blend(C.GREEN, 0.07)
-        elif z._drag_over:
-            edge, fill = qcol(C.PRI), blend(C.PRI, 0.14)
-        elif z._hovering:
-            edge, fill = blend(C.PRI, 0.75), blend(C.PRI, 0.08)
-        else:
-            edge, fill = blend(C.PRI, 0.38), blend(C.PRI, 0.04)
-        p.setBrush(QBrush(fill))
-        pen = QPen(edge, 1, Qt.PenStyle.SolidLine if z._current_file else Qt.PenStyle.DashLine)
-        pen.setDashOffset(z._dash_offset)
-        p.setPen(pen)
-        p.drawPolygon(chamfer(QRectF(0.5, 0.5, W - 1, H - 1), 7))
-
-        if z._current_file:
-            self._paint_file(p, W, H)
-        elif z._drag_over:
-            self._paint_drag_over(p, W, H)
-        else:
-            self._paint_idle(p, W, H, z._hovering)
-        p.end()
-
-    def _paint_idle(self, p, W, H, hover):
-        cy = H / 2
-        p.setPen(QPen(qcol(C.PRI) if hover else blend(C.PRI, 0.8), 1.6))
-        p.drawLine(QLineF(14, cy, 26, cy))
-        p.drawLine(QLineF(20, cy - 6, 20, cy + 6))
-        p.setFont(px_font(11, QFont.Weight.DemiBold, spacing=1.4))
-        p.setPen(QPen(qcol(C.TEXT) if hover else qcol(C.TEXT_MED)))
-        p.drawText(QRectF(36, 0, W - 44, H), Qt.AlignmentFlag.AlignVCenter,
-                   p.fontMetrics().elidedText("Dosya ya da klasör sürükle · ya da tıkla",
-                                              Qt.TextElideMode.ElideRight, int(W - 44)))
-
-    def _paint_drag_over(self, p, W, H):
-        p.setFont(px_font(12, QFont.Weight.DemiBold, spacing=2))
-        p.setPen(QPen(qcol(C.PRI)))
-        p.drawText(QRectF(0, 0, W, H), Qt.AlignmentFlag.AlignCenter, "YÜKLEMEK İÇİN BIRAK")
-
-    def _paint_file(self, p, W, H):
-        path = Path(self._z._current_file)
-        cat = _file_category(path)
-        icon, icon_col = _FILE_ICONS.get(cat, _FILE_ICONS["unknown"])
-        try:
-            size_str = _fmt_size(path.stat().st_size)
-        except OSError:
-            size_str = "?"
-        ext_str = path.suffix.upper().lstrip(".") or "FILE"
-        if cat == "folder":
-            n = self._z._folder_files
-            ext_str, size_str = "FOLDER", f"{n}{'+' if n >= 5000 else ''} files"
-
-        p.setFont(QFont("Segoe UI Emoji", 13) if _OS == "Windows" else QFont("Arial", 13))
-        p.setPen(QPen(qcol(icon_col)))
-        p.drawText(QRectF(8, 0, 26, H), Qt.AlignmentFlag.AlignCenter, icon)
-
-        tw = W - 40 - 34
-        p.setFont(px_font(12, QFont.Weight.DemiBold))
-        p.setPen(QPen(qcol(C.WHITE)))
-        name = p.fontMetrics().elidedText(path.name, Qt.TextElideMode.ElideMiddle, int(tw))
-        p.drawText(QRectF(40, 2, tw, H / 2 - 1),
-                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, name)
-        p.setFont(px_font(10, mono=True))
-        p.setPen(QPen(qcol(C.TEXT_DIM)))
-        p.drawText(QRectF(40, H / 2 + 1, tw, H / 2 - 3),
-                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, f"{ext_str}  ·  {size_str}")
-
-        # the ✕ that clears it (mousePressEvent treats the last 34 px as this)
-        p.setPen(QPen(with_alpha(C.RED, 0.8), 1.6))
-        xc, yc = W - 17, H / 2
-        p.drawLine(QLineF(xc - 5, yc - 5, xc + 5, yc + 5))
-        p.drawLine(QLineF(xc + 5, yc - 5, xc - 5, yc + 5))
-
+    # the mouse
     def mousePressEvent(self, e):
-        z = self._z
-        if z._current_file and e.pos().x() > self.width() - 34:
-            z.clear_file()
+        if e.button() != Qt.MouseButton.LeftButton:
+            return
+        if self._current_file and e.position().x() > self.width() - self.CROSS:
+            self.clear_file()
         else:
-            z.mousePressEvent(e)
+            self._browse()
+
+    def _hold(self, over: bool) -> None:
+        self._over = over
+        self.update()
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+            self._march.start()
+            self._hold(True)
+
+    def dragLeaveEvent(self, _):
+        self._hold(False)
+
+    def dropEvent(self, e):
+        self._hold(False)
+        path = next((url.toLocalFile() for url in e.mimeData().urls()), "")
+        if path and Path(path).exists():
+            self._set_file(path)
+
+    # what it looks like
+    def draw(self, p, W, H):
+        hot, full = self.underMouse(), bool(self._current_file)
+        edge, ground = (qcol(C.GREEN), blend(C.GREEN, 0.07)) if full else (qcol(C.PRI), blend(C.PRI, 0.14)) if self._over else (
+            blend(C.PRI, 0.75 if hot else 0.38), blend(C.PRI, 0.08 if hot else 0.04))
+        pen = QPen(edge, 1, Qt.PenStyle.SolidLine if full else Qt.PenStyle.DashLine)
+        pen.setDashOffset(self._dash)
+        p.setPen(pen)
+        p.setBrush(QBrush(ground))
+        p.drawPolygon(chamfer(QRectF(0.5, 0.5, W - 1, H - 1), 7))
+        if full:
+            self._draw_file(p, W, H)
+        elif self._over:
+            _write(p, QRectF(0, 0, W, H), "YÜKLEMEK İÇİN BIRAK", px_font(12, BOLD, spacing=2), C.PRI, MIDDLE)
+        else:
+            paint_icon(p, "plus", QRectF(10, H / 2 - 10, 20, 20), qcol(C.PRI) if hot else blend(C.PRI, 0.8))
+            _write(p, QRectF(36, 0, W - 44, H), "Dosya ya da klasör sürükle · ya da tıkla", px_font(11, BOLD, spacing=1.4), C.TEXT if hot else C.TEXT_MED)
+
+    def _draw_file(self, p, W, H):
+        path = Path(self._current_file)
+        kind = _file_category(path)
+        try:
+            about = f"KLASÖR  ·  {self._folder_files}{'+' if self._folder_files >= LONG else ''} dosya" if kind == "folder" else (
+                f"{path.suffix.upper()[1:] or 'DOSYA'}  ·  {_fmt_size(path.stat().st_size)}")
+        except OSError:                          # taken away in the meantime
+            about = "dosya artık yerinde değil"
+        sign, colour = _FILE_ICONS[kind]
+        _write(p, QRectF(8, 0, 26, H), sign, QFont("Segoe UI Emoji" if _OS == "Windows" else "Arial", 13), colour, MIDDLE)
+        room = W - 40 - self.CROSS
+        _write(p, QRectF(40, 4, room, H / 2 - 3), path.name, px_font(12, BOLD), C.WHITE, cut=Qt.TextElideMode.ElideMiddle)
+        _write(p, QRectF(40, H / 2, room, H / 2 - 4), about, px_font(10, mono=True), C.TEXT_DIM)
+        paint_icon(p, "close", QRectF(W - self.CROSS + 7, H / 2 - 10, 20, 20), with_alpha(C.RED, 0.8))
 
 
-# ═════════════════════════════════════════════════════════════════════════════
-#  FRIDAY interface building blocks
-# ═════════════════════════════════════════════════════════════════════════════
-# All painted rather than styled: a stylesheet cannot cut a corner or light an
-# edge, and painting reads the palette at paint time, so every one of these
-# re-themes live with the accent picker at no cost.
+# ── plates ───────────────────────────────────────────────────────────────────
+class HoloPanel(Painted):
+    """A dark plate with two cut corners, its edge lit from the top left; a title over it with a small mark at the right. What stands in it goes into `body`, small
+    buttons beside the title come by `add_header_widget`. flat: no plate, only the title, for a part of another plate."""
 
-def sentence(text: str) -> str:
-    """'SİSTEM DURUMU' → 'Sistem durumu' (Turkish letters right): Gece Moru writes like a sentence."""
-    t = str(text or "")
-    if not t or t != t.upper() or len(t) <= 4:          # CPU, GPU, AĞ stay as they are
-        return t
-    low = t.replace("I", "ı").replace("İ", "i").lower()
-    first = low[0]
-    first = "İ" if first == "i" else "I" if first == "ı" else first.upper()
-    return first + low[1:]
+    HEADER, RADIUS = 34, 16
 
-
-class HoloPanel(QWidget):
-    """A hologram plate: a dark panel with two cut corners, its edge lit from the top left,
-    and a header carrying a title and a short code. Children go in `body`; small
-    buttons can sit at the right of the header (add_header_widget).
-
-    flat=True draws only the header and a hairline — a section inside a card,
-    so cards never stack glass on glass."""
-
-    HEADER = 34
-    RADIUS = 16
-
-    def __init__(self, title: str = "", code: str = "", parent=None, pad: int = 12,
-                 flat: bool = False):
+    def __init__(self, title: str = "", code: str = "", parent=None, pad: int = 12, flat: bool = False):
         super().__init__(parent)
-        self._title, self._code = str(title or ""), str(code or "")
-        self._flat = bool(flat)
-        self._header_widgets: list[QWidget] = []
+        self._title, self._code, self._flat = str(title or ""), str(code or ""), bool(flat)
+        self._beside: list[QWidget] = []
+        side = (2 if flat else pad) + 2
         self.body = QVBoxLayout(self)
-        if self._flat:
-            pad = 2
-        top = self.HEADER + 4 if title else pad
-        self.body.setContentsMargins(pad + 2, top, pad + 2, pad + 2)
+        self.body.setContentsMargins(side, self.HEADER + 4 if title else side - 2, side, side)
         self.body.setSpacing(8)
 
     def set_title(self, text: str) -> None:
@@ -495,203 +384,136 @@ class HoloPanel(QWidget):
         self._code = str(text or "")
         self.update()
 
-    def add_header_widget(self, w: QWidget) -> None:
-        w.setParent(self)
-        self._header_widgets.append(w)
-        w.show()
-        self._place_header()
+    def add_header_widget(self, widget: QWidget) -> None:
+        widget.setParent(self)
+        self._beside.append(widget)
+        widget.show()
+        self._place()
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        self._place_header()
+        self._place()
 
-    def _header_right(self) -> float:
-        x = self.width() - 14
-        for w in self._header_widgets:
-            if not w.isHidden():
-                x -= w.width() + 6
+    def _place(self) -> float:
+        """Put the title's buttons in their places, from the right; what is left of the row ends where this says."""
+        x = float(self.width() - (6 if self._flat else 14))
+        for widget in reversed(self._beside):
+            if not widget.isHidden():
+                x -= widget.width()
+                widget.move(int(x), (self.HEADER - widget.height()) // 2 + 1)
+                x -= 6
         return x
 
-    def _place_header(self) -> None:
-        x = self.width() - (6 if self._flat else 14)
-        for w in reversed(self._header_widgets):
-            if w.isHidden():
-                continue
-            x -= w.width()
-            w.move(int(x), int((self.HEADER - w.height()) / 2 + 1))
-            x -= 6
-
-    def paintEvent(self, _):
-        p = QPainter(self)
-        if not p.isActive():
-            return
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        W, H = self.width(), self.height()
-        x0 = 4.0 if self._flat else 16.0
+    def draw(self, p, W, H):
+        left, middle = 4.0 if self._flat else 16.0, self.HEADER / 2 + 1
         if not self._flat:
-            plate = chamfer(QRectF(0.7, 0.7, W - 1.4, H - 1.4), min(self.RADIUS, H / 4))
             p.setBrush(QBrush(with_alpha(C.PANEL, 0.95)))
-            edge = QLinearGradient(0, 0, W, H)
-            edge.setColorAt(0.0, qcol(C.PRI))
-            edge.setColorAt(0.22, qcol(C.BORDER))
-            edge.setColorAt(0.75, qcol(C.BORDER))
-            edge.setColorAt(1.0, qcol(C.ACC))
-            p.setPen(QPen(QBrush(edge), 1.2))
-            p.drawPolygon(plate)
-        if self._title:
-            cy = self.HEADER / 2 + 1
-            right = self._header_right()
-            code_w = 0.0
-            if self._code:                                   # a small pill on the right
-                p.setFont(px_font(10, QFont.Weight.DemiBold))
-                code = sentence(self._code)
-                code_w = p.fontMetrics().horizontalAdvance(code) + 18
-                pill = QRectF(right - code_w, cy - 10, code_w, 20)
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QBrush(with_alpha(C.PRI, 0.14)))
-                p.drawPolygon(chamfer(pill, 5))
-                p.setPen(QPen(qcol(C.PRI_DIM)))
-                p.drawText(pill, Qt.AlignmentFlag.AlignCenter, code)
-            p.setFont(px_font(14 if not self._flat else 12.5, QFont.Weight.DemiBold, spacing=0.2))
-            p.setPen(QPen(qcol(C.TEXT if not self._flat else C.TEXT_MED)))
-            room = max(10.0, right - code_w - x0 - 8)
-            p.drawText(QRectF(x0, cy - 11, room, 22), Qt.AlignmentFlag.AlignVCenter,
-                       p.fontMetrics().elidedText(sentence(self._title), Qt.TextElideMode.ElideRight, int(room)))
-            if not self._flat:
-                lg = QLinearGradient(x0, 0, W - x0, 0)
-                lg.setColorAt(0.0, with_alpha(C.PRI, 0.30))
-                lg.setColorAt(1.0, with_alpha(C.ACC, 0.0))
-                p.setPen(QPen(QBrush(lg), 1))
-                p.drawLine(QLineF(x0, self.HEADER, W - x0, self.HEADER))
-        p.end()
+            p.setPen(QPen(_across(0, 0, W, H, (0.0, C.PRI), (0.22, C.BORDER), (0.75, C.BORDER), (1.0, C.ACC)), 1.2))
+            p.drawPolygon(chamfer(QRectF(0.7, 0.7, W - 1.4, H - 1.4), min(self.RADIUS, H / 4)))
+        if not self._title:
+            return
+        right = self._place()
+        if self._code:
+            words, font = sentence(self._code), px_font(10, BOLD)
+            p.setFont(font)
+            wide = p.fontMetrics().horizontalAdvance(words) + 18
+            mark = QRectF(right - wide, middle - 10, wide, 20)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(with_alpha(C.PRI, 0.14)))
+            p.drawPolygon(chamfer(mark, 5))
+            _write(p, mark, words, font, C.PRI_DIM, MIDDLE)
+            right -= wide
+        _write(p, QRectF(left, middle - 11, max(10.0, right - left - 8), 22), sentence(self._title), px_font(12.5 if self._flat else 14, BOLD, spacing=0.2), C.TEXT_MED if self._flat else C.TEXT)
+        if not self._flat:
+            p.setPen(QPen(_across(left, 0, W - left, 0, (0.0, with_alpha(C.PRI, 0.30)), (1.0, with_alpha(C.ACC, 0.0))), 1))
+            p.drawLine(QLineF(left, self.HEADER, W - left, self.HEADER))
 
 
 class PanelText:
-    """Stands in for a QLabel whose words a HoloPanel now paints in its header,
-    so code written against the label — setText, text — keeps working."""
+    """A plate's title ("title") or mark ("code"), written to and read like a label."""
 
     def __init__(self, panel: HoloPanel, which: str = "title"):
         self._panel, self._which = panel, which
 
-    def setText(self, text) -> None:
+    def setText(self, text) -> None:             # noqa: N802 - Qt's way of naming
         (self._panel.set_title if self._which == "title" else self._panel.set_code)(text)
 
     def text(self) -> str:
         return self._panel._title if self._which == "title" else self._panel._code
 
-    def setStyleSheet(self, *_a) -> None:
-        pass
 
-    def setFont(self, *_a) -> None:
-        pass
+# ── figures ──────────────────────────────────────────────────────────────────
+class RingGauge(Painted):
+    """A ring that fills up to its figure, which stands in the middle; red when it is nearly full."""
 
-
-class RingGauge(QWidget):
-    """A smooth ring: a faint track, the value as a violet→pink arc with round ends,
-    the figure in the middle and the name under it."""
+    HOT = 85
 
     def __init__(self, label: str, parent=None):
         super().__init__(parent)
-        self._label = label
-        self._v, self._text = 0.0, "--"
+        self._label, self._share, self._text = label, 0.0, "--"
         self.setMinimumSize(68, 92)
 
     def set_value(self, pct: float, text: str) -> None:
-        v = max(0.0, min(100.0, float(pct)))
-        if v == self._v and text == self._text:
-            return
-        self._v, self._text = v, text
-        self.update()
+        now = max(0.0, min(100.0, float(pct))), text
+        if now != (self._share, self._text):
+            self._share, self._text = now
+            self.update()
 
-    def paintEvent(self, _):
-        p = QPainter(self)
-        if not p.isActive():
-            return
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        W, H = self.width(), self.height()
-        label_h = 18
-        r = min(W - 6, H - label_h - 6) / 2
-        cx, cy = W / 2, (H - label_h) / 2
-        na = self._text in ("N/A", "--")
-        box = QRectF(cx - r + 4, cy - r + 4, (r - 4) * 2, (r - 4) * 2)
-        track = QPen(with_alpha(C.PRI, 0.14), 6)
-        track.setCapStyle(Qt.PenCapStyle.RoundCap)
-        p.setPen(track)
-        p.drawEllipse(box)
-        if not na and self._v > 0:
-            hot = self._v > 85
-            g = QConicalGradient(cx, cy, 90)
-            g.setColorAt(0.0, qcol(C.RED if hot else C.ACC))
-            g.setColorAt(1.0, qcol(C.RED if hot else C.PRI))
-            arc = QPen(QBrush(g), 6)
-            arc.setCapStyle(Qt.PenCapStyle.RoundCap)
-            p.setPen(arc)
-            p.drawArc(box, 90 * 16, int(-360 * 16 * self._v / 100))
-        p.setFont(px_font(max(11, r * 0.34), QFont.Weight.DemiBold))
-        p.setPen(QPen(qcol(C.TEXT_DIM) if na else qcol(C.WHITE)))
-        p.drawText(QRectF(cx - r, cy - r * 0.3, r * 2, r * 0.6), Qt.AlignmentFlag.AlignCenter,
-                   "—" if na else self._text)
-        p.setFont(px_font(11, QFont.Weight.Medium))
-        p.setPen(QPen(qcol(C.TEXT_DIM)))
-        p.drawText(QRectF(0, H - label_h, W, label_h), Qt.AlignmentFlag.AlignCenter, sentence(self._label))
-        p.end()
+    def draw(self, p, W, H):
+        unknown, foot = self._text in ("N/A", "--"), 18
+        r, middle = min(W - 6, H - foot - 6) / 2, QPointF(W / 2, (H - foot) / 2)
+        ring = QRectF(middle.x() - r + 4, middle.y() - r + 4, 2 * r - 8, 2 * r - 8)
+
+        def pen(brush):
+            return QPen(brush, 6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+        p.setPen(pen(QBrush(with_alpha(C.PRI, 0.14))))
+        p.drawEllipse(ring)
+        if self._share > 0 and not unknown:
+            light = QConicalGradient(middle, 90)
+            hot = self._share > self.HOT
+            light.setColorAt(0.0, qcol(C.RED if hot else C.ACC))
+            light.setColorAt(1.0, qcol(C.RED if hot else C.PRI))
+            p.setPen(pen(QBrush(light)))
+            p.drawArc(ring, 90 * 16, -int(57.6 * self._share))
+        _write(p, QRectF(middle.x() - r, middle.y() - 0.3 * r, 2 * r, 0.6 * r), "—" if unknown else self._text, px_font(max(11, 0.34 * r), BOLD), C.TEXT_DIM if unknown else C.WHITE, MIDDLE)
+        _write(p, QRectF(0, H - foot, W, foot), sentence(self._label), px_font(11, MEDIUM), C.TEXT_DIM, MIDDLE)
 
 
-class Sparkline(QWidget):
-    """A scrolling line graph over a faint grid. The scale follows the largest
-    recent value but never drops below `floor`, so an idle line stays low
-    instead of magnifying noise to full height."""
+class Sparkline(Painted):
+    """The last values as a line that moves along. It is as high as the highest of them, but `floor` at least: a quiet line stays low."""
 
     def __init__(self, samples: int = 60, floor: float = 0.25, parent=None):
         super().__init__(parent)
-        self._vals: deque = deque(maxlen=samples)
+        self._seen: deque = deque(maxlen=max(2, samples))
         self._floor = floor
         self.setMinimumHeight(48)
 
     def push(self, value: float) -> None:
-        self._vals.append(max(0.0, float(value)))
+        self._seen.append(max(0.0, float(value)))
         self.update()
 
-    def paintEvent(self, _):
-        p = QPainter(self)
-        if not p.isActive():
-            return
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        W, H = self.width(), self.height()
+    def draw(self, p, W, H):
         p.setPen(QPen(with_alpha(C.PRI, 0.10), 1))
         p.drawLine(QLineF(0, H - 1, W, H - 1))
-        vals = list(self._vals)
-        if len(vals) < 2:
-            p.end()
+        if len(self._seen) < 2:
             return
-        top = max(self._floor, max(vals)) * 1.15
-        n = self._vals.maxlen or len(vals)
-        x0 = W * (n - len(vals)) / max(1, n - 1)
-        pts = [QPointF(x0 + W * i / max(1, n - 1), H - 3 - (H - 8) * (v / top)) for i, v in enumerate(vals)]
-        path = QPainterPath(pts[0])
-        for pt in pts[1:]:
-            path.lineTo(pt)
-        area = QPainterPath(path)
-        area.lineTo(pts[-1].x(), H)
-        area.lineTo(pts[0].x(), H)
-        area.closeSubpath()
-        g = QLinearGradient(0, 0, 0, H)
-        g.setColorAt(0, with_alpha(C.ACC, 0.28))
-        g.setColorAt(1, with_alpha(C.PRI, 0.0))
-        p.fillPath(area, QBrush(g))
-        lg = QLinearGradient(0, 0, W, 0)
-        lg.setColorAt(0.0, qcol(C.PRI))
-        lg.setColorAt(1.0, qcol(C.ACC))
-        p.setPen(QPen(QBrush(lg), 2))
-        p.drawPath(path)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QBrush(qcol(C.WHITE)))
-        p.drawEllipse(pts[-1], 2.5, 2.5)
-        p.end()
+        step, high = W / (self._seen.maxlen - 1), 1.15 * max(self._floor, *self._seen)
+        points = [QPointF(W - step * back, H - 3 - (H - 8) * value / high) for back, value in enumerate(reversed(self._seen))]        # the newest is at the right edge
+        line = QPainterPath(points[0])
+        for point in points[1:]:
+            line.lineTo(point)
+        under = QPainterPath(line)
+        under.lineTo(points[-1].x(), H)
+        under.lineTo(points[0].x(), H)
+        p.fillPath(under, _across(0, 0, 0, H, (0.0, with_alpha(C.ACC, 0.28)), (1.0, with_alpha(C.PRI, 0.0))))
+        p.setPen(QPen(_across(0, 0, W, 0, (0.0, C.PRI), (1.0, C.ACC)), 2))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(line)
+        _dot(p, points[0].x(), points[0].y(), 2.5, C.WHITE)
 
 
-class DataRow(QWidget):
-    """KEY ........ value — one fact per row."""
+class DataRow(Painted):
+    """One fact: its name at the left, what it is at the right."""
 
     def __init__(self, key: str, value: str = "--", colour: str | None = None, parent=None):
         super().__init__(parent)
@@ -699,354 +521,92 @@ class DataRow(QWidget):
         self.setFixedHeight(24)
 
     def set_value(self, value: str, colour: str | None = None) -> None:
-        if value == self._value and colour == self._colour:
-            return
-        self._value, self._colour = value, colour
-        self.update()
+        if (value, colour) != (self._value, self._colour):
+            self._value, self._colour = value, colour
+            self.update()
 
-    def paintEvent(self, _):
-        p = QPainter(self)
-        if not p.isActive():
-            return
-        W, H = self.width(), self.height()
-        key = sentence(self._key)
-        p.setFont(px_font(12, QFont.Weight.Normal))
-        p.setPen(QPen(qcol(C.TEXT_DIM)))
-        kw = p.fontMetrics().horizontalAdvance(key) + 6
-        p.drawText(QRectF(0, 0, W, H), Qt.AlignmentFlag.AlignVCenter, key)
-        p.setFont(px_font(12, QFont.Weight.DemiBold))
-        room = max(10, int(W - kw - 12))
-        value = p.fontMetrics().elidedText(self._value, Qt.TextElideMode.ElideRight, room)
-        p.setPen(QPen(qcol(_pal(self._colour) or C.TEXT)))
-        p.drawText(QRectF(0, 0, W, H), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, value)
-        p.end()
+    def draw(self, p, W, H):
+        name = sentence(self._key)
+        _write(p, QRectF(0, 0, W, H), name, px_font(12), C.TEXT_DIM)
+        left = p.fontMetrics().horizontalAdvance(name) + 18
+        _write(p, QRectF(left, 0, max(10, W - left), H), self._value, px_font(12, BOLD), _pal(self._colour) or C.TEXT, RIGHT)
 
 
-def paint_icon(p: QPainter, kind: str, r: QRectF, col: QColor) -> None:
-    """Line icons drawn with the painter, so they look the same on every OS —
-    emoji do not, and a missing glyph is a box."""
-    cx, cy = r.center().x(), r.center().y()
-    s = min(r.width(), r.height()) / 2
-    pen = QPen(col, 1.6)
-    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-    p.setPen(pen)
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    if kind == "brain":
-        path = QPainterPath(QPointF(cx, cy - s * 0.78))
-        path.cubicTo(cx - s * 0.65, cy - s * 1.10, cx - s * 0.98, cy - s * 0.35, cx - s * 0.67, cy - s * 0.12)
-        path.cubicTo(cx - s * 1.10, cy + s * 0.38, cx - s * 0.55, cy + s * 0.95, cx, cy + s * 0.68)
-        path.cubicTo(cx + s * 0.55, cy + s * 0.95, cx + s * 1.10, cy + s * 0.38, cx + s * 0.67, cy - s * 0.12)
-        path.cubicTo(cx + s * 0.98, cy - s * 0.35, cx + s * 0.65, cy - s * 1.10, cx, cy - s * 0.78)
-        p.drawPath(path)
-        p.drawLine(QPointF(cx, cy - s * 0.64), QPointF(cx, cy + s * 0.58))
-        for side in (-1, 1):
-            p.drawLine(QPointF(cx + side * s * 0.20, cy - s * 0.25), QPointF(cx + side * s * 0.52, cy - s * 0.38))
-            p.drawLine(QPointF(cx + side * s * 0.18, cy + s * 0.35), QPointF(cx + side * s * 0.55, cy + s * 0.16))
-    elif kind == "gear":
-        pts = []
-        for i in range(32):
-            a = math.radians(i * 11.25 - 11.25)
-            rad = s * (0.88 if (i % 4) in (1, 2) else 0.62)
-            pts.append(QPointF(cx + math.cos(a) * rad, cy + math.sin(a) * rad))
-        p.drawPolygon(QPolygonF(pts))
-        p.drawEllipse(QPointF(cx, cy), s * 0.26, s * 0.26)
-    elif kind == "sliders":
-        for i, k in enumerate((0.3, 0.7, 0.45)):
-            y = cy - s * 0.55 + i * s * 0.55
-            p.drawLine(QLineF(cx - s * 0.8, y, cx + s * 0.8, y))
-            p.setBrush(QBrush(col))
-            p.drawEllipse(QPointF(cx - s * 0.8 + k * s * 1.6, y), 2.4, 2.4)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-    elif kind == "expand":
-        a, b = s * 0.75, s * 0.32
-        for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-            x, y = cx + sx * a, cy + sy * a
-            p.drawLine(QLineF(x, y, x - sx * b, y))
-            p.drawLine(QLineF(x, y, x, y - sy * b))
-    elif kind in ("mic", "mic_off"):
-        path = QPainterPath()
-        path.addRoundedRect(QRectF(cx - s * 0.28, cy - s * 0.85, s * 0.56, s * 1.05), s * 0.28, s * 0.28)
-        p.drawPath(path)
-        p.drawArc(QRectF(cx - s * 0.55, cy - s * 0.55, s * 1.1, s * 1.0), 200 * 16, 140 * 16)
-        p.drawLine(QLineF(cx, cy + s * 0.45, cx, cy + s * 0.85))
-        if kind == "mic_off":
-            p.drawLine(QLineF(cx - s * 0.8, cy - s * 0.8, cx + s * 0.8, cy + s * 0.8))
-    elif kind == "stop":
-        p.drawRect(QRectF(cx - s * 0.45, cy - s * 0.45, s * 0.9, s * 0.9))
-    elif kind == "send":
-        p.drawPolygon(QPolygonF([QPointF(cx - s * 0.6, cy - s * 0.7), QPointF(cx + s * 0.75, cy),
-                                 QPointF(cx - s * 0.6, cy + s * 0.7), QPointF(cx - s * 0.3, cy)]))
-    elif kind == "plus":
-        p.drawLine(QLineF(cx - s * 0.6, cy, cx + s * 0.6, cy))
-        p.drawLine(QLineF(cx, cy - s * 0.6, cx, cy + s * 0.6))
-    elif kind == "close":
-        p.drawLine(QLineF(cx - s * 0.5, cy - s * 0.5, cx + s * 0.5, cy + s * 0.5))
-        p.drawLine(QLineF(cx + s * 0.5, cy - s * 0.5, cx - s * 0.5, cy + s * 0.5))
-    elif kind == "sound":
-        p.drawPolygon(QPolygonF([QPointF(cx - s * 0.8, cy - s * 0.3), QPointF(cx - s * 0.4, cy - s * 0.3),
-                                 QPointF(cx, cy - s * 0.7), QPointF(cx, cy + s * 0.7),
-                                 QPointF(cx - s * 0.4, cy + s * 0.3), QPointF(cx - s * 0.8, cy + s * 0.3)]))
-        p.drawArc(QRectF(cx - s * 0.3, cy - s * 0.5, s * 0.8, s * 1.0), -60 * 16, 120 * 16)
-    elif kind == "chat":
-        path = QPainterPath()
-        path.addRoundedRect(QRectF(cx - s * 0.85, cy - s * 0.7, s * 1.7, s * 1.15), s * 0.3, s * 0.3)
-        p.drawPath(path)
-        p.drawPolyline(QPolygonF([QPointF(cx - s * 0.35, cy + s * 0.45),
-                                  QPointF(cx - s * 0.55, cy + s * 0.85),
-                                  QPointF(cx + s * 0.05, cy + s * 0.45)]))
-    elif kind == "pointer":
-        p.drawPolygon(QPolygonF([QPointF(cx - s * 0.35, cy - s * 0.85), QPointF(cx + s * 0.7, cy + s * 0.15), QPointF(cx + s * 0.18, cy + s * 0.2),
-                                 QPointF(cx + s * 0.42, cy + s * 0.78), QPointF(cx + s * 0.12, cy + s * 0.88), QPointF(cx - s * 0.1, cy + s * 0.32),
-                                 QPointF(cx - s * 0.35, cy + s * 0.6)]))
-        p.drawLine(QLineF(cx - s * 0.65, cy - s * 0.35, cx - s * 0.95, cy - s * 0.35))
-        p.drawLine(QLineF(cx - s * 0.65, cy + s * 0.1, cx - s * 0.95, cy + s * 0.1))
-    elif kind == "pulse":
-        p.drawPolyline(QPolygonF([QPointF(cx - s * 0.9, cy), QPointF(cx - s * 0.45, cy),
-                                  QPointF(cx - s * 0.2, cy - s * 0.65), QPointF(cx + s * 0.15, cy + s * 0.65),
-                                  QPointF(cx + s * 0.4, cy), QPointF(cx + s * 0.9, cy)]))
-    elif kind == "attach":
-        p.save()                                      # a paper clip
-        p.translate(cx, cy)
-        p.rotate(38)
-        path = QPainterPath(QPointF(s * .36, -s * .35))
-        path.lineTo(s * .36, s * .45)
-        path.arcTo(QRectF(-s * .36, s * .09, s * .72, s * .72), 0, -180)
-        path.lineTo(-s * .36, -s * .5)
-        path.arcTo(QRectF(-s * .36, -s * .74, s * .48, s * .48), 180, -180)
-        path.lineTo(s * .12, s * .4)
-        p.drawPath(path)
-        p.restore()
-    elif kind == "cube":
-        top=QPointF(cx,cy-s*.9);left=QPointF(cx-s*.8,cy-s*.4)
-        right=QPointF(cx+s*.8,cy-s*.4);middle=QPointF(cx,cy+s*.05)
-        p.drawPolygon(QPolygonF([top,right,QPointF(cx+s*.8,cy+s*.5),QPointF(cx,cy+s*.95),QPointF(cx-s*.8,cy+s*.5),left]))
-        for a,b in [(left,middle),(right,middle),(middle,QPointF(cx,cy+s*.95))]:p.drawLine(a,b)
-    elif kind == "globe":
-        p.drawEllipse(QPointF(cx, cy), s * 0.85, s * 0.85)
-        p.drawEllipse(QPointF(cx, cy), s * 0.38, s * 0.85)
-        p.drawLine(QLineF(cx - s * 0.85, cy, cx + s * 0.85, cy))
-    elif kind == "folder":
-        p.drawPolygon(QPolygonF([QPointF(cx - s * 0.85, cy - s * 0.55), QPointF(cx - s * 0.3, cy - s * 0.55),
-                                 QPointF(cx - s * 0.15, cy - s * 0.35), QPointF(cx + s * 0.85, cy - s * 0.35),
-                                 QPointF(cx + s * 0.85, cy + s * 0.65), QPointF(cx - s * 0.85, cy + s * 0.65)]))
-    elif kind == "play":
-        path = QPainterPath()
-        path.addRoundedRect(QRectF(cx - s * 0.85, cy - s * 0.6, s * 1.7, s * 1.2), s * 0.3, s * 0.3)
-        p.drawPath(path)
-        p.drawPolygon(QPolygonF([QPointF(cx - s * 0.22, cy - s * 0.3), QPointF(cx + s * 0.35, cy),
-                                 QPointF(cx - s * 0.22, cy + s * 0.3)]))
-    elif kind == "camera":
-        path = QPainterPath()
-        path.addRoundedRect(QRectF(cx - s * 0.8, cy - s * 0.8, s * 1.6, s * 1.6), s * 0.45, s * 0.45)
-        p.drawPath(path)
-        p.drawEllipse(QPointF(cx, cy), s * 0.38, s * 0.38)
-        p.drawPoint(QPointF(cx + s * 0.45, cy - s * 0.45))
-    elif kind == "calendar":
-        p.drawRoundedRect(QRectF(cx - s * 0.8, cy - s * 0.65, s * 1.6, s * 1.45), s * 0.15, s * 0.15)
-        p.drawLine(QLineF(cx - s * 0.8, cy - s * 0.25, cx + s * 0.8, cy - s * 0.25))
-        p.drawLine(QLineF(cx - s * 0.4, cy - s * 0.85, cx - s * 0.4, cy - s * 0.5))
-        p.drawLine(QLineF(cx + s * 0.4, cy - s * 0.85, cx + s * 0.4, cy - s * 0.5))
-    elif kind == "cloud":
-        path = QPainterPath(QPointF(cx - s * 0.55, cy + s * 0.45))
-        path.arcTo(QRectF(cx - s * 0.95, cy - s * 0.15, s * 0.8, s * 0.6), 270, -180)
-        path.arcTo(QRectF(cx - s * 0.5, cy - s * 0.6, s * 0.9, s * 0.9), 160, -150)
-        path.arcTo(QRectF(cx + s * 0.1, cy - s * 0.15, s * 0.8, s * 0.6), 90, -180)
-        path.closeSubpath()
-        p.drawPath(path)
-    elif kind == "monitor":
-        p.drawRoundedRect(QRectF(cx - s * 0.85, cy - s * 0.65, s * 1.7, s * 1.1), s * 0.1, s * 0.1)
-        p.drawLine(QLineF(cx, cy + s * 0.45, cx, cy + s * 0.75))
-        p.drawLine(QLineF(cx - s * 0.4, cy + s * 0.75, cx + s * 0.4, cy + s * 0.75))
-    elif kind == "eye":
-        path = QPainterPath(QPointF(cx - s * 0.9, cy))
-        path.quadTo(QPointF(cx, cy - s * 0.85), QPointF(cx + s * 0.9, cy))
-        path.quadTo(QPointF(cx, cy + s * 0.85), QPointF(cx - s * 0.9, cy))
-        p.drawPath(path)
-        p.drawEllipse(QPointF(cx, cy), s * 0.25, s * 0.25)
-    elif kind == "code":
-        p.drawPolyline(QPolygonF([QPointF(cx - s * 0.35, cy - s * 0.55), QPointF(cx - s * 0.85, cy),
-                                  QPointF(cx - s * 0.35, cy + s * 0.55)]))
-        p.drawPolyline(QPolygonF([QPointF(cx + s * 0.35, cy - s * 0.55), QPointF(cx + s * 0.85, cy),
-                                  QPointF(cx + s * 0.35, cy + s * 0.55)]))
-        p.drawLine(QLineF(cx + s * 0.15, cy - s * 0.7, cx - s * 0.15, cy + s * 0.7))
-    elif kind == "map":
-        p.drawPolygon(QPolygonF([QPointF(cx - s * 0.85, cy - s * 0.55), QPointF(cx - s * 0.3, cy - s * 0.8),
-                                 QPointF(cx + s * 0.3, cy - s * 0.55), QPointF(cx + s * 0.85, cy - s * 0.8),
-                                 QPointF(cx + s * 0.85, cy + s * 0.55), QPointF(cx + s * 0.3, cy + s * 0.8),
-                                 QPointF(cx - s * 0.3, cy + s * 0.55), QPointF(cx - s * 0.85, cy + s * 0.8)]))
-        p.drawLine(QLineF(cx - s * 0.3, cy - s * 0.8, cx - s * 0.3, cy + s * 0.55))
-        p.drawLine(QLineF(cx + s * 0.3, cy - s * 0.55, cx + s * 0.3, cy + s * 0.8))
-    elif kind == "knight":
-        path = QPainterPath(QPointF(cx - s * 0.55, cy + s * 0.85))
-        path.lineTo(cx + s * 0.6, cy + s * 0.85)
-        path.lineTo(cx + s * 0.45, cy + s * 0.1)
-        path.cubicTo(QPointF(cx + s * 0.55, cy - s * 0.45), QPointF(cx + s * 0.15, cy - s * 0.85),
-                     QPointF(cx - s * 0.2, cy - s * 0.85))
-        path.lineTo(cx - s * 0.3, cy - s * 0.6)
-        path.lineTo(cx - s * 0.75, cy - s * 0.15)
-        path.lineTo(cx - s * 0.6, cy + s * 0.1)
-        path.lineTo(cx - s * 0.1, cy - s * 0.05)
-        path.lineTo(cx - s * 0.55, cy + s * 0.55)
-        path.closeSubpath()
-        p.drawPath(path)
-    elif kind == "mail":
-        p.drawRoundedRect(QRectF(cx - s * 0.85, cy - s * 0.6, s * 1.7, s * 1.2), s * 0.12, s * 0.12)
-        p.drawPolyline(QPolygonF([QPointF(cx - s * 0.8, cy - s * 0.5), QPointF(cx, cy + s * 0.1),
-                                  QPointF(cx + s * 0.8, cy - s * 0.5)]))
-    elif kind == "doc":
-        p.drawPolygon(QPolygonF([QPointF(cx - s * 0.6, cy - s * 0.85), QPointF(cx + s * 0.25, cy - s * 0.85),
-                                 QPointF(cx + s * 0.6, cy - s * 0.5), QPointF(cx + s * 0.6, cy + s * 0.85),
-                                 QPointF(cx - s * 0.6, cy + s * 0.85)]))
-        for k in (-0.2, 0.15, 0.5):
-            p.drawLine(QLineF(cx - s * 0.35, cy + s * k, cx + s * 0.35, cy + s * k))
-    elif kind == "sheet":
-        p.drawRoundedRect(QRectF(cx - s * 0.75, cy - s * 0.8, s * 1.5, s * 1.6), s * 0.1, s * 0.1)
-        p.drawLine(QLineF(cx - s * 0.75, cy - s * 0.25, cx + s * 0.75, cy - s * 0.25))
-        p.drawLine(QLineF(cx - s * 0.75, cy + s * 0.25, cx + s * 0.75, cy + s * 0.25))
-        p.drawLine(QLineF(cx - s * 0.15, cy - s * 0.8, cx - s * 0.15, cy + s * 0.8))
-    elif kind == "shield":
-        path = QPainterPath(QPointF(cx, cy - s * 0.85))
-        path.lineTo(cx + s * 0.72, cy - s * 0.55); path.lineTo(cx + s * 0.62, cy + s * 0.25)
-        path.quadTo(cx + s * 0.35, cy + s * 0.70, cx, cy + s * 0.88)
-        path.quadTo(cx - s * 0.35, cy + s * 0.70, cx - s * 0.62, cy + s * 0.25)
-        path.lineTo(cx - s * 0.72, cy - s * 0.55); path.closeSubpath()
-        p.drawPath(path)
-        p.drawPolyline(QPolygonF([QPointF(cx - s * 0.32, cy), QPointF(cx - s * 0.06, cy + s * 0.28),
-                                  QPointF(cx + s * 0.36, cy - s * 0.24)]))
-    elif kind == "home":
-        p.drawPolyline(QPolygonF([QPointF(cx - s * 0.8, cy - s * 0.05), QPointF(cx, cy - s * 0.8),
-                                  QPointF(cx + s * 0.8, cy - s * 0.05)]))
-        p.drawRect(QRectF(cx - s * 0.55, cy - s * 0.2, s * 1.1, s * 0.95))
-    elif kind == "film":                              # a picture frame with a play mark
-        p.drawRoundedRect(QRectF(cx - s * .9, cy - s * .65, s * 1.8, s * 1.3), s * .3, s * .3)
-        p.drawPolygon(QPolygonF([QPointF(cx - s * .22, cy - s * .32), QPointF(cx + s * .36, cy), QPointF(cx - s * .22, cy + s * .32)]))
-    elif kind == "plan":                              # a floor plan: walls, a doorway and its swing
-        a = s * 0.82
-        p.drawPolyline(QPolygonF([QPointF(cx + x * a, cy + y * a) for x, y in
-                                  ((.15, 1), (-1, 1), (-1, -1), (1, -1), (1, 1), (.75, 1))]))
-        p.drawPolyline(QPolygonF([QPointF(cx - a, cy + .05 * a), QPointF(cx + .1 * a, cy + .05 * a), QPointF(cx + .1 * a, cy - .35 * a)]))
-        p.drawLine(QLineF(cx + .75 * a, cy + a, cx + .75 * a, cy + .4 * a))
-        p.drawArc(QRectF(cx + .15 * a, cy + .4 * a, 1.2 * a, 1.2 * a), 90 * 16, 90 * 16)
-    elif kind == "swap":                              # the core's ring with a head in it
-        p.drawArc(QRectF(cx - s * .95, cy - s * .95, s * 1.9, s * 1.9), 25 * 16, 130 * 16)
-        p.drawArc(QRectF(cx - s * .95, cy - s * .95, s * 1.9, s * 1.9), 205 * 16, 130 * 16)
-        p.drawEllipse(QRectF(cx - s * .34, cy - s * .5, s * .68, s * .84))
-        p.drawArc(QRectF(cx - s * .62, cy + s * .4, s * 1.24, s * .9), 25 * 16, 130 * 16)
-    elif kind == "grid":
-        for gx in (-1, 1):
-            for gy in (-1, 1):
-                p.drawRoundedRect(QRectF(cx + (0.1 if gx > 0 else -0.8) * s,
-                                         cy + (0.1 if gy > 0 else -0.8) * s,
-                                         s * 0.7, s * 0.7), s * 0.12, s * 0.12)
-
-
+# ── buttons ──────────────────────────────────────────────────────────────────
 class IconButton(QPushButton):
-    """A painted button: chamfered frame, a line icon, and optional words.
+    """A small plate with a drawing on it and, when it was given some, words beside it. `_hero` makes it the round light of the microphone, `_hero_off` puts that out."""
 
-    setText/text are kept so code that labels a button keeps working; the
-    words are painted, never drawn by Qt's own button style."""
+    _hero = _hero_off = False
+    _corners = ("tl", "br")
 
-    def __init__(self, kind: str, size: int = 32, text: str = "", colour: str | None = None,
-                 parent=None):
+    def __init__(self, kind: str, size: int = 32, text: str = "", colour: str | None = None, parent=None):
         super().__init__(parent)
-        self._kind, self._label, self._colour = kind, str(text or ""), colour
-        self._compact = not text
+        self._kind, self._words, self._colour, self._small = kind, str(text or ""), colour, not text
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        if self._compact:
-            self.setFixedSize(size, size)
-        else:
-            self.setFixedHeight(size)
-            self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setStyleSheet("QPushButton { background: transparent; border: none; }")
+        self.setFixedHeight(size)
+        if self._small:
+            self.setFixedWidth(size)
+        else:
+            self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
-    def set_look(self, kind: str | None = None, text: str | None = None,
-                 colour: str | None = None) -> None:
-        if kind is not None:
-            self._kind = kind
-        if text is not None:
-            self._label = str(text)
+    def set_look(self, kind: str | None = None, text: str | None = None, colour: str | None = None) -> None:
+        self._kind = self._kind if kind is None else kind
         self._colour = colour
-        self.update()
+        self.setText(self._words if text is None else text)
 
-    def setText(self, text) -> None:          # noqa: N802 - Qt naming
-        self._label = str(text or "")
+    def setText(self, text) -> None:             # noqa: N802 - Qt's way of naming; Qt itself is not told, or it would write the words too
+        self._words = str(text or "")
         self.update()
 
     def text(self) -> str:
-        return self._label
-
-    def enterEvent(self, e):
-        super().enterEvent(e)
-        self.update()
-
-    def leaveEvent(self, e):
-        super().leaveEvent(e)
-        self.update()
+        return self._words
 
     def paintEvent(self, _):
         p = QPainter(self)
-        if not p.isActive():
-            return
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        W, H = self.width(), self.height()
-        col = qcol(_pal(self._colour) or C.PRI)
-        if not self.isEnabled():
-            col = qcol(C.TEXT_DIM)
-        hot = self.underMouse() or self.isDown()
-        on = self.isChecked()
-        cut = min(12.0, H * 0.22)
-        if getattr(self, "_hero", False):              # the microphone: an eight-sided light of its own
-            live = not getattr(self, "_hero_off", False)
-            all_four = ("tl", "tr", "br", "bl")
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(with_alpha(C.ACC if live else C.MUTED_C, 0.95 if hot else 0.6), 1.3))
-            p.drawPolygon(chamfer(QRectF(1, 1, W - 2, H - 2), W * 0.27, all_four))
-            inset = W * 0.10
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QBrush(qcol(C.PRI_DIM if hot and live else C.PRI if live else C.PANEL2)))
-            p.drawPolygon(chamfer(QRectF(inset, inset, W - 2 * inset, H - 2 * inset), W * 0.22, all_four))
-            paint_icon(p, self._kind, QRectF(W * 0.32, H * 0.32, W * 0.36, H * 0.36),
-                       qcol(C.DARK) if live else qcol(C.TEXT_DIM))
+        if p.isActive():
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            (self._draw_light if self._hero else self._draw_plate)(p, self.width(), self.height(), self.underMouse() or self.isDown())
             p.end()
-            return
-        plate = chamfer(QRectF(0.7, 0.7, W - 1.4, H - 1.4), cut, getattr(self, "_corners", ("tl", "br")))
-        p.setBrush(QBrush(qcol(C.PRI) if on else with_alpha(C.PANEL2 if hot else C.PANEL, 0.92)))
+
+    def _draw_light(self, p, W, H, hot):
+        live, every = not self._hero_off, ("tl", "tr", "br", "bl")
+        p.setPen(QPen(with_alpha(C.ACC if live else C.MUTED_C, 0.95 if hot else 0.6), 1.3))
+        p.drawPolygon(chamfer(QRectF(1, 1, W - 2, H - 2), 0.27 * W, every))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(qcol(C.PANEL2 if not live else C.PRI_DIM if hot else C.PRI)))
+        p.drawPolygon(chamfer(QRectF(0.1 * W, 0.1 * W, 0.8 * W, H - 0.2 * W), 0.22 * W, every))
+        paint_icon(p, self._kind, QRectF(0.32 * W, 0.32 * H, 0.36 * W, 0.36 * H), qcol(C.DARK if live else C.TEXT_DIM))
+
+    def _draw_plate(self, p, W, H, hot):
+        on = self.isChecked()
         p.setPen(QPen(qcol(C.PRI if on or hot or self.hasFocus() else C.BORDER), 1.2))
-        p.drawPolygon(plate)
-        icol = qcol(C.DARK) if on else qcol(C.WHITE) if hot else qcol(C.TEXT) if self._colour is None and self.isEnabled() else col
-        if self._compact:
-            paint_icon(p, self._kind, QRectF(W * 0.28, H * 0.28, W * 0.44, H * 0.44), icol)
+        p.setBrush(QBrush(qcol(C.PRI) if on else with_alpha(C.PANEL2 if hot else C.PANEL, 0.92)))
+        p.drawPolygon(chamfer(QRectF(0.7, 0.7, W - 1.4, H - 1.4), min(12.0, 0.22 * H), self._corners))
+        ink = qcol(C.DARK if on else C.WHITE if hot else C.TEXT_DIM if not self.isEnabled() else _pal(self._colour) or C.TEXT)
+        if self._small:
+            paint_icon(p, self._kind, QRectF(0.28 * W, 0.28 * H, 0.44 * W, 0.44 * H), ink)
         else:
-            paint_icon(p, self._kind, QRectF(14, (H - 15) / 2, 15, 15), icol)
-            p.setFont(px_font(11, QFont.Weight.DemiBold, spacing=1.6))
-            p.setPen(QPen(icol))
-            room = max(10, W - 50)
-            p.drawText(QRectF(38, 0, room, H), Qt.AlignmentFlag.AlignVCenter,
-                       p.fontMetrics().elidedText(self._label, Qt.TextElideMode.ElideRight, room))
-        p.end()
+            paint_icon(p, self._kind, QRectF(14, (H - 15) / 2, 15, 15), ink)
+            _write(p, QRectF(38, 0, max(10, W - 50), H), self._words, px_font(11, BOLD, spacing=1.6), ink)
 
 
-class StateChip(QWidget):
-    """What the assistant is doing: a glass pill with a glowing status dot."""
+# ── the window's edges ───────────────────────────────────────────────────────
+class StateChip(Painted):
+    """What she is doing now, with a light in its colour."""
 
-    _COLOURS = {"LISTENING": "GREEN", "SPEAKING": "ACC", "THINKING": "ACC2",
-                "PROCESSING": "ACC2", "MUTED": "MUTED_C",
-                "TEXT_READY": "PRI", "PTT_READY": "PRI_DIM"}
-    _TR = {"LISTENING": "Dinliyor", "SPEAKING": "Konuşuyor", "THINKING": "Düşünüyor",
-           "PROCESSING": "İşliyor", "MUTED": "Sessiz", "INITIALISING": "Sistemler açılıyor",
-           "ONLINE": "Çevrimiçi", "IDLE": "Çevrimiçi", "SLEEPING": "Uykuda",
-           "TEXT_READY": "Yazılı komut", "PTT_READY": "Bas-konuş"}
+    _SHOWN = {"LISTENING": ("Dinliyor", "GREEN"), "SPEAKING": ("Konuşuyor", "ACC"), "THINKING": ("Düşünüyor", "ACC2"), "PROCESSING": ("İşliyor", "ACC2"), "MUTED": ("Sessiz", "MUTED_C"),
+              "TEXT_READY": ("Yazılı komut", "PRI"), "PTT_READY": ("Bas-konuş", "PRI_DIM"), "INITIALISING": ("Sistemler açılıyor", "PRI"), "ONLINE": ("Çevrimiçi", "PRI"),
+              "IDLE": ("Çevrimiçi", "PRI"), "SLEEPING": ("Uykuda", "PRI")}
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._state = "INITIALISING"
-        self._note = ""
+        self._state, self._note = "INITIALISING", ""
         self.setFixedSize(220, 36)
 
     def set_note(self, note: str) -> None:
-        """A standing mode shown after the state ('SESSİZ MOD'); '' to clear."""
+        """Something that holds for longer, beside the state ("SESSİZ MOD"); "" takes it away."""
         note = str(note or "").strip()
         note = turkish.upper(note[:1]) + turkish.lower(note[1:])
         if note != self._note:
@@ -1060,289 +620,140 @@ class StateChip(QWidget):
             self._state = state
             self.update()
 
-    def paintEvent(self, _):
-        p = QPainter(self)
-        if not p.isActive():
-            return
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        W, H = self.width(), self.height()
-        col = qcol(getattr(C, self._COLOURS.get(self._state, "PRI")))
+    def draw(self, p, W, H):
+        words, colour = self._SHOWN.get(self._state, (self._state, "PRI"))
+        light, at = qcol(getattr(C, colour)), QPointF(22, H / 2)
         p.setBrush(QBrush(with_alpha(C.PANEL, 0.92)))
-        p.setPen(QPen(with_alpha(col, 0.55), 1))
+        p.setPen(QPen(with_alpha(light, 0.55), 1))
         p.drawPolygon(chamfer(QRectF(0.6, 0.6, W - 1.2, H - 1.2), 10))
-        g = QRadialGradient(22, H / 2, 11)
-        g.setColorAt(0, with_alpha(col, 0.85))
-        g.setColorAt(1, with_alpha(col, 0.0))
+        glow = QRadialGradient(at, 11)
+        glow.setColorAt(0, with_alpha(light, 0.85))
+        glow.setColorAt(1, with_alpha(light, 0.0))
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QBrush(g))
-        p.drawEllipse(QPointF(22, H / 2), 11, 11)
-        p.setBrush(QBrush(qcol(C.WHITE)))
-        p.drawEllipse(QPointF(22, H / 2), 3.2, 3.2)
-        text = self._TR.get(self._state, self._state)
-        if self._note:
-            text = f"{text} · {self._note}"
-        p.setFont(px_font(13 if not self._note else 11, QFont.Weight.DemiBold, spacing=0.4))
-        p.setPen(QPen(qcol(C.TEXT)))
-        p.drawText(QRectF(40, 0, W - 52, H), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignHCenter,
-                   p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(W - 52)))
-        p.end()
+        p.setBrush(QBrush(glow))
+        p.drawEllipse(at, 11, 11)
+        _dot(p, at.x(), at.y(), 3.2, C.WHITE)
+        _write(p, QRectF(40, 0, W - 52, H), f"{words} · {self._note}" if self._note else words, px_font(11 if self._note else 13, BOLD, spacing=0.4), C.TEXT, MIDDLE)
 
 
 class HeaderBar(QWidget):
-    """The strip at the top that holds the clock and the two or three things beside it."""
-
-    def paintEvent(self, _):
-        """Nothing of its own: the backdrop of the centre shows through."""
+    """The strip at the top with the clock. What is behind the middle shows through it."""
 
 
 class DockBar(QWidget):
-    """The row of buttons at the bottom. Children are laid out by the caller."""
-
-    def paintEvent(self, _):
-        """No plate behind the buttons: each one is a plate of its own."""
+    """The row of buttons at the bottom; each of them is a plate of its own, so the row has none."""
 
 
-class StatusStrip(QWidget):
-    """The footer: status dots with labels on the left, one line on the right."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedHeight(26)
-        self._items: list[tuple[str, str]] = []
-        self._right = ""
-
-    def set_items(self, items) -> None:
-        items = [(str(a), str(b)) for a, b in items]
-        if items != self._items:
-            self._items = items
-            self.update()
-
-    def set_right(self, text: str) -> None:
-        self._right = str(text or "")
-        self.update()
-
-    def paintEvent(self, _):
-        p = QPainter(self)
-        if not p.isActive():
-            return
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        W, H = self.width(), self.height()
-        p.fillRect(self.rect(), with_alpha(C.DARK, 0.6))
-        p.setPen(QPen(with_alpha(C.PRI, 0.14), 1))
-        p.drawLine(QLineF(0, 0.5, W, 0.5))
-        p.setFont(px_font(10.5, QFont.Weight.Medium, spacing=0.3))
-        fm = p.fontMetrics()
-        right_w = fm.horizontalAdvance(self._right) + 14
-        x = 14.0
-        for label, colour in self._items:
-            w = fm.horizontalAdvance(label)
-            if x + w + 11 > W - right_w - 10:
-                break
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QBrush(qcol(_pal(colour) or C.PRI)))
-            p.drawEllipse(QPointF(x + 3, H / 2), 2.6, 2.6)
-            p.setPen(QPen(qcol(C.TEXT_MED)))
-            p.drawText(QRectF(x + 11, 0, w + 4, H), Qt.AlignmentFlag.AlignVCenter, label)
-            x += w + 34
-        p.setPen(QPen(qcol(C.TEXT_DIM)))
-        p.drawText(QRectF(0, 0, W - 14, H), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
-                   self._right)
-        p.end()
-
-
-def _pal(colour):
-    """A palette name ("GREEN") or a hex value ("#00ff88") -> a hex value.
-    Names are resolved at paint time, so they follow a live re-theme."""
-    if isinstance(colour, str) and colour and not colour.startswith("#"):
-        return getattr(C, colour, None)
-    return colour
-
-
-class CommandFrame(QWidget):
-    """The line the command is written on; it lights up while it has focus."""
+class CommandFrame(Painted):
+    """The line one writes on; brighter while the cursor is in it."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFixedHeight(40)
-        app = QApplication.instance()
-        if app is not None:
-            app.focusChanged.connect(self._on_focus)
+        if (app := QApplication.instance()) is not None:
+            app.focusChanged.connect(self._look_again)
 
-    def _on_focus(self, *_a):
+    def _look_again(self, *_who):
         try:
             self.update()
-        except RuntimeError as _swallowed_exc:  # the C++ object is already gone at shutdown
-            _swallowed(_swallowed_exc)
+        except RuntimeError as exc:              # the window is closing and this is gone already
+            _swallowed(exc)
 
-    def paintEvent(self, _):
-        p = QPainter(self)
-        if not p.isActive():
-            return
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        W, H = self.width(), self.height()
-        fw = QApplication.focusWidget()
-        focus = fw is not None and self.isAncestorOf(fw)
-        edge = QLinearGradient(0, 0, W, 0)
-        edge.setColorAt(0.0, qcol(C.PRI))
-        edge.setColorAt(1.0, qcol(C.PRI if focus else C.BORDER))
-        p.setPen(QPen(QBrush(edge), 1.6 if focus else 1.2))
+    def draw(self, p, W, H):
+        at = QApplication.focusWidget()
+        writing = at is not None and self.isAncestorOf(at)
+        p.setPen(QPen(_across(0, 0, W, 0, (0.0, C.PRI), (1.0, C.PRI if writing else C.BORDER)), 1.6 if writing else 1.2))
         p.drawLine(QLineF(0, H - 1, W, H - 1))
-        p.end()
 
 
-class RoutineRow(QWidget):
-    """One routine in the ROUTINES list: the name, when it next happens, and an
-    on/off switch at the right. The switch turns it on or off; anywhere else on
-    the row shows the routine in the content panel."""
+# ── rows of a list ───────────────────────────────────────────────────────────
+class _Row(Painted):
+    """One thing of a list; `clicked` gives its id."""
 
+    HAND = True
     clicked = pyqtSignal(str)
+    TALL = 40
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedHeight(self.TALL)
+        self._of: dict | None = None
+
+    def _set(self, what: dict | None) -> None:
+        self._of = what
+        self.update()
+
+    def pressed(self, x: float) -> None:
+        self.clicked.emit(self._of["id"])
+
+    def mousePressEvent(self, e):
+        if self._of and e.button() == Qt.MouseButton.LeftButton:
+            self.pressed(e.position().x())
+
+    def draw(self, p, W, H):
+        if self._of:
+            if self.underMouse():
+                p.fillRect(self.rect(), blend(C.PRI, 0.08))
+            self.draw_row(p, W, self._of)
+
+
+class RoutineRow(_Row):
+    """A routine: its name, when it comes next, and a switch at the right that turns it on and off."""
+
     toggled = pyqtSignal(str, bool)
     SWITCH_W = 30
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedHeight(40)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._routine: dict | None = None
-
     def set_routine(self, routine: dict | None) -> None:
-        self._routine = routine
-        self.update()
+        self._set(routine)
 
-    def mousePressEvent(self, e):
-        r = self._routine
-        if not r or e.button() != Qt.MouseButton.LeftButton:
-            return
-        if e.position().x() >= self.width() - self.SWITCH_W - 6:
-            self.toggled.emit(r["id"], not r.get("enabled"))
+    def pressed(self, x):
+        if x >= self.width() - self.SWITCH_W - 6:
+            self.toggled.emit(self._of["id"], not self._of.get("enabled"))
         else:
-            self.clicked.emit(r["id"])
+            super().pressed(x)
 
-    def enterEvent(self, e):
-        super().enterEvent(e)
-        self.update()
-
-    def leaveEvent(self, e):
-        super().leaveEvent(e)
-        self.update()
-
-    def paintEvent(self, _):
-        r = self._routine
-        p = QPainter(self)
-        if not p.isActive() or not r:
-            return
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        W = self.width()
-        on = bool(r.get("enabled"))
-        col = qcol(C.GREEN if on else C.TEXT_DIM)
-        if self.underMouse():
-            p.fillRect(self.rect(), blend(C.PRI, 0.08))
-
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QBrush(col))
-        p.drawEllipse(QPointF(5, 11), 3, 3)
-
-        sx = W - self.SWITCH_W
-        p.setPen(QPen(blend(col, 0.75 if on else 0.45), 1))
-        p.setBrush(QBrush(blend(col, 0.22 if on else 0.05)))
-        p.drawRoundedRect(QRectF(sx + 0.5, 4.5, self.SWITCH_W - 1, 13), 6.5, 6.5)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QBrush(col))
-        p.drawEllipse(QRectF(sx + self.SWITCH_W - 12 if on else sx + 3, 7, 9, 8))
-
-        p.setFont(px_font(11, QFont.Weight.DemiBold))
-        p.setPen(QPen(qcol(C.WHITE if on else C.TEXT_DIM)))
-        room = max(10, int(W - 14 - self.SWITCH_W - 8))
-        p.drawText(QRectF(14, 1, room, 20), Qt.AlignmentFlag.AlignVCenter,
-                   p.fontMetrics().elidedText(r.get("name") or "", Qt.TextElideMode.ElideRight, room))
-
-        p.setFont(px_font(10))
-        p.setPen(QPen(qcol(C.TEXT_DIM)))
-        p.drawText(QRectF(14, 21, W - 14, 16), Qt.AlignmentFlag.AlignVCenter,
-                   p.fontMetrics().elidedText(r.get("_when") or "", Qt.TextElideMode.ElideRight, int(W - 14)))
-        p.end()
+    def draw_row(self, p, W, routine):
+        on, x = bool(routine.get("enabled")), W - self.SWITCH_W
+        light = qcol(C.GREEN if on else C.TEXT_DIM)
+        _dot(p, 5, 11, 3, light)
+        p.setPen(QPen(blend(light, 0.75 if on else 0.45), 1))
+        p.setBrush(QBrush(blend(light, 0.22 if on else 0.05)))
+        p.drawRoundedRect(QRectF(x + 0.5, 4.5, self.SWITCH_W - 1, 13), 6.5, 6.5)
+        _dot(p, W - 7.5 if on else x + 7.5, 11, 4.2, light)
+        _write(p, QRectF(14, 1, max(10, x - 22), 20), routine.get("name") or "", px_font(11, BOLD), C.WHITE if on else C.TEXT_DIM)
+        _write(p, QRectF(14, 21, W - 14, 16), routine.get("_when") or "", px_font(10), C.TEXT_DIM)
 
 
-class TaskRow(QWidget):
-    """One background task in the TASKS panel: a status dot, the title, how much
-    of its budget it has used, and the last thing it reported. Click to see it."""
+class TaskRow(_Row):
+    """A job in the background: its name, how much of its time is used, and what it told last."""
 
-    clicked = pyqtSignal(str)
-    _COLOURS = {"running": "PRI", "queued": "TEXT_DIM", "scheduled": "ACC2",
-                "waiting_quota": "ACC", "done": "GREEN", "failed": "RED", "cancelled": "TEXT_DIM"}
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedHeight(46)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._task: dict | None = None
+    TALL = 46
+    _SHOWN = {"running": ("", "PRI"), "queued": ("SIRADA", "TEXT_DIM"), "scheduled": ("", "ACC2"), "waiting_quota": ("BEKLİYOR", "ACC"), "done": ("BİTTİ", "GREEN"), "failed": ("HATA", "RED"),
+              "cancelled": ("DURDU", "TEXT_DIM")}
 
     def set_task(self, task: dict | None) -> None:
-        self._task = task
-        self.update()
+        self._set(task)
 
-    def mousePressEvent(self, e):
-        if self._task and e.button() == Qt.MouseButton.LeftButton:
-            self.clicked.emit(self._task["id"])
+    def _state_text(self, task: dict) -> str:
+        status = task["status"]
+        if status == "running":
+            return f"{task['used']['seconds'] / 60:.0f}/{task['budget']['minutes']}m"
+        if status == "scheduled":
+            return time.strftime("%H:%M", time.localtime(task.get("not_before") or 0))
+        return self._SHOWN.get(status, (status.upper(),))[0]
 
-    def enterEvent(self, e):
-        super().enterEvent(e)
-        self.update()
-
-    def leaveEvent(self, e):
-        super().leaveEvent(e)
-        self.update()
-
-    def _state_text(self, t: dict) -> str:
-        s = t["status"]
-        used = t["used"]["seconds"] / 60
-        if s == "running":
-            return f"{used:.0f}/{t['budget']['minutes']}m"
-        if s == "scheduled":
-            return time.strftime("%H:%M", time.localtime(t.get("not_before") or 0))
-        return {"waiting_quota": "BEKLİYOR", "queued": "SIRADA", "done": "BİTTİ",
-                "failed": "HATA", "cancelled": "DURDU"}.get(s, s.upper())
-
-    def paintEvent(self, _):
-        t = self._task
-        p = QPainter(self)
-        if not p.isActive() or not t:
-            return
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        W = self.width()
-        col = qcol(getattr(C, self._COLOURS.get(t["status"], "PRI")))
-        if self.underMouse():
-            p.fillRect(self.rect(), blend(C.PRI, 0.08))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QBrush(col))
-        p.drawEllipse(QPointF(5, 10), 3, 3)
-
-        p.setFont(px_font(10, mono=True))
-        state = self._state_text(t)
-        sw = p.fontMetrics().horizontalAdvance(state) + 4
-        p.setPen(QPen(col))
-        p.drawText(QRectF(W - sw, 1, sw, 18), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, state)
-
-        p.setFont(px_font(11, QFont.Weight.DemiBold))
-        p.setPen(QPen(qcol(C.WHITE)))
-        room = max(10, int(W - 16 - sw - 6))
-        p.drawText(QRectF(14, 1, room, 18), Qt.AlignmentFlag.AlignVCenter,
-                   p.fontMetrics().elidedText(t.get("title") or "", Qt.TextElideMode.ElideRight, room))
-
-        budget = max(1.0, t["budget"]["minutes"] * 60.0)
-        frac = 1.0 if t["status"] == "done" else min(1.0, t["used"]["seconds"] / budget)
+    def draw_row(self, p, W, task):
+        status, state = task["status"], self._state_text(task)
+        light = qcol(getattr(C, self._SHOWN.get(status, ("", "PRI"))[1]))
+        _dot(p, 5, 10, 3, light)
+        font = px_font(10, mono=True)
+        p.setFont(font)
+        wide = p.fontMetrics().horizontalAdvance(state) + 4
+        _write(p, QRectF(W - wide, 1, wide, 18), state, font, light, RIGHT)
+        _write(p, QRectF(14, 1, max(10, W - wide - 22), 18), task.get("title") or "", px_font(11, BOLD), C.WHITE)
+        used = 1.0 if status == "done" else min(1.0, task["used"]["seconds"] / max(1.0, 60.0 * task["budget"]["minutes"]))
         p.fillRect(QRectF(14, 22, W - 14, 3), blend(C.PRI, 0.12))
-        if frac > 0:
-            p.fillRect(QRectF(14, 22, (W - 14) * frac, 3), col)
-
-        last = ""
-        for ev in reversed(t.get("events") or []):
-            if ev.get("kind") in ("progress", "tool", "note", "finding") or t["status"] in ("failed", "waiting_quota"):
-                last = ev.get("text") or ""
-                break
-        p.setFont(px_font(10))
-        p.setPen(QPen(qcol(C.TEXT_DIM)))
-        p.drawText(QRectF(14, 27, W - 14, 16), Qt.AlignmentFlag.AlignVCenter,
-                   p.fontMetrics().elidedText(last, Qt.TextElideMode.ElideRight, int(W - 14)))
-        p.end()
-
+        p.fillRect(QRectF(14, 22, (W - 14) * used, 3), light)
+        whatever = status in ("failed", "waiting_quota")          # then the last line says why, whatever its kind
+        told = next((event.get("text") or "" for event in reversed(task.get("events") or []) if whatever or event.get("kind") in ("progress", "tool", "note", "finding")), "")
+        _write(p, QRectF(14, 27, W - 14, 16), told, px_font(10), C.TEXT_DIM)

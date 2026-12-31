@@ -1,360 +1,158 @@
+"""Which microphone and which speaker FRIDAY uses, by name, and whether they really work.
+
+A device is remembered by its name: its number changes when another is plugged in. Windows shows the same device once for each of its sound paths
+(MME, DirectSound, WASAPI …), and not every path works at the rates used here: some do not open, and one takes the sound and plays nothing. So the
+path is tried, not guessed: opened for real, and timed with a moment of silence. The path that passed is used for listing and for opening.
 """
-core/audio_devices.py — pick which microphone and which speakers FRIDAY uses.
-
-WHY
-    Both audio streams in main.py were opened without a `device=` argument, so
-    they always took whatever the operating system called "default". On a laptop
-    with a built-in mic, a webcam mic and a headset that is a coin toss — and on
-    Windows the default *moves on its own* the moment you plug a headset in.
-    "FRIDAY can't hear me" almost always means "FRIDAY is listening to the
-    monitor's microphone".
-
-WHY NAMES, NOT INDICES
-    sounddevice identifies devices by integer index, and those indices shift
-    whenever a device appears or disappears. Storing index 3 means that after
-    unplugging a USB interface the saved setting silently points at something
-    else. We store the device *name* and resolve it to an index at open time.
-
-WHY THIS IS CACHED
-    `sd.query_devices()` talks to the host audio API and can take a few hundred
-    milliseconds on a Windows machine with many endpoints. An earlier release learned this
-    lesson the expensive way — a 2.1-second `openwakeword` import on the Qt
-    thread made the settings drawer look like it was broken. So the list is
-    fetched once on a background thread at startup and served from cache.
-"""
-
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
+import platform
 import threading
 import time
-from typing import Optional
+from contextlib import contextmanager
+from typing import Iterator, Optional
 
-# The label shown for "let the OS decide", and the value stored in config for
-# it. Empty string, so an untouched install and a deliberately-default install
-# are the same thing — nothing changes for anyone who never opens the picker.
-DEFAULT_LABEL = "Sistem varsayılanı"
-_cache: dict[str, list[str]] | None = None
+from core.swallowed import note as _swallowed
+
+DEFAULT_LABEL = "Sistem varsayılanı"                           # shown for "", the device the system has chosen
+
+_RATES = {"input": 16000, "output": 24000}                     # main.py says its own at the start
+_CHANNELS = {"input": "max_input_channels", "output": "max_output_channels"}
+_PATHS = {"Windows": ("directsound", "mme", "wasapi"), "Darwin": ("core audio",), "Linux": ("pulse", "pipewire", "jack", "alsa")}     # tried in this order
+_TRIAL_S = {"output": 0.6, "input": 0.35}
+_CUT_AT = 24                                                   # MME cuts names at 31 letters: this many the same mean the same device
+
+_cache: Optional[dict[str, list[str]]] = None
 _cache_lock = threading.Lock()
-
-# Which host API each direction settled on, so resolve() opens the same endpoint
-# the picker listed. Filled in by _query().
-_chosen_api: dict = {"input": None, "output": None}
-
-
-# ── Why the raw list is unusable, and what is filtered out ───────────────────
-#
-# `sd.query_devices()` returns one entry per (device × host API), not one per
-# device. Measured on a normal Windows machine: 41 entries for what the Windows
-# sound settings show as 4 microphones and 4 speakers. The same Realtek
-# microphone appears four times — once each under MME, DirectSound, WASAPI and
-# WDM-KS — and none of the four is labelled to say which is which.
-#
-# Handing that to a person is not a choice, it is a quiz. So the list is reduced
-# the way the operating system's own settings panel does it:
-#
-#   1. ONE host API per direction — chosen by measurement, not by reasoning.
-#      See the preference note below.
-#   2. No pseudo-devices. "Microsoft Sound Mapper", "Primary Sound Driver",
-#      ALSA's "default"/"sysdefault"/"dmix" are aliases for "whatever the OS
-#      picks" — which is precisely the "System default" entry already at the top
-#      of the list. Offering them again as if they were hardware is noise.
-#   3. No zero-channel or unnamed entries (WASAPI reports one of each).
-#   4. Deduplicated by name.
-#
-# Nothing is hidden that a person could actually want: the same hardware is
-# still there, listed once, under the name their operating system uses for it.
-
-# ── Preference order, which is only a starting point ─────────────────────────
-#
-# Two earlier versions of this file were wrong in the same way: they decided
-# which host API to use by reasoning about it instead of measuring it.
-#
-#   v1 ranked APIs by how clean their device names were and picked WASAPI.
-#      WASAPI in shared mode does not resample — the hardware runs at 48 kHz,
-#      this app streams 16 kHz in and 24 kHz out, and every open failed with
-#      "Invalid sample rate". The picker looked right and did nothing.
-#
-#   v2 added a rate check and picked DirectSound, which passes that check on
-#      both sides. PortAudio's DirectSound *output* is a silent sink: the
-#      stream opens, every write returns success in ~0 ms, and nothing is ever
-#      heard. Same failure, one layer deeper.
-#
-# So this list is a preference, not a promise. Which API actually gets used is
-# decided below by _usable() (open it for real) and _transport_works() (does
-# audio actually move), per direction. On this platform that lands on
-# DirectSound for the microphone and MME for the speakers — a split that no
-# amount of reasoning would have produced.
-_PREFERRED_APIS = {
-    "Windows": ("directsound", "mme", "wasapi"),
-    # macOS has only Core Audio, so there is nothing to disambiguate.
-    "Darwin":  ("core audio",),
-    # PulseAudio/PipeWire present one clean endpoint per device; raw ALSA
-    # presents dozens of routing permutations of the same card.
-    "Linux":   ("pulse", "pipewire", "jack", "alsa"),
-}
-
-# ── "It opens" is not "it works" ─────────────────────────────────────────────
-#
-# Opening a stream successfully proves nothing. Measured, writing 2.0 s of audio:
-#
-#     device=None (MME)                    2.02 s   consumed in real time
-#     DirectSound, any output device       0.00 s   swallowed instantly
-#
-# No flag or capability field reports this. The only thing that separates a real
-# sink from a fake one is whether it consumes audio at the rate audio is
-# consumed at — so that is what gets measured, once per host API per direction,
-# on the background thread at startup, using silence.
-#
-# Each direction is probed **the way main.py actually uses it**. That is not a
-# detail: DirectSound input passes a callback stream and fails a blocking read,
-# so an earlier version of this probe rejected a microphone that works perfectly
-# in the app. Probe the mode you ship, not the mode that is easier to write.
-_PROBE_SECONDS = {"output": 0.6, "input": 0.35}
-
-# Cache: {(api_name_or_None, kind): bool}
-_probe_results: dict = {}
-
-
-def _transport_works(idx: int, kind: str, api_key) -> bool:
-    """Does this host API actually move audio, or only pretend to?
-
-    Probed once per API per direction and cached. Output writes silence, so the
-    probe is inaudible; input reads and discards."""
-    if api_key in _probe_results:
-        return _probe_results[api_key]
-
-    ok = False
-    try:
-        import sounddevice as sd
-        rate = _RATES.get(kind, 16000)
-        secs = _PROBE_SECONDS.get(kind, 0.5)
-
-        # Each direction is probed the way main.py actually uses it. That is not
-        # a detail: DirectSound input passes a callback stream and fails a
-        # blocking read, so probing the wrong mode rejected a microphone that
-        # works perfectly in the app.
-        if kind == "output":
-            # main.py writes with stream.write() — a real sink is rate-limited
-            # by the hardware clock, a fake one swallows the buffer instantly.
-            st = sd.RawOutputStream(samplerate=rate, channels=1, dtype="int16",
-                                    blocksize=1024, device=idx)
-            st.start()
-            t0 = time.monotonic()
-            st.write(bytes(int(rate * secs) * 2))   # silence — inaudible
-            elapsed = time.monotonic() - t0
-            st.stop(); st.close()
-            ok = elapsed > secs * 0.5
-            if not ok:
-                print(f"[Audio] output: host API reports success but moves no "
-                      f"audio ({elapsed*1000:.0f} ms for {secs*1000:.0f} ms) "
-                      f"— skipping it")
-        else:
-            # main.py reads through a callback — count what arrives.
-            frames = [0]
-
-            def _cb(indata, n, *_a):
-                frames[0] += n
-
-            st = sd.InputStream(samplerate=rate, channels=1, dtype="int16",
-                                blocksize=1024, device=idx, callback=_cb)
-            st.start()
-            time.sleep(secs)
-            st.stop(); st.close()
-            ok = frames[0] > rate * secs * 0.3
-            if not ok:
-                print(f"[Audio] input: host API delivered {frames[0]} frames in "
-                      f"{secs*1000:.0f} ms — skipping it")
-    except Exception as e:
-        print(f"[Audio] {kind} transport probe failed: {e}")
-        ok = False
-
-    _probe_results[api_key] = ok
-    return ok
-
-
-def _display_name(name: str, devices) -> str:
-    """MME truncates device names to 31 characters, so the API that actually
-    carries the audio may not be the one that can spell. If another host API
-    knows a longer name that starts with this one, show that instead — the user
-    reads 'Realtek HD Audio 2nd output (Realtek(R) Audio)' while the stream runs
-    on the endpoint called 'Realtek HD Audio 2nd output (Re'."""
-    if len(name) < 30:
-        return name
-    best = name
-    for dev in devices:
-        other = (dev.get("name") or "").strip()
-        if len(other) > len(best) and other.startswith(name):
-            best = other
-    return best
-
-# The rates the app opens its streams at. Defaults match main.py; main.py calls
-# configure() at startup with its own constants so the two can never drift apart
-# and silently reintroduce the bug above.
-_RATES = {"input": 16000, "output": 24000}
+_chosen_api: dict[str, Optional[str]] = {"input": None, "output": None}      # the path each side has settled on
+_probe_results: dict[tuple, bool] = {}
 
 
 def configure(input_rate: int, output_rate: int) -> None:
-    """Tell this module the sample rates the audio streams will use, so the
-    picker can rule out devices that cannot be opened at them.
-
-    Drops any cached list: which devices are usable depends on the rate, so a
-    list built under the old rates would be stale."""
     global _cache
-    _RATES["input"]  = int(input_rate)
-    _RATES["output"] = int(output_rate)
+    _RATES.update(input=int(input_rate), output=int(output_rate))
     with _cache_lock:
-        _cache = None
+        _cache = None                                          # what opens depends on the rate
+
+
+# ── does it work? ────────────────────────────────────────────────────────────
+@contextmanager
+def _opened(device, kind: str, callback=None) -> Iterator:
+    """The device as main.py opens it: the microphone calls, the speaker is written to."""
+    import sounddevice as sd
+    how = {"samplerate": _RATES[kind], "channels": 1, "dtype": "int16", "blocksize": 1024, "device": device}
+    stream = sd.RawOutputStream(**how) if kind == "output" else sd.InputStream(**how, callback=callback or (lambda *_a: None))
+    try:
+        stream.start()
+        yield stream
+    finally:
+        try:
+            stream.stop()
+            stream.close()
+        except Exception as exc:                               # noqa: BLE001 - pulled out meanwhile
+            _swallowed(exc)
 
 
 def _usable(idx: int, kind: str) -> bool:
-    """Can this device actually be opened at the rate we need?
-
-    Deliberately opens a real stream rather than asking
-    `check_output_settings`, because that function lies: it passed for an MME
-    endpoint that then failed to open with "The specified format is not
-    supported or cannot be translated" [MME error 32]. Opening and immediately
-    closing costs milliseconds and is the only answer that holds."""
-    st = None
+    """It is opened to know: the library's own check has said yes to devices that then did not open."""
     try:
-        import sounddevice as sd
-        rate = _RATES.get(kind, 16000)
-        if kind == "input":
-            st = sd.InputStream(samplerate=rate, channels=1, dtype="int16",
-                                blocksize=1024, device=idx,
-                                callback=lambda *_a: None)
-        else:
-            st = sd.RawOutputStream(samplerate=rate, channels=1, dtype="int16",
-                                    blocksize=1024, device=idx)
-        st.start()
-        return True
-    except Exception:
+        with _opened(idx, kind):
+            return True
+    except Exception:                                          # noqa: BLE001 - that is the answer
         return False
-    finally:
-        if st is not None:
-            try:
-                st.stop(); st.close()
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
 
-# Aliases for "the default device" and internal routing endpoints.
-#
-# Two kinds, matched differently. Windows' aliases carry a full phrase that no
-# real device uses, so a substring is safe. ALSA's are routing plugin names —
-# "default", "sysdefault:CARD=PCH", "surround51:CARD=PCH,DEV=0" — and those
-# words DO appear in real hardware names: "Logitech G Pro X Surround",
-# "Headset (Default)". Matching them as substrings hid real headsets from the
-# picker, so they only count as the whole name or as the "plugin:" prefix.
-_PSEUDO_PHRASES = (
-    "sound mapper",        # Windows MME
-    "primary sound",       # Windows DirectSound ("Primary Sound Capture Driver")
-)
-_PSEUDO_PLUGINS = (
-    "sysdefault", "default", "dmix", "dsnoop", "surround", "samplerate",
-    "speexrate", "upmix", "vdownmix", "null",
-)
+
+def _transport_works(idx: int, kind: str, api_key) -> bool:
+    """Does sound really go through? A true speaker takes as long as the sound lasts, a false one swallows it at once; a true microphone
+    brings samples. Once for each path and side."""
+    if api_key not in _probe_results:
+        seconds, rate, heard = _TRIAL_S[kind], _RATES[kind], []
+        try:
+            with _opened(idx, kind, lambda _data, frames, *_a: heard.append(frames)) as stream:
+                began = time.monotonic()
+                if kind == "output":
+                    stream.write(bytes(2 * int(rate * seconds)))
+                    fine = time.monotonic() - began > seconds / 2
+                else:
+                    time.sleep(seconds)
+                    fine = sum(heard) > 0.3 * rate * seconds
+            if not fine:
+                print(f"[Audio] {kind}: bu ses yolu açılıyor ama ses taşımıyor, geçiliyor")
+        except Exception as exc:                               # noqa: BLE001
+            print(f"[Audio] {kind} denenemedi: {exc}")
+            fine = False
+        _probe_results[api_key] = fine
+    return _probe_results[api_key]
+
+
+# ── which there are ──────────────────────────────────────────────────────────
+_ROUTES = {"sysdefault", "default", "dmix", "dsnoop", "surround", "samplerate", "speexrate", "upmix", "vdownmix", "null"}
 
 
 def _is_pseudo(name: str) -> bool:
+    """Not a device but a way to "whatever the system uses": Windows' mapper, and ALSA's plugins ("surround51:CARD=PCH"). A headset may well
+    have such a word in its name, so for ALSA it has to be the whole name or stand before the colon."""
     low = name.lower().strip()
-    if any(tok in low for tok in _PSEUDO_PHRASES):
-        return True
-    head = low.split(":", 1)[0].strip()
-    if low == head:                 # no "plugin:" form — only an exact alias
-        return low in _PSEUDO_PLUGINS
-    # "surround51:CARD=PCH" → "surround51"; strip a channel-layout suffix.
-    base = head.rstrip("0123456789")
-    return head in _PSEUDO_PLUGINS or base in _PSEUDO_PLUGINS
+    plugin, colon, _card = low.partition(":")
+    return "sound mapper" in low or "primary sound" in low or plugin in _ROUTES or bool(colon) and plugin.strip().rstrip("0123456789") in _ROUTES
 
 
-def _query() -> dict[str, list[str]]:
-    """Return {'input': [names...], 'output': [names...]}. Never raises.
-
-    Only real, selectable devices — see the note above."""
-    out: dict[str, list[str]] = {"input": [], "output": []}
+def _devices(kind: str, path: Optional[str]) -> list[tuple[int, str]]:
+    """[(number, name)] of this side, on one sound path or on all."""
+    import sounddevice as sd
     try:
-        import platform
-        import sounddevice as sd
-
-        devices = list(sd.query_devices())
-        try:
-            apis = [a.get("name", "") for a in sd.query_hostapis()]
-        except Exception:
-            apis = []
-
-        preferred = _PREFERRED_APIS.get(platform.system(), ())
-
-        def _collect(api_filter, kind) -> list[tuple[int, str]]:
-            """(index, name) for named, non-pseudo devices on one side that can
-            be opened at the rate that side runs at."""
-            chan = "max_input_channels" if kind == "input" else "max_output_channels"
-            found, seen = [], set()
-            for idx, dev in enumerate(devices):
-                name = (dev.get("name") or "").strip()
-                if not name or _is_pseudo(name) or name in seen:
-                    continue
-                if dev.get(chan, 0) <= 0:
-                    continue
-                if api_filter is not None:
-                    api = apis[dev["hostapi"]].lower() if dev.get("hostapi", -1) < len(apis) else ""
-                    if api_filter not in api:
-                        continue
-                if not _usable(idx, kind):
-                    continue
-                seen.add(name)
-                found.append((idx, name))
-            return found
-
-        # Each direction picks its own host API. They are genuinely different
-        # problems — on Windows the microphone works on DirectSound while the
-        # speakers only work on MME — and a single global choice cannot be right
-        # for both.
-        for kind in ("input", "output"):
-            for api_filter in list(preferred) + [None]:
-                found = _collect(api_filter, kind)
-                if not found:
-                    continue
-                # One probe per API per direction, cached, on this thread.
-                if not _transport_works(found[0][0], kind, (api_filter, kind)):
-                    continue
-                _chosen_api[kind] = api_filter
-                out[kind] = [_display_name(n, devices) for _i, n in found]
-                break
-            if out[kind]:
-                print(f"[Audio] {kind}: using "
-                      f"{_chosen_api[kind] or 'any host API'} "
-                      f"({len(out[kind])} devices)")
-        return out
-
-    except Exception as e:
-        print(f"[Audio] Device enumeration failed: {e}")
+        paths = [str(api.get("name") or "").lower() for api in sd.query_hostapis()]
+    except Exception as exc:                                   # noqa: BLE001
+        _swallowed(exc)
+        paths = []
+    out = []
+    for number, device in enumerate(sd.query_devices()):
+        name, api = (device.get("name") or "").strip(), device.get("hostapi", -1)
+        if name and device.get(_CHANNELS[kind], 0) > 0 and (path is None or 0 <= api < len(paths) and path in paths[api]):
+            out.append((number, name))
     return out
 
 
-def prefetch() -> None:
-    """Warm the cache on a background thread. Called once at startup so the
-    settings drawer never pays for enumeration on the Qt thread."""
-    def _work():
-        global _cache
-        result = _query()
-        with _cache_lock:
-            _cache = result
-        print(f"[Audio] {len(result['input'])} input / "
-              f"{len(result['output'])} output devices found")
-    threading.Thread(target=_work, daemon=True, name="audio-devices").start()
+def _whole_name(name: str) -> str:
+    """The name in full, from a path that does not cut it."""
+    import sounddevice as sd
+    if len(name) < 30:
+        return name
+    return max((other for device in sd.query_devices() if (other := (device.get("name") or "").strip()).startswith(name)), key=len, default=name)
+
+
+def _query() -> dict[str, list[str]]:
+    """The devices of each side a person can choose from, on the first path that works. Microphone and speaker need not share one."""
+    found: dict[str, list[str]] = {"input": [], "output": []}
+    try:
+        for kind in found:
+            for path in (*_PATHS.get(platform.system(), ()), None):
+                here = {name: number for number, name in reversed(_devices(kind, path)) if not _is_pseudo(name)}
+                here = {name: number for name, number in sorted(here.items(), key=lambda item: item[1]) if _usable(number, kind)}
+                if here and _transport_works(next(iter(here.values())), kind, (path, kind)):
+                    _chosen_api[kind], found[kind] = path, [_whole_name(name) for name in here]
+                    print(f"[Audio] {kind}: {path or 'herhangi bir ses yolu'}, {len(here)} aygıt")
+                    break
+    except Exception as exc:                                   # noqa: BLE001 - then only the system's own device
+        print(f"[Audio] aygıtlar okunamadı: {exc}")
+    return found
 
 
 def list_devices(kind: str, refresh: bool = False) -> list[str]:
-    """Device names for 'input' or 'output'. Falls back to a synchronous query
-    if the prefetch has not landed yet — correctness over the cache."""
+    """Names for "input" or "output"; asked of the system once, as that takes a while."""
     global _cache
     with _cache_lock:
-        cached = None if refresh else _cache
-    if cached is None:
-        cached = _query()
+        known = None if refresh else _cache
+    if known is None:
+        known = _query()
         with _cache_lock:
-            _cache = cached
-    return list(cached.get(kind, []))
+            _cache = known
+    return list(known.get(kind, ()))
+
+
+def prefetch() -> None:
+    """Ask at the start, away from the window, so that the settings open at once."""
+    threading.Thread(target=list_devices, args=("input", True), name="audio-devices", daemon=True).start()
 
 
 def mic_latency(device):
@@ -366,183 +164,66 @@ def mic_latency(device):
     return max(low, 0.1) if high > 0.1 else "high"
 
 
-def resolve(name: str, kind: str):
-    """Turn a saved device name into something sounddevice accepts.
+def _cut_alike(one: str, other: str) -> bool:
+    """The same long name, one of them cut short. "USB" never stands for "USB Headset Pro"."""
+    return min(len(one), len(other)) >= _CUT_AT and (one.startswith(other[:_CUT_AT]) or other.startswith(one[:_CUT_AT]))
 
-    Returns None for "system default" — which is also what we return when the
-    saved device is gone, because a missing headset must degrade to the built-in
-    speakers, not to a crash on startup.
 
-    Candidates are walked in the same host-API order the picker used, so a name
-    the user chose from the WASAPI list resolves to the WASAPI endpoint. Without
-    that ordering a full name would fall through to MME's truncated copy of the
-    same device — which happens to work, but means the setting quietly refers to
-    a different endpoint than the one on screen."""
+def resolve(name: str, kind: str) -> Optional[int]:
+    """The number to open for a remembered name; None is the system's own, also when that device is gone or does not open."""
     wanted = (name or "").strip()
-    if not wanted or wanted == DEFAULT_LABEL:
+    if wanted in ("", DEFAULT_LABEL):
         return None
-
     try:
-        import platform
-        import sounddevice as sd
-
-        devices = list(sd.query_devices())
-        try:
-            apis = [a.get("name", "") for a in sd.query_hostapis()]
-        except Exception:
-            apis = []
-
-        want_in  = (kind == "input")
-        chan_key = "max_input_channels" if want_in else "max_output_channels"
-
-        def _candidates(api_filter):
-            for idx, dev in enumerate(devices):
-                if dev.get(chan_key, 0) <= 0:
-                    continue
-                if api_filter is not None:
-                    api = apis[dev["hostapi"]].lower() if dev.get("hostapi", -1) < len(apis) else ""
-                    if api_filter not in api:
-                        continue
-                dev_name = (dev.get("name") or "").strip()
-                # An unnamed endpoint (WASAPI reports one) would prefix-match
-                # every saved name below — "".startswith-wise — and a missing
-                # headset would resolve to it instead of the system default.
-                if dev_name:
-                    yield idx, dev_name
-
-        # The API the picker settled on for this direction comes first — the
-        # endpoint that was listed must be the endpoint that gets opened, or the
-        # setting means something different from what it says. list_devices()
-        # populates it; calling it here is a no-op once the cache is warm.
-        list_devices(kind)
-        chosen = _chosen_api.get(kind)
-        orders = ([chosen] if chosen is not None else []) \
-            + [a for a in _PREFERRED_APIS.get(platform.system(), ()) if a != chosen] \
-            + [None]
-
-        # A candidate only counts if it can be opened at the rate this side runs
-        # at. The prefix match matters because the API that carries the audio is
-        # not always the one that can spell: MME truncates names to 31 characters
-        # while DirectSound and WASAPI do not, so the name shown in the picker
-        # can be longer than the name of the endpoint it actually opens.
-        for api_filter in orders:
-            partial = None
-            for idx, dev_name in _candidates(api_filter):
-                if dev_name == wanted:
-                    if _usable(idx, kind):
-                        return idx
-                    continue
-                # Truncation only ever produces long names (MME cuts at 31), so
-                # a short name is never a truncated copy: "USB" must not stand
-                # in for "USB Headset Pro".
-                if partial is None and min(len(dev_name), len(wanted)) >= 24 and (
-                        dev_name.startswith(wanted[:24]) or wanted.startswith(dev_name[:24])):
-                    if _usable(idx, kind):
-                        partial = idx
-            if partial is not None:
-                return partial
-
-        print(f"[Audio] Saved {kind} device '{wanted}' cannot be opened at "
-              f"{_RATES.get(kind)} Hz on any host API — using system default")
-        return None
-    except Exception as e:
-        print(f"[Audio] resolve({kind}) failed: {e} — using system default")
-        return None
+        list_devices(kind)                                     # settles the path, when that has not been done yet
+        paths = dict.fromkeys(filter(None, (_chosen_api.get(kind), *_PATHS.get(platform.system(), ()))))
+        for path in (*paths, None):
+            here = _devices(kind, path)
+            for fits in (wanted.__eq__, lambda other: _cut_alike(other, wanted)):
+                number = next((n for n, other in here if fits(other) and _usable(n, kind)), None)
+                if number is not None:
+                    return number
+        print(f"[Audio] seçili {kind} aygıtı '{wanted}' açılmıyor; sistemin aygıtı kullanılıyor")
+    except Exception as exc:                                   # noqa: BLE001
+        print(f"[Audio] {kind} aygıtı bulunamadı ({exc}); sistemin aygıtı kullanılıyor")
+    return None
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-#  The one question automation cannot answer: is it hearing YOU?
-# ─────────────────────────────────────────────────────────────────────────────
-#
-# Everything above decides whether a device can be OPENED and whether it moves
-# audio, and it does that with silence so it can run at startup without anyone
-# noticing. That is not the same question as "is my microphone picking up my
-# voice", and it never will be: a muted mic, a level slider at zero, a headset
-# boom pointing at the ceiling and a privacy shutter all pass every automated
-# probe in this file and deliver nothing but a flat line.
-#
-# Only a person can answer that, by speaking. These two functions are what a
-# TEST button in the settings panel calls — measure what actually arrives, and
-# play something the user can confirm they heard.
-#
-# This began life as `ses_testi.py`, a loose script in the project root that
-# nobody would ever find. It is here because the moment somebody needs it is
-# the moment they have opened AUDIO DEVICES wondering why FRIDAY cannot hear
-# them.
-
-# Below this peak, nothing usable arrived; below the second, speech is present
-# but so quiet that recognition will struggle. Both are int16 sample values,
-# taken from the levels a normal speaking voice produces at arm's length.
-_SILENT_PEAK = 100
-_QUIET_PEAK = 1500
+# ── the test buttons of the settings ─────────────────────────────────────────
+_SILENT_PEAK, _QUIET_PEAK, _LOUD_PEAK = 100, 1500, 12000       # of 32767: a flat line, too quiet to understand, a full meter
 
 
 def measure_input(name: str, seconds: float = 3.0, on_level=None) -> dict:
-    """Record from one microphone and report what actually arrived.
+    """Listen, and tell what came: {"ok", "peak", "level" 0-1, "verdict"}. `on_level(0-1)` moves the meter while the user speaks."""
+    peak = 0
 
-    -> {"ok", "peak", "level", "verdict"} — `level` is 0.0-1.0 for a meter,
-    `verdict` a short English sentence for the panel. Never raises: a device
-    that cannot be opened is a result, not an exception, because the user is
-    standing in front of the panel waiting for an answer either way.
-
-    `on_level(0.0-1.0)` is called as the audio arrives, roughly twenty times a
-    second, so the caller can move a meter WHILE the user is speaking.
-
-    THE METER IS NOT DECORATION.
-        The first version recorded for three seconds and then printed a
-        verdict. Reported as "I saw no sign of anything, no level, no
-        movement" — which is exactly right: three seconds of a static label
-        reading "Speak now" is indistinguishable from a test that has hung.
-        A person needs to see the thing respond to their voice to believe it
-        is listening, and that is the entire point of the button.
-    """
-    idx = resolve(name, "input")
-    peak_seen = [0]
-    try:
+    def heard(data, _frames, _time, _status) -> None:
+        nonlocal peak
         import numpy as np
+        now = int(np.abs(np.frombuffer(data, "int16").astype(int)).max(initial=0))
+        peak = max(peak, now)
+        if on_level is not None:
+            try:
+                on_level(min(now / _LOUD_PEAK, 1.0))
+            except Exception as exc:                           # noqa: BLE001 - the window has been closed
+                _swallowed(exc)
+    try:
         import sounddevice as sd
-
-        rate = _RATES.get("input", 16000)
-
-        def _cb(indata, _frames, _t, _status):
-            block = int(np.abs(np.frombuffer(indata, dtype="int16")).max())                 if len(indata) else 0
-            if block > peak_seen[0]:
-                peak_seen[0] = block
-            if on_level is not None:
-                try:
-                    on_level(min(1.0, block / 12000.0))
-                except Exception as _swallowed_exc:
-                    _swallowed(_swallowed_exc)
-
-        stream = sd.RawInputStream(samplerate=rate, channels=1, dtype="int16",
-                                   blocksize=int(rate / 20), device=idx,
-                                   callback=_cb)
-        with stream:
-            time.sleep(max(0.5, float(seconds)))
-        peak = peak_seen[0]
-    except Exception as e:
-        return {"ok": False, "peak": 0, "level": 0.0,
-                "verdict": f"Mikrofon açılamadı: {e}"}
-
-    if peak < _SILENT_PEAK:
-        verdict = ("Mikrofondan ses alınamadı. Mikrofon kapalı olabilir, ses seviyesi "
-                   "sıfır olabilir veya yanlış mikrofon seçilmiş olabilir.")
-    elif peak < _QUIET_PEAK:
-        verdict = ("Ses çok düşük. Ses tanıma zorlanabilir; sistem ses ayarlarından "
-                   "mikrofon giriş düzeyini yükselt.")
-    else:
-        verdict = "Mikrofon çalışıyor. Sesin net biçimde alınıyor."
-
-    return {"ok": peak >= _QUIET_PEAK, "peak": peak,
-            "level": min(1.0, peak / 12000.0), "verdict": verdict}
+        rate = _RATES["input"]
+        with sd.RawInputStream(samplerate=rate, channels=1, dtype="int16", blocksize=rate // 20, device=resolve(name, "input"), callback=heard):
+            time.sleep(max(float(seconds), 0.5))
+    except Exception as exc:                                   # noqa: BLE001 - said in the panel
+        return {"ok": False, "peak": 0, "level": 0.0, "verdict": f"Mikrofon açılamadı: {exc}"}
+    said = ("Mikrofondan ses alınamadı. Mikrofon kapalı olabilir, ses seviyesi sıfır olabilir veya yanlış mikrofon seçilmiş olabilir." if peak < _SILENT_PEAK else
+            "Ses çok düşük. Ses tanıma zorlanabilir; sistem ses ayarlarından mikrofon giriş düzeyini yükselt." if peak < _QUIET_PEAK else
+            "Mikrofon çalışıyor. Sesin net biçimde alınıyor.")
+    return {"ok": peak >= _QUIET_PEAK, "peak": peak, "level": min(peak / _LOUD_PEAK, 1.0), "verdict": said}
 
 
 def wait_played(seconds: float, grace: float = 5.0) -> bool:
     """Wait for `sd.play()`, but not for ever: a headset pulled out mid-sentence may never say that it is done.
 
     True when the sound ended by itself or was cut; False when it had to be given up."""
-    import time
-
     import sounddevice as sd
     until = time.monotonic() + max(0.0, seconds) + grace
     while time.monotonic() < until:
@@ -560,182 +241,73 @@ def wait_played(seconds: float, grace: float = 5.0) -> bool:
 
 
 def play_tone(name: str, seconds: float = 0.6) -> dict:
-    """Play a short tone through one output so the user can confirm they hear it.
-
-    -> {"ok", "verdict"}. There is no way to check this from software — the
-    silent-sink probe above proves audio was CONSUMED, not that a speaker made
-    a sound — so the answer comes from the person, and this only makes the
-    sound for them to answer about.
-    """
-    idx = resolve(name, "output")
+    """A short, soft tone; whether it was heard only the user knows."""
     try:
         import numpy as np
         import sounddevice as sd
-
-        rate = _RATES.get("output", 24000)
-        t = np.linspace(0, seconds, int(rate * seconds), endpoint=False)
-        # 660 Hz, well inside every speaker's range and unmistakable against
-        # room noise. Quiet enough not to startle somebody wearing headphones.
-        tone = (np.sin(2 * np.pi * 660 * t) * 6000).astype(np.int16)
-        sd.play(tone, samplerate=rate, device=idx)
+        rate = _RATES["output"]
+        wave = 6000 * np.sin(2 * np.pi * 660 * np.arange(int(rate * seconds)) / rate)
+        sd.play(wave.astype(np.int16), samplerate=rate, device=resolve(name, "output"))
         if not wait_played(seconds):
             return {"ok": False, "verdict": "Hoparlör sesi bitirmedi; aygıt çıkarılmış ya da yanıt vermiyor olabilir."}
-    except Exception as e:
-        return {"ok": False, "verdict": f"Hoparlörden ses çalınamadı: {e}"}
+    except Exception as exc:                                   # noqa: BLE001 - said in the panel
+        return {"ok": False, "verdict": f"Hoparlörden ses çalınamadı: {exc}"}
     return {"ok": True, "verdict": "Test sesi çalındı. Duydun mu?"}
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-#  Output volume, so the panel can set it where the device is chosen
-# ─────────────────────────────────────────────────────────────────────────────
-#
-# Choosing "Realtek(R) Audio" in this panel and then finding it far too quiet
-# means going to the system sound settings, finding the same endpoint again and
-# moving a slider there — reported as exactly that annoyance. The volume
-# belongs beside the device it applies to.
-#
-# These delegate to actions/computer_settings, which already owns the
-# per-platform volume plumbing and had a real bug in it (see
-# _win_endpoint_volume there). One implementation, not two.
-
+# ── how loud the chosen speaker is ───────────────────────────────────────────
 def _endpoint_for(name: str):
-    """The Windows volume interface for ONE named output, or None.
-
-    WHY THIS IS NOT JUST THE DEFAULT DEVICE
-        The first version set the system's default endpoint, so moving the
-        slider in this panel changed the volume of whichever output Windows
-        happened to consider default — not the one chosen two lines above it.
-
-        That is wrong in a way that matters to how people actually use this:
-        somebody puts the assistant on their speakers and keeps everything else
-        in their headphones, and a slider labelled with one device silently
-        moving the other is worse than having no slider.
-
-        It also explains a complaint that looked separate. The selected output
-        here was sitting at 10% while the default endpoint was at 100% — so the
-        assistant was almost inaudible, and the slider "fixed" it by turning up
-        something the user could not hear either.
-
-    Matching is by the name Windows itself reports, which is the same string
-    sounddevice lists, folded so case and punctuation cannot separate them.
-    """
-    if _platform_is() != "Windows" or not name:
+    """The volume of this one output on Windows, not of the one Windows takes by itself; None elsewhere. Windows also remembers devices
+    that are gone, under the same name, so only those that are there count."""
+    if platform.system() != "Windows" or not name:
         return None
+    alike = None
     try:
-        from pycaw.pycaw import AudioUtilities
-        wanted = _fold(name)
-        if not wanted:
-            return None
-
-        # Collect first, decide after. An earlier version returned the first
-        # candidate that matched on a PREFIX, which meant a loosely-similar
-        # name could win over the exact one simply by coming first in the
-        # enumeration — and the slider then moved a device the user had not
-        # chosen. Exact wins, always; the prefix pass exists only because MME
-        # truncates long names to 31 characters.
-        exact, partial = None, None
-        for dev in AudioUtilities.GetAllDevices():
-            # ONLY ACTIVE ENDPOINTS, AND THIS IS NOT A TIDINESS FILTER.
-            #
-            # Windows keeps a record of hardware that is no longer here, and it
-            # keeps the SAME FRIENDLY NAME. Measured on this machine, two
-            # devices answered to "Hoparlör (Realtek(R) Audio)": one
-            # NotPresent sitting at 100%, and the real one, Active, at 10%.
-            # Matching by name alone returned whichever came first — so the
-            # panel read 100% for a speaker that was actually at 10%, and
-            # setting it moved a device that does not exist.
-            try:
-                if str(getattr(dev, "state", "")) != "AudioDeviceState.Active":
-                    continue
-            except Exception:
-                continue
-            try:
-                # Reading this property activates a COM interface and raises
-                # for devices that are unplugged or disabled — normal, and not
-                # worth a line in the log for each one.
-                endpoint = dev.EndpointVolume
-            except Exception:
-                continue
-            if endpoint is None:
-                continue
-            try:
-                friendly = _fold(getattr(dev, "FriendlyName", "") or "")
-            except Exception:
-                continue
-            if not friendly:
-                continue
-            if friendly == wanted:
-                exact = endpoint
-                break
-            if partial is None and min(len(friendly), len(wanted)) >= 24 and (
-                    friendly.startswith(wanted[:24]) or wanted.startswith(friendly[:24])):
-                partial = endpoint
-        return exact or partial
-    except Exception as e:
-        print(f"[Audio] per-device volume unavailable: {e}")
-    return None
-
-
-def _platform_is() -> str:
-    import platform
-    return platform.system()
-
-
-def _fold(text: str) -> str:
-    """Same reduction core/appidentity uses for application names — imported
-    lazily so this module keeps working if that one is ever absent."""
-    try:
+        from core import com_home
         from core.appidentity import fold
-        return fold(text)
-    except Exception:
-        return "".join(c for c in str(text or "").lower() if c.isalnum())
+        com_home.ready()
+        from pycaw.pycaw import AudioUtilities
+        wanted = fold(name)
+        for device in AudioUtilities.GetAllDevices():
+            try:
+                called = fold(device.FriendlyName or "")
+                if str(device.state) != "AudioDeviceState.Active" or not called or not (called == wanted or _cut_alike(called, wanted)):
+                    continue
+                volume = device.EndpointVolume
+            except Exception:                                  # noqa: BLE001 - this one does not answer
+                continue
+            if volume is not None and called == wanted:
+                return volume
+            alike = alike or volume
+    except Exception as exc:                                   # noqa: BLE001
+        print(f"[Audio] aygıtın kendi ses düzeyi okunamadı: {exc}")
+    return alike
 
 
 def get_output_volume(name: str = "") -> Optional[int]:
-    """Volume 0-100 of ONE output, or of the system default when unnamed.
-
-    None where the platform will not report it — macOS and Linux have no
-    per-device volume through this plumbing, so a name there falls back to the
-    master level rather than silently answering about the wrong device.
-    """
-    endpoint = _endpoint_for(name)
-    if endpoint is not None:
-        try:
-            return max(0, min(100, round(
-                endpoint.GetMasterVolumeLevelScalar() * 100)))
-        except Exception as e:
-            print(f"[Audio] could not read '{name}' volume: {e}")
+    """0-100 of this output, or the computer's own where one device cannot be asked."""
     try:
+        if (volume := _endpoint_for(name)) is not None:
+            return min(max(round(100 * volume.GetMasterVolumeLevelScalar()), 0), 100)
         from actions.computer_settings import volume_get
         return volume_get()
-    except Exception as e:
-        print(f"[Audio] could not read the output volume: {e}")
+    except Exception as exc:                                   # noqa: BLE001
+        print(f"[Audio] ses düzeyi okunamadı: {exc}")
         return None
 
 
 def set_output_volume(percent: int, name: str = "") -> bool:
-    """Set ONE output's volume 0-100. -> did it take.
-
-    Falls back to the system master only when the named device cannot be
-    reached, and says so, because silently moving a different device's volume
-    is the bug this function exists to fix.
-    """
-    percent = max(0, min(100, int(percent)))
-    endpoint = _endpoint_for(name)
-    if endpoint is not None:
-        try:
-            endpoint.SetMasterVolumeLevelScalar(percent / 100.0, None)
-            return True
-        except Exception as e:
-            print(f"[Audio] could not set '{name}' volume: {e}")
-    if name:
-        print(f"[Audio] '{name}' has no separate volume control here — "
-              f"setting the system level instead.")
+    level = min(max(int(percent), 0), 100)
     try:
-        from actions.computer_settings import volume_set, volume_get
-        volume_set(percent)
-        now = volume_get()
-        return now is None or abs(now - percent) <= 3
-    except Exception as e:
-        print(f"[Audio] could not set the output volume: {e}")
+        if (volume := _endpoint_for(name)) is not None:
+            volume.SetMasterVolumeLevelScalar(level / 100, None)
+            return True
+        if name:
+            print(f"[Audio] '{name}' kendi düzeyini vermiyor; bilgisayarın sesi ayarlanıyor")
+        from actions import computer_settings
+        computer_settings.volume_set(level)
+        now = computer_settings.volume_get()
+        return now is None or abs(now - level) <= 3
+    except Exception as exc:                                   # noqa: BLE001
+        print(f"[Audio] ses düzeyi ayarlanamadı: {exc}")
         return False

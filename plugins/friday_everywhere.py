@@ -84,7 +84,7 @@ def _link_text(link: str, qr: Path | None) -> str:
     )
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core import sync_hub
         from memory.config_manager import get_gemini_key

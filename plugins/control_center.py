@@ -30,7 +30,7 @@ PLUGIN = {
 }
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         action = str((parameters or {}).get("action") or "open").strip().lower()
         if action == "summary":

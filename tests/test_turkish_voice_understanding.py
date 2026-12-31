@@ -63,6 +63,7 @@ class LiveIntegrationTests(unittest.TestCase):
         src = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
         self.assertIn("in_buf = merge_input_chunk(in_buf, txt)", src)
         self.assertIn("self._last_user_text = my_words.fix(combined_text(in_buf))", src)
+        src = (Path(__file__).resolve().parents[1] / "core/live_prompt.py").read_text(encoding="utf-8")
         self.assertIn("[TURKISH SPEECH UNDERSTANDING]", src)
         self.assertIn("Do not invent words, commands", src)
 

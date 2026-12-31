@@ -208,7 +208,7 @@ def _before(now: dict) -> dict:
     return {"state": True, **keep}
 
 
-def run(parameters, player=None, session_memory=None):
+def run(parameters, player=None):
     try:
         p = parameters or {}
         action = str(p.get("action") or "status")

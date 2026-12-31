@@ -337,7 +337,7 @@ def work_on_file(path: Path, wish: str, speak=None, player=None) -> str:
     return start(folder, f"@{path.name} {wish}", "improve", speak, player)
 
 
-def dev_agent(parameters: dict, response=None, player=None, session_memory=None, speak=None) -> str:
+def dev_agent(parameters: dict, player=None, speak=None) -> str:
     p = parameters or {}
     said, mode = str(p.get("description") or "").strip(), str(p.get("mode") or "").strip().lower()
     folder, name = str(p.get("folder") or "").strip(), str(p.get("project_name") or "").strip()

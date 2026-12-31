@@ -3,19 +3,18 @@ import json
 import unittest
 from pathlib import Path
 
-from tests import _main_import
+from core import live_tools
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class Prompt(unittest.TestCase):
     def test_the_tools_are_named_once_and_described_once(self):
-        main = _main_import.load_main()
         decls = [{"name": "open_app", "description": "Programı açar, kapatmaz."}, {"name": "timers", "description": "Geri sayım."}, {"description": "adı yok"}]
-        said = main._describe_tools(decls)
+        said = live_tools.abilities(decls)
         self.assertIn("open_app, timers", said)
         self.assertNotIn("Geri sayım", said)
-        self.assertEqual(main._describe_tools([]), "")
+        self.assertEqual(live_tools.abilities([]), "")
 
     def test_it_leaves_room_for_the_conversation(self):
         """The window is 128 000 tokens. Prompt and tools must not take the half of it: about three letters go to a token."""

@@ -32,7 +32,7 @@ def _every_key(_tmp):
     gui = Mock(press=lambda k, **_k: sent.append(k), hotkey=lambda *k: sent.append("+".join(k)), scroll=lambda n: sent.append(n), write=lambda t, **_k: sent.append(t))
     sub = types.SimpleNamespace(run=lambda c, **_k: ran.append(c) or types.SimpleNamespace(returncode=0, stdout="", stderr=""), Popen=lambda c, **_k: ran.append(c), PIPE=-1)
     state = {"v": 50, "b": 40, "m": False}
-    with patch.object(cs, "_OS", "Windows"), patch.object(cs, "pyautogui", gui), patch.object(cs, "_PYPERCLIP", False), patch.object(cs, "subprocess", sub), patch.object(cs.time, "sleep", lambda _s: None), \
+    with patch.object(cs, "_OS", "Windows"), patch.object(cs, "pyautogui", gui), patch.object(cs, "subprocess", sub), patch.object(cs.time, "sleep", lambda _s: None), \
             patch.object(cs, "volume_get", lambda: state["v"]), patch.object(cs, "mute_get", lambda: state["m"]), patch.object(cs, "brightness_get", lambda: state["b"]), \
             patch.object(cs, "mute_set", lambda m: state.update(m=m)), patch.object(cs, "_volume_step", lambda d: state.update(v=state["v"] + d)), \
             patch.object(cs, "_brightness_step", lambda d: state.update(b=state["b"] + d)):

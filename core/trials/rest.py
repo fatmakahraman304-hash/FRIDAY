@@ -27,15 +27,15 @@ def _topics(_tmp):
     """A followed subject: kept, its new headline told once, the old one not again, money subjects refused, let go when asked."""
     from actions import background_monitor as bm
     news = {"ışık tasarımı": "Yeni müze açıldı", "Αθήνα": "Αρχιτεκτονική"}
-    need("Now" in bm.add_monitor("ışık tasarımı") and "Now" in bm.add_monitor("Αθήνα") and "Now" in bm.add_monitor("Москва"), "konu eklenmedi")
-    need("Already" in bm.add_monitor("Işık Tasarımı") and "don't" in bm.add_monitor("kripto haberleri"), "aynı konu iki kez ya da kripto eklendi")
+    need("Followed" in bm.add_monitor("ışık tasarımı") and "Followed" in bm.add_monitor("Αθήνα") and "Followed" in bm.add_monitor("Москва"), "konu eklenmedi")
+    need("Already" in bm.add_monitor("Işık Tasarımı") and "not followed" in bm.add_monitor("kripto haberleri"), "aynı konu iki kez ya da kripto eklendi")
     need(len(bm.list_monitors()) == 3, f"konular karıştı: {bm.list_monitors()}")
     with patch("actions.web_search._ddg_news", lambda t, **_k: [{"title": news[t], "snippet": "", "source": "x"}] if t in news else []):
         first, again = bm.check_all(), bm.check_all()
         need(len(first) == 2 and "Yeni müze" in str(first) and again == [], f"yeni haber bir kez söylenmedi: {first} {again}")
         bm._change(lambda now: [v.update(last_check="2020-01-01") for v in now.values()])
         need(bm.check_all() == [], "ertesi gün aynı haberi yeniden söyledi")
-    need("Stopped" in bm.remove_monitor("IŞIK TASARIMI") and len(bm.list_monitors()) == 2 and "Not found" in bm.remove_monitor("yok böyle"), "konu bırakılmadı")
+    need("Stopped" in bm.remove_monitor("IŞIK TASARIMI") and len(bm.list_monitors()) == 2 and "Not among" in bm.remove_monitor("yok böyle"), "konu bırakılmadı")
     return True, "3 konu izlendi, yeni haber bir kez söylendi, bırakılan konu çıktı"
 
 
