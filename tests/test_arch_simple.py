@@ -88,5 +88,31 @@ class Rooms(unittest.TestCase):
             brain.edit_plan(self.plan, "mutfağa ada tezgah koy")
 
 
+class Light(unittest.TestCase):
+    def test_every_living_room_and_bedroom_has_a_window(self):
+        """The third bedroom of "120 metrekare 3+1 ev" stood between two windows and had none (31.12.2026)."""
+        from plugins import architect
+        for said in ("120 metrekare 3+1 ev", "2+1 tek katlı ev", "4+1 iki katlı villa 14x11", "kırma çatılı 3+1 iki katlı ev 11x9", "tripleks villa bodrumlu asansörlü", "U planlı iki katlı ev 3+1", "6x7 metre küçük ev"):
+            with self.subTest(said), mock.patch("core.gemini.as_json", return_value=None):
+                plan = architect._one_plan(said)
+                self.assertEqual(brain.check_plan(plan), [])
+                dark = [n for n in architect.check(plan) if "%0'i" in n and "Bodrum" not in n]
+                self.assertEqual(dark, [])
+
+    def test_a_project_drawn_before_keeps_its_windows(self):
+        from core import arch_drawings as ad
+        old = dict(ready.fallback_plan("120 metrekare 3+1 ev"), window_rule=2)
+        count = lambda p: sum(o.kind == "window" for _b, f in ad.Building(p).all_levels() for w in f.walls for o in w.openings)                        # noqa: E731
+        self.assertEqual(count(dict(old, window_rule=3)), count(old) + 1)
+        self.assertEqual(count(old), count(dict(old)))
+
+    def test_a_wall_that_was_to_stay_blank_stays_blank(self):
+        plan = dict(ready.fallback_plan("120 metrekare 3+1 ev"), window_rule=3)
+        plan["windows"]["sides"] = ["front"]
+        from core import arch_drawings as ad
+        for _b, f in ad.Building(plan).all_levels():
+            self.assertFalse([o for w in f.walls if w.side in ("back", "left", "right") for o in w.openings if o.kind == "window"])
+
+
 if __name__ == "__main__":
     unittest.main()

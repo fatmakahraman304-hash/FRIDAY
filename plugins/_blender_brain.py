@@ -660,7 +660,7 @@ def door_rule(plan, request, keep):
         if keep is None or keep.get("door_rule") == 2 or (INNER_DOOR.search(request or "") and not OTHER_DOOR.search(request or "")):
             plan["door_rule"] = 2
             if keep is None:                                   # small high windows in bathrooms and garages: new plans only
-                plan["window_rule"] = plan["furnish"] = 2
+                plan["window_rule"], plan["furnish"] = 3, 2
         else:
             plan.pop("door_rule", None)
         for key in ("window_rule", "furnish"):
