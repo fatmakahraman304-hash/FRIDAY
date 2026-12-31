@@ -234,6 +234,8 @@ class Fleet(Kept):
         self.assertEqual(sent[0][1:], ("public", False))
         said, made, sent = self.day([], proof="wait", channel_id=B)
         self.assertEqual((made, sent), ([], []))
+        self.assertIn("bekliyor", self.day([], channel_id=B)[0])       # nobody asks again before the hour is over
+        ys._change(lambda b: b.update(halt={}))
         _s, made, sent = self.day([], proof="no", channel_id=B)
         self.assertEqual((made, sent), ([], []))
         self.assertIn("denetim", ys._book()["notes"][B])
