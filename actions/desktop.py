@@ -357,7 +357,7 @@ _ACTIONS = {
 }
 
 
-def desktop_control(parameters: dict = None, response=None, player=None, session_memory=None) -> str:
+def desktop_control(parameters: dict = None, player=None) -> str:
     params = parameters or {}
     action = str(params.get("action") or "").lower().strip()
     if action not in _ACTIONS:

@@ -19,7 +19,7 @@ PLUGIN = {
 }
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core import file_tidy as ft
         from core.pdf_tools import size

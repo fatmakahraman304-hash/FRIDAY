@@ -1116,12 +1116,9 @@ class FridayLive:
         parameters = parameters or {}
         try:
             if self._action_registry.has(name):
-                return self._action_registry.run(name, parameters,
-                                                 {"player": self.ui})
+                return self._action_registry.run(name, parameters, player=self.ui)
             if self._plugin_registry.has(name):
-                return self._plugin_registry.run(name, parameters,
-                                                 player=self.ui,
-                                                 session_memory=None)
+                return self._plugin_registry.run(name, parameters, player=self.ui)
         except Exception as e:
             return outcome.failed(name, f"the tool raised an error: {e}")
         return outcome.failed(name, "no tool with this name is available")
@@ -3084,13 +3081,11 @@ class FridayLive:
                         self.ui.write_log(f"{_name}: {str(text)[:300]}")
                     else:
                         self.plugin_say(text)
-                _ctx = {"player": self.ui, "speak": _tool_speak,
-                        "response": None, "session_memory": None}
                 def _call(_open=_open):
                     # Closed when the tool itself returns — not when the wait
                     # ends, since a slow tool keeps running past it.
                     try:
-                        return self._action_registry.run(name, args, _ctx)
+                        return self._action_registry.run(name, args, player=self.ui, speak=_tool_speak)
                     finally:
                         _open[0] = False
                 r = await self._run_blocking(name, _call)
@@ -3110,7 +3105,7 @@ class FridayLive:
             else:
                 if self._plugin_registry.has(name):
                     r = await self._run_blocking(
-                        name, lambda: self._plugin_registry.run(name, args, player=self.ui, session_memory=None))
+                        name, lambda: self._plugin_registry.run(name, args, player=self.ui))
                     result = outcome.result_text(name, r)
                     if settings_before is not None:
                         await asyncio.to_thread(undo_stack.settings_commit, name, settings_before)

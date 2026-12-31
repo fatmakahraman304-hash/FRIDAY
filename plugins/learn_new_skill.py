@@ -128,7 +128,7 @@ def finish(name: str, request: str, src: str, problems: list, agent: str, player
     return ""
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         p = dict(parameters or {})
         request = str(p.get("request") or "").strip()

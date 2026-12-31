@@ -46,7 +46,7 @@ def _tell(plan: dict, rows: list[dict], today) -> str:
     return "\n".join(lines)
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from datetime import date
 

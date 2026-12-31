@@ -146,7 +146,7 @@ def _said(mode: str, p: dict, r: dict) -> str:
             "engines": "[done] Motorlar listesi ekranda. Üretenler: " + "; ".join(f"{e['title']}: {e['good']}" for e in MAKERS if not e.get("hidden"))}[mode]
 
 
-def run(parameters, player=None, session_memory=None):
+def run(parameters, player=None):
     try:
         mode, shape = parameters.get("mode", "open"), parameters.get("shape", "Küp")
         if mode not in {*WINDOW, *BRINGS, *STAGE, "explain"} - {"photo", "state", "photos"} or shape not in SHAPES:

@@ -37,7 +37,7 @@ REPLIES = {
 }
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         p = dict(parameters or {})
         action = str(p.get("action") or "open").strip().lower()

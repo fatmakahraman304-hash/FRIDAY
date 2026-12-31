@@ -240,7 +240,7 @@ def _seek(player, action: str, params: dict, state: dict) -> str:
     return outcome.unverified(_ME, "the jump was sent but the player has not reached that point yet - a stream may still be buffering", wanted=action, position=_clock(now), asked=_clock(there))
 
 
-def video_player(parameters: dict = None, response=None, player=None, session_memory=None) -> str:
+def video_player(parameters: dict = None, player=None) -> str:
     params = parameters or {}
     if player is None:
         return "There is no display to play a video on."

@@ -670,7 +670,7 @@ def _kids_question(p: dict, a: dict) -> str:
     return ""
 
 
-def run(parameters: dict, player=None, session_memory=None, speak=None) -> str:
+def run(parameters: dict, player=None, speak=None) -> str:
     from core import youtube_channel as yc
     p, speak = dict(parameters or {}), speak or getattr(player, "request_say", None)
     try:

@@ -67,7 +67,7 @@ def back(player) -> str:
     return confirm.request("version-back", "Önceki FRIDAY sürümüne dön", f"{rows[-1]['after'][:8]} → {was}; ardından yeniden başlar", go)
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         action = str((parameters or {}).get("action") or "check").lower().strip()
         if action in ("auto_on", "auto_off"):

@@ -75,7 +75,7 @@ class JudgedAsItRuns(unittest.TestCase):
         self.assertEqual(coerce_parameters({"confirm": " "}, SCHEMA), {})
 
     def test_no_tool_answers_an_object_with_a_python_error(self):
-        for registry, records in ((self.actions, self.actions._actions), (self.plugins, self.plugins._plugins)):
+        for registry, records in ((self.actions, self.actions._tools), (self.plugins, self.plugins._tools)):
             for name, rec in records.items():
                 props = (rec.parameters or {}).get("properties") or {}
                 key = next((k for k, d in props.items() if str(d.get("type")).upper() == "STRING"), None)

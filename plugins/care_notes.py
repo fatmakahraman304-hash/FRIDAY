@@ -21,7 +21,7 @@ PLUGIN = {
 }
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core import vigil
         from memory.config_manager import save_plugin_config

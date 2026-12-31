@@ -57,7 +57,7 @@ already has a screen for it.
 A plugin is one file `plugins/<name>.py` (no leading underscore) with:
 
 - `PLUGIN = {"name": ..., "description": ..., "parameters": {"type": "OBJECT", ...}}`
-- `def run(parameters: dict, player=None, session_memory=None) -> str`
+- `def run(parameters: dict, player=None) -> str`
 
 `run()` must:
 

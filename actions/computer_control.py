@@ -370,7 +370,7 @@ _STEPS = {
 _STEPS.update(left_click=_STEPS["click"], close_application=_STEPS["close_app"], quit_app=_STEPS["close_app"])
 
 
-def _computer_control(parameters: dict, response=None, player=None, session_memory=None) -> str:
+def _computer_control(parameters: dict, player=None) -> str:
     """The step itself, once it may be done. The log gets its name only: what is typed is the user's own."""
     params = parameters or {}
     action = str(params.get("action") or "").lower().strip()
@@ -400,7 +400,7 @@ def _desktop_snapshot():
             tuple((element.rect, element.focused) for element in view.elements))
 
 
-def _request_desktop_input(params, response, player, session_memory):
+def _request_desktop_input(params, player):
     from core import confirm
     request = copy.deepcopy(params)
     before = _desktop_snapshot()
@@ -431,7 +431,7 @@ def _request_desktop_input(params, response, player, session_memory):
             _focus_window(before[2])
             if _desktop_snapshot() != before:
                 return outcome.failed("computer_control", "target changed after consent request; no input was delivered")
-            result = _computer_control(request, response, player, session_memory)
+            result = _computer_control(request, player)
             if str(result).startswith("status="):
                 return result
             return outcome.unverified("computer_control", "input delivered; inspect the application's actual result", operation=request["action"])
@@ -463,12 +463,12 @@ def _window_text() -> str:
         return ""
 
 
-def computer_control(parameters: dict = None, response=None, player=None, session_memory=None) -> str:
+def computer_control(parameters: dict = None, player=None) -> str:
     try:
         params = parameters or {}
         if params.get("action", "").lower().strip() in _INPUT_ACTIONS:
-            return _request_desktop_input(params, response, player, session_memory)
-        result = _computer_control(params, response, player, session_memory)
+            return _request_desktop_input(params, player)
+        result = _computer_control(params, player)
         action = params.get("action", "").lower().strip()
         if action == "copy" and not params.get("text"):
             return outcome.untrusted("clipboard", result)

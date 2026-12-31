@@ -285,7 +285,7 @@ class _FridayProfile:
             defined = {getattr(target, "id", "") for node in nodes if isinstance(node, ast.Assign) and node.col_offset == 0 for target in node.targets}
             defined |= {node.name for node in nodes if isinstance(node, ast.FunctionDef) and node.col_offset == 0}
             if nodes and rel.startswith("plugins/") and not name.startswith("_") and not {"PLUGIN", "run"} <= defined:
-                of.append("A plugin needs a module-level PLUGIN dict and a module-level def run(parameters, player=None, session_memory=None) -> str. See plugins/_template.py.")
+                of.append("A plugin needs a module-level PLUGIN dict and a module-level def run(parameters, player=None) -> str. See plugins/_template.py.")
         return {rel: " ".join(said) for rel, said in wrong.items() if said}
 
 

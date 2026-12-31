@@ -3697,7 +3697,7 @@ class MainWindow(QMainWindow):
         timer out, which behaves like holding a key.
         """
         from PyQt6.QtGui import QKeySequence, QShortcut
-        from core.hotkey import qt_sequence
+        from core.hotkey import chord_label
 
         if not needed:
             sc = getattr(self, "_ptt_sc", None)
@@ -3718,7 +3718,7 @@ class MainWindow(QMainWindow):
             self._ptt_hold(True)
             self._ptt_release.start()
 
-        self._ptt_sc = QShortcut(QKeySequence(qt_sequence()), self)
+        self._ptt_sc = QShortcut(QKeySequence(chord_label()), self)
         self._ptt_sc.setAutoRepeat(True)
         self._ptt_sc.activated.connect(_press)
 

@@ -33,7 +33,7 @@ class OneCopy(unittest.TestCase):
     def test_a_plugin_changed_on_disk_is_loaded_fresh(self):
         from core.plugin_loader import discover_plugins
         body = 'PLUGIN = {{"name": "kopya_deneme", "description": "d", "parameters": {{"type": "OBJECT", "properties": {{}}}}}}\n' \
-               'def run(parameters, player=None, session_memory=None):\n    return "{}"\n'
+               'def run(parameters, player=None):\n    return "{}"\n'
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "kopya_deneme.py"
             p.write_text(body.format("bir"), encoding="utf-8")

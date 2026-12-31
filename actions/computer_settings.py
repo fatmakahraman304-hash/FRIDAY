@@ -688,7 +688,7 @@ def _do(action: str, value, params: dict) -> str:
     return _press(action, value, params.get("times"))
 
 
-def computer_settings(parameters: dict = None, response=None, player=None, session_memory=None) -> str:
+def computer_settings(parameters: dict = None, player=None) -> str:
     if not _PYAUTOGUI:
         return outcome.failed(_ME, "pyautogui is not installed, so the keyboard cannot be driven - run: pip install pyautogui")
     params = parameters or {}
@@ -712,7 +712,7 @@ def computer_settings(parameters: dict = None, response=None, player=None, sessi
         return this_pc.window_list()
     if action in _ELSEWHERE:
         from actions.computer_control import computer_control
-        return computer_control(_ELSEWHERE[action](params, value), response, player, session_memory)
+        return computer_control(_ELSEWHERE[action](params, value), player)
     try:
         return _do(action, value, params)
     except Exception as exc:                                   # noqa: BLE001 - told, never thrown at the voice

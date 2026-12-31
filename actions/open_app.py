@@ -148,7 +148,7 @@ def _launch_and_verify(player, spoken: str, launcher_name: str, before: set[int]
     _tell(player, "request_say", f"Tell the user, in one short sentence in their own language: {why}")
 
 
-def open_app(parameters=None, response=None, player=None, session_memory=None) -> str:
+def open_app(parameters=None, player=None) -> str:
     spoken = str((parameters or {}).get("app_name") or "").strip()
     if not spoken:
         return outcome.failed(_ME, "no application name was given")

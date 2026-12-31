@@ -31,7 +31,7 @@ PLUGIN = {
 }
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core import away, quiet
         action = str(parameters.get("action") or "status").strip().lower()

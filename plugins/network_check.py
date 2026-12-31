@@ -122,7 +122,7 @@ def wifi_line() -> str:
     return f" Wi-Fi “{name}” çekimi %{n}" + (": zayıf, modeme yaklaş." if n < 45 else ".") if name and n >= 0 else ""
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         text = verdict([tcp_ms(h, p) for h, p in TARGETS], dns_ms(), local_ip()) + wifi_line()
         if (parameters or {}).get("speed") in (True, "true", "True", 1) and "çıkılamıyor" not in text and "hiçbir ağa" not in text:

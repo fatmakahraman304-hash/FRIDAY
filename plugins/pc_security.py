@@ -84,7 +84,7 @@ def _link(ps, text: str) -> str:
     return _verdict(host, bad, care, [] if bad or care else ["Adres düzgün yazılmış, taklit izi yok"], f"Bağlantıya gitmedim; gideceği yer: {host}.")
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core import pc_security as ps
         p = parameters or {}

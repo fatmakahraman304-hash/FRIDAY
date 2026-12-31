@@ -98,7 +98,7 @@ class TaskTools:
 
     # ── each of them ─────────────────────────────────────────────────────────
     def _borrow(self, name: str, args: dict) -> str:
-        from core.action_loader import _call_handler
+        from core.action_loader import call
         if name == "file_processor":
             if str(args.get("action") or "").lower() in ("run", "test"):
                 return outcome.failed(name, "running code is not available to background tasks")
@@ -106,7 +106,7 @@ class TaskTools:
                 return outcome.failed(name, "file_path is required")
             args["file_path"] = str(_inside(self.workdir, args["file_path"]))
         tool = self._tool(name)
-        said = outcome.result_text(name, _call_handler(tool["handler"], args, {}, schema=tool.get("parameters")))
+        said = outcome.result_text(name, call(tool["handler"], args, {}, tool.get("parameters")))
         return said if "<<<UNTRUSTED" in said else outcome.untrusted("file" if name == "file_processor" else "web", said)
 
     def _fetch(self, args: dict) -> str:

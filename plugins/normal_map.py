@@ -166,7 +166,7 @@ def _around(action, parameters, player):
     return outcome.untrusted('map', around.told(kind, rows, name)) if rows else around.told(kind, rows, name)
 
 
-def run(parameters, player=None, session_memory=None):
+def run(parameters, player=None):
     parameters = parameters or {}
     action = str(parameters.get('action') or '').strip().lower()
     if action == 'route' or (parameters.get('origin') and parameters.get('destination')):

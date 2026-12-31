@@ -107,7 +107,7 @@ def show_report(player):
     return "Son gece mesaisi raporu hazır."
 
 
-def run(parameters, player=None, session_memory=None):
+def run(parameters, player=None):
     mode = parameters.get("mode")
     try:
         if mode == "show":

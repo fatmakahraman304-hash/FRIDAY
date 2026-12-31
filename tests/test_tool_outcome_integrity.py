@@ -8,8 +8,8 @@ import unittest
 from unittest.mock import patch
 
 from core import outcome, toolwait
-from core.action_loader import ActionRecord, ActionRegistry
-from core.plugin_loader import PluginRecord, PluginRegistry
+from core.action_loader import ActionRegistry, Tool
+from core.plugin_loader import PluginRegistry
 
 
 class OutcomeIntegrity(unittest.TestCase):
@@ -42,8 +42,8 @@ class OutcomeIntegrity(unittest.TestCase):
             effects.append('action')
         def plugin(parameters):
             effects.append('plugin')
-        actions = ActionRegistry({'fixture': ActionRecord(name='fixture', handler=action, valid=True)}, lambda *_: None)
-        plugins = PluginRegistry({'fixture': PluginRecord(name='fixture', run=plugin, valid=True)}, lambda *_: None)
+        actions = ActionRegistry({'fixture': Tool(name="fixture", run=action, valid=True)}, lambda *_: None)
+        plugins = PluginRegistry({'fixture': Tool(name='fixture', run=plugin, valid=True)}, lambda *_: None)
         self.assert_uncertain(actions.run('fixture', {}))
         with patch('core.plugin_loader.get_plugin_enabled', return_value=True):
             self.assert_uncertain(plugins.run('fixture', {}))

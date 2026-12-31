@@ -258,7 +258,7 @@ def _in_page(action: str, params: dict) -> str:
     return _unknown_action(action)
 
 
-def _browser_control(parameters: dict = None, response=None, player=None, session_memory=None) -> str:
+def _browser_control(parameters: dict = None, player=None) -> str:
     params = parameters or {}
     action, browser = (str(params.get(key) or "").lower().strip() for key in ("action", "browser"))
     if action not in _ACTIONS:
@@ -293,7 +293,7 @@ def _page_snapshot(request: dict):
     return r.get("tab"), str(r.get("url") or ""), r.get("state"), str(r.get("text") or "")
 
 
-def _request_browser_input(params, response, player, session_memory):
+def _request_browser_input(params, player):
     from core import confirm
     request = copy.deepcopy(params)
     why = _why_not(request.get("browser"))
@@ -309,7 +309,7 @@ def _request_browser_input(params, response, player, session_memory):
         try:
             if _page_snapshot(request)[:3] != before[:3]:
                 return outcome.failed("browser_control", "page changed after consent request; nothing was executed")
-            return _browser_control(request, response, player, session_memory)
+            return _browser_control(request, player)
         except Exception as exc:
             return outcome.failed("browser_control", str(exc))
 
@@ -330,13 +330,13 @@ def _input_risk(request: dict, snapshot):
                                 typed=str(request.get("text") or ""))
 
 
-def browser_control(parameters: dict = None, response=None, player=None, session_memory=None) -> str:
+def browser_control(parameters: dict = None, player=None) -> str:
     try:
         params = parameters or {}
         action = params.get("action", "").lower().strip()
         if action in _INPUT_ACTIONS:
-            return _request_browser_input(params, response, player, session_memory)
-        return _browser_control(params, response, player, session_memory)
+            return _request_browser_input(params, player)
+        return _browser_control(params, player)
     except Exception as exc:
         return outcome.failed("browser_control", str(exc))
 

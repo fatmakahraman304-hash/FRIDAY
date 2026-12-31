@@ -87,7 +87,7 @@ def _background() -> list[str]:
     return out
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         about = str((parameters or {}).get("about") or "").strip()
         bg = _background()

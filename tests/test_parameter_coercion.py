@@ -1,5 +1,5 @@
 import unittest
-from core.action_loader import ActionRegistry, ActionRecord, coerce_parameters
+from core.action_loader import ActionRegistry, Tool, coerce_parameters
 
 SCHEMA = {"type": "OBJECT", "properties": {
     "action": {"type": "STRING"}, "count": {"type": "INTEGER"},
@@ -39,7 +39,7 @@ class Coerce(unittest.TestCase):
             self.assertEqual((clean["ratio"], not_numbers(clean, SCHEMA)), (want, ""), given)
         self.assertEqual(coerce_parameters({"ratio": " ", "count": ""}, SCHEMA), {})
         ran = []
-        rec = ActionRecord(name="x", file="x.py", handler=lambda parameters: ran.append(1) or "ok", parameters=SCHEMA, valid=True)
+        rec = Tool(name="x", file="x.py", run=lambda parameters: ran.append(1) or "ok", parameters=SCHEMA, valid=True)
         reg = ActionRegistry({"x": rec}, lambda *_a: None)
         for bad in ("iki saat", "nan", "inf", [], {"a": 1}, True, "2026-02-30"):
             for field in ("ratio", "count"):
@@ -53,8 +53,8 @@ class Coerce(unittest.TestCase):
         def handler(parameters):
             seen.update(parameters)
             return parameters.get("action", "play").lower()
-        reg = ActionRegistry({"t": ActionRecord(name="t", description="d", parameters=SCHEMA,
-                                                handler=handler, valid=True)}, lambda m: None)
+        reg = ActionRegistry({"t": Tool(name="t", description="d", parameters=SCHEMA,
+                                                run=handler, valid=True)}, lambda m: None)
         self.assertNotIn("failed", reg.run("t", {"action": None}))
         self.assertEqual(seen, {})
         self.assertNotIn("failed", reg.run("t", {"action": 3}))

@@ -101,7 +101,7 @@ def upcoming_reminders(now: float | None = None) -> tuple[list[str], list[str]]:
     return [f"{datetime.fromtimestamp(due):%d.%m.%Y %H:%M} — {text}" for due, text in entries[:4]], list(dict.fromkeys(issues))
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     from core import journal
     if str((parameters or {}).get("period") or "").lower() == "week":
         today = date.today()

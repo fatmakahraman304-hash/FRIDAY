@@ -106,7 +106,7 @@ def _show(query: str, n: int, player) -> None:
             player.write_log(f"SYS: Fotoğraf araması olmadı: {exc}")
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         query = str((parameters or {}).get("query") or "").strip()
         if not query:

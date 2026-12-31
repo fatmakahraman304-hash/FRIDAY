@@ -52,9 +52,8 @@ class ToolWait(unittest.TestCase):
     def test_main_uses_it_and_handles_go_away(self):
         src = (Path(__file__).resolve().parent.parent / "main.py").read_text(encoding="utf-8")
         self.assertIn("r = await self._run_blocking(name, _call)", src)
-        self.assertIn("return self._action_registry.run(name, args, _ctx)", src)
-        self.assertIn("\"speak\": _tool_speak", src)
-        self.assertIn("self._plugin_registry.run(name, args, player=self.ui, session_memory=None))", src)
+        self.assertIn("return self._action_registry.run(name, args, player=self.ui, speak=_tool_speak)", src)
+        self.assertIn("self._plugin_registry.run(name, args, player=self.ui))", src)
         self.assertIn('getattr(response, "go_away", None)', src)
         self.assertIn('self.request_reconnect(keep_context=True, reason="go_away")', src)
         self.assertIn("self._outbox.append(text)", src)              # typed while offline: kept

@@ -136,7 +136,7 @@ def _start(player, goal, history=None, plan=None) -> str:
             "Kullanıcıya bunu bir cümlede söyle.")
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         p = dict(parameters or {})
         action = str(p.get("action") or "start").strip().lower()

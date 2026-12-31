@@ -158,7 +158,7 @@ def _start(player, speak, args, install_first):
                      daemon=True, name="video-studio").start()
 
 
-def run(parameters: dict, player=None, session_memory=None, speak=None) -> str:
+def run(parameters: dict, player=None, speak=None) -> str:
     try:
         from core import video_studio as vs
         p = parameters or {}

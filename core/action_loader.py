@@ -1,36 +1,17 @@
-"""
-Action discovery, validation, and dispatch — the built-in twin of plugin_loader.
+"""The tools in actions/: found, checked, and called. The plugin loader (core/plugin_loader.py) builds on this.
 
-Every actions/*.py that exposes a module-level ``TOOL`` dict is auto-discovered
-here, exactly like a drop-in plugin, so main.py never has to hardcode a tool
-declaration or a dispatch branch for it. Adding a new bundled action is then the
-same one-file operation as writing a plugin: define ``TOOL`` and a handler.
+A tool is a file with a `TOOL` in it, and nothing else has to be told about it:
 
-``TOOL`` shape (see actions/open_app.py for a live example):
+    TOOL = {"name": "open_app", "description": "what the model reads to choose it", "parameters": {"type": "OBJECT", …}, "handler": open_app}
 
-    TOOL = {
-        "name":        "open_app",              # unique, ^[a-zA-Z_][a-zA-Z0-9_]{0,63}$
-        "description":  "...",                   # what Gemini reads to route the call
-        "parameters":  {"type": "OBJECT", ...}, # Gemini function-declaration schema
-        "handler":      open_app,                # the callable to run
-    }
-
-The handler is invoked through signature introspection: it receives ``parameters``
-plus whichever of ``player`` / ``speak`` / ``response`` / ``session_memory`` it
-actually declares — so existing action signatures work unchanged.
-
-Discovery runs once at startup; import errors, validation errors, and name
-collisions are logged and the offending file is skipped — they NEVER raise out
-of discover_actions() and never abort the scan of the remaining files.
+Its function gets `parameters`, and `player` (the window) and `speak` when it asks for them by name. A file that cannot be used is named in the log with the reason
+and left out; it never keeps the others, or the app, from starting.
 """
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
-from core import one_load, outcome
-
+import inspect
 import json
 import math
-import inspect
 import re
 import traceback
 from dataclasses import dataclass, field
@@ -38,120 +19,122 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Callable, Optional
 
-_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
-_DEFAULT_PARAMS = {"type": "OBJECT", "properties": {}}
-_CTX_KEYS = ("player", "speak", "response", "session_memory")
+from core import one_load, outcome
+from core.swallowed import note as _swallowed
 
+_NAME = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]{0,63}")          # what the Gemini API takes for a name
+NO_PARAMETERS = {"type": "OBJECT", "properties": {}}
 
-# A tool may declare that the model should NOT be held up waiting for it.
-# `behavior` goes to the API with the declaration; `scheduling` decides when the
-# eventual result is allowed back into the conversation:
-#   WHEN_IDLE  — wait for a gap in the speech (the sane default)
-#   SILENT     — record it, do not prompt a reply (the tool already announced)
-#   INTERRUPT  — cut in immediately (only when the answer cannot wait)
-_BEHAVIORS = ("BLOCKING", "NON_BLOCKING")
-_SCHEDULING = ("WHEN_IDLE", "SILENT", "INTERRUPT")
+# A tool that takes long may say behavior="NON_BLOCKING": the model talks on, and `scheduling` says how the answer comes back into the talk — when it is quiet
+# (WHEN_IDLE), without a word (SILENT, the tool told it already) or at once (INTERRUPT).
+_CHOICES = {"behavior": ("BLOCKING", "NON_BLOCKING"), "scheduling": ("WHEN_IDLE", "SILENT", "INTERRUPT")}
 
-
-
-
-def _opt_upper(value, allowed: tuple[str, ...]) -> Optional[str]:
-    v = str(value or "").strip().upper()
-    return v if v in allowed else None
 
 @dataclass
-class ActionRecord:
+class Tool:
+    """One tool or plugin, or a file that wanted to be one: then `valid` is False and `error` says why."""
     name: str
     description: str = ""
-    parameters: dict = field(default_factory=lambda: dict(_DEFAULT_PARAMS))
-    handler: Optional[Callable] = None
+    parameters: dict = field(default_factory=lambda: dict(NO_PARAMETERS))
+    run: Optional[Callable] = None
     file: str = ""
     valid: bool = False
     error: str = ""
-    behavior: Optional[str] = None     # None = the API's default (blocking)
-    scheduling: Optional[str] = None   # None = the API's default (WHEN_IDLE)
+    behavior: Optional[str] = None               # None: as the API does it when nothing is said
+    scheduling: Optional[str] = None
+    settings: Optional[dict] = None              # a plugin's own fields on the settings page
+    user_root: Optional[Path] = None             # the user's own plugin: the folder it lives in, and what its file was when it was approved
+    user_digest: str = ""
 
 
-class ActionRegistry:
-    def __init__(self, actions: dict[str, ActionRecord], logger: Callable[[str], None]):
-        self._actions = actions          # name -> ActionRecord, VALID entries only
-        self._all_records: list[ActionRecord] = []
-        self._logger = logger
+class Registry:
+    """The usable tools by name. A tool that was switched off or changed is judged at every question (`usable`), so nothing has to be read again."""
 
-    # -- called by main.py at LiveConnectConfig build time --
+    WORD = "Action"
+
+    def __init__(self, tools: dict[str, Tool], logger: Callable[[str], None], records: list[Tool] | None = None):
+        self._tools, self._log = tools, logger
+        self._all_records = list(tools.values()) if records is None else records          # with the ones that could not be used
+
+    def refusal(self, name: str) -> str:
+        """Why this tool may not run now, "" when it may."""
+        return "" if self._tools[name].valid else f"{self.WORD} '{name}' is not available."
+
     def get_tool_declarations(self) -> list[dict]:
-        out = []
-        for rec in self._actions.values():
-            decl = {"name": rec.name, "description": rec.description,
-                    "parameters": rec.parameters}
-            if rec.behavior:
-                decl["behavior"] = rec.behavior
-            out.append(decl)
-        return out
+        """What the model is told of them."""
+        return [{"name": tool.name, "description": tool.description, "parameters": tool.parameters, **({"behavior": tool.behavior} if tool.behavior else {})}
+                for name, tool in self._tools.items() if not self.refusal(name)]
+
+    def names(self) -> set[str]:
+        return set(self._tools)
 
     def has(self, name: str) -> bool:
-        return name in self._actions
+        return name in self._tools
+
+    def _of(self, name: str, what: str):
+        return getattr(self._tools.get(name), what, None)
 
     def scheduling(self, name: str) -> Optional[str]:
-        """How this action's result should re-enter the conversation, if it said."""
-        rec = self._actions.get(name)
-        return rec.scheduling if rec else None
+        return self._of(name, "scheduling")
+
+    def schema(self, name: str) -> dict | None:
+        return self._of(name, "parameters")
+
+    def handler(self, name: str):
+        return self._of(name, "run")
 
     def cleaned(self, name: str, parameters: dict) -> dict:
         """The arguments as the tool will get them. Whatever judges a call must look at these, not at what the model sent."""
-        rec = self._actions.get(name)
-        return coerce_parameters(parameters, rec.parameters) if rec else dict(parameters or {})
+        return coerce_parameters(parameters, self.schema(name)) if self.has(name) else dict(parameters or {})
 
-    def schema(self, name: str) -> dict | None:
-        rec = self._actions.get(name)
-        return rec.parameters if rec else None
-
-    def handler(self, name: str):
-        rec = self._actions.get(name)
-        return rec.handler if rec else None
-
-    def names(self) -> set[str]:
-        return set(self._actions.keys())
-
-    # -- called by main.py from _execute_tool --
-    def run(self, name: str, parameters: dict, ctx: dict | None = None) -> str:
-        rec = self._actions.get(name)
-        if rec is None or not rec.valid:
-            return f"Action '{name}' is not available."
+    def run(self, name: str, parameters: dict, **context) -> str:
+        """Call it and give back what it answers; `context` may hold player and speak."""
         from core import hold
-        parameters = coerce_parameters(parameters, rec.parameters)     # what is judged and what runs are the same words
-        held = hold.refuse(name, parameters)
-        if held:
+        why = self.refusal(name) if self.has(name) else f"{self.WORD} '{name}' is not available."
+        if why:
+            return why
+        tool = self._tools[name]
+        clean = coerce_parameters(parameters, tool.parameters)         # what is judged and what runs are the same words
+        if held := hold.refuse(name, clean):
             return held
         try:
-            return outcome.result_text(name, _call_handler(rec.handler, parameters, ctx or {},
-                                                           schema=rec.parameters))
-        except Exception as e:
-            self._logger(f"Action '{name}' crashed during run(): {e}")
+            return outcome.result_text(name, call(tool.run, clean, context, tool.parameters))
+        except Exception as exc:                 # noqa: BLE001 - told, never thrown at the voice
             traceback.print_exc()
-            return outcome.crashed(name, e)
+            self.broke(name, exc)
+            return outcome.crashed(name, exc)
+
+    def broke(self, name: str, exc: Exception) -> None:
+        self._log(f"{self.WORD} '{name}' crashed: {type(exc).__name__}: {exc}")
 
 
+class ActionRegistry(Registry):
+    """The ones that come with FRIDAY."""
+
+
+def call(function: Callable, parameters: dict, context: dict, schema: dict | None = None):
+    """Run a tool's function with its arguments put right, or say which of them cannot be. It gets of the context only what it has a name for."""
+    clean = coerce_parameters(parameters, schema)
+    if wrong := not_numbers(clean, schema):
+        return wrong
+    asks = inspect.signature(function).parameters
+    all_of_it = any(p.kind is p.VAR_KEYWORD for p in asks.values())
+    return function(clean, **{name: context.get(name) for name in ("player", "speak") if all_of_it or name in asks})
+
+
+# ── the arguments ────────────────────────────────────────────────────────────
 def coerce_parameters(parameters, schema: dict | None) -> dict:
-    """Make what the model sent match the declared schema before a handler sees it.
-
-    Models sometimes send ``null`` for an optional argument, a number where a
-    string was declared, or a one-item list for a string. Handlers written as
-    ``params.get("action", "").lower()`` then crash on ``None.lower()`` and the
-    user hears "tool failed". Here: ``None`` values are dropped (so the
-    handler's own default applies), scalars become strings where a STRING was
-    declared, a list of scalars is joined for a STRING, and numeric strings are
-    turned into numbers for INTEGER/NUMBER. Days, clocks and amounts said in
-    words become what the field asks for (core/turkish.py). Unknown keys pass through untouched.
-    Never raises; anything it cannot fix is passed on as it was."""
+    """What the model sent, in the form the tool declared, before the tool sees it. Models send null for what they leave out, a number where a text is asked for, a
+    list of one thing for that thing: nulls and empty numbers go (the tool's own default holds then), texts and numbers become each other, "a, b" becomes a list.
+    Days, clocks and amounts said in words become what the field asks for (core/turkish.py). A field the tool does not know goes through untouched, and so does
+    everything that cannot be put right: `not_numbers` tells that afterwards."""
     if not isinstance(parameters, dict):
         return {}
-    props = (schema or {}).get("properties") or {}
-    out = {}
+    props, out = (schema or {}).get("properties") or {}, {}
     for key, value in _in_own_fields(parameters, props).items():
+        want = str((props.get(key) or {}).get("type", "")).upper()
         if value is None:
             continue
-        want = str((props.get(key) or {}).get("type", "")).upper()
         if want in ("NUMBER", "INTEGER") and isinstance(value, str) and not value.strip():
             continue                                               # left empty: the tool's own default
         if want in ("NUMBER", "INTEGER") and isinstance(value, str) and _a_little(value, str((props.get(key) or {}).get("description", ""))):
@@ -170,9 +153,7 @@ def coerce_parameters(parameters, schema: dict | None) -> dict:
             elif (want == "ARRAY" and isinstance(value, str)
                   and str(((props.get(key) or {}).get("items") or {}).get("type", "")).upper()
                   in ("STRING", "INTEGER")):
-                # "iPhone 16, Galaxy S25" for a list of strings: a str would be
-                # iterated character by character by the handler. Lists of
-                # objects are left alone — their handlers parse JSON text.
+                # "iPhone 16, Galaxy S25" for a list of texts. A list of objects is left alone: its tool reads JSON itself.
                 parts = [x.strip() for x in re.split(r",|;|\n| vs\.? | ve | and ", value) if x.strip()]
                 if str(props[key]["items"]["type"]).upper() == "INTEGER":
                     nums = [int(x) for x in parts if x.lstrip("-").isdigit()]
@@ -209,14 +190,14 @@ def coerce_parameters(parameters, schema: dict | None) -> dict:
                     value = True
                 elif low in ("false", "0", "no", "hayır", "hayir", "off"):
                     value = False
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
+        except Exception as exc:
+            _swallowed(exc)
         out[key] = value
     try:
         from core import turkish
         out.update(turkish.night_fields(parameters, props))         # "yarın" and "gece 12" in two fields are one moment
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
+    except Exception as exc:
+        _swallowed(exc)
     return out
 
 
@@ -360,112 +341,71 @@ def not_numbers(parameters: dict, schema: dict | None) -> str:
             f"NOT EXECUTED: {'; '.join(wrong)}. Send each field in the form it asks for; do not guess." if wrong else "")
 
 
-def _call_handler(fn: Callable, parameters: dict, ctx: dict, schema: dict | None = None) -> str:
-    """Invoke the handler passing only the context kwargs it actually declares
-    (or all of them if it has **kwargs), so each action's existing signature
-    works unchanged."""
-    sig = inspect.signature(fn)
-    has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
-    kwargs = {}
-    for key in _CTX_KEYS:
-        if has_var_kw or key in sig.parameters:
-            kwargs[key] = ctx.get(key)
-    # Every path into a handler goes through here, so this is where a model's
-    # null or mistyped argument is fixed — see coerce_parameters.
-    clean = coerce_parameters(parameters, schema)
-    return not_numbers(clean, schema) or fn(parameters=clean, **kwargs)
+# ── reading the files ────────────────────────────────────────────────────────
+def chosen(meta: dict) -> dict:
+    """behavior and scheduling as the API knows them; anything else counts as not said."""
+    said = {name: str(meta.get(name) or "").strip().upper() for name in _CHOICES}
+    return {name: word if word in _CHOICES[name] else None for name, word in said.items()}
 
 
-def _validate(module, filename: str) -> ActionRecord:
-    """Returns an ActionRecord; .valid=False + .error set on any problem. Never raises."""
-    tool = getattr(module, "TOOL", None)
-    if not isinstance(tool, dict):
-        return ActionRecord(name=Path(filename).stem, file=filename,
-                            error="No module-level TOOL dict (not a discoverable action).")
-
-    name = tool.get("name")
-    if not isinstance(name, str) or not _NAME_RE.match(name):
-        return ActionRecord(name=str(name or Path(filename).stem), file=filename,
-                            error="TOOL['name'] missing or not a valid identifier.")
-
-    description = tool.get("description")
-    if not isinstance(description, str) or not description.strip():
-        return ActionRecord(name=name, file=filename,
-                            error="TOOL['description'] missing or empty.")
-
-    parameters = tool.get("parameters", _DEFAULT_PARAMS)
-    if not isinstance(parameters, dict) or parameters.get("type") != "OBJECT":
-        return ActionRecord(name=name, file=filename,
-                            error="TOOL['parameters'] must be a dict with \"type\": \"OBJECT\".")
-
-    handler = tool.get("handler")
-    if not callable(handler):
-        return ActionRecord(name=name, file=filename,
-                            error="TOOL['handler'] missing or not callable.")
-
-    return ActionRecord(name=name, description=description.strip(), parameters=parameters,
-                        handler=handler, file=filename, valid=True, error="",
-                        behavior=_opt_upper(tool.get("behavior"), _BEHAVIORS),
-                        scheduling=_opt_upper(tool.get("scheduling"), _SCHEDULING))
+def read(meta, function, file: str, word: str) -> Tool:
+    """A Tool out of what the file says of itself (`word` is the name of that dict, for the log)."""
+    meta = meta if isinstance(meta, dict) else {}
+    name, about, parameters = meta.get("name"), meta.get("description"), meta.get("parameters", NO_PARAMETERS)
+    wrong = next((text for text, bad in (
+        (f"it has no {word} dict", not meta),
+        (f"{word}['name'] is missing or cannot be a name (letters, digits and _, no digit first)", not (isinstance(name, str) and _NAME.fullmatch(name))),
+        (f"{word}['description'] is missing", not (isinstance(about, str) and about.strip())),
+        (f"{word}['parameters'] must be a dict with \"type\": \"OBJECT\"", not (isinstance(parameters, dict) and parameters.get("type") == "OBJECT")),
+        ("the function to run is missing", not callable(function))) if bad), "")
+    if wrong:
+        return Tool(str(name or Path(file).stem), file=file, error=wrong)
+    return Tool(name, about.strip(), parameters, function, file, valid=True, **chosen(meta))
 
 
-def discover_actions(actions_dir: Path, reserved_names: set[str] | None = None,
-                     logger: Callable[[str], None] = print) -> ActionRegistry:
-    """
-    Scans actions_dir for *.py files (skips files starting with '_'). A file is
-    only treated as an action if it exposes a module-level TOOL dict; files
-    without one (shared helpers, capture-only modules) are silently ignored.
-    Import/validation errors and name collisions are logged and the file is
-    skipped — they NEVER raise out of this function.
-    """
-    reserved = reserved_names or set()
-    actions_dir.mkdir(parents=True, exist_ok=True)
-    valid: dict[str, ActionRecord] = {}
-    all_records: list[ActionRecord] = []
-
+def read_folder(folder: Path, load: Callable[[Path], Optional[Tool]], taken: set[str], why: Callable[[Path, Exception], str], skip=()) -> list[Tool]:
+    """Every tool in a folder, in the order of the file names. `load` reads one file, or gives None for one that is no tool; a name that is `taken`, or that an
+    earlier file has, is refused. In FRIDAY's own folders only the files she came with are ever run."""
     from core import shipped_code
-    bundled = actions_dir.resolve() == Path(__file__).resolve().parent.parent / "actions"
-    shipped = shipped_code.shipped(actions_dir) if bundled else None
-    files = sorted(actions_dir.glob("*.py"), key=lambda p: p.name)  # deterministic order
-    for path in files:
-        if path.name.startswith("_"):
+    folder.mkdir(parents=True, exist_ok=True)
+    own = folder.resolve().parent == Path(__file__).resolve().parent.parent
+    shipped = shipped_code.shipped(folder) if own else None
+    out, by = [], {}
+    for path in sorted(folder.glob("[!_]*.py"), key=lambda p: p.name):
+        if path.name in skip:
             continue
         if shipped is not None and path.name not in shipped:
-            print(f"[Actions] {path.name} was not shipped with FRIDAY — not imported")
+            print(f"[Araçlar] {folder.name}/{path.name} FRIDAY ile gelmedi; çalıştırılmadı")
             continue
         try:
-            module_name = f"actions.{path.stem}"
-            # Reuse the already-imported module when present so handlers are the
-            # same objects the rest of the app holds.
-            module = one_load.load(module_name, path, reload_changed=False)
-
-            if getattr(module, "TOOL", None) is None:
-                continue   # not an action file — a helper/capture-only module
-
-            rec = _validate(module, path.name)
-
-            if rec.valid and rec.name in reserved:
-                rec = ActionRecord(name=rec.name, file=path.name,
-                                   error=f"Name '{rec.name}' collides with a reserved core tool — rejected.")
-            elif rec.valid and rec.name in valid:
-                other = valid[rec.name].file
-                rec = ActionRecord(name=rec.name, file=path.name,
-                                   error=f"Name '{rec.name}' already used by action '{other}' — rejected.")
-
-        except Exception as e:
-            rec = ActionRecord(name=path.stem, file=path.name,
-                               error=f"Failed to load: {e}")
+            tool = load(path)
+        except Exception as exc:                 # noqa: BLE001
             traceback.print_exc()
+            tool = Tool(path.stem, file=path.name, error=why(path, exc))
+        if tool is None:
+            continue
+        if tool.valid and (tool.name in taken or tool.name in by):
+            holder = "a tool of FRIDAY's own" if tool.name in taken else by[tool.name]
+            tool = Tool(tool.name, file=path.name, error=f"the name '{tool.name}' already belongs to {holder}")
+        if tool.valid:
+            by[tool.name] = path.name
+        out.append(tool)
+    return out
 
-        all_records.append(rec)
-        if rec.valid:
-            valid[rec.name] = rec
-            logger(f"Action loaded: {rec.name} ({path.name})")
-        else:
-            # Only log a rejection if the file actually tried to be an action.
-            logger(f"Action rejected: {path.name} — {rec.error}")
 
-    registry = ActionRegistry(valid, logger)
-    registry._all_records = all_records
-    logger(f"Action discovery complete: {len(valid)} active.")
-    return registry
+def tell(records: list[Tool], word: str, log: Callable[[str], None]) -> None:
+    for tool in records:
+        log(f"{word} loaded: {tool.name} ({tool.file})" if tool.valid else f"{word} rejected: {tool.file} — {tool.error}")
+
+
+def discover_actions(actions_dir: Path, reserved_names: set[str] | None = None, logger: Callable[[str], None] = print) -> ActionRegistry:
+    """The registry of a folder's tools. A file without a TOOL is a helper of the others."""
+    def load(path: Path) -> Optional[Tool]:
+        module = one_load.load(f"actions.{path.stem}", path, reload_changed=False)       # the copy in use: the rest of the app holds its functions
+        meta = getattr(module, "TOOL", None)
+        return None if meta is None else read(meta, meta.get("handler") if isinstance(meta, dict) else None, path.name, "TOOL")
+    records = read_folder(actions_dir, load, reserved_names or set(), lambda _path, exc: f"it could not be loaded: {exc}")
+    tell(records, ActionRegistry.WORD, logger)
+    tools = {tool.name: tool for tool in records if tool.valid}
+    logger(f"Action discovery complete: {len(tools)} active.")
+    return ActionRegistry(tools, logger, records)

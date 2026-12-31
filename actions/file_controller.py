@@ -548,7 +548,7 @@ _ACTIONS: dict[str, Callable[[str, dict], str]] = {
 }
 
 
-def file_controller(parameters: dict = None, response=None, player=None, session_memory=None) -> str:
+def file_controller(parameters: dict = None, player=None) -> str:
     params = {**(parameters or {}), "name": str((parameters or {}).get("name") or "")}
     action = str(params.get("action") or "").lower().strip()
     path = params.get("path") or ("home" if action == "find" else "desktop")      # "planı bul": anywhere in the user's folders

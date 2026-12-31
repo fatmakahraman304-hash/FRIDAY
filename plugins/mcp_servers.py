@@ -34,7 +34,7 @@ def _json(text, kind):
     return got
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         import json
         import re

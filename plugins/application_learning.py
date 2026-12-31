@@ -8,7 +8,7 @@ PLUGIN = {
         "publish": {"type": "BOOLEAN"}}, "required": ["action"]}}
 
 
-def run(parameters, player=None, session_memory=None):
+def run(parameters, player=None):
     try:
         from core.application_learning import start, report
         if parameters.get("action") == "status":
