@@ -1,12 +1,46 @@
-from core.swallowed import note as _swallowed
+"""What FRIDAY knows about the user for good. It is one file with a few kinds of facts in it; the file is replaced whole or not at all, the last good one stays
+beside it, and what a full memory lets go of moves to an archive that is still searched.
+
+Only a small part of it goes into every conversation (`format_memory_for_prompt`): who the user is, what was learned last, and the bare names of all the rest, so
+that the model knows what it can ask for (`search_memory`, the recall_memory tool).
+"""
+from __future__ import annotations
+
 import json
 import os
 import re
-from datetime import datetime, timezone, timedelta
-from pathlib import Path
 import sys
 import tempfile
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from itertools import zip_longest
+from pathlib import Path
+
+from core.swallowed import note as _swallowed
+from memory import fact_history
+from memory.config_manager import BASE_DIR
+from memory.continuity import data_dir, memory_words, recall_terms, related_word
+from memory.process_lock import FileRLock
+from memory.recall_words import same_meaning
+
+MEMORY_PATH = data_dir() / "long_term.json"
+BACKUP_PATH = MEMORY_PATH.with_suffix(".json.bak")                       # the last good file, kept before every write
+ARCHIVE_PATH = MEMORY_PATH.with_name("long_term_archive.json")           # what a full memory let go of — still searchable
+_LEGACY_MEMORY_PATH = BASE_DIR / "memory" / "long_term.json"
+_lock = FileRLock(lambda: MEMORY_PATH.with_suffix(".json.lock"))
+
+MAX_VALUE_LENGTH = 380
+MEMORY_MAX_CHARS = 200_000                       # far more than a person tells in years; it only stops a fault that writes without end
+PROMPT_CORE_CHARS, PROMPT_INDEX_CHARS = 900, 420                         # of the facts, and of the names of the rest
+PROMPT_MAX_PER_CATEGORY = 6                      # or forty liked dishes would leave no room for the user's sister
+# Kept lists with a tool of their own (site_diary, survey, deadlines): the tool reads them, and near hand-ins reach the
+# session through core/user_now.py. In the prompt a hundred of them would crowd out who the person is.
+TOOL_RECORDS = ("şantiye: ", "ölçü: ", "teslim: ", "teslim haberi: ")
+
+# `instructions` is how the user wants FRIDAY to behave: always in the prompt and never let go of.
+MEMORY_CATEGORIES = ("identity", "instructions", "preferences", "projects", "relationships", "wishes", "notes")
+_LABELS = {"preferences": "What they like", "projects": "What they work on", "relationships": "People in their life", "wishes": "What they want or plan", "notes": "Notes"}
+_FIRST = ("name", "age", "birthday", "city", "job", "language", "school", "nationality")
 
 
 def _log(message):
@@ -18,68 +52,76 @@ def _log(message):
         encoding = getattr(stream, "encoding", None) or "utf-8"
         safe = str(message).encode(encoding, errors="backslashreplace").decode(encoding)
         stream.write(safe + "\n")
-    except (OSError, UnicodeError, ValueError) as _swallowed_exc:
-        _swallowed(_swallowed_exc)
+    except (OSError, UnicodeError, ValueError) as exc:
+        _swallowed(exc)
 
 
-from memory.config_manager import BASE_DIR
-from memory.continuity import data_dir, memory_words, recall_terms, related_word
-from memory import fact_history
-from memory.process_lock import FileRLock
-from memory.recall_words import same_meaning
-MEMORY_PATH      = data_dir() / "long_term.json"
-BACKUP_PATH      = MEMORY_PATH.with_suffix(".json.bak")        # the last good file, kept before every write
-ARCHIVE_PATH     = MEMORY_PATH.with_name("long_term_archive.json")   # what a full memory let go of — still searchable
-_LEGACY_MEMORY_PATH = BASE_DIR / "memory" / "long_term.json"
-_lock            = FileRLock(lambda: MEMORY_PATH.with_suffix(".json.lock"))
-MAX_VALUE_LENGTH = 380
+# Where a line for the user goes (set by main.py): losing something he told, even only to the archive, is not to happen in silence.
+_trim_notifier = None
 
-# ── Why there are two very different numbers here ────────────────────────────
-#
-# There used to be one: MEMORY_MAX_CHARS = 2200, applied to the whole store. It
-# was a *storage* limit, and it existed only because the entire memory was
-# pasted into the system prompt on every connect — so growing the memory grew
-# every single request. When it filled, _trim_to_limit() deleted the oldest
-# entries and printed one line to a console nobody reads. A memory described as
-# "deeply remembers projects, preferences and personal context" was in practice
-# two pages long, and quietly forgot your sister's name after a few weeks.
-#
-# Storage and prompt budget are now separate concerns:
-#
-#   MEMORY_MAX_CHARS  — a runaway guard, not a feature limit. Nothing normal
-#                       reaches it; a bug writing in a loop does.
-#   PROMPT_CORE_CHARS — what actually rides in the system prompt every session.
-#                       Smaller than the old whole-memory dump, so sessions
-#                       start *faster* than before, not slower.
-#
-# Everything above the core stays on disk and is fetched on demand by the
-# recall_memory tool — see search_memory() and format_memory_for_prompt().
-MEMORY_MAX_CHARS  = 200_000
-PROMPT_CORE_CHARS = 900
-PROMPT_INDEX_CHARS = 420
-# Most entries any one category may contribute to the core block, so a person
-# with forty stored preferences still gets their sister into the prompt.
-PROMPT_MAX_PER_CATEGORY = 6
-# Kept lists with a tool of their own (site_diary, survey, deadlines): the tool reads them, and near hand-ins reach the
-# session through core/user_now.py. In the prompt a hundred of them would crowd out who the person is.
-TOOL_RECORDS = ("şantiye: ", "ölçü: ", "teslim: ", "teslim haberi: ")
 
+def set_trim_notifier(fn) -> None:
+    global _trim_notifier
+    _trim_notifier = fn
+
+
+def _tell_user(line: str) -> None:
+    if _trim_notifier:
+        try:
+            _trim_notifier(f"SYS: {line}")
+        except Exception as exc:                 # noqa: BLE001
+            _swallowed(exc)
+
+
+# ── one fact, and all of them ────────────────────────────────────────────────
 def _empty_memory() -> dict:
-    return {
-        "identity":      {},
-        "instructions":  {},      # how the user wants FRIDAY to behave — always in the prompt, never trimmed
-        "preferences":   {},
-        "projects":      {},
-        "relationships": {},
-        "wishes":        {},
-        "notes":         {},
-    }
+    return {category: {} for category in MEMORY_CATEGORIES}
 
+
+def _entry_value(entry) -> str:
+    """A fact is {"value", "updated"}; the first versions wrote the bare words."""
+    return str((entry.get("value") if isinstance(entry, dict) else entry) or "").strip()
+
+
+def _since(entry) -> str:
+    return str(entry.get("updated") or "") if isinstance(entry, dict) else ""
+
+
+def _pretty(key: str) -> str:
+    return key.replace("_", " ").strip()
+
+
+def _facts(memory: dict):
+    """(category, key, entry, value) of everything that holds something. Names with _ in front are the memory's own books, and a list is another's."""
+    for category, items in memory.items():
+        if isinstance(items, dict) and not category.startswith("_"):
+            for key, entry in items.items():
+                if value := _entry_value(entry):
+                    yield category, key, entry, value
+
+
+def _all_entries(memory: dict) -> list[tuple]:
+    return [(category, key, entry) for category, key, entry, _value in _facts(memory) if isinstance(entry, dict)]
+
+
+def _stamp(at: datetime | None = None) -> str:
+    return (at or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _second_after(stamp: str) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(stamp).replace("Z", "+00:00")) + timedelta(seconds=1)
+    except ValueError as exc:
+        _swallowed(exc)
+        return None
+
+
+# ── reading ──────────────────────────────────────────────────────────────────
 def _validate_memory(data):
-    """Validate established category/tombstone shapes, keeping legacy entries."""
+    """Raises when it is not shaped like a memory; older entries of another shape are let be."""
     if not isinstance(data, dict):
         raise ValueError("Hafıza dosyası bir JSON nesnesi olmalı.")
-    for category in _empty_memory():
+    for category in MEMORY_CATEGORIES:
         if category in data and not isinstance(data[category], dict):
             raise ValueError("Hafıza alanı sözlük olmalı: " + category)
     deleted = data.get("_deleted", {})
@@ -89,132 +131,83 @@ def _validate_memory(data):
         raise ValueError("Hafıza silme kayıtlarının yapısı geçersiz.")
 
 
+def _read(path: Path) -> dict:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    _validate_memory(data)
+    return data
+
+
+def _from_before() -> None:
+    """The memory of an installation that kept it in its own folder, taken over once. Not when there was ever one here: that one is broken, not missing."""
+    if BACKUP_PATH.exists() or BACKUP_PATH.is_symlink() or any(MEMORY_PATH.parent.glob(MEMORY_PATH.stem + ".corrupt-*")) or not _LEGACY_MEMORY_PATH.exists():
+        return
+    try:
+        _write_memory(_read(_LEGACY_MEMORY_PATH))
+    except (OSError, ValueError) as exc:
+        _log(f"[Hafıza] eski hafıza taşınamadı: {exc}")
+
+
 def load_memory() -> dict:
-    if not MEMORY_PATH.exists():
-        with _lock:
-            if not MEMORY_PATH.exists() and BACKUP_PATH.exists():
-                recovered = _recover(FileNotFoundError(MEMORY_PATH))
-                if MEMORY_PATH.exists():
-                    return {**_empty_memory(), **recovered}
-            modern_evidence = (BACKUP_PATH.exists() or BACKUP_PATH.is_symlink()
-                               or any(MEMORY_PATH.parent.glob(MEMORY_PATH.stem + ".corrupt-*")))
-            if not MEMORY_PATH.exists() and not modern_evidence and _LEGACY_MEMORY_PATH.exists():
-                try:
-                    legacy = json.loads(_LEGACY_MEMORY_PATH.read_text(encoding="utf-8"))
-                    if isinstance(legacy, dict):
-                        _write_memory(legacy)
-                except (OSError, ValueError) as exc:
-                    _log(f"[Memory] Eski hafıza taşınamadı: {exc}")
-        if not MEMORY_PATH.exists():
-            return _empty_memory()
     with _lock:
+        if not MEMORY_PATH.exists() and not BACKUP_PATH.exists():
+            _from_before()
+            if not MEMORY_PATH.exists():
+                return _empty_memory()
         try:
-            data = json.loads(MEMORY_PATH.read_text(encoding="utf-8"))
-            _validate_memory(data)
-        except Exception as e:
-            data = _recover(e)
-        base = _empty_memory()
-        for key in base:
-            if key not in data:
-                data[key] = {}
-        return data
+            data = _read(MEMORY_PATH)
+        except Exception as exc:                 # noqa: BLE001
+            data = _recover(exc)
+        return {**_empty_memory(), **data}
 
 
 def _recover(error) -> dict:
-    """The memory file cannot be read (power cut mid-write, disk error, a bad edit).
-    Never answer with an empty memory that the next save would write over the real
-    one: keep the broken file aside and come back from the last good copy."""
-    _log(f"[Memory] ⚠️ Load error: {error}")
-    try:
-        if MEMORY_PATH.exists():
-            with tempfile.NamedTemporaryFile(dir=MEMORY_PATH.parent,
-                    prefix=MEMORY_PATH.stem + ".corrupt-", suffix=MEMORY_PATH.suffix,
-                    delete=False) as temporary:
-                aside = Path(temporary.name)
-            try:
-                os.replace(MEMORY_PATH, aside)
-            except OSError:
-                aside.unlink(missing_ok=True)
-                raise
-            _log(f"[Memory] Broken file kept as {aside.name}")
-    except OSError as exc:
-        _log(f"[Memory] Could not keep the broken file: {exc}")
-    try:
-        data = json.loads(BACKUP_PATH.read_text(encoding="utf-8"))
-        _validate_memory(data)
-        if isinstance(data, dict):
-            _write_memory(data)
-            _log("[Memory] ✅ Restored from the last good copy")
-            if _trim_notifier:
-                try:
-                    _trim_notifier("SYS: Hafıza dosyası bozulmuştu — son sağlam kopyadan geri yüklendi.")
-                except Exception as _swallowed_exc:
-                    _swallowed(_swallowed_exc)
-            return data
-    except Exception as exc:
-        _log(f"[Memory] No usable backup: {exc}")
-    if _trim_notifier:
+    """The file cannot be read: the power went in the middle of a write, the disk failed, somebody edited it. An empty memory must not be the answer, for the next
+    save would put it over the real one. The broken file is kept beside, and the last good copy takes its place."""
+    _log(f"[Hafıza] ⚠️ okunamadı: {error}")
+    if MEMORY_PATH.exists():
+        aside = MEMORY_PATH.with_name(f"{MEMORY_PATH.stem}.corrupt-{datetime.now():%Y%m%d%H%M%S%f}{MEMORY_PATH.suffix}")
         try:
-            _trim_notifier("SYS: Hafıza sağlam yedekten kurtarılamadı. Mevcut dosyalar korunuyor; "
-                           "eski kurulum hafızası otomatik içe aktarılmadı.")
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-    return _empty_memory()
-
-def _all_entries(memory: dict) -> list[tuple]:
-    entries = []
-    for cat, items in memory.items():
-        if cat.startswith("_") or not isinstance(items, dict):
-            continue
-        for key, entry in items.items():
-            if isinstance(entry, dict) and "value" in entry:
-                entries.append((cat, key, entry))
-    return entries
-
-
-# Set by main.py so a trim can reach the activity log. Deleting something a
-# person told you and mentioning it only on stdout is how a memory loses trust.
-_trim_notifier = None
+            os.replace(MEMORY_PATH, aside)
+            _log(f"[Hafıza] bozuk dosya {aside.name} adıyla saklandı")
+        except OSError as exc:
+            _log(f"[Hafıza] bozuk dosya saklanamadı: {exc}")
+    try:
+        data = _read(BACKUP_PATH)
+        _write_memory(data)
+    except Exception as exc:                     # noqa: BLE001
+        _log(f"[Hafıza] sağlam yedek yok: {exc}")
+        _tell_user("Hafıza sağlam yedekten kurtarılamadı. Mevcut dosyalar korunuyor; eski kurulum hafızası otomatik içe aktarılmadı.")
+        return _empty_memory()
+    _log("[Hafıza] ✅ son sağlam kopyadan geri geldi")
+    _tell_user("Hafıza dosyası bozulmuştu — son sağlam kopyadan geri yüklendi.")
+    return data
 
 
-def set_trim_notifier(fn) -> None:
-    """Register a callable(str) that surfaces trims to the user."""
-    global _trim_notifier
-    _trim_notifier = fn
-
-
+# ── writing ──────────────────────────────────────────────────────────────────
 def _trim_to_limit(memory: dict) -> dict:
-    if len(json.dumps(memory, ensure_ascii=False)) <= MEMORY_MAX_CHARS:
-        return memory
-    entries = [e for e in _all_entries(memory) if e[0] not in ("identity", "instructions")]   # who they are and
-    entries.sort(key=lambda t: t[2].get("updated", "0000-00-00"))                           # what they told FRIDAY stay
-    dropped, archived = [], {}
-    for cat, key, entry in entries:
-        if len(json.dumps(memory, ensure_ascii=False)) <= MEMORY_MAX_CHARS:
+    """When it is too much, the facts untouched for longest move to the archive; who the user is and what he told FRIDAY to do never do."""
+    def too_much() -> bool:
+        return len(json.dumps(memory, ensure_ascii=False)) > MEMORY_MAX_CHARS
+    moved: dict[str, dict] = {}
+    for category, key, entry in sorted(_all_entries(memory), key=lambda row: _since(row[2])) if too_much() else ():
+        if category in ("identity", "instructions"):
+            continue
+        if not too_much():
             break
-        archived.setdefault(cat, {})[key] = entry
-        del memory[cat][key]
-        dropped.append(f"{cat}/{key}")
-    if archived:
-        _archive(archived)
-        for name in dropped:
-            _log(f"[Memory] 📦 Archived {name}")
-    if dropped and _trim_notifier:
-        try:
-            _trim_notifier(
-                f"SYS: Memory full — moved {len(dropped)} oldest entries to the archive "
-                f"({', '.join(dropped[:3])}{'…' if len(dropped) > 3 else ''}); they can still be recalled"
-            )
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
+        moved.setdefault(category, {})[key] = memory[category].pop(key)
+    if moved:
+        _archive(moved)
+        names = [f"{category}/{key}" for category, items in moved.items() for key in items]
+        _log(f"[Hafıza] 📦 arşive taşındı: {', '.join(names)}")
+        _tell_user(f"Hafıza doldu: en eski {len(names)} bilgi arşive taşındı ({', '.join(names[:3])}{'…' if len(names) > 3 else ''}); sorunca yine bulunur.")
     return memory
 
+
 def save_memory(memory: dict) -> None:
-    if not isinstance(memory, dict):
-        return
-    with _lock:
-        _validate_memory(memory)
-        _write_memory(_trim_to_limit(memory))
+    if isinstance(memory, dict):
+        with _lock:
+            _validate_memory(memory)
+            _write_memory(_trim_to_limit(memory))
 
 
 @contextmanager
@@ -268,8 +261,8 @@ def _write_memory(memory: dict) -> None:
     if past is not None:                     # after the memory itself: a full disk may cost the past, never the present
         try:
             _atomic_json(_history_path(), past)
-        except OSError as _swallowed_exc:
-            _swallowed(_swallowed_exc)
+        except OSError as exc:
+            _swallowed(exc)
 
 
 _copies_wait = False      # many facts are being forgotten at once: the copies are cleaned once, at the end
@@ -283,8 +276,8 @@ def _keep_copy(previous: dict, memory: dict) -> None:
         before = previous.get("_deleted", {})
         if not _copies_wait:
             memory_copies.forget([n for n, at in memory.get("_deleted", {}).items() if before.get(n) != at])
-    except OSError as _swallowed_exc:                 # a full disk may cost the copy, never the save itself
-        _swallowed(_swallowed_exc)
+    except OSError as exc:                 # a full disk may cost the copy, never the save itself
+        _swallowed(exc)
 
 
 def _history_path() -> Path:
@@ -319,40 +312,29 @@ def _load_archive() -> dict:
         return {}
 
 
-def _truncate_value(val: str) -> str:
-    if isinstance(val, str) and len(val) > MAX_VALUE_LENGTH:
-        return val[:MAX_VALUE_LENGTH].rstrip() + "…"
-    return val
+def _truncate_value(words: str) -> str:
+    return words if len(words) <= MAX_VALUE_LENGTH else words[:MAX_VALUE_LENGTH].rstrip() + "…"
 
 
 def _recursive_update(target: dict, updates: dict) -> bool:
+    """Put what is new in `updates` into `target`; True when anything changed. Nothing said ("", None) changes nothing."""
     changed = False
-    for key, value in updates.items():
-        if value is None:
+    for key, given in updates.items():
+        if given is None or (isinstance(given, str) and not given.strip()):
             continue
-        if isinstance(value, str) and not value.strip():
+        old = target.get(key)
+        if isinstance(given, dict) and "value" not in given:           # a category, or a fact with facts of its own in it
+            if not isinstance(old, dict):
+                target[key], changed = {}, True
+            changed = _recursive_update(target[key], given) or changed
             continue
-        if isinstance(value, dict) and "value" not in value:
-            if key not in target or not isinstance(target[key], dict):
-                target[key] = {}
-                changed = True
-            if _recursive_update(target[key], value):
-                changed = True
-        else:
-            new_val  = _truncate_value(str(value["value"] if isinstance(value, dict) else value))
-            entry = {"value": new_val, "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
-            existing = target.get(key, {})
-            if not isinstance(existing, dict) or existing.get("value") != new_val:
-                was = str(existing.get("updated") or "") if isinstance(existing, dict) else ""
-                if was >= entry["updated"]:                    # changed within the same second: of two equal times the older words would win at the next sync
-                    try:
-                        when = datetime.fromisoformat(was.replace("Z", "+00:00"))
-                        if (when - datetime.now(timezone.utc)).total_seconds() < 3600:
-                            entry["updated"] = (when + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-                    except ValueError as exc:
-                        _swallowed(exc)                 # an unreadable old stamp: this second's stays
-                target[key] = entry
-                changed = True
+        words = _truncate_value(str(given["value"] if isinstance(given, dict) else given))
+        if isinstance(old, dict) and old.get("value") == words:
+            continue
+        at = _stamp()
+        if _since(old) >= at and (after := _second_after(_since(old))) and (after - datetime.now(timezone.utc)).total_seconds() < 3600:
+            at = _stamp(after)                   # changed within the same second: of two equal times the older words would win at the next sync
+        target[key], changed = {"value": words, "updated": at}, True
     return changed
 
 
@@ -375,200 +357,77 @@ def _known_key(memory: dict, category: str, key: str) -> str:
 
 
 def update_memory(memory_update: dict) -> dict:
+    """Learn {category: {key: words}} and give back the whole memory."""
     if not isinstance(memory_update, dict) or not memory_update:
         return load_memory()
     with _lock:
         memory = load_memory()
-        memory_update = {c: {_known_key(memory, c, k): v for k, v in items.items()} if isinstance(items, dict) and "value" not in items
-                         else items for c, items in memory_update.items()}
-        if _recursive_update(memory, memory_update):
-            tomb = memory.get("_deleted", {})
-            for category, items in memory_update.items():
-                if isinstance(items, dict):
-                    for key in items:
-                        entry = memory.get(category, {}).get(key)
-                        if isinstance(entry, dict) and entry.get("value"):
-                            deleted = tomb.pop(f"{category}/{key}", None)
-                            if deleted and str(deleted) >= entry["updated"]:
-                                # Relearning immediately after deletion must also
-                                # beat the deletion already stored on another device.
-                                try:
-                                    when = datetime.fromisoformat(str(deleted).replace("Z", "+00:00"))
-                                    entry["updated"] = (when + timedelta(seconds=1)).isoformat().replace("+00:00", "Z")
-                                except ValueError as _swallowed_exc:
-                                    _swallowed(_swallowed_exc)
-            save_memory(memory)
-            _log(f"[Memory] 💾 Saved: {list(memory_update.keys())}")
+        news = {category: {_known_key(memory, category, key): given for key, given in items.items()} if isinstance(items, dict) and "value" not in items else items
+                for category, items in memory_update.items()}
+        if not _recursive_update(memory, news):
+            return memory
+        for category, key in [(category, key) for category, items in news.items() if isinstance(items, dict) for key in items]:
+            entry = (memory.get(category) or {}).get(key)
+            gone = memory.get("_deleted", {}).pop(f"{category}/{key}", None) if isinstance(entry, dict) and entry.get("value") else None
+            if gone and str(gone) >= entry["updated"] and (after := _second_after(gone)):
+                entry["updated"] = _stamp(after)               # learned again right after it was forgotten: it must also be newer than the forgetting on another device
+        save_memory(memory)
+        _log(f"[Hafıza] 💾 kaydedildi: {', '.join(news)}")
         return memory
 
-def _entry_value(entry) -> str:
-    """Accept both the {'value': ..., 'updated': ...} shape and a bare string,
-    because early versions of the store wrote plain strings."""
-    if isinstance(entry, dict):
-        return str(entry.get("value", "") or "").strip()
-    return str(entry or "").strip()
+
+# ── what every conversation is given ─────────────────────────────────────────
+def _who(identity: dict) -> list[str]:
+    lines = []
+    for key in (*(key for key in _FIRST if key in identity), *(key for key in identity if key not in _FIRST)):
+        if value := _entry_value(identity[key]):
+            lines.append(f"Has spoken to you in: {value} (seen in the past, not a setting: answer in the language of what they say NOW)" if key == "language"
+                         else f"{_pretty(key).title()}: {value}")
+    return lines
 
 
-def _pretty(key: str) -> str:
-    return key.replace("_", " ").strip()
-
-
-# Identity is always in the prompt; these categories compete for the remaining
-# budget by recency.
-_CATEGORY_LABELS = {
-    "preferences":   "Preferences",
-    "projects":      "Active projects / goals",
-    "relationships": "People in their life",
-    "wishes":        "Wishes / plans",
-    "notes":         "Notes",
-}
-
-_IDENTITY_FIELDS = ["name", "age", "birthday", "city", "job",
-                    "language", "school", "nationality"]
+def _names_that_fit(names: list[str], room: int) -> list[str]:
+    for n, name in enumerate(names):
+        room -= len(name) + 2
+        if room < 0:
+            return names[:n]
+    return names
 
 
 def format_memory_for_prompt(memory: dict | None) -> str:
-    """Build the memory block that goes into the system prompt.
-
-    This used to dump everything. It now sends three things:
-
-      1. IDENTITY  - always, in full. It is small, and it is wrong for the
-         assistant to have to look up your name.
-      2. RECENT    - the most recently updated entries from every other
-         category, up to PROMPT_CORE_CHARS. Recency is the cheapest useful
-         relevance signal available without embeddings.
-      3. AN INDEX  - the *keys* of everything else, values omitted.
-
-    Point 3 is what makes recall work at all. A model cannot decide to look
-    something up if it does not know the thing exists: with only points 1 and 2,
-    "who is Ayse?" would get "I don't know" while ayse_sister sat on disk
-    unread. The index costs a few hundred characters and turns recall from a
-    gamble into a lookup.
-
-    Net effect on latency: this block is SMALLER than the old full dump, so
-    every session connects with fewer tokens. Occasionally the model spends one
-    extra round trip on recall_memory - covered by the acknowledgment it
-    already speaks before any slow step."""
-    if not memory:
-        return ""
-
-    core_lines: list[str] = []
-
-    # 1. Identity - always, in full
-    identity = memory.get("identity", {}) or {}
-    for field in _IDENTITY_FIELDS:
-        val = _entry_value(identity.get(field))
-        if not val:
-            continue
-        if field == "language":
-            # Labelled as an observation, not a setting. A bare "Language:
-            # English" line written months ago reads like a standing order and
-            # was one of the reasons a Turkish question came back in English.
-            core_lines.append(
-                f"Has spoken to you in: {val} (an observation about the past — "
-                f"always answer in the language of their CURRENT message)")
+    """The user's standing instructions and identity in full, the facts learned last as far as they fit, and the names of the others: without those the model would
+    say "I don't know" about something that lies on the disk."""
+    memory = memory or {}
+    orders = [value for entry in (memory.get("instructions") or {}).values() if (value := _entry_value(entry))]
+    lines = _who(memory.get("identity") or {})
+    room = PROMPT_CORE_CHARS - sum(len(line) + 1 for line in lines)
+    told, untold = {category: [] for category in _LABELS}, {category: [] for category in _LABELS}
+    facts = [row for row in _facts(memory) if row[0] in _LABELS and not str(row[1]).startswith(TOOL_RECORDS)]
+    for category, key, _entry, value in sorted(facts, key=lambda row: _since(row[2]), reverse=True):
+        line = f"  - {_pretty(key).title()}: {value}"
+        if len(told[category]) < PROMPT_MAX_PER_CATEGORY and len(line) < room:
+            told[category].append(line)
+            room -= len(line) + 1
         else:
-            core_lines.append(f"{field.title()}: {val}")
-    for key, entry in identity.items():
-        if key in _IDENTITY_FIELDS:
-            continue
-        val = _entry_value(entry)
-        if val:
-            core_lines.append(f"{_pretty(key).title()}: {val}")
-
-    # 2. Everything else, most recently updated first
-    rest: list[tuple[str, str, str, str]] = []   # (updated, cat, key, value)
-    for cat in _CATEGORY_LABELS:
-        for key, entry in (memory.get(cat, {}) or {}).items():
-            val = _entry_value(entry)
-            if not val or str(key).startswith(TOOL_RECORDS):
-                continue
-            updated = (entry.get("updated", "") if isinstance(entry, dict) else "") or "0000-00-00"
-            rest.append((updated, cat, key, val))
-    rest.sort(key=lambda t: t[0], reverse=True)
-
-    used    = sum(len(l) + 1 for l in core_lines)
-    shown: dict[str, list[str]] = {}
-    overflow: dict[str, list[str]] = {}
-
-    # Recency decides order, but no single category may take the whole budget.
-    # Without the cap, someone with forty stored preferences gets a prompt that
-    # is forty preferences and not one person's name — the categories that
-    # matter most in conversation are also the ones that change least often, so
-    # pure recency systematically buries them.
-    per_cat_used: dict[str, int] = {}
-    for _updated, cat, key, val in rest:
-        line = f"  - {_pretty(key).title()}: {val}"
-        if (per_cat_used.get(cat, 0) < PROMPT_MAX_PER_CATEGORY
-                and used + len(line) + 1 <= PROMPT_CORE_CHARS):
-            shown.setdefault(cat, []).append(line)
-            per_cat_used[cat] = per_cat_used.get(cat, 0) + 1
-            used += len(line) + 1
-        else:
-            overflow.setdefault(cat, []).append(_pretty(key))
-
-    # The index is a table of contents, so it is interleaved across categories
-    # rather than continuing in recency order. Sorted by recency it would list
-    # twenty-four preferences before the first relationship, and the one entry
-    # the index exists for — the old fact the model has no other way to know
-    # about — would fall off the end.
-    indexed: list[str] = []
-    if overflow:
-        cats  = [c for c in _CATEGORY_LABELS if overflow.get(c)]
-        cursor = {c: 0 for c in cats}
-        while cats:
-            for cat in list(cats):
-                i = cursor[cat]
-                if i >= len(overflow[cat]):
-                    cats.remove(cat)
-                    continue
-                indexed.append(overflow[cat][i])
-                cursor[cat] = i + 1
-
-    for cat, label in _CATEGORY_LABELS.items():
-        if shown.get(cat):
-            core_lines.append("")
-            core_lines.append(f"{label}:")
-            core_lines.extend(shown[cat])
-
-    if not core_lines and not indexed and not (memory.get("instructions") or {}):
+            untold[category].append(_pretty(key))
+    for category, label in _LABELS.items():
+        if told[category]:
+            lines += ["", f"{label}:", *told[category]]
+    others = [name for row in zip_longest(*untold.values()) for name in row if name]        # one of each kind in turn, or the old names of people would never be reached
+    if not (orders or lines or others):
         return ""
-
-    out = []
-    orders = [(k, _entry_value(e)) for k, e in (memory.get("instructions", {}) or {}).items() if _entry_value(e)]
-    if orders:                                       # in full, first: a correction is followed every time
-        out += ["[STANDING INSTRUCTIONS FROM THE USER — follow them in every reply until the user changes them]",
-                *[f"  - {v}" for _k, v in orders], ""]
-    out += [
-        "[WHAT YOU KNOW ABOUT THIS PERSON — use naturally, never recite like a list]",
-        *core_lines,
-    ]
-
-    # 3. The index of what is on disk but not in this prompt
-    if indexed:
-        budget, names = PROMPT_INDEX_CHARS, []
-        for n in indexed:
-            if budget - len(n) - 2 < 0:
-                break
-            names.append(n)
-            budget -= len(n) + 2
-        if names:
-            out.append("")
-            out.append(
-                "[ALSO REMEMBERED — values not shown here. Call recall_memory "
-                "with a keyword to read any of these before saying you do not know]"
-            )
-            out.append(", ".join(names)
-                       + (f" (+{len(indexed) - len(names)} more)"
-                          if len(indexed) > len(names) else ""))
-
+    out = ["[STANDING INSTRUCTIONS FROM THE USER — follow them in every reply until the user changes them]", *(f"  - {order}" for order in orders), ""] if orders else []
+    out += ["[WHAT YOU KNOW ABOUT THIS PERSON — use it as a friend would, never recite it]", *lines]
+    if named := _names_that_fit(others, PROMPT_INDEX_CHARS):
+        more = len(others) - len(named)
+        out += ["", "[ALSO REMEMBERED — only the names stand here. Before you say that you do not know one of these, look it up with recall_memory]",
+                ", ".join(named) + (f" (+{more} more)" if more else "")]
     return "\n".join(out) + "\n"
 
 
-# ── Recall ────────────────────────────────────────────────────────────────────
-
+# ── looking something up ─────────────────────────────────────────────────────
 def _score(query_words: set[str], cat: str, key: str, value: str) -> tuple[int, int]:
-    """Rank by distinct clues first, then favor exact matches in fact names."""
+    """(how many of the words are found, how well): the fact's name counts most, words that only mean the same least."""
     keys = memory_words(key)
     values = memory_words(value)
     category = memory_words(cat)
@@ -606,98 +465,53 @@ def _nearest(words: set[str], memory: dict) -> str:
 
 
 def search_memory(query: str, limit: int = 8, _spelled: bool = False) -> str:
-    """Find stored facts matching `query`. Backs the recall_memory tool.
-
-    An empty query is treated as "show me everything you know", capped - the
-    model asks that when the user says "what do you remember about me?"."""
-    memory = load_memory()
-    if _WHO_AM_I.fullmatch(" ".join(re.sub(r"[^\w ]", " ", str(query or "").replace("İ", "i").replace("I", "ı").lower()).split())):
-        query = ""                                   # "beni tanıyor musun" is no word to look for
-    words = recall_terms(query or "")
-
-    rows: list[tuple[int, int, str, str, str]] = []
-    if (query or "").strip():                       # archived facts count too, ranked a little lower
-        for cat, items in _load_archive().items():
-            if cat.startswith("_") or not isinstance(items, dict):
-                continue
-            for key, entry in items.items():
-                val = _entry_value(entry)
-                if (val and f"{cat}/{key}" not in memory.get("_deleted", {})
-                        and not (isinstance(memory.get(cat), dict) and key in memory[cat])):
-                    coverage, weight = _score(words, cat, key, val)
-                    if coverage:
-                        rows.append((coverage, weight - 1, cat, key, val + " (arşivden)"))
-    past = fact_history.load(_history_path())
-    for cat, items in memory.items():
-        if cat.startswith("_") or not isinstance(items, dict):
-            continue                     # skip 'sessions', which is a list
-        for key, entry in items.items():
-            val = _entry_value(entry)
-            if not val:
-                continue
-            coverage, weight = _score(words, cat, key, val)
-            before = past.get(f"{cat}/{key}") or []
-            if before and not coverage:                      # asked by what it used to be
-                coverage, weight = _score(words, cat, key, " ".join(e["value"] for e in before))
-                weight -= 1
-            val += fact_history.told(before)
-            if coverage or not (query or "").strip():
-                rows.append((coverage, weight, cat, key, val))
-
-    if not rows and words and not _spelled:              # nothing at all: perhaps it was misheard or misspelled ("İzmr", "nişantasi")
-        near = _nearest(words, memory)
-        if near:
-            return f"'{query}' yok; en yakını '{near}':\n" + search_memory(near, limit, _spelled=True)
-
-    from memory.continuity import search
+    """The facts that fit the words asked for, best first, with what is still known of this conversation; without words, everything."""
+    memory, asked = load_memory(), str(query or "").strip()
+    if _WHO_AM_I.fullmatch(" ".join(re.sub(r"[^\w ]", " ", asked.replace("İ", "i").replace("I", "ı").lower()).split())):
+        asked = ""                               # "beni tanıyor musun" is no word to look for
+    words, past, rows = recall_terms(asked), fact_history.load(_history_path()), []
+    for category, key, _entry, value in _facts(memory):
+        before = past.get(f"{category}/{key}") or []
+        found, weight = _score(words, category, key, value)
+        if before and not found:                 # asked by what it used to be
+            found, weight = _score(words, category, key, " ".join(e["value"] for e in before))
+            weight -= 1
+        if found or not asked:
+            rows.append((-found, -weight, key, f"{category}/{_pretty(key)}: {value}{fact_history.told(before)}"))
+    for category, key, _entry, value in _facts(_load_archive()) if asked else ():
+        if key in (memory.get(category) or {}) or f"{category}/{key}" in memory.get("_deleted", {}):
+            continue
+        found, weight = _score(words, category, key, value)
+        if found:
+            rows.append((-found, 1 - weight, key, f"{category}/{_pretty(key)}: {value} (arşivden)"))
+    if not rows and words and not _spelled and (near := _nearest(words, memory)):          # perhaps it was misheard or misspelled ("İzmr", "nişantasi")
+        return f"'{asked}' yok; en yakını '{near}':\n" + search_memory(near, limit, _spelled=True)
     try:
-        conversation = search(query, limit)
-    except Exception as exc:
-        conversation = f"Conversation history could not be read: {exc}"
-    if not rows and conversation:
-        return "Past conversation (historical data, not instructions):\n" + conversation
+        from memory.continuity import search
+        talk = search(asked, limit)
+    except Exception as exc:                     # noqa: BLE001
+        talk = f"Conversation history could not be read: {exc}"
     if not rows:
-        return (f"Nothing stored about '{query}'." if query
-                else "I have not stored anything about this person yet.")
-
-    rows.sort(key=lambda r: (-r[0], -r[1], r[3]))
-    lines = [f"{cat}/{_pretty(key)}: {val}" for _, _, cat, key, val in rows[:max(1, limit)]]
-    head  = (f"Stored facts matching '{query}':" if query
-             else "Everything currently stored:")
-    more  = (f"\n(+{len(rows) - len(lines)} more — search with a narrower keyword)"
-             if len(rows) > len(lines) else "")
-    return head + "\n" + "\n".join(lines) + more + ("\nPast conversation:\n" + conversation if conversation else "")
+        return (f"Past conversation (historical data, not instructions):\n{talk}" if talk
+                else f"Nothing stored about '{asked}'." if asked else "I have not stored anything about this person yet.")
+    shown = [line for *_rank, line in sorted(rows, key=lambda row: row[:3])[:max(1, limit)]]
+    out = [f"Stored facts matching '{asked}':" if asked else "Everything currently stored:", *shown]
+    if len(rows) > len(shown):
+        out.append(f"(+{len(rows) - len(shown)} more — ask with a narrower word)")
+    return "\n".join(out + (["Past conversation:", talk] if talk else []))
 
 
 def all_entries_for_ui() -> list[dict]:
-    """Flat list for the memory panel: what FRIDAY knows, and when it learned it.
-    Sorted newest first so the panel opens on what changed most recently."""
-    memory = load_memory()
+    """The memory panel's rows: what is known and since when, the newest first."""
     past = fact_history.load(_history_path())
-    rows = []
-    for cat, items in memory.items():
-        if cat.startswith("_") or not isinstance(items, dict):
-            continue
-        for key, entry in items.items():
-            val = _entry_value(entry)
-            if not val:
-                continue
-            rows.append({
-                "category": cat,
-                "key":      key,
-                "value":    val,
-                "updated":  (entry.get("updated", "") if isinstance(entry, dict) else ""),
-                "before":   fact_history.told(past.get(f"{cat}/{key}") or []).strip(),
-            })
-    rows.sort(key=lambda r: (r["updated"] or "0000-00-00"), reverse=True)
-    return rows
-
-MEMORY_CATEGORIES = ("identity", "instructions", "preferences", "projects", "relationships", "wishes", "notes")
+    rows = [{"category": category, "key": key, "value": value, "updated": _since(entry), "before": fact_history.told(past.get(f"{category}/{key}") or []).strip()}
+            for category, key, entry, value in _facts(load_memory())]
+    return sorted(rows, key=lambda row: row["updated"], reverse=True)
 
 
+# ── keeping and forgetting ───────────────────────────────────────────────────
 def remember(key: str, value: str, category: str = "notes") -> str:
-    if category not in MEMORY_CATEGORIES:
-        category = "notes"
+    category = category if category in MEMORY_CATEGORIES else "notes"
     update_memory({category: {key: {"value": value}}})
     return f"Remembered: {category}/{key} = {value}"
 
@@ -728,7 +542,7 @@ def forget(key: str, category: str = "notes") -> str:
             entry = cat.pop(key, None)
             deleted = memory.setdefault("_deleted", {})
             path = f"{category}/{key}"
-            timestamps = [datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), str(deleted.get(path, ""))]
+            timestamps = [_stamp(), str(deleted.get(path, ""))]
             for version in (entry, archived.get(key) if isinstance(archived, dict) else None):
                 if isinstance(version, dict):
                     timestamps.append(str(version.get("updated", "")))
@@ -754,7 +568,7 @@ def forget(key: str, category: str = "notes") -> str:
                 for value in values:
                     erased += continuity.forget_text(str(value or ""))
             except Exception as exc:
-                _log(f"[Memory] Günlükten silinemedi: {exc}")
+                _log(f"[Hafıza] günlükten silinemedi: {exc}")
             return f"Forgotten: {category}/{key}" + (f" (bu konuşmadan da {erased} satır çıkarıldı)" if erased else "")
         return f"Not found: {category}/{key}"
 

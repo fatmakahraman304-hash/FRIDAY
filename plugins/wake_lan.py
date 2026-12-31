@@ -60,7 +60,7 @@ def find(saved: dict, name: str) -> tuple[str, str] | None:
     return (near[0], saved[near[0]]) if len(near) == 1 else None
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         p = parameters or {}
         act = str(p.get("action") or "wake").lower()

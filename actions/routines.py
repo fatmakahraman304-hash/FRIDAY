@@ -1,183 +1,149 @@
-"""routines — things the assistant does on its own, managed by voice.
-
-The engine is core/routines; this turns a tool call into a call on it, and its
-answer into facts (core/outcome.py) for the model to say in the user's language.
-"""
+"""Routines by voice: adding, changing, calling and removing them. The work is core/routines."""
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Optional
+
+from core import outcome
+
+_ME = "routines"
 
 
-def _trigger(a: dict) -> dict | None:
-    from core.routines import rules as R
+def _at(ts: float) -> str:
+    return f"{datetime.fromtimestamp(ts):%Y-%m-%d %H:%M}"
 
+
+def _trigger(a: dict) -> Optional[dict]:
+    """When it should happen, or None when nothing was said about it."""
+    from core.routines import rules
     on = str(a.get("on") or "").strip().lower()
-    if on == "startup":
-        return {"type": "startup"}
-    if on in ("command", "manual", "voice", "name"):
-        return {"type": "command"}
     if on == "idle":
-        return {"type": "idle", "minutes": int(a.get("idle_minutes") or 15),
-                "cooldown": int(a.get("cooldown_minutes") or 20)}
-    if any(a.get(k) for k in ("at", "time", "monthly_day", "every_minutes", "repeat")):
-        return {"type": "time", "rule": R.rule_from_args(a, datetime.now().astimezone().tzinfo)}
+        return {"type": "idle", "minutes": int(a.get("idle_minutes") or 15), "cooldown": int(a.get("cooldown_minutes") or 20)}
+    if on in ("startup", "command", "manual", "voice", "name"):
+        return {"type": "startup" if on == "startup" else "command"}
+    if any(a.get(key) for key in ("at", "time", "monthly_day", "every_minutes", "repeat")):
+        return {"type": "time", "rule": rules.rule_from_args(a, datetime.now().astimezone().tzinfo)}
     return None
 
 
-def _row(eng, r: dict) -> str:
-    nxt = ""
+def _row(engine, r: dict) -> str:
+    parts = [f"{r['id']} [{'on' if r['enabled'] else 'off'}] {r['name']} ({r['builtin'] or r['kind']})", engine.describe(r)]
     if r["trigger"]["type"] == "time" and r.get("next_ts"):
-        nxt = " · next " + datetime.fromtimestamp(r["next_ts"]).strftime("%Y-%m-%d %H:%M")
-    what = r["builtin"] if r["kind"] == "builtin" else r["kind"]
-    text = f" · \"{r['text'][:70]}\"" if r.get("text") else ""
-    return (f"{r['id']} [{'on' if r['enabled'] else 'off'}] {r['name']} ({what}) · "
-            f"{eng.describe(r)}{nxt}{text}")
+        parts.append(f"next {_at(r['next_ts'])}")
+    if r.get("text"):
+        parts.append(f"\"{r['text'][:70]}\"")
+    return " · ".join(parts)
+
+
+def _list(engine, _a: dict) -> str:
+    rows = [_row(engine, routine) for routine in engine.list()]
+    return "\n".join((*rows, f"quiet hours: {engine.quiet_hours() or 'off'}")) if rows else "No routines."
+
+
+def _add(engine, a: dict) -> str:
+    kind = str(a.get("kind") or "").strip().lower()
+    if kind not in ("say", "prompt", "task"):
+        return outcome.ask(_ME, "should it say a fixed reminder (say), carry out an instruction when the time comes (prompt), or run a background task (task)?")
+    trigger = _trigger(a)
+    if trigger is None:
+        return outcome.failed(_ME, "say when: at, time (+ days), monthly_day, repeat, every_minutes, or on = startup | idle")
+    made = engine.add(name=a.get("name") or a.get("text") or "", kind=kind, text=a.get("text") or "", trigger=trigger, deliver=a.get("deliver") or "voice",
+                      agent=a.get("agent") or "general", minutes=a.get("minutes") or 10, quiet=a.get("quiet"))
+    return outcome.done(_ME, id=made["id"], name=made["name"], when=engine.describe(made), next=_at(made["next_ts"]) if made["next_ts"] else None)
+
+
+def _quiet(engine, a: dict) -> str:
+    return outcome.done(_ME, quiet_hours=engine.set_quiet_hours(a.get("between") or "") or "off")
+
+
+def _which(engine, a: dict, action: str) -> str:
+    """The id that is meant: given as it is, by its name (also where the id goes), or by the built-in one's own name."""
+    rid, name, builtin = (str(a.get(key) or "").strip() for key in ("id", "name", "builtin"))
+    if rid and engine.get(rid) is None:
+        rid = (engine.find_by_name(rid) or {"id": rid})["id"]
+    if not rid and name and not (action == "update" and builtin):
+        rid = (engine.find_by_name(name) or {"id": ""})["id"]
+        if not rid:
+            raise ValueError(f"no routine called '{name}' — list shows them")
+    if not rid and builtin:
+        rid = (engine.find_builtin(builtin.lower()) or {"id": ""})["id"]
+    if not rid:
+        raise ValueError("which routine? give its id (list shows them) or builtin")
+    return rid
+
+
+def _update(engine, rid: str, a: dict) -> str:
+    from core.routines import desktop
+    fields = {key: a[key] for key in ("name", "text", "deliver", "agent", "minutes", "quiet", "enabled") if a.get(key) is not None}
+    options = {key: a[key] for key in ("news_topic", "extra", "news") if a.get(key) is not None}
+    if focuses := [str(focus) for focus in a.get("focuses") or () if str(focus).strip()]:
+        options["focuses"] = focuses
+    fields.update({key: value for key, value in (("trigger", _trigger(a)), ("options", options)) if value})
+    if not fields:
+        return outcome.failed(_ME, "update needs something to change")
+    now = engine.update(rid, **fields)
+    if now.get("builtin") == "briefing" and "enabled" in fields:
+        try:
+            desktop.mirror_brief_switch(now["enabled"])
+        except Exception as exc:                               # noqa: BLE001 - the routine itself is changed
+            print(f"[Routines] ayarlardaki sabah özeti düğmesi güncellenemedi: {exc}")
+    return outcome.done(_ME, id=now["id"], name=now["name"], enabled=now["enabled"], when=engine.describe(now), changed=",".join(fields))
+
+
+def _remove(engine, rid: str, _a: dict) -> str:
+    from actions import reminder
+    whole = [r for r in reminder.waiting() if rid in r["spoken"]]      # a reminder also waits as a window and on the other devices
+    if whole:
+        reminder.cancel(whole)
+        gone = engine.get(rid) is None
+    else:
+        gone = engine.remove(rid)
+    return outcome.done(_ME, removed=rid) if gone else outcome.failed(_ME, "it could not be removed" if whole else "there is no such routine")
 
 
 def routines(parameters: dict, player=None) -> str:
-    from core import outcome
     from core.routines import desktop
-
-    eng = desktop.engine()
-    if eng is None:
-        return outcome.failed("routines", "routines are not running in this session")
-    a = dict(parameters or {})
+    engine, a = desktop.engine(), dict(parameters or {})
+    if engine is None:
+        return outcome.failed(_ME, "routines are not running in this session")
     action = str(a.get("action") or "list").strip().lower()
     try:
-        if action == "list":
-            rows = [_row(eng, r) for r in eng.list()]
-            quiet = eng.quiet_hours()
-            return "\n".join(rows + [f"quiet hours: {quiet or 'off'}"]) if rows else "No routines."
+        if action in ("list", "add", "quiet_hours"):
+            return {"list": _list, "add": _add, "quiet_hours": _quiet}[action](engine, a)
+        if action not in ("update", "remove", "run_now"):
+            return outcome.failed(_ME, f"unknown action '{action}'")
+        rid = _which(engine, a, action)
+        return outcome.done(_ME, id=rid, result=engine.run_now(rid)) if action == "run_now" else (_update if action == "update" else _remove)(engine, rid, a)
+    except ValueError as why:
+        return outcome.failed(_ME, str(why))
 
-        if action == "add":
-            kind = str(a.get("kind") or "").strip().lower()
-            if kind not in ("say", "prompt", "task"):
-                return outcome.ask("routines", "should it say a fixed reminder (say), carry out an "
-                                               "instruction when the time comes (prompt), or run a "
-                                               "background task (task)?")
-            trigger = _trigger(a)
-            if trigger is None:
-                return outcome.failed("routines", "say when: at, time (+ days), monthly_day, "
-                                                  "repeat, every_minutes, or on = startup | idle")
-            r = eng.add(name=a.get("name") or a.get("text") or "", kind=kind, text=a.get("text") or "",
-                        trigger=trigger, deliver=a.get("deliver") or "voice",
-                        agent=a.get("agent") or "general", minutes=a.get("minutes") or 10,
-                        quiet=a.get("quiet"))
-            return outcome.done("routines", id=r["id"], name=r["name"], when=eng.describe(r),
-                                next=datetime.fromtimestamp(r["next_ts"]).strftime("%Y-%m-%d %H:%M")
-                                if r.get("next_ts") else None)
 
-        if action == "quiet_hours":
-            value = eng.set_quiet_hours(a.get("between") or "")
-            return outcome.done("routines", quiet_hours=value or "off")
-
-        rid = str(a.get("id") or "").strip()
-        if rid and eng.get(rid) is None and (called := eng.find_by_name(rid)):          # its name was given where the id goes
-            rid = called["id"]
-        if not rid and a.get("name") and action in ("run_now", "remove", "update"):
-            found = eng.find_by_name(str(a["name"]))
-            rid = found["id"] if found else ""
-            if not rid:
-                return outcome.failed("routines", f"no routine called '{a['name']}' — list shows them")
-        if not rid and a.get("builtin"):
-            found = eng.find_builtin(str(a["builtin"]).strip().lower())
-            rid = found["id"] if found else ""
-        if not rid:
-            return outcome.failed("routines", "which routine? give its id (list shows them) or builtin")
-
-        if action == "update":
-            fields = {k: a[k] for k in ("name", "text", "deliver", "agent", "minutes", "quiet", "enabled")
-                      if a.get(k) is not None}
-            trigger = _trigger(a)
-            if trigger:
-                fields["trigger"] = trigger
-            options = {}
-            for key in ("news_topic", "extra", "news"):
-                if a.get(key) is not None:
-                    options[key] = a[key]
-            if a.get("focuses"):
-                options["focuses"] = [str(f) for f in a["focuses"] if str(f).strip()]
-            if options:
-                fields["options"] = options
-            if not fields:
-                return outcome.failed("routines", "update needs something to change")
-            r = eng.update(rid, **fields)
-            if r.get("builtin") == "briefing" and "enabled" in fields:
-                try:
-                    desktop.mirror_brief_switch(r["enabled"])
-                except Exception as e:
-                    print(f"[Routines] MORNING BRIEF setting not updated: {e}")
-            return outcome.done("routines", id=r["id"], name=r["name"], enabled=r["enabled"],
-                                when=eng.describe(r), changed=",".join(fields))
-
-        if action == "remove":
-            from actions import reminder
-            whole = [r for r in reminder.waiting() if rid in r["spoken"]]                # a reminder also waits as a window and on the other devices
-            if whole:
-                reminder.cancel(whole)
-                return outcome.done("routines", removed=rid) if eng.get(rid) is None else outcome.failed("routines", "it could not be removed")
-            return (outcome.done("routines", removed=rid) if eng.remove(rid)
-                    else outcome.failed("routines", "no routine with that id"))
-
-        if action == "run_now":
-            return outcome.done("routines", id=rid, result=eng.run_now(rid))
-
-        return outcome.failed("routines", f"unknown action '{action}'")
-    except ValueError as e:
-        return outcome.failed("routines", str(e))
+def _fields(**kinds) -> dict:
+    """{name: its type}; a list stands for the words it may be, a type in a list for several of them."""
+    return {name: {"type": "STRING", "enum": kind} if isinstance(kind, list) else {"type": "ARRAY", "items": {"type": kind[0]}} if isinstance(kind, tuple) else {"type": kind}
+            for name, kind in kinds.items()}
 
 
 TOOL = {
-    "name": "routines",
+    "name": _ME,
     "description": (
-        "Routines — things the assistant does on its own when a moment comes. "
-        "add: kind 'say' = speak a fixed reminder (text = the exact words, in the user's language); "
-        "kind 'prompt' = carry out an instruction at that moment with your tools (text = the "
-        "instruction, e.g. 'tell me the weather and my agenda'); kind 'task' = start a background "
-        "task (text = the task, agent researcher|general, minutes). WHEN, one of: at 'YYYY-MM-DD "
-        "HH:MM' (once) | time 'HH:MM' + optional days (numbers 1=Mon…7=Sun; weekdays = [1,2,3,4,5]) | "
-        "monthly_day 1-31 + time | repeat + time: anything else that comes back, in the user's words ('iki günde bir', "
-        "'iki haftada bir salı', 'her ayın ilk pazartesi', 'üç ayda bir ayın 5', 'her yıl 4 mayıs' for a birthday) | every_minutes + optional between 'HH:MM-HH:MM' | on 'startup' | "
-        "on 'idle' + idle_minutes | on 'command' = a NAMED routine that runs only when the user says its name "
-        "('akşam modu: ışığı kıs, müzik aç, yarının takvimini oku' → add kind prompt, on command, name 'akşam modu'; "
-        "later 'akşam modu' / 'akşam modunu çalıştır' → run_now with name). "
-        "The built-in routines are builtin 'briefing' (the opening briefing: news_topic, extra, "
-        "news true/false), 'checkin' (unprompted check-ins: focuses = what they may be about) and "
-        "'news_watch' (the watched topics' headlines). list = all routines with ids; update = change "
-        "one by id, name or builtin (enabled, when, text, and the options above); remove = delete by id or name; "
-        "run_now = do it now (by id or name); quiet_hours = 'HH:MM-HH:MM' when unprompted routines stay silent "
-        "(empty turns it off). For a one-off reminder at a date and time, the reminder tool also "
-        "shows a system notification."),
+        "Routines: what you do by yourself when a moment comes. add with a kind: say = speak a reminder (text: the exact words, in the user's language); prompt = carry out an "
+        "instruction then, with your tools (text: 'havayı ve ajandamı söyle'); task = start a background task (text: the task; agent researcher | general; minutes). "
+        "When, one of these: at 'YYYY-MM-DD HH:MM' (once) | time 'HH:MM', with days when not every day (numbers, 1=Monday … 7=Sunday) | monthly_day 1-31 + time | "
+        "repeat + time for anything else that comes back, in the user's words ('iki günde bir', 'iki haftada bir salı', 'her ayın ilk pazartesi', 'üç ayda bir ayın 5', "
+        "'her yıl 4 mayıs' for a birthday) | every_minutes, with between 'HH:MM-HH:MM' | on startup | on idle + idle_minutes | on command = a NAMED routine that runs only when "
+        "the user says its name ('akşam modu: ışığı kıs, müzik aç, yarının takvimini oku' → add, kind prompt, on command, name 'akşam modu'; later 'akşam modunu çalıştır' → "
+        "run_now with the name). You come with three: builtin briefing (your opening: news_topic, extra, news true/false), checkin (a word of your own: focuses, what it may be "
+        "about) and news_watch (headlines on followed subjects). list = all, with ids; update = change one by id, name or builtin (enabled, when, text, the options above); "
+        "remove = delete by id or name; run_now = do it now; quiet_hours = between 'HH:MM-HH:MM', when nothing unasked is said (empty: none). For a single reminder at a date and "
+        "time the reminder tool also shows a notification of the system."),
     "parameters": {
         "type": "OBJECT",
-        "properties": {
-            "action": {"type": "STRING",
-                       "enum": ["add", "list", "update", "remove", "run_now", "quiet_hours"]},
-            "id": {"type": "STRING"},
-            "builtin": {"type": "STRING", "enum": ["briefing", "checkin", "news_watch"]},
-            "name": {"type": "STRING"},
-            "kind": {"type": "STRING", "enum": ["say", "prompt", "task"]},
-            "text": {"type": "STRING"},
-            "at": {"type": "STRING"},
-            "time": {"type": "STRING"},
-            "days": {"type": "ARRAY", "items": {"type": "INTEGER"}},
-            "monthly_day": {"type": "INTEGER"},
-            "repeat": {"type": "STRING"},
-            "every_minutes": {"type": "INTEGER"},
-            "between": {"type": "STRING"},
-            "on": {"type": "STRING", "enum": ["startup", "idle", "command"]},
-            "idle_minutes": {"type": "INTEGER"},
-            "cooldown_minutes": {"type": "INTEGER"},
-            "enabled": {"type": "BOOLEAN"},
-            "quiet": {"type": "BOOLEAN"},
-            "deliver": {"type": "STRING", "enum": ["voice", "panel", "silent"]},
-            "agent": {"type": "STRING"},
-            "minutes": {"type": "INTEGER"},
-            "news_topic": {"type": "STRING"},
-            "news": {"type": "BOOLEAN"},
-            "extra": {"type": "STRING"},
-            "focuses": {"type": "ARRAY", "items": {"type": "STRING"}},
-        },
+        "properties": _fields(
+            action=["add", "list", "update", "remove", "run_now", "quiet_hours"], id="STRING", builtin=["briefing", "checkin", "news_watch"], name="STRING",
+            kind=["say", "prompt", "task"], text="STRING", at="STRING", time="STRING", days=("INTEGER",), monthly_day="INTEGER", repeat="STRING", every_minutes="INTEGER",
+            between="STRING", on=["startup", "idle", "command"], idle_minutes="INTEGER", cooldown_minutes="INTEGER", enabled="BOOLEAN", quiet="BOOLEAN",
+            deliver=["voice", "panel", "silent"], agent="STRING", minutes="INTEGER", news_topic="STRING", news="BOOLEAN", extra="STRING", focuses=("STRING",)),
         "required": ["action"],
     },
     "handler": routines,

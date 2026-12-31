@@ -1,123 +1,123 @@
-"""ui.py — the entry point to the HUD.
+"""What the rest of FRIDAY sees of the window. main.py makes the one `FridayUI`, and every tool gets it as `player`.
 
-The implementation lives in the gui/ package; this file holds FridayUI, the
-object main.py builds and every plugin receives as `player`.
+The window lives on the main thread and most of what is asked of it comes from others. So a method here does nothing itself: it sends a signal to the window
+(gui/window.py) and Qt carries it over. The ones that say "Thread-safe" may be called from anywhere, and the coding agent shows exactly those to a new tool.
 """
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
 import os
 import sys
 import threading
 import time
 
-
-# Before any Qt import: Qt's video backend prints signed stream URLs otherwise.
-os.environ.setdefault("QT_LOGGING_RULES", "qt.multimedia.*=false")
+import gui  # noqa: F401 - first: it says what Qt may write to the console, and Qt reads that when it is loaded
 
 from PyQt6.QtCore import QCoreApplication, Qt, QTimer
 from PyQt6.QtWidgets import QApplication
 
+from core.swallowed import note as _swallowed
+from gui.style import px_font
 from gui.window import MainWindow
 
 
-class _RootShim:
-    def __init__(self, app: QApplication):
-        self._app = app
-    def mainloop(self):
-        self._app.exec()
-    def protocol(self, *_):
-        pass
-
-
-def _auto_ui_scale() -> float:
-    """A scale for the interface from the primary screen's usable height.
-
-    The HUD's sizes were laid out on a 1080-pixel-tall screen. Windows only
-    enlarges them when the user has raised display scaling, so on a 1440p
-    monitor at 100% — and even at 125% — the panels came out small enough to be
-    hard to read. Measured against 900 logical pixels rather than 1080 because
-    the designed sizes were on the small side even there.
-
-    Windows only, through calls that are not DPI-virtualised — so nothing about
-    the process's DPI awareness is touched before Qt sets it. Elsewhere the
-    system's own scaling is trusted and this returns 1."""
+# ── how large everything is ──────────────────────────────────────────────────
+def _screen_scale() -> float:
+    """The window was drawn for a screen 900 points high. Windows enlarges nothing by itself on a 1440p monitor, and there all of it came out too small to read.
+    Asked in a way that does not touch how Windows treats this program, since Qt sets that later. Elsewhere the system's own scale is right."""
     if sys.platform != "win32":
         return 1.0
     try:
         import ctypes
-        user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
-        hdc = user32.GetDC(0)
+        screen = ctypes.windll.user32.GetDC(0)
         try:
-            physical_h = gdi32.GetDeviceCaps(hdc, 117)      # DESKTOPVERTRES
+            pixels = ctypes.windll.gdi32.GetDeviceCaps(screen, 117)          # DESKTOPVERTRES: the real ones
         finally:
-            user32.ReleaseDC(0, hdc)
-        percent = ctypes.windll.shcore.GetScaleFactorForDevice(0) or 100
-        logical_h = physical_h * 100.0 / percent
-    except Exception:
+            ctypes.windll.user32.ReleaseDC(0, screen)
+        points = pixels * 100 / (ctypes.windll.shcore.GetScaleFactorForDevice(0) or 100)
+    except Exception as exc:                     # noqa: BLE001 - then as it was drawn
+        _swallowed(exc)
         return 1.0
-    return max(1.0, min(2.0, round(logical_h / 900.0 * 20) / 20))
+    return max(1.0, min(2.0, round(points / 45) / 20))
 
 
-def _apply_ui_scale() -> None:
-    """Set Qt's global scale factor. Must run before QApplication exists.
-
-    `ui_scale` in config/api_keys.json overrides the automatic choice (0.5 to
-    3); QT_SCALE_FACTOR set by the user is never overridden."""
+def _set_scale() -> None:
+    """Qt takes a scale only before it starts. The user's own (QT_SCALE_FACTOR, or the one on the settings page) comes first."""
     if QApplication.instance() is not None or os.environ.get("QT_SCALE_FACTOR"):
-        return              # too late, or the user set it themselves
+        return
     try:
         from memory.config_manager import get_ui_scale
-        scale = get_ui_scale() or _auto_ui_scale()
-    except Exception:
-        scale = _auto_ui_scale()
+        chosen = get_ui_scale()
+    except Exception as exc:                     # noqa: BLE001
+        _swallowed(exc)
+        chosen = 0.0
+    scale = chosen or _screen_scale()
     if abs(scale - 1.0) > 0.01:
         os.environ["QT_SCALE_FACTOR"] = f"{scale:.2f}"
 
 
+class _OfTheWindow:
+    """An attribute that is really the window's: main.py puts its answers here ("somebody wrote something" → call this), and the window calls them."""
+
+    def __set_name__(self, owner, name):
+        self._name = name
+
+    def __get__(self, ui, owner=None):
+        return self if ui is None else getattr(ui._win, self._name)
+
+    def __set__(self, ui, value):
+        setattr(ui._win, self._name, value)
+
+
 class FridayUI:
+    on_text_command = _OfTheWindow()
+    on_interrupt = _OfTheWindow()
+    on_voice_change = _OfTheWindow()
+    on_audio_device_change = _OfTheWindow()
+    on_wake_toggle = _OfTheWindow()
+    on_wake_manual = _OfTheWindow()
+    on_push_to_talk = _OfTheWindow()
+    ptt_hold = _OfTheWindow()
+    wake_get_state = _OfTheWindow()
+    get_plugins = _OfTheWindow()
+    get_plugin_settings = _OfTheWindow()
+    skydive_toggle = _OfTheWindow()
+
     def __init__(self):
-        _apply_ui_scale()
+        _set_scale()
         if QApplication.instance() is None:
             QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
-            # Exact fractional scaling (125 %, 150 %, 4K at 200 %…) instead of
-            # rounding to whole steps, so painted lines stay crisp on 4K screens.
-            try:
-                QApplication.setHighDpiScaleFactorRoundingPolicy(
-                    Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
+            QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)      # 125 % is 125 % and not 100: lines stay sharp
         self._app = QApplication.instance() or QApplication(sys.argv)
         self._app.setStyle("Fusion")
-        from gui.style import px_font
         self._app.setFont(px_font(13))
         self._win = MainWindow()
-        try:                                   # SİSTEM DENETİMİ opens and closes panels through this object
-            from core import function_tests
-            function_tests.set_player(self)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
         self._win._application_player = self
-        self.root = _RootShim(self._app)
+        from core import function_tests
+        function_tests.set_player(self)          # SİSTEM DENETİMİ opens and closes panels through this object
         self._win.show()
-        receipt = os.environ.pop("FRIDAY_RESTART_RECEIPT", "")
-        if receipt:
-            def acknowledge():
-                try:
-                    if self._win.isVisible():
-                        with open(receipt, "xb"):
-                            pass
-                except OSError as exc:
-                    self.write_log(f"SYS: Yeniden açılış doğrulaması iletilemedi: {exc}")
-            QTimer.singleShot(0, acknowledge)
+        if receipt := os.environ.pop("FRIDAY_RESTART_RECEIPT", ""):
+            QTimer.singleShot(0, lambda: self._sign(receipt))
 
+    def _sign(self, receipt: str) -> None:
+        """Tell the updater that waits for it that the new version has really come up."""
+        try:
+            if self._win.isVisible():
+                open(receipt, "xb").close()
+        except OSError as exc:
+            self.write_log(f"SYS: Yeniden açılış doğrulaması iletilemedi: {exc}")
+
+    def run(self) -> None:
+        """The window's own loop; it ends when the window is closed for good."""
+        self._app.exec()
+
+    # ── what the window knows ────────────────────────────────────────────────
     @property
     def muted(self) -> bool:
         return self._win._muted
 
     @muted.setter
-    def muted(self, v: bool):
-        if v != self._win._muted:
+    def muted(self, wanted: bool):
+        if wanted != self._win._muted:
             self._win._toggle_mute()
 
     @property
@@ -125,129 +125,43 @@ class FridayUI:
         return self._win._drop_zone.current_file()
 
     @property
-    def on_text_command(self):
-        return self._win.on_text_command
+    def assistant_name(self) -> str:
+        return self._win._assistant_name
 
-    @on_text_command.setter
-    def on_text_command(self, cb):
-        self._win.on_text_command = cb
+    def wait_for_api_key(self):
+        """Holds the thread it is called on until there is a key."""
+        while not self._win._ready:
+            time.sleep(0.1)
 
-    @property
-    def on_interrupt(self):
-        return self._win.on_interrupt
-
-    @on_interrupt.setter
-    def on_interrupt(self, cb):
-        self._win.on_interrupt = cb
-
-    @property
-    def on_voice_change(self):
-        return self._win.on_voice_change
-
-    @on_voice_change.setter
-    def on_voice_change(self, cb):
-        self._win.on_voice_change = cb
-
-    @property
-    def on_audio_device_change(self):
-        return self._win.on_audio_device_change
-
-    @on_audio_device_change.setter
-    def on_audio_device_change(self, cb):
-        self._win.on_audio_device_change = cb
-
+    # ── a question before something is done ──────────────────────────────────
     def show_confirm(self, title: str, detail: str, token: str) -> None:
-        """Thread-safe: raise the irreversible-action gate. Called from action
-        handlers running in executor threads, so it goes through a signal."""
+        """Thread-safe: put a question up (core/confirm.py)."""
         self._win._confirm_sig.emit(str(title), str(detail), token)
 
     def hide_confirm(self) -> None:
-        """Thread-safe: take the gate down."""
+        """Thread-safe: take the question down."""
         self._win._confirm_hide_sig.emit()
 
-    @property
-    def get_plugins(self):
-        return self._win.get_plugins
+    def request_tool_approval(self, report: dict, decided) -> None:
+        """Thread-safe: show the approval dialog for a learned tool; decided(True|False) is called
+        on the Qt thread with the PERSON's answer. Nothing else can approve a tool."""
+        self._win._tool_approval_sig.emit(report, decided)
 
-    @get_plugins.setter
-    def get_plugins(self, cb):
-        self._win.get_plugins = cb
-
-    @property
-    def get_plugin_settings(self):
-        return self._win.get_plugin_settings
-
-    @get_plugin_settings.setter
-    def get_plugin_settings(self, cb):
-        self._win.get_plugin_settings = cb
-
-    @property
-    def on_wake_toggle(self):
-        return self._win.on_wake_toggle
-
-    @on_wake_toggle.setter
-    def on_wake_toggle(self, cb):
-        self._win.on_wake_toggle = cb
-
-    @property
-    def on_wake_manual(self):
-        return self._win.on_wake_manual
-
-    @on_wake_manual.setter
-    def on_wake_manual(self, cb):
-        self._win.on_wake_manual = cb
-
-    @property
-    def wake_get_state(self):
-        return self._win.wake_get_state
-
-    @wake_get_state.setter
-    def wake_get_state(self, cb):
-        self._win.wake_get_state = cb
-
+    # ── her voice and what she is doing ──────────────────────────────────────
     def set_audio_level(self, level: float) -> None:
-        """Thread-safe: feed a 0.0–1.0 live audio level to the HUD waveform.
-        Called from the audio threads; a plain float store is atomic under the
-        GIL, so no signal/lock is needed for this cosmetic value."""
-        try:
-            self._win.hud.set_audio_level(level)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
+        """Thread-safe: how loud it is now, 0 to 1."""
+        self._win.hud.set_audio_level(level)
 
-    def glance(self, dx: float, dy: float, hold: float = 1.1) -> None:
-        """Ask the avatar to look somewhere for a moment (see HoloAvatar.glance)."""
-        try:
-            self._win.hud.glance(dx, dy, hold)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-
-    @property
-    def ptt_hold(self):
-        return self._win.ptt_hold
-
-    @ptt_hold.setter
-    def ptt_hold(self, cb):
-        self._win.ptt_hold = cb
-
-    @property
-    def on_push_to_talk(self):
-        return self._win.on_push_to_talk
-
-    @on_push_to_talk.setter
-    def on_push_to_talk(self, cb):
-        self._win.on_push_to_talk = cb
+    def push_visemes(self, frames, hop: float, at: float, epoch=None) -> None:
+        """Thread-safe: how her mouth moves with the sound that will be heard at `at` (gui/hud.py)."""
+        self._win.hud.push_visemes(frames, hop, at, epoch=epoch)
 
     def clear_voice_animation(self, epoch=None) -> None:
         self._win.hud.clear_voice_animation(epoch)
 
-    def push_visemes(self, frames, hop: float, at: float, epoch=None) -> None:
-        """Thread-safe: post a schedule of (level, openness, width) mouth frames
-        for FRIDAY's own speech. `at` is the wall-clock time the batch begins to
-        sound, not the time of the call. See HudCanvas.push_visemes()."""
-        try:
-            self._win.hud.push_visemes(frames, hop, at, epoch=epoch)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
+    def glance(self, dx: float, dy: float, hold: float = 1.1) -> None:
+        """Let her look somewhere for a moment, each way -1 to 1."""
+        self._win.hud.glance(dx, dy, hold)
 
     def set_state(self, state: str):
         self._win._state_sig.emit(state)
@@ -261,41 +175,102 @@ class FridayUI:
 
     def set_mode_note(self, note: str) -> None:
         """A standing mode beside the state chip ('SESSİZ MOD', 'TOPLANTI'); '' clears it. Any thread."""
-        try:
-            self._win._mode_note_sig.emit(str(note or ""))
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
+        self._win._mode_note_sig.emit(str(note or ""))
 
     def set_sleep_hint(self, how: str) -> None:
         """What wakes her this time, shown under the core while she sleeps. Set before the state."""
         self._win.hud.sleep_hint = str(how or "")
 
+    # ── the conversation ─────────────────────────────────────────────────────
     def write_log(self, text: str):
-        if str(text).startswith(('GELİŞTİRME:', '[msg]')):
+        """Thread-safe: a line in the conversation ("FRIDAY: …", "SYS: …"). Some of them become a card on the screen as well."""
+        if str(text).startswith(("GELİŞTİRME:", "[msg]")):
             try:
                 from memory.continuity import record
-                record('İşlem sonucu', text)
-            except Exception as exc:
-                self._win._log_sig.emit(f'SYS: İşlem hafızaya kaydedilemedi: {exc}')
+                record("İşlem sonucu", text)
+            except Exception as exc:             # noqa: BLE001
+                self._win._log_sig.emit(f"SYS: İşlem hafızaya kaydedilemedi: {exc}")
         self._win._log_sig.emit(text)
-        try:                                   # system events become HUD cards as well
+        try:
             from core.hud_cards import log_cards
             for card in log_cards(text):
                 self._win._hud_card_sig.emit(card)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
+        except Exception as exc:                 # noqa: BLE001 - the line itself is written
+            _swallowed(exc)
 
-    def wait_for_api_key(self):
-        while not self._win._ready:
-            time.sleep(0.1)
+    def show_hud(self, card: dict) -> None:
+        """Thread-safe: put one card on the screen (core/hud_cards.py)."""
+        if isinstance(card, dict):
+            self._win._hud_card_sig.emit(dict(card))
 
-    def close_assistant(self) -> None:
-        """Thread-safe: use the same cleanup path as closing the window."""
-        self._win._close_assistant_sig.emit()
+    def show_content(self, title: str, text: str):
+        """Thread-safe: show a longer text on a plate of its own."""
+        self._win._content_sig.emit(title[:48], text[:4000])
 
-    def request_app_update(self) -> None:
-        """Run the normal updater on the UI thread after a verified merge."""
-        self._win._request_update_sig.emit()
+    def show_quiz(self, topic: str, questions, grade=None) -> None:
+        """Thread-safe: put a quiz up and come back at once; the user takes his time and the result comes in as if he had written it.
+        `grade(question, given)` marks an answer, and None from it means that FRIDAY is to judge that one."""
+        self._win._quiz_sig.emit(str(topic or ""), list(questions or []), grade)
+
+    def hide_quiz(self) -> None:
+        """Thread-safe: take the quiz away."""
+        self._win._quiz_hide_sig.emit()
+
+    # ── pictures and films in the middle ─────────────────────────────────────
+    def show_image(self, path: str, title: str = "") -> None:
+        """Thread-safe: a picture where she stands. A picture, a film and the camera share that place, so `stop_video` closes any of them."""
+        self._win._image_open_sig.emit(str(path or ""), str(title or ""))
+
+    def show_video(self, source: str, title: str = "", muted: bool = True, audio_source: str = "") -> None:
+        """Thread-safe: play a film there, from the disk or from an address. Without its sound unless asked for: it would talk over her.
+        `audio_source`: where its sound is, when that comes by itself (YouTube)."""
+        self._win._video_open_sig.emit(str(source or ""), str(title or ""), bool(muted), str(audio_source or ""))
+
+    def stop_video(self) -> None:
+        """Thread-safe: close the film or picture and let her come back."""
+        self._win._video_close_sig.emit()
+
+    def set_video_muted(self, muted: bool) -> None:
+        """Thread-safe: the film's sound off or on."""
+        self._win._video_mute_sig.emit(bool(muted))
+
+    def video_is_playing(self) -> bool:
+        return bool(self._win.video_is_playing())
+
+    def video_speed(self, rate: float) -> None:
+        """The video on the display plays at this rate (1.0 = as it was made)."""
+        self._win._video_speed_sig.emit(float(rate))
+
+    def seek_video(self, seconds: float, relative: bool = True) -> None:
+        """Thread-safe: move the video on the display — by `seconds` (negative is
+        back) when relative, or to `seconds` from the start."""
+        self._win._video_seek_sig.emit(float(seconds), bool(relative))
+
+    def pause_video(self, paused: bool = True) -> None:
+        """Thread-safe: pause or resume the video on the display."""
+        self._win._video_pause_sig.emit(bool(paused))
+
+    def video_state(self) -> dict:
+        """{"kind": "video" | "image" | "", "position", "duration" (seconds), "paused"}; {} while the window is busy."""
+        try:
+            return dict(self._win.video_state())
+        except Exception as exc:                 # noqa: BLE001
+            _swallowed(exc)
+            return {}
+
+    def show_drawing(self, plans: list, picture: str = "", title: str = "") -> None:
+        """Thread-safe: plan sheets (core/live_plan.py steps) are drawn line by line in a window of their own; the finished picture goes to the
+        middle of the HUD when the last line stands."""
+        self._win._drawing_sig.emit(list(plans), str(picture or ""), str(title or ""))
+
+    # ── the camera ───────────────────────────────────────────────────────────
+    def start_camera_stream(self) -> None:
+        """Thread-safe: show what the camera sees."""
+        self._win.start_camera_stream()
+
+    def stop_camera_stream(self) -> None:
+        """Thread-safe: close it again."""
+        self._win.stop_camera_stream()
 
     def scan_camera(self):
         """Schedule a one-frame scan on the desktop."""
@@ -304,35 +279,32 @@ class FridayUI:
     def research_scan(self, subject: str, book: bool):
         self._win._scan_research_sig.emit(subject, book)
 
+    # ── the globe ────────────────────────────────────────────────────────────
+    def show_world_map(self, visible: bool) -> None:
+        """Thread-safe: show the native world map or close it."""
+        self._win._world_map_sig.emit(visible)
+
+    def show_route(self, found: dict) -> None:
+        """Thread-safe: draws the way between two places on the globe."""
+        self._win._route_result_sig.emit(found)
+
+    def show_world_layer(self, name: str, spot: dict | None = None) -> None:
+        """Thread-safe: earthquakes ("quakes"), aircraft ("planes") or "events" on the globe; "clear" takes everything off."""
+        self._win._world_layer_sig.emit(name, spot)
+
+    def show_map_places(self, places: list) -> None:
+        """Thread-safe delivery of geocoding results to the globe."""
+        self._win._map_places_sig.emit(places)
+
+    # ── the other screens ────────────────────────────────────────────────────
     def show_control_center(self, opened: bool = True) -> None:
         """Thread-safe: open (or close) the Control Centre — FRIDAY's network
         of capabilities and the live activity feed."""
         self._win._control_center_sig.emit(bool(opened))
 
-    def start_update(self) -> None:
-        """Thread-safe: press GÜNCELLE — used when the phone or another device asks."""
-        self._win._remote_update_sig.emit()
-
-    def go_back_a_version(self) -> None:
-        """Thread-safe: put the version before the last update back and restart."""
-        self._win._version_back_sig.emit()
-
-    def request_tool_approval(self, report: dict, decided) -> None:
-        """Thread-safe: show the approval dialog for a learned tool; decided(True|False) is called
-        on the Qt thread with the PERSON's answer. Nothing else can approve a tool."""
-        self._win._tool_approval_sig.emit(report, decided)
-
-    def show_content(self, title: str, text: str):
-        """Thread-safe: display content in the panel below the HUD."""
-        self._win._content_sig.emit(title[:48], text[:4000])
-
     def show_audit(self, run: bool = True) -> None:
         """Thread-safe: open the SİSTEM DENETİMİ page; run=True starts the full audit."""
         self._win._audit_sig.emit(bool(run))
-
-    def show_world_map(self, visible: bool) -> None:
-        """Thread-safe: show the native world map or close it."""
-        self._win._world_map_sig.emit(visible)
 
     def holo_desk_command(self, parameters: dict) -> dict:
         """Thread-safe, bounded acknowledgement; never opens a camera."""
@@ -343,14 +315,6 @@ class FridayUI:
             return {"status":"unverified","reason":"Qt işlem sonucu zamanında alınamadı."}
         return request["result"]
 
-    @property
-    def skydive_toggle(self):
-        return self._win.skydive_toggle
-
-    @skydive_toggle.setter
-    def skydive_toggle(self, fn) -> None:
-        self._win.skydive_toggle = fn
-
     def step_aside(self, working: bool) -> None:
         """Thread-safe: minimise FRIDAY while the screen agent works (True), restore after (False)."""
         self._win._agent_window_sig.emit(bool(working))
@@ -359,7 +323,6 @@ class FridayUI:
         """Thread-safe: the screen agent's on-screen pill/ring. With `wait` the
         caller blocks (up to that many seconds) until the Qt thread has done it
         — used to be sure the overlay is hidden before a click or a screenshot."""
-        import threading
         payload = dict(data or {})
         done = threading.Event() if wait else None
         if done is not None:
@@ -370,7 +333,6 @@ class FridayUI:
 
     def skydive_ui(self, command: str, data: dict | None = None, wait: float = 0.0) -> None:
         """Thread-safe: Skydive's panel and marks (gui/skydive.py). With `wait` the caller blocks until the Qt thread has done it."""
-        import threading
         done = threading.Event() if wait else None
         self._win._skydive_sig.emit(str(command), {**(data or {}), "done": done})
         if done is not None:
@@ -392,124 +354,28 @@ class FridayUI:
         """Thread-safe: the YouTube screen — open | close."""
         self._win._youtube_sig.emit(str(command))
 
-    def show_hud(self, card: dict) -> None:
-        """Thread-safe: put one HUD card on screen (see core/hud_cards.py)."""
-        if isinstance(card, dict):
-            self._win._hud_card_sig.emit(dict(card))
-
     def code_chat(self, command: str = "open", data: dict | None = None) -> None:
         """Thread-safe: Kod Ajanı — open (data={"session": id} for one conversation) | close."""
         self._win._code_chat_sig.emit(str(command), dict(data or {}))
 
-    def show_quiz(self, topic: str, questions, grade=None) -> None:
-        """Thread-safe: put an interactive quiz on the board.
+    # ── the program itself ───────────────────────────────────────────────────
+    def close_assistant(self) -> None:
+        """Thread-safe: use the same cleanup path as closing the window."""
+        self._win._close_assistant_sig.emit()
 
-        `grade(question, given)` decides each answer — the plugin supplies it so
-        the marking rules live with the questions rather than being duplicated
-        here. Returning None from it means "FRIDAY should judge this one", which
-        is how open answers and near-miss gap-fills are handled.
+    def request_app_update(self) -> None:
+        """Run the normal updater on the UI thread after a verified merge."""
+        self._win._request_update_sig.emit()
 
-        Returns immediately: the user answers at their own pace and the finished
-        result is delivered back through on_text_command.
-        """
-        self._win._quiz_sig.emit(str(topic or ""), list(questions or []), grade)
+    def start_update(self) -> None:
+        """Thread-safe: press GÜNCELLE — used when the phone or another device asks."""
+        self._win._remote_update_sig.emit()
 
-    def hide_quiz(self) -> None:
-        """Thread-safe: clear any quiz currently on the board."""
-        self._win._quiz_hide_sig.emit()
+    def go_back_a_version(self) -> None:
+        """Thread-safe: put the version before the last update back and restart."""
+        self._win._version_back_sig.emit()
 
     def prompt_reconfig(self):
-        """Thread-safe: show the API key setup overlay (e.g. after an auth error)."""
+        """Thread-safe: ask for the key again, after it was refused."""
         self._win._ready = False
         self._win._reconfig_sig.emit()
-
-    def show_video(self, source: str, title: str = "", muted: bool = True,
-                   audio_source: str = "") -> None:
-        """Thread-safe: play a video where the avatar normally is.
-
-        `source` is a local path or a direct media URL. `audio_source` is for
-        the case where the sound arrives as its own stream — YouTube serves no
-        combined format any more — and when it is given the two are played
-        together and kept in step.
-
-        Muted by default, and that is a decision rather than a default: a
-        soundtrack talking over FRIDAY is the one way this could make the
-        assistant worse. The user turns sound on from the header button or by
-        asking, and closes it the same two ways.
-        """
-        self._win._video_open_sig.emit(str(source or ""), str(title or ""),
-                                       bool(muted), str(audio_source or ""))
-
-    def show_route(self, found: dict) -> None:
-        """Thread-safe: draws the way between two places on the globe."""
-        self._win._route_result_sig.emit(found)
-
-    def show_world_layer(self, name: str, spot: dict | None = None) -> None:
-        """Thread-safe: earthquakes ("quakes"), aircraft ("planes") or "events" on the globe; "clear" takes everything off."""
-        self._win._world_layer_sig.emit(name, spot)
-
-    def show_map_places(self, places: list) -> None:
-        """Thread-safe delivery of geocoding results to the globe."""
-        self._win._map_places_sig.emit(places)
-
-    def show_image(self, path: str, title: str = "") -> None:
-        """Thread-safe: put a still picture where the avatar normally is.
-
-        The same surface the video uses, so a picture, a video and the live
-        camera can never be on screen at once — and `stop_video()` closes a
-        picture too, which is why "close it" needed nothing new.
-
-        `generate_image` has been calling this method by name since it was
-        written, against the possibility that it would one day exist. It does
-        now, so a picture FRIDAY draws appears on the HUD instead of only in a
-        folder.
-        """
-        self._win._image_open_sig.emit(str(path or ""), str(title or ""))
-
-    def show_drawing(self, plans: list, picture: str = "", title: str = "") -> None:
-        """Thread-safe: plan sheets (core/live_plan.py steps) are drawn line by line in a window of their own; the finished picture goes to the
-        middle of the HUD when the last line stands."""
-        self._win._drawing_sig.emit(list(plans), str(picture or ""), str(title or ""))
-
-    def stop_video(self) -> None:
-        """Thread-safe: close the video and give the HUD back to the avatar."""
-        self._win._video_close_sig.emit()
-
-    def set_video_muted(self, muted: bool) -> None:
-        """Thread-safe: silence or unsilence whatever is playing."""
-        self._win._video_mute_sig.emit(bool(muted))
-
-    def video_is_playing(self) -> bool:
-        return bool(self._win.video_is_playing())
-
-    def video_speed(self, rate: float) -> None:
-        """The video on the display plays at this rate (1.0 = as it was made)."""
-        self._win._video_speed_sig.emit(float(rate))
-
-    def seek_video(self, seconds: float, relative: bool = True) -> None:
-        """Thread-safe: move the video on the display — by `seconds` (negative is
-        back) when relative, or to `seconds` from the start."""
-        self._win._video_seek_sig.emit(float(seconds), bool(relative))
-
-    def pause_video(self, paused: bool = True) -> None:
-        """Thread-safe: pause or resume the video on the display."""
-        self._win._video_pause_sig.emit(bool(paused))
-
-    def video_state(self) -> dict:
-        """kind ('video' | 'image' | ''), position, duration (seconds), paused."""
-        try:
-            return dict(self._win.video_state())
-        except Exception:
-            return {}
-
-    def start_camera_stream(self) -> None:
-        """Thread-safe: start live camera feed in the full HUD area."""
-        self._win.start_camera_stream()
-
-    def stop_camera_stream(self) -> None:
-        """Thread-safe: stop the live camera feed."""
-        self._win.stop_camera_stream()
-
-    @property
-    def assistant_name(self) -> str:
-        return self._win._assistant_name

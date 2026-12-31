@@ -31,11 +31,13 @@ def _no_such_step(_tmp):
     """Every tool, asked for a step it does not have: nothing starts, no question is put to the user, nothing is said to be done."""
     from core import audit_cover
     from core import feature_catalog as fc
+    from core import live_tools
+    own = {tool["name"] for tool in live_tools.TOOLS}
     says_done = re.compile(r"status=(?:done|started|unverified)|\[STARTED\]|\b(?:başladı|başlattım|başlıyor|açıyorum|açılıyor|kapatılıyor|kaydettim|yazıldı|silindi|gönderildi|durdurdum|kuruldu)\b", re.I)
     wrong, n = [], 0
     with approve(False) as asked:
         for name, text in sorted(fc.declarations().items()):
-            if not text.lstrip().startswith("{"):                     # the conversation's own tools (undo, save_memory …) are not run through the registry
+            if name in own:                                           # the conversation's own tools (undo, save_memory …) are not run through the registry
                 continue
             props = (json.loads(text).get("parameters") or {}).get("properties") or {}
             key = next((k for k in audit_cover._ACTION_KEYS if k in props and k != "view"), "")

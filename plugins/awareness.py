@@ -24,7 +24,7 @@ NAMES = {"usb": "USB drives", "power": "the charger", "network": "the internet c
          "downloads": "finished downloads"}
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core import sentinel
         from memory.config_manager import save_plugin_config

@@ -71,7 +71,7 @@ def call(name: str, args: dict | None = None) -> str:
     acts, plug = registries()
     args = dict(args or {})
     if acts.has(name):
-        return str(acts.run(name, args, {"player": _player["ui"]}))
+        return str(acts.run(name, args, player=_player["ui"]))
     if plug.has(name):
         return str(plug.run(name, args, player=_player["ui"]))
     raise LookupError(f"'{name}' aracı yüklenmedi")
@@ -389,7 +389,7 @@ def _delete_through_confirmation(target: Path):
             return _r(FAIL, f"Silme onaylandı ama dosya silinmedi: {res[:120]}")
         return None
     if "CONFIRMATION_PENDING" not in res:
-        if "cannot confirm" in res or "interface is not available" in res:
+        if "no window to ask in" in res:
             return None if _player["ui"] is None else _r(FAIL, f"Silme onayı ekrana gelmedi: {res[:120]}")
         return _r(FAIL, f"Silme onay ekranına gitmedi: {res[:120]}")
     with confirm._lock:

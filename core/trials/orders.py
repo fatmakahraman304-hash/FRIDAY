@@ -75,7 +75,7 @@ def _window_orders(tmp):
                 order(*args)
                 _until(lambda: False, 0.05)
             need(ui.video_state()["speed"] == 1.5 and (not sized or ui.video_state()["position"] > 0), f"video komutları: {ui.video_state()}")
-            w._toggle_video_mute()
+            w._film.set_muted(False)
             ui.stop_video()
             need(_until(lambda: not ui.video_is_playing(), 4), "video kapanmadı")
             ui.show_video(str(tmp / "yok.mp4"), "Olmayan")
@@ -146,7 +146,7 @@ def _window_orders(tmp):
             task = {"id": "t1", "title": "Araştırma", "status": "done", "result": "Bulundu.", "report": "rapor.md"}
             contents = []
             with patch.object(routines, "engine", lambda: engine), patch.object(tasks, "engine", lambda: Mock(get=lambda _i: task)), patch.object(w, "_show_content", lambda t, x: contents.append(x)):
-                w._refresh_routines()
+                w._left_panel.refresh_routines()
                 w._toggle_routine("r1", False)
                 w._open_routine("r1")
                 w._open_task("t1")

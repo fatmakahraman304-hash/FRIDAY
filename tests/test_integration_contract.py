@@ -13,7 +13,6 @@ import collections
 import importlib
 import os
 import pkgutil
-import re
 import sys
 import unittest
 from pathlib import Path
@@ -43,10 +42,8 @@ ALIAS = {"PyQt6": "pyqt6", "google": "google-genai", "bs4": "beautifulsoup4", "y
 def _decls():
     from core.action_loader import discover_actions
     from core.plugin_loader import discover_plugins
-    src = (ROOT / "main.py").read_text(encoding="utf-8")
-    node = next(n for n in ast.parse(src).body if isinstance(n, ast.Assign)
-                and any(getattr(t, "id", "") == "TOOL_DECLARATIONS" for t in n.targets))
-    inline = set(re.findall(r'"name":\s*"(\w+)"', ast.get_source_segment(src, node.value)))
+    from core import live_tools
+    inline = {tool["name"] for tool in live_tools.TOOLS}
     logs = []
     acts = discover_actions(ROOT / "actions", inline, logger=logs.append)
     plugs = discover_plugins(ROOT / "plugins", inline | acts.names(), logger=logs.append,

@@ -31,7 +31,7 @@ sys.meta_path.insert(0, NoSDK())
 sys.modules['sounddevice'] = types.ModuleType('sounddevice')
 import main
 assert not any(n == 'google.genai' or n.startswith('google.genai.') for n in sys.modules)
-assert main._pcm_level(main.np.zeros(160, dtype=main.np.int16)) == 0.
+assert main.viseme.loudness(main.np.zeros(160, dtype=main.np.int16)) == 0.
 assert main.FridayLive._build_config.__annotations__['return'] == 'types.LiveConnectConfig'
 ''')
 

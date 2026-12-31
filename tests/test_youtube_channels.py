@@ -391,7 +391,7 @@ class NewChannel(Kept):
         with mock.patch.object(ys, "_engine_first", lambda *_a: ""), mock.patch.object(vs, "engine_ready", lambda: True), mock.patch.object(yb, "design", lambda *_a, **_k: dict(BRAND)), mock.patch.object(yb, "as_text", lambda _b: "tasarım"), \
                 mock.patch.object(yb, "folder_for", lambda _b: self.dir), mock.patch.object(yb, "draw", lambda *_a, **_k: pics), mock.patch.object(yo, "accounts", lambda *_a: ROWS), \
                 mock.patch.object(yo, "open_channel", lambda acc, *_a: opened.append(acc) or {"id": NEW, "name": "Zaman Kapsülü", "account": acc, "picture": True, "right": True}), mock.patch.object(confirm, "request", lambda *a: asked.append(a) or "SORULDU"):
-            self.assertIn("[STARTED]", ys.run({"action": "new_channel"}, None, None, said.append))
+            self.assertIn("[STARTED]", ys.run({"action": "new_channel"}, None, said.append))
             end = time.monotonic() + 15
             while not asked and time.monotonic() < end:
                 time.sleep(0.02)

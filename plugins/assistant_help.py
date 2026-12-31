@@ -51,7 +51,7 @@ _GUIDE = {
         "gerçek yürütme durumunu gösterir; bu rehber bir görevin bittiğini iddia etmez.", "readme.md; plugins/work_status.py"),
 }
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     topic = parameters.get("topic") if isinstance(parameters, dict) else None
     if isinstance(topic, str):
         topic = topic.strip().lower()

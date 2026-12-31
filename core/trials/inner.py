@@ -137,14 +137,13 @@ def _face(_tmp):
     if importlib.util.find_spec("core.friday_face"):              # the face that is a set of pictures is read on a thread of its own
         importlib.import_module("core.friday_face").Art.get(wait=True)
     face, shots = avatar.HoloAvatar(), []
-    face.style = "projection"                                    # the drawing for a computer without a usable graphics card
     for mouth in (0.0, 0.8):
         face._mouth = mouth
         img = QImage(360, 360, QImage.Format.Format_ARGB32_Premultiplied)
         img.fill(QColor("#05080d"))
         p = QPainter(img)
         try:
-            face.paint(p, 180, 180, 130, QColor("#38e1ff"), QColor("#ffb43b"), QColor("#05080d"))
+            face.paint(p, 180, 180, 130)
         finally:
             p.end()
         shots.append(np.frombuffer(img.constBits().asstring(img.sizeInBytes()), np.uint8).astype(int))
@@ -395,7 +394,7 @@ def _settings(_tmp):
     cm.save_plugin_config("deneme", {"b": 2})
     need(cm.get_plugin_config("deneme") == {"a": 1, "b": 2}, f"eklenti ayarı eskisini sildi: {cm.get_plugin_config('deneme')}")
     cm.save_plugin_enabled("habits", False)
-    need(not cm.get_plugin_enabled("habits") and "disabled" in use("habits", {"action": "list"}), "kapatılan eklenti çalıştı")
+    need(not cm.get_plugin_enabled("habits") and "switched off" in use("habits", {"action": "list"}), "kapatılan eklenti çalıştı")
     cm.save_plugin_enabled("habits", True)
     need(not wrong and len(done) >= 6, f"{wrong} · denenen: {done}")
     return True, f"{len(done)} ayar değişti, diskten okundu, geri alındı; kapatılan eklenti çalışmadı"

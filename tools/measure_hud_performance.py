@@ -26,7 +26,10 @@ def measure(root: Path, out: Path):
         started = time.perf_counter()
         widget = HudCanvas(*([""] if "face_path" in inspect.signature(HudCanvas.__init__).parameters else []))      # the baseline still asked for a picture
         construct_ms = (time.perf_counter() - started) * 1000
-    callbacks = []
+    callbacks, moved = [], []
+    if (core := getattr(widget, "_reactor", None)) is not None:              # every step of the core, whoever asks for it
+        step = core.step
+        core.step = lambda *a, **k: (moved.append(1), step(*a, **k))[1]
     widget._tmr.timeout.connect(lambda: callbacks.append(time.monotonic()))
     cpu = time.process_time()
     started = time.monotonic()
@@ -37,7 +40,7 @@ def measure(root: Path, out: Path):
     widget._tmr.stop()
     out.mkdir(parents=True, exist_ok=True)
     result = {"import_ms": import_ms, "hud_construct_ms": construct_ms,
-              "hidden_timer_callbacks": len(callbacks), "hidden_animation_steps": widget._tick,
+              "hidden_timer_callbacks": len(callbacks), "hidden_animation_steps": getattr(widget, "_tick", len(moved)),
               "hidden_cpu_ms": hidden_cpu_ms, "physical_user_hardware_verified": False}
     result["rss_mb"] = psutil.Process().memory_info().rss / 1024 ** 2
     widget.close()

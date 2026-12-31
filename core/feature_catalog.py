@@ -1105,8 +1105,6 @@ CATALOG = [(letter, title, [(feature, checks + TRIED_BY.get(feature, [])) for fe
 
 # ── tool declarations (what the voice session can call) ──────────────────────
 
-_MAIN_TOOLS = ("save_memory", "recall_memory", "screen_process", "close_camera", "system_status", "undo",
-               "manage_monitor")
 
 
 _LEARNED: set[str] = set()
@@ -1127,10 +1125,9 @@ def declarations() -> dict:
     plug = discover_plugins(ROOT / "plugins", {d["name"] for d in acts.get_tool_declarations()}, logger=lambda _m: None)
     out = {d["name"]: json.dumps(d, ensure_ascii=False) for d in acts.get_tool_declarations() + plug.get_tool_declarations()}
     _LEARNED.update(p["name"] for p in plug.list_for_ui() if p["external"])
-    main = (ROOT / "main.py").read_text(encoding="utf-8")
-    for name in _MAIN_TOOLS:                               # main.py's own tools
-        if f'"name": "{name}"' in main:
-            out.setdefault(name, main[main.index(f'"name": "{name}"'):][:3000])
+    from core import live_tools
+    for tool in live_tools.TOOLS:                          # the conversation's own
+        out.setdefault(tool["name"], json.dumps(tool, ensure_ascii=False))
     return out
 
 

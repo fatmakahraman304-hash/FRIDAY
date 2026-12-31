@@ -187,7 +187,7 @@ class ProtectedSettings(unittest.TestCase):
     def test_legacy_readers_get_decrypted_values_without_network_calls(self):
         self.enable()
         from core import gemini
-        with patch.object(gemini, '_KEY_FILE', self.path), patch.object(gemini, '_cached_key', None):
+        with patch('memory.config_manager.CONFIG_FILE', self.path), patch.object(gemini, '_cached_key', None):
             self.assertEqual(gemini.api_key(refresh=True), self.primary['gemini_api_key'])
 
 

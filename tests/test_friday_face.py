@@ -101,12 +101,12 @@ class FridayFace(unittest.TestCase):
             for _ in range(20):
                 avatar.step(0.02, 0.8, speaking=True, v_open=1.0, v_wide=0.5, v_level=0.6,
                             v_seq=[(0.6, 1.0, 0.5)])
-            avatar.paint(None, 100, 100, 50, QColor("cyan"), QColor("white"))
+            avatar.paint(None, 100, 100, 50)
             self.assertGreater(paint.call_args.kwargs["mouth"], 0.5)
             self.assertGreater(paint.call_args.kwargs["wide"], 0.2)
             for _ in range(40):
                 avatar.step(0.02, 0.0)
-            avatar.paint(None, 100, 100, 50, QColor("cyan"), QColor("white"))
+            avatar.paint(None, 100, 100, 50)
             self.assertLess(paint.call_args.kwargs["mouth"], 0.02)
 
     def test_unreadable_artwork_falls_back_to_the_core(self):

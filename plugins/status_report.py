@@ -48,7 +48,7 @@ def _own_state() -> str:
     return "FRIDAY:\n" + ("\n".join(lines) or "- her şey sakin")
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core import sync_hub
         parts = [sync_hub.status_report()]

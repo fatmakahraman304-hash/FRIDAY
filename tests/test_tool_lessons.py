@@ -35,7 +35,8 @@ class Lessons(unittest.TestCase):
     def test_main_uses_lessons(self):
         src = (Path(__file__).resolve().parent.parent / "main.py").read_text(encoding="utf-8")
         self.assertIn("learned = tool_lessons.record(fc.name, args, ok_now, str(result))", src)
-        self.assertIn("mem_str += tool_lessons.prompt_block()", src)
+        from core import live_prompt
+        self.assertIn("tool_lessons.prompt_block()", Path(live_prompt.__file__).read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

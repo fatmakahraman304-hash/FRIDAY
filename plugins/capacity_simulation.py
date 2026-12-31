@@ -71,7 +71,7 @@ def simulate(initial, growth, days, alternatives):
     return results, demand[-1]
 
 
-def run(parameters, player=None, session_memory=None):
+def run(parameters, player=None):
     try:
         initial = parameters.get("initial_daily_load")
         growth = parameters.get("daily_growth_pct")

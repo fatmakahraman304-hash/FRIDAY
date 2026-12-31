@@ -18,14 +18,14 @@ class YouTubeVideo(unittest.TestCase):
         self.assertEqual(youtube_find.id_in("https://example.com"), "")
 
     def test_url_comes_from_argument_or_clipboard_never_a_window(self):
-        self.assertEqual(yt._ask_for_url("x", {"url": URL}), URL)
+        self.assertEqual(yt._ask_for_url({"url": URL}), URL)
         clip = types.SimpleNamespace(paste=lambda: URL)
         with patch.dict(sys.modules, {"pyperclip": clip}):
-            self.assertEqual(yt._ask_for_url("x", {}), URL)
+            self.assertEqual(yt._ask_for_url({}), URL)
         with patch.dict(sys.modules, {"pyperclip": types.SimpleNamespace(paste=lambda: "hello")}):
-            self.assertIsNone(yt._ask_for_url("x", {}))
+            self.assertIsNone(yt._ask_for_url({}))
         with patch.dict(sys.modules, {"tkinter": None}):     # importing it would fail loudly
-            yt._ask_for_url("x", {"url": "nope"})
+            yt._ask_for_url({"url": "nope"})
 
     def test_summarize_uses_url_and_returns_once(self):
         spoken = []

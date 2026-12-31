@@ -90,7 +90,7 @@ def clipboard_cmd(text: str) -> dict | None:
     return {"kind": kind, "text": text[:200_000], "title": "Bilgisayarın panosu", "filename": "pano.txt" if kind == "text" else "kod.txt"}
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core import sync_hub
         p = parameters or {}

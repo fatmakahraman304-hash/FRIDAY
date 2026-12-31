@@ -205,7 +205,7 @@ def _live_loop(player, dev: str, stop: threading.Event, seconds: float = 90.0):
         stop.wait(2.0)
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core import adb_control as A
         p = parameters or {}

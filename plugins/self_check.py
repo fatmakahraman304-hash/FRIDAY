@@ -302,7 +302,7 @@ def errors_report() -> str:
             "\n(Kullanıcıya teknik ayrıntıya boğmadan anlat: ne bozuldu, ne zaman, büyük ihtimalle neden, ne yapılmalı.)")
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         action = str((parameters or {}).get("action") or "").lower()
         contact = str((parameters or {}).get("self_contact") or "").strip()

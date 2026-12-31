@@ -118,7 +118,7 @@ def _steam_library(tmp):
         gu._install_steam_game(steam, app_id="730")
         need(opened == ["steam://update/2", "steam://install/730"], f"Steam'e yanlış istek: {opened}")
         need(gu._search_steam_appid("portal") == ("2", "Portal"), "kütüphanedeki oyun adıyla bulunmadı")
-        need("specify" in gu._install_steam_game(steam), "adsız kurulum istedi")
+        need("Which game" in gu._install_steam_game(steam), "adsız kurulum istedi")
     label = lambda t, seen=pressed: Mock(window_text=lambda: t, click_input=lambda: seen.append(t))                                 # noqa: E731
     dialog = Mock(descendants=lambda control_type: {"ListItem": [label("C: 10 GB"), label("D: 400 GB")], "Button": [label("Vazgeç"), label("Yükle")]}.get(control_type, []))
     need(gu._select_drive_in_dialog(dialog, "D") and gu._click_button(dialog, ["install", "yükle"]) and pressed == ["D: 400 GB", "Yükle"], f"kurulum penceresinde yanlış yere basıldı: {pressed}")

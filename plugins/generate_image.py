@@ -48,7 +48,7 @@ def _say(player, text: str) -> None:
             _swallowed(_swallowed_exc)
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core import image_studio
         p = parameters or {}

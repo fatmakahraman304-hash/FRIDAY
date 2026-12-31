@@ -78,7 +78,7 @@ def _layout(mode, p):
         return f"Pencere işlemi tamamlanamadı: {exc}"
 
 
-def run(parameters, player=None, session_memory=None):
+def run(parameters, player=None):
     if sys.platform != "win32":
         return "Bu pencere düzeni Windows’ta çalışır."
     parameters = parameters or {}

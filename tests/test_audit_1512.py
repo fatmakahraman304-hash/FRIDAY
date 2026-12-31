@@ -62,9 +62,9 @@ class GoodNewsIsNotAnError(unittest.TestCase):
 
 class Patron(unittest.TestCase):
     def test_default_address_is_patron_never_efendim(self):
-        text = (ROOT / "main.py").read_text(encoding="utf-8")
-        start = text.index("_addr = (f\"ADDRESS:")
-        block = text[start:text.index("identity_ctx = (", start)]
+        from core import live_prompt
+        block = live_prompt.written("FRIDAY", "", [])
+        block = block[block.index("ADDRESS:"):][:400]
         self.assertIn('"patron"', block)
         self.assertNotIn("its everyday equivalent", block)
 

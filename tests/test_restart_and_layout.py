@@ -82,7 +82,7 @@ class LayoutContractTests(unittest.TestCase):
         end = text.index("        self._dock.show()", beginning)
         layout = text[beginning:end]
         # Only the centre is in the body; the cards and the dock float above it.
-        self.assertIn("body.addWidget(self._center_split", layout)
+        self.assertIn("body.addWidget(self._build_middle()", layout)
         self.assertNotIn("body.addWidget(self._left_panel", layout)
         self.assertNotIn("body.addWidget(self._right_panel", layout)
         self.assertLess(layout.index("self._left_panel = self._build_left_panel"),

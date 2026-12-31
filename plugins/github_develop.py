@@ -378,7 +378,7 @@ def self_release(instruction, player):
         return "GitHub birleştirmesi doğrulandı ve güncelleme isteği gönderildi."
 
 
-def run(parameters, player=None, session_memory=None):
+def run(parameters, player=None):
     mode = parameters.get("mode", "")
     steps = PLUGIN["parameters"]["properties"]["mode"]["enum"]
     if mode not in steps:                                     # "started" was said for a step that does not exist

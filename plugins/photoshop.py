@@ -384,7 +384,7 @@ def _default_photo(player) -> str:
         return ""
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         p = parameters or {}
         action = str(p.get("action") or "status").strip().lower()

@@ -1353,7 +1353,7 @@ def _background(player, title, work):
     return f"[STARTED] {title} başladı; bitince ekranda göstereceğim."
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     global _status
     try:
         p = parameters or {}

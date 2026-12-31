@@ -16,7 +16,7 @@ PLUGIN = {
 }
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core import gemini, hearing, mic_tone, my_words, pace
         from memory.config_manager import get_plugin_config

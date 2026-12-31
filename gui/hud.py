@@ -1,29 +1,21 @@
-"""gui/hud.py — The centre of the HUD: the avatar or the reactor core, the state line and the waveform.
-
-Split out of ui.py; behaviour unchanged."""
+"""The middle of the window: FRIDAY's core or her face, the line that says what she is doing, and the words she says beside her."""
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
 import math
 import random
 import threading
 import time
 
+import psutil
 from PyQt6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
 from PyQt6.QtGui import QBrush, QFont, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
-from gui.theme import (
-    C,
-    HoloAvatar,
-    core_kind,
-    qcol,
-)
-
-from gui.style import chamfer, px_font, with_alpha
-
+from core.swallowed import note as _swallowed
 from gui.drawn_apart import Sheet
 from gui.reactor import FRAME, ArcReactor
+from gui.style import chamfer, px_font, with_alpha
+from gui.theme import C, HoloAvatar, core_kind, qcol
 
 OPENING = 6.6              # seconds the opening takes; a click or a key ends it at once
 OPENING_LINES = ("Sesini dinlemeye hazırlanıyorum", "Hafızamı açıyorum", "Uygulamalarına bağlanıyorum",
@@ -110,166 +102,119 @@ class HudCanvas(QWidget):
         super().__init__(parent)
         self.setMinimumSize(300, 300)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-
-        self.muted    = False
-        self.speaking = False
-        self.state    = "INITIALISING"
-        self.sleep_hint = ""
-
-        # Her hologram. If it cannot be imported or its artwork is unreadable the core stands in,
-        # so the middle of the screen is never empty.
-        self._avatar = None
-        if HoloAvatar is not None:
-            try:
-                self._avatar = HoloAvatar()
-            except Exception:
-                self._avatar = None
-
-        self._reactor = ArcReactor(core_kind())   # the chosen core (gui/reactor.py)
-        self._load_t = 0.0                    # last processor / memory sample for its arcs
-        self.caption = ""                     # what she is saying, written beside her while she says it
+        # what the window tells it
+        self.muted, self.speaking, self.state, self.sleep_hint = False, False, "INITIALISING", ""
+        self.caption, self.show_caption = "", True        # what she is saying, written beside her while she says it
+        self.hud_style = self._chosen_style()             # "core" or "face"
+        self.opened = None                                # called when the opening is over
+        # what is drawn
+        self._reactor, self._avatar = ArcReactor(core_kind()), self._face()
         self._caption_a = 0.0
-        self.show_caption = True
-        self._say_until = 0.0
-        self._opening = None                  # when the opening began, None once she is there
-        self.opened = None                    # callable: () -> None — the opening is over
-
-        # Which centrepiece to draw. Read once here and changed live by the
-        # settings toggle; the avatar object is kept either way so switching
-        # back is instant and costs no reload.
-        try:
-            from memory.config_manager import get_hud_style
-            self.hud_style = get_hud_style()
-        except Exception:
-            self.hud_style = "core"
-
         self._sheet = Sheet(self)
         self._sheet.arrived.connect(self._arrived)
-        self._seen, self._looked, self._seen_at, self._whole = True, 0.0, time.monotonic(), 0.0
-
-        self._tick       = 0
-        self._step_t     = time.time()
-        # Which of two steps is painted (see _step()).
-        self._paint_tick = 0
-
-        # Live audio reactivity: _live_amp is written from the audio threads
-        # (0.0–1.0), _amp_disp is the smoothed value the paint code reads.
-        self._live_amp  = 0.0
-        self._amp_disp  = 0.0
-        # (frames, start_time, hop) posted by the playback thread — see
-        # push_visemes(). None means "no schedule; use the plain level".
-        self._viseme_lock = threading.Lock()
-        self._viseme_epoch = 0
-        self._visemes = None
-        self._vis_i = None        # first schedule frame not yet handed to the mouth
-
+        self._looked, self._seen_at, self._whole, self._even = 0.0, time.monotonic(), 0.0, False
+        # what she is heard to say, put here by the thread that plays it
+        self._live_amp = self._amp_disp = 0.0             # the loudest of late, and the same made smooth
+        self._viseme_lock, self._viseme_epoch = threading.Lock(), 0
+        self._visemes = None                              # the mouth's schedule: ([(loud, open, wide)], when it begins to sound, seconds each)
+        self._vis_i = None                                # the first of them the mouth has not had yet
+        self._step_t, self._load_t = time.time(), 0.0
         self._tmr = QTimer(self)
         self._tmr.setTimerType(Qt.TimerType.PreciseTimer)      # the coarse one comes at uneven moments: that is seen as a stutter
         self._tmr.timeout.connect(self._step)
-        self._tmr.start(250)  # no 60 Hz animation work before the canvas is visible
+        self._tmr.start(self.ASLEEP)
+
+    ASLEEP, FULL = 250, 16                                # milliseconds between two steps: while nobody sees it, and at its best
+
+    @staticmethod
+    def _chosen_style() -> str:
+        try:
+            from memory.config_manager import get_hud_style
+            return get_hud_style()
+        except Exception as exc:                          # noqa: BLE001
+            _swallowed(exc)
+            return "core"
+
+    @staticmethod
+    def _face():
+        """Her face, None when it cannot be made: the core stands in its place then."""
+        try:
+            return HoloAvatar() if HoloAvatar is not None else None
+        except Exception as exc:                          # noqa: BLE001
+            _swallowed(exc)
+            return None
 
     def showEvent(self, event):
         super().showEvent(event)
-        if hasattr(self, "_tmr"):
-            self._step_t = time.time()
-            self._tmr.setInterval(16)
+        self._step_t = time.time()
+        self._tmr.setInterval(self.FULL)
 
     def hideEvent(self, event):
         super().hideEvent(event)
-        if hasattr(self, "_tmr"):
-            self._tmr.setInterval(250)
+        self._tmr.setInterval(self.ASLEEP)
 
     def glance(self, dx: float, dy: float, hold: float = 1.1) -> None:
-        """Ask the avatar to look somewhere for a moment (see HoloAvatar.glance)."""
+        """Let her look that way for a moment: at what has just come up."""
+        if self._avatar is not None:
+            self._avatar.glance(dx, dy, hold)
+
+    # ── her voice, told by the threads that play it ──────────────────────────
+    def set_audio_level(self, level: float) -> None:
+        """How loud it is now. Only what is louder than before counts here; `_step` lets it fall again."""
         try:
-            if self._avatar is not None:
-                self._avatar.glance(dx, dy, hold)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
+            self._live_amp = max(self._live_amp, min(1.0, float(level)))
+        except (TypeError, ValueError) as exc:
+            _swallowed(exc)
 
     def clear_voice_animation(self, epoch=None):
-        """Drop interrupted audio schedules without touching Qt from a worker."""
+        """She was cut short: whatever was still to be seen of that sentence is dropped."""
         with self._viseme_lock:
-            if epoch is not None:
-                self._viseme_epoch = max(self._viseme_epoch, epoch)
+            self._viseme_epoch = max(self._viseme_epoch, epoch or 0)
             self._visemes = self._vis_i = None
             self._live_amp = self._amp_disp = 0.0
 
     def push_visemes(self, frames, hop: float, at: float, epoch=None) -> None:
-        """Thread-safe: hand over a schedule of (level, openness, width) frames.
-
-        The playback thread writes up to 200 ms of audio in one go, so a single
-        averaged level would only move the mouth five times a second — enough to
-        flap, nowhere near enough to articulate. It instead posts the whole
-        slice's worth of 20 ms frames here and `_step()` plays them out against
-        the wall clock, in step with the audio going to the speakers.
-
-        `at` is the wall-clock time this batch will *begin to sound*, which the
-        caller tracks as a playback cursor. It is not the time of the call, and
-        the difference is the whole point: `stream.write` returns once the buffer
-        accepts the samples, so consecutive batches are handed over far faster
-        than they play. Anchoring each one to "now" made every batch start while
-        its predecessor was still sounding, so each schedule replaced the last
-        after a couple of frames and the mouth only ever played the opening
-        instant of every 200 ms — the reason it did not match the words.
-
-        Successive batches are therefore *appended* into one continuous
-        timeline, not swapped in. A paragraph is one schedule; the mouth stops
-        falling into a gap at every chunk boundary and having to climb back out.
-        """
-        try:
-            if not frames:
-                return
-            hop = max(1e-3, float(hop))
-            at = float(at)
-            new = list(frames)
-            if not math.isfinite(hop) or not math.isfinite(at):
-                return
-            with self._viseme_lock:
-                if epoch is not None and epoch < self._viseme_epoch:
-                    return
-                if epoch is not None and epoch > self._viseme_epoch:
-                    self._viseme_epoch = epoch
-                    self._visemes = self._vis_i = None
-                cur = self._visemes
-                if cur is not None:
-                    old, t0, ohop = cur
-                    if abs(ohop - hop) < 1e-6:
-                        # Where in the existing timeline does this batch land?
-                        i = int(round((at - t0) / hop))
-                        if 0 <= i <= len(old) + 1:
-                            # Continues (or slightly overlaps) what is already
-                            # queued: extend rather than restart. Drop whatever has
-                            # already been played so the list cannot grow without
-                            # bound over a long reply.
-                            merged = old[:i] + ([(0.0, 0.0, 0.0)] if i > len(old) else []) + new
-                            played = int((time.time() - t0) / hop) - 2
-                            if played > 60:
-                                merged = merged[played:]
-                                t0 += played * hop
-                                if self._vis_i is not None:
-                                    self._vis_i = max(0, self._vis_i - played)
-                            self._visemes = (merged, t0, hop)
-                            return
-                self._visemes = (new, at, hop)
-                self._vis_i = None
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-
-    def set_audio_level(self, level: float) -> None:
-        """Thread-safe entry point for the audio threads. Stores the louder of
-        the incoming level and the current value so brief gaps between chunks
-        don't make the waveform stutter; _step() decays it back down."""
-        try:
-            lv = float(level)
-        except (TypeError, ValueError):
+        """The mouth's shapes for a piece of sound that begins to be HEARD at `at`, one for every `hop` seconds. Pieces are handed over much faster than they sound,
+        so each is put behind the ones before it, and a whole answer is one schedule. `epoch`: which answer it belongs to; one that is over is not taken up again."""
+        frames, hop, at = list(frames or ()), max(0.001, float(hop)), float(at)
+        if not frames or not math.isfinite(hop + at):
             return
-        if lv < 0.0:
-            lv = 0.0
-        elif lv > 1.0:
-            lv = 1.0
-        if lv > self._live_amp:
-            self._live_amp = lv
+        with self._viseme_lock:
+            if epoch is not None and epoch < self._viseme_epoch:
+                return
+            if epoch is not None and epoch > self._viseme_epoch:
+                self._viseme_epoch, self._visemes, self._vis_i = epoch, None, None
+            if self._visemes is not None and abs(self._visemes[2] - hop) < 1e-6:
+                before, began, _hop = self._visemes
+                place = round((at - began) / hop)
+                if 0 <= place <= len(before) + 1:         # it goes on where the last one ended, or one silent moment later
+                    gone = max(0, int((time.time() - began) / hop) - 2)
+                    gone = gone if gone > 60 else 0       # what was seen long ago is let go, or the schedule of a long answer would grow for ever
+                    whole = (before[:place] + [(0.0, 0.0, 0.0)] * (place - len(before)) + frames)[gone:]
+                    self._visemes = whole, began + gone * hop, hop
+                    self._vis_i = None if self._vis_i is None else max(0, self._vis_i - gone)
+                    return
+            self._visemes, self._vis_i = (frames, at, hop), None
+
+    def _heard_now(self, now: float) -> dict:
+        """What her mouth has to do at this moment (the `v_…` of HoloAvatar.step); without a schedule it goes by the loudness."""
+        nothing = {"v_open": None, "v_level": None, "v_seq": None}
+        with self._viseme_lock:
+            if self._visemes is None:
+                return nothing
+            frames, began, hop = self._visemes
+            at = math.floor((now - began) / hop)
+            if at < 0:                                    # it is waiting to be heard
+                return {**nothing, "v_open": 0.0, "v_level": 0.0}
+            if at >= len(frames):
+                self._visemes = self._vis_i = None
+                return nothing
+            # All of them since the last step and not only the last: lips that close do so for one or two. After a long gap only the newest few.
+            since = at if self._vis_i is None else self._vis_i
+            recent, self._vis_i = frames[max(0, since, at - 4):at + 1], max(since, at + 1)
+        level, opened, wide = frames[at]
+        self._live_amp = max(self._live_amp, *(frame[0] for frame in recent), 0.0)
+        return {"v_open": opened, "v_wide": wide, "v_level": level, "v_seq": recent, "v_hop": hop}
 
     # ── the opening ──────────────────────────────────────────────────────────
     def start_opening(self) -> None:
@@ -339,117 +284,49 @@ class HudCanvas(QWidget):
         return app is None or app.applicationState() == Qt.ApplicationState.ApplicationActive
 
     def _on_battery(self) -> bool:
+        """Asked of the computer once a minute."""
         now = time.time()
-        if now - getattr(self, "_bat_t", 0.0) > 60:
-            self._bat_t = now
+        if now - getattr(self, "_asked_battery", 0.0) > 60:
+            self._asked_battery, self._unplugged = now, False
             try:
-                import psutil
-                b = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
-                self._bat = bool(b is not None and not b.power_plugged)
-            except Exception:
-                self._bat = False
-        return getattr(self, "_bat", False)
+                power = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
+                self._unplugged = power is not None and not power.power_plugged
+            except Exception as exc:                      # noqa: BLE001
+                _swallowed(exc)
+        return self._unplugged
 
     def _step(self):
+        now = time.time()
         if not self._on_screen():
-            # Keep a cheap visibility probe for window-manager minimise/restore
-            # events; skip avatar/viseme computation while there is no canvas.
-            self._tmr.setInterval(250)
-            self._step_t = time.time()
-            self._live_amp = self._amp_disp = 0.0
+            self._tmr.setInterval(self.ASLEEP)            # only a look now and then, whether the window is back
+            self._step_t, self._live_amp, self._amp_disp = now, 0.0, 0.0
             return
         want = self._frame_interval()
         if self._tmr.interval() != want:
             self._tmr.setInterval(want)
-            if want == 16:
-                self._step_t = time.time()
-        self._tick += 1
-        now = time.time()
-
-        # ── Live audio reactivity ────────────────────────────────────────────
-        # A viseme schedule, if one is playing, gives both the level and the
-        # mouth shape for this exact instant; otherwise fall back to the peak
-        # level the audio threads pushed in.
-        v_open = v_wide = v_level = None
-        v_seq = None
-        with self._viseme_lock:
-            sched = self._visemes
-            if sched is not None:
-                frames, t0, hop = sched
-                i = math.floor((now - t0) / hop)
-                if 0 <= i < len(frames):
-                    # Hand over recent frames since the last tick, not just the one
-                    # under the cursor. This timer runs at 60 Hz but the paint is
-                    # throttled and the machine may be busy, so a tick can span two
-                    # or three 20 ms frames — and a consonant closure is only two
-                    # frames long. Sampling one and discarding the rest is how the
-                    # closures between words went missing.
-                    j = self._vis_i if self._vis_i is not None else i
-                    # Never replay a long backlog after minimization or a stall.
-                    v_seq = frames[max(0, j, i - 4):i + 1]
-                    self._vis_i = max(j, i + 1)
-                    v_level, v_open, v_wide = frames[i]
-                    if v_seq:
-                        peak = max(f[0] for f in v_seq)
-                        if peak > self._live_amp:
-                            self._live_amp = peak
-                elif i < 0:
-                    # A queued schedule is not yet audible; do not open the mouth early.
-                    v_open = v_wide = v_level = 0.0
-                elif i >= len(frames):
-                    self._visemes = None        # schedule spent
-                    self._vis_i = None
-
-        # Audio threads push peaks into _live_amp; decay it toward silence so
-        # gaps between chunks fade out instead of freezing, then smooth it.
+            self._step_t = now if want == self.FULL else self._step_t
+        mouth, dt = self._heard_now(now), now - self._step_t
+        self._step_t = now
         if self.state == "TEXT_READY" and not self.speaking:
             self._live_amp = self._amp_disp = 0.0
-        else:
+        else:                                             # it falls away between two sounds instead of standing still
             self._live_amp *= 0.86
             self._amp_disp += (self._live_amp - self._amp_disp) * 0.45
-        amp = self._amp_disp
-
-        # The avatar animates off the very same smoothed level the waveform
-        # uses — one audio source, so the mouth can never drift out of sync.
-        dt = now - self._step_t
-        self._step_t = now
-        # Integrated, not derived from absolute time: multiplying wall-clock by
-        # a rate that changes with state jumps the rings the instant FRIDAY
-        # starts talking. Same lesson the head's sway taught.
-
         if self._face_shown():
-            self._avatar.step(dt, amp, speaking=self.speaking,
-                              muted=self.muted, state=self.state,
-                              v_open=v_open, v_wide=v_wide or 0.0,
-                              v_level=v_level, v_seq=v_seq,
-                              v_hop=(sched[2] if sched is not None else 0.02))
-        # The core's own clock runs in both views: the ring round her face is the core's.
+            self._avatar.step(dt, self._amp_disp, speaking=self.speaking, muted=self.muted, state=self.state, **mouth)
         if now - self._load_t > 1.0:
             self._load_t = now
-            try:
-                import psutil
-                self._reactor.set_load(psutil.cpu_percent(None), psutil.virtual_memory().percent)
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
-        self._reactor.step(dt, self.speaking,
-                           self.state in ("THINKING", "PROCESSING"), self.muted and not self.opening(),
-                           state=self.state, amp=amp)
+            self._reactor.set_load(psutil.cpu_percent(None), psutil.virtual_memory().percent)
+        self._reactor.step(dt, self.speaking, self.state in ("THINKING", "PROCESSING"), self.muted and not self.opening(), state=self.state, amp=self._amp_disp)
         talking = bool(self.caption) and (self.speaking and self.show_caption or now < self._say_until)
-        self._caption_a += ((1.0 if talking else 0.0) - self._caption_a) * min(1.0, dt * (6 if talking else 1.6))
+        self._caption_a += (talking - self._caption_a) * min(1.0, dt * (6 if talking else 1.6))
         if self.opening():
             self._reactor.progress = min(1.0, (now - self._opening) / OPENING)
             if self._reactor.progress >= 1.0:
                 self.end_opening()
-
-        # Evenly: every second step at 60 Hz, else every step. The timer has slowed down already (_frame_interval).
-        self._paint_tick = (self._paint_tick + 1) % 2
-        if want != 16 or self._paint_tick == 0:
-            # Nothing is on screen when the window is hidden or minimised, so
-            # rendering the avatar into it is pure waste — and this app is meant
-            # to sit running all day. The entry guard pauses hidden animation;
-            # current wall-clock visemes are consumed when the canvas resumes.
-            if self._on_screen():
-                self._next_picture()
+        self._even = not self._even                       # at full pace every second step is painted, else every one: the timer has slowed down already
+        if (want != self.FULL or self._even) and self._on_screen():
+            self._next_picture()
 
     def _next_picture(self) -> None:
         """Orders the next picture (gui/drawn_apart.py), or draws it here when nobody else does. A page lying over the canvas
@@ -476,14 +353,9 @@ class HudCanvas(QWidget):
             self.update(QRectF(W / 2 - half, 0, 2 * half, H).toAlignedRect())
 
     def _on_screen(self) -> bool:
-        """True only when this canvas can actually be seen by the user."""
-        try:
-            if not self.isVisible():
-                return False
-            win = self.window()
-            return not (win.isMinimized() or win.isHidden() or self.covered())
-        except Exception:
-            return True      # never let a visibility check stop the HUD drawing
+        """Can the user see it at all?"""
+        window = self.window()
+        return self.isVisible() and not (window.isMinimized() or window.isHidden() or self.covered())
 
     def _face_shown(self) -> bool:
         """FRIDAY's face, unless the core is chosen or the artwork cannot be read."""
@@ -495,11 +367,8 @@ class HudCanvas(QWidget):
         now = time.time()
         if now - getattr(self, "_fa_t", 0.0) > 1.0:
             self._fa_t = now
-            try:
-                from core import full_authority
-                self._fa_on = full_authority.enabled()
-            except Exception:
-                self._fa_on = False
+            from core import full_authority
+            self._fa_on = full_authority.enabled()
         if not getattr(self, "_fa_on", False):
             return
         p.save()
@@ -579,7 +448,7 @@ class HudCanvas(QWidget):
 
     def paintEvent(self, _):
         p = QPainter(self)
-        if not p.isActive():      # device not ready (e.g. 0-size during layout) — skip cleanly
+        if not p.isActive():      # nothing to draw on yet
             return
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)

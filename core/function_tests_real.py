@@ -194,9 +194,9 @@ def t_video():
         res = call("video_player", {"action": "play", "source": str(clip), "source_type": "file"})
         if activity_fail(res):
             return judge(res, "Video oynatma")
-        shown = _wait(lambda: getattr(w, "_video_on", False), 10)
+        shown = _wait(lambda: w._film.kind, 10)
         stop = call("video_player", {"action": "stop"})
-        closed = _wait(lambda: not getattr(w, "_video_on", False), 6)
+        closed = _wait(lambda: not w._film.kind, 6)
     if not shown:
         return _r(FAIL, "Video oynat denildi ama ekranda video açılmadı")
     if not closed:

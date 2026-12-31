@@ -121,7 +121,7 @@ def _take_over(me, player, name, goal, who=None):
                            risk=action_risk.Risk(action_risk.OUTBOUND, f"{me.app}'ta senin adına yazışma"))
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     global _called_at, _called_for
     _called_at, _called_for = time.monotonic(), str((parameters or {}).get("action") or "").strip().lower()
     try:

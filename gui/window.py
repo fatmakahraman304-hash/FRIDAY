@@ -1,85 +1,32 @@
-"""gui/window.py — MainWindow — lays the HUD out and owns every signal the rest of the app talks to.
+"""FRIDAY's window: the core in the middle, what opens over or beside it, the buttons under it.
 
-Split out of ui.py; behaviour unchanged."""
+Everything here runs on the main thread. Other threads ask for something with one of the signals at the top of `MainWindow` (ui.py does that for them).
+"""
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
 import os
-import platform
-import subprocess
 import sys
 import threading
 import time
+from functools import partial
 from pathlib import Path
 
-import psutil
+from PyQt6.QtCore import QEvent, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QKeySequence, QPalette, QShortcut
+from PyQt6.QtWidgets import QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QSizePolicy, QSplitter, QStackedWidget, QTextEdit, QVBoxLayout, QWidget
 
-from PyQt6.QtCore import (
-    QEvent, QRectF, QSizeF, Qt, QTimer,
-    QUrl, pyqtSignal,
-)
-from PyQt6.QtGui import (
-    QColor, QFont,
-    QKeySequence, QPalette, QPixmap, QShortcut,
-)
-from PyQt6.QtWidgets import (
-    QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QGridLayout, QPushButton, QScrollArea, QSizePolicy, QSplitter,
-    QGraphicsScene, QGraphicsView, QGraphicsPixmapItem,
-    QStackedWidget, QTextEdit, QVBoxLayout, QWidget,
-)
-
+from core import desktop_entry
+from core.swallowed import note as _swallowed
 from core.turkish import upper
-from gui.theme import (
-    APP_PROTOCOL,
-    C,
-    CONFIG_DIR,
-    HAVE_VIDEO,
-    QAudioOutput,
-    QGraphicsVideoItem,
-    QMediaPlayer,
-    _DEFAULT_H,
-    _DEFAULT_W,
-    _MIN_H,
-    _MIN_W,
-    _OS,
-    _read_full_config,
-    core_kind,
-    current_palette,
-    retheme_all_widgets,
-    wear_core,
-)
-from gui.metrics import (
-    _metrics,
-)
-from gui.hud import (
-    Backdrop,
-    HudCanvas,
-    SideCore,
-)
-from gui.widgets import (
-    FileDropZone,
-    LogWidget,
-    _FILE_ICONS,
-    _file_category,
-    _fmt_size,
-)
-from gui.overlays import (
-    AudioDeviceOverlay,
-    ClipboardPanel,
-    ConfirmBanner,
-    PluginManagerOverlay,
-    PluginSettingsOverlay,
-    SetupOverlay,
-)
-
-
-from gui.style import at_least, btn_css, hud_font, px_font, scroll_css
-from gui.location_map import LocationPanel
-from gui.widgets import (CommandFrame, DataRow, DockBar, HeaderBar,
-                         HoloPanel, IconButton, PanelText, RingGauge, RoutineRow, Sparkline,
-                         StateChip, StatusStrip, TaskRow)
-
+from gui.film_view import CameraView, FilmView
+from gui.hud import Backdrop, HudCanvas, SideCore
+from gui.metrics import _metrics
+from gui.overlays import AudioDeviceOverlay, ClipboardPanel, ConfirmBanner, PluginManagerOverlay, PluginSettingsOverlay, SetupOverlay
+from gui.quiz_panel import QuizPanel
+from gui.style import btn_css, px_font, scroll_css
+from gui.system_card import SystemCard, about_routine, about_task
+from gui.theme import _DEFAULT_H, _DEFAULT_W, _MIN_H, _MIN_W, C, _read_full_config, core_kind, current_palette, retheme_all_widgets, wear_core
+from gui.widgets import _FILE_ICONS, CommandFrame, DockBar, FileDropZone, HeaderBar, HoloPanel, IconButton, LogWidget, StateChip, _file_category, _fmt_size
 
 def _ready_for_web_pages(parent: QWidget) -> None:
     """The first web page (Holo Masa, the code page, a preview) is drawn by the graphics card, and Qt can only do that in a window made for it:
@@ -99,487 +46,290 @@ def _ready_for_web_pages(parent: QWidget) -> None:
     except Exception as exc:                               # an older Qt: the window is rebuilt once, as before
         _swallowed(exc)
 
-
 class MainWindow(QMainWindow):
-    _DOCK_H = 80          # height of the row of buttons at the bottom
-    _CARD_GAP = 22        # space between floating cards and the window edge
+    _DOCK_H = 80                                 # the row of buttons at the bottom
+    _CARD_GAP = 22                               # between a floating card and the window's edge
+    _SETUP = 460, 300                            # the first-run panel
+
+    # FRIDAY herself: an update, going back a version, closing
     _request_update_sig = pyqtSignal()
+    _remote_update_sig = pyqtSignal()            # asked for from another device
     _version_back_sig = pyqtSignal()
     _update_progress_sig = pyqtSignal(str)
     _update_done_sig = pyqtSignal(bool, str)
-    _update_approval_sig = pyqtSignal(object)      # a signed release waits for the owner's OK
-    _remote_update_sig = pyqtSignal()   # an update asked for from another device
+    _update_approval_sig = pyqtSignal(object)    # a signed release waits for the owner's OK
     _close_assistant_sig = pyqtSignal()
     leaving = pyqtSignal()                       # she begins to close: every sound stops now, not when the program ends
     gone = pyqtSignal()                          # the window is closed for good
-    _log_sig        = pyqtSignal(str)
-    _state_sig      = pyqtSignal(str)
+    # what she says and does
+    _log_sig = pyqtSignal(str)
+    _state_sig = pyqtSignal(str)
     _engine_status_sig = pyqtSignal(str)
-    _mode_note_sig  = pyqtSignal(str)        # a standing mode beside the state: quiet, meeting …
-    _content_sig    = pyqtSignal(str, str)   # (title, text) — thread-safe content display
-    _tool_approval_sig = pyqtSignal(object, object)   # (report, decided) — a learned tool awaits the user
-    _audit_sig      = pyqtSignal(bool)       # open the system audit page (True: run it now)
-    _world_map_sig = pyqtSignal(bool)
-    _map_search_sig = pyqtSignal(object, str)
-    _world_layer_sig = pyqtSignal(str, object)
-    _route_result_sig = pyqtSignal(object)
-    _map_places_sig = pyqtSignal(object)
-    _holo_desk_sig = pyqtSignal(object)
+    _mode_note_sig = pyqtSignal(str)             # a standing mode beside the state: quiet, meeting …
+    _content_sig = pyqtSignal(str, str)          # title, text
+    _hud_card_sig = pyqtSignal(object)           # one HUD card (core/hud_cards.py)
+    _quiz_sig = pyqtSignal(str, object, object)  # topic, questions, who marks them
+    _quiz_hide_sig = pyqtSignal()
+    # what she asks
+    _confirm_sig = pyqtSignal(str, str, str)     # title, details, which question it is (core/confirm.py)
+    _confirm_hide_sig = pyqtSignal()
+    _tool_approval_sig = pyqtSignal(object, object)     # what the learned tool is, whom to tell the answer
+    _reconfig_sig = pyqtSignal()                 # the first-run panel
+    # the wake word and the clipboard
+    _wake_btns_sig = pyqtSignal()
+    _wake_dl_sig = pyqtSignal(bool, str)         # it is installed: did it work, what to say
+    _clipboard_sig = pyqtSignal(str)
+    # the middle of the window: camera, film, picture, drawing
+    _cam_stream_sig = pyqtSignal(bool)
+    _cam_frame_sig = pyqtSignal(bytes)
+    _video_open_sig = pyqtSignal(str, str, bool, str)   # film, title, silent, where its sound is when that is somewhere else
+    _video_close_sig = pyqtSignal()
+    _video_mute_sig = pyqtSignal(bool)
+    _video_seek_sig = pyqtSignal(float, bool)    # seconds, from where it is now
+    _video_speed_sig = pyqtSignal(float)
+    _video_pause_sig = pyqtSignal(bool)
+    _image_open_sig = pyqtSignal(str, str)
+    _drawing_sig = pyqtSignal(object, str, str)  # plan sheets drawn line by line, the finished picture, its title
+    # what the camera saw, and the book that is looked up from it
+    _scan_request_sig = pyqtSignal()
+    _scan_result_sig = pyqtSignal(bytes, object)
     _scan_research_sig = pyqtSignal(str, bool)
     _scan_research_result_sig = pyqtSignal(int, str, object)
     _page_gesture_sig = pyqtSignal(int, int)
     _gesture_finished_sig = pyqtSignal(int, str)
-    _scan_request_sig = pyqtSignal()
-    _scan_result_sig = pyqtSignal(bytes, object)
-    _code_chat_sig  = pyqtSignal(str, object)  # Kod Ajanı: "open" | "close", {"session": id} (code_chat/)
-    _hud_card_sig   = pyqtSignal(object)     # one HUD card (core/hud_cards.py) — thread-safe
-    _skydive_sig    = pyqtSignal(str, object)      # Skydive's panel and marks: command, data (gui/skydive.py)
-    _agent_window_sig = pyqtSignal(bool)     # screen agent working: step out of its way (True) / come back
-    _agent_overlay_sig = pyqtSignal(str, object)   # screen agent: status | ring | hide (gui/agent_overlay.py)
-    _youtube_sig    = pyqtSignal(str)          # YouTube stüdyosu: "open" | "close" (gui/youtube_page.py)
-    _debate_sig     = pyqtSignal(str, object)  # Tartışma Odası: command, data (gui/debate_room.py)
-    _reconfig_sig   = pyqtSignal()           # trigger setup overlay from any thread
-    _cam_stream_sig = pyqtSignal(bool)       # True=start live stream, False=stop
-    _cam_frame_sig  = pyqtSignal(bytes)      # live camera frame → HUD area
-    _video_open_sig  = pyqtSignal(str, str, bool, str)  # video, title, muted, audio
-    _image_open_sig  = pyqtSignal(str, str)   # still picture on the HUD: path, title
-    _drawing_sig     = pyqtSignal(object, str, str)   # plan sheets drawn line by line, the finished picture, its title
-    _wake_btns_sig   = pyqtSignal()          # wake state resolved off-thread
-    _video_close_sig = pyqtSignal()
-    _video_mute_sig  = pyqtSignal(bool)
-    _video_seek_sig  = pyqtSignal(float, bool)          # seconds, relative
-    _video_speed_sig = pyqtSignal(float)                # 1.0 = as it was made
-    _video_pause_sig = pyqtSignal(bool)
-    _clipboard_sig  = pyqtSignal(str)        # clipboard text changed (thread-safe)
-    _confirm_sig    = pyqtSignal(str, str, str)   # (title, detail) — irreversible-action gate
-    _confirm_hide_sig = pyqtSignal()
-    _wake_dl_sig    = pyqtSignal(bool, str)  # wake-word install finished (ok, message)
-    _quiz_sig       = pyqtSignal(str, object, object)  # (topic, questions, grader)
-    _quiz_hide_sig  = pyqtSignal()
-    _control_center_sig = pyqtSignal(bool)   # open / close the Control Centre
+    # the pages
+    _audit_sig = pyqtSignal(bool)                # the system audit (True: begin at once)
+    _control_center_sig = pyqtSignal(bool)
+    _world_map_sig = pyqtSignal(bool)
+    _map_search_sig = pyqtSignal(object, str)
+    _map_places_sig = pyqtSignal(object)
+    _world_layer_sig = pyqtSignal(str, object)
+    _route_result_sig = pyqtSignal(object)
+    _holo_desk_sig = pyqtSignal(object)
+    _code_chat_sig = pyqtSignal(str, object)     # Kod Ajanı: "open" | "close", {"session": id} (code_chat/)
+    _youtube_sig = pyqtSignal(str)               # YouTube stüdyosu: "open" | "close" (gui/youtube_page.py)
+    _debate_sig = pyqtSignal(str, object)        # Tartışma Odası: command, data (gui/debate_room.py)
+    _skydive_sig = pyqtSignal(str, object)       # Skydive's panel and marks: command, data (gui/skydive.py)
+    _agent_window_sig = pyqtSignal(bool)         # the screen agent works: out of its way (True), or back
+    _agent_overlay_sig = pyqtSignal(str, object)        # the screen agent: status | ring | hide (gui/agent_overlay.py)
+
+    # What main.py puts here for the window to call; None until it has.
+    on_text_command = None                       # (text): somebody wrote something
+    on_interrupt = None                          # (): be quiet
+    on_voice_change = None                       # (): another voice was chosen
+    on_audio_device_change = None                # (): another microphone or speaker
+    on_wake_toggle = None                        # (on) -> "enabled" | "disabled"
+    on_wake_manual = None                        # (): to sleep, or awake
+    on_push_to_talk = None                       # (on) -> "global" when the key is heard in every program
+    ptt_hold = None                              # (held): the talk key, heard by this window
+    wake_get_state = None                        # () -> {"enabled", "awake", "ready"}
+    skydive_toggle = None                        # ()
+    get_plugins = None                           # () -> [plugin]
+    get_plugin_settings = None                   # () -> [settings form]
+
     def __init__(self):
         super().__init__()
+        self._assistant_name = "FRIDAY"
+        self._muted, self._muted_for_film = False, False              # the second: a film's sound closed it, not the user
+        self._conversation_state, self._engine_phase = "INITIALISING", "initial"
+        self._wake_busy, self._wake_feedback = False, ""
+        self._confirm_overlay = self._overlay = None
+        self._scan_generation = self._gesture_generation = 0
+        self._latest_scan_frame, self._gesture_thread = b"", None
+        self._cam_stop, self._gesture_stop = threading.Event(), threading.Event()
 
-        # Load customization from config
-        self._assistant_name: str = "FRIDAY"
-        _display = self._assistant_name.upper()
-
-        # The chosen core's colours go on before any panel or stylesheet is built
-        from memory import config_manager as _saved
-        wear_core(_saved.get_core_style())
+        from memory import config_manager as saved
+        wear_core(saved.get_core_style())        # its colours first: every part takes them while it is built
         self._wear_palette()
-
-        self.setWindowTitle(self._wordmark(_display))
-        self.setMinimumSize(_MIN_W, _MIN_H)
-        # Fit 1080p work areas and scaled Windows desktops.
-        screen = self.screen().availableGeometry()
-        self.resize(min(_DEFAULT_W, max(_MIN_W, screen.width() - 48)),
-                    min(_DEFAULT_H, max(_MIN_H, screen.height() - 64)))
-        self.move(screen.x() + (screen.width() - self.width()) // 2,
-                  screen.y() + (screen.height() - self.height()) // 2)
-
-        self.on_text_command   = None
-        self.on_interrupt      = None   # callable: () -> None — stop FRIDAY mid-speech
-        self.on_voice_change   = None   # callable: () -> None — rebuild session with new voice
-        self.on_audio_device_change = None  # callable: () -> None — reopen audio streams
-        self._confirm_overlay  = None   # live ConfirmBanner, if one is on screen
-        self.get_plugins       = None   # callable: () -> list[dict], set by FridayLive
-        self.get_plugin_settings = None # callable: () -> list[dict] settings schemas, set by FridayLive
-        self._wake_busy = False
-        self._wake_feedback = ""
-        self.on_wake_toggle    = None   # callable: (enable: bool) -> str, set by FridayLive
-        self.on_wake_manual    = None   # callable: () -> None — manual sleep/wake
-        self.on_push_to_talk   = None   # callable: (enable: bool) -> str scope
-        self.skydive_toggle    = None   # callable: () -> None — Skydive on or off
-        self.ptt_hold          = None   # callable: (held: bool) -> None — windowed chord
-        self.wake_get_state    = None   # callable: () -> dict {enabled, awake, ready}
-        self._muted            = False
-        self._conversation_state = "INITIALISING"
-        self._engine_phase = "initial"
-        self._current_file: str | None = None
+        self.setWindowTitle(self._wordmark(self._assistant_name))
+        self._open_at_a_size_that_fits()
 
         central = QWidget()
         central.setObjectName("central")
         central.setStyleSheet(f"QWidget#central {{ background: {C.BG}; }}")
         self.setCentralWidget(central)
-
         root = QVBoxLayout(central)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
         root.addWidget(self._build_header())
-
-        # The centre takes the whole width. Conversation and systems are plates that float beside it,
-        # an open page stands on a plate of its own at the right with the core small at its left, and
-        # the buttons float at the bottom. _fit_side_columns puts everything in its place.
         _ready_for_web_pages(central)
+
+        # The middle has the whole width. The conversation and the computer's figures are plates that float beside it, an open page stands on a plate
+        # of its own with the core small at its left, and the buttons float under it all: _fit_side_columns puts everything in its place.
         body = QHBoxLayout()
         self._body_lay = body
-        body.setContentsMargins(18, 0, 18, self._DOCK_H + 28)
         body.setSpacing(0)
-
-        # Systems, telemetry, status and tasks: a card that floats on the left.
         self._left_panel = self._build_left_panel()
-
-        # Center column: HUD + resizable content panel via QSplitter
         self._backdrop = Backdrop(central)
         self.hud = HudCanvas()
-        self.hud.show_caption = _saved.get_caption_enabled()
+        self.hud.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.hud.show_caption = saved.get_caption_enabled()
         self.hud.opened = self._opening_over
         self._side_core = SideCore(self.hud, central)
-        self.hud.covered = self._side_core.covered = self._whole_screen_open
         self._side_core.setCursor(Qt.CursorShape.PointingHandCursor)
         self._side_core.setToolTip("Ana ekrana dön")
         self._side_core.installEventFilter(self)
         self._side_core.hide()
-        self.hud.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self._content_panel = self._build_content_panel()
-        self._quiz_panel = self._build_quiz_panel()
-
-        # Live camera container — replaces HUD when camera stream is active
-        _cam_cont = QWidget()
-        _cam_cont.setStyleSheet(f"background: {C.DARK};")
-        _cam_v = QVBoxLayout(_cam_cont)
-        _cam_v.setContentsMargins(0, 0, 0, 0)
-        _cam_v.setSpacing(0)
-        _cam_hdr = QHBoxLayout()
-        _cam_hdr.setContentsMargins(8, 5, 8, 5)
-        _cam_title = QLabel("◈  KAMERA GÖRÜNTÜSÜ")
-        _cam_title.setFont(hud_font(8, QFont.Weight.Bold))
-        _cam_title.setStyleSheet(f"color: {C.PRI}; background: transparent;")
-        _cam_hdr.addWidget(_cam_title)
-        _cam_hdr.addStretch()
-        _cam_x = QPushButton("✕  KAPAT")
-        _cam_x.setFont(hud_font(8, QFont.Weight.Bold))
-        _cam_x.setCursor(Qt.CursorShape.PointingHandCursor)
-        _cam_x.setStyleSheet(f"""
-            QPushButton {{
-                color: {C.TEXT_DIM}; background: transparent;
-                border: none; padding: 2px 6px;
-            }}
-            QPushButton:hover {{ color: {C.PRI}; }}
-        """)
-        _cam_x.clicked.connect(self.stop_camera_stream)
-        _cam_hdr.addWidget(_cam_x)
-        _cam_v.addLayout(_cam_hdr)
-        self._cam_live_lbl = QLabel()
-        self._cam_live_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._cam_live_lbl.setStyleSheet("background: transparent;")
-        self._cam_live_lbl.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
-        )
-        _cam_v.addWidget(self._cam_live_lbl, stretch=1)
-
-        # ── Video surface ────────────────────────────────────────────────
-        # Built exactly like the camera page above and stacked beside it,
-        # because it is the same idea: something takes the centre of the HUD
-        # for a while and then gives it back. Sharing the stack rather than
-        # inventing a second mechanism means the avatar, the camera and a video
-        # can never be on screen at once.
-        self._video_split = False        # is the sound a separate stream?
-        self._video_auto_muted = False   # did FRIDAY close the mic, or the user?
-        # A plain flag rather than reading the widget. video_is_playing() is
-        # called from plugin threads, and reading a widget's state from one is
-        # not something to rely on; an attribute is.
-        self._video_on = False
-        self._video_cont = QWidget()
-        self._video_cont.setStyleSheet(f"background: {C.BG};")
-        _vid_v = QVBoxLayout(self._video_cont)
-        _vid_v.setContentsMargins(8, 6, 8, 8)
-        _vid_v.setSpacing(4)
-
-        _vid_hdr = QHBoxLayout()
-        self._video_title = QLabel("▶  VİDEO")
-        self._video_title.setFont(hud_font(9, QFont.Weight.Bold))
-        self._video_title.setStyleSheet(f"color: {C.PRI}; background: transparent;")
-        _vid_hdr.addWidget(self._video_title)
-        _vid_hdr.addStretch()
-
-        def _vid_btn(text: str) -> QPushButton:
-            b = QPushButton(text)
-            b.setFont(hud_font(8, QFont.Weight.Bold))
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setStyleSheet(f"""
-                QPushButton {{
-                    color: {C.TEXT_DIM}; background: transparent;
-                    border: none; padding: 2px 6px;
-                }}
-                QPushButton:hover {{ color: {C.PRI}; }}
-            """)
-            return b
-
-        # Muted is the default and the button says so, because a soundtrack
-        # talking over FRIDAY is the one way this feature could make the
-        # assistant worse rather than better.
-        self._video_mute_btn = _vid_btn("🔇  SES KAPALI")
-        self._video_mute_btn.clicked.connect(self._toggle_video_mute)
-        _vid_hdr.addWidget(self._video_mute_btn)
-
-        _vid_x = _vid_btn("✕  KAPAT")
-        _vid_x.clicked.connect(self.stop_video)
-        _vid_hdr.addWidget(_vid_x)
-        _vid_v.addLayout(_vid_hdr)
-
-        # A GRAPHICS ITEM, NOT A QVideoWidget.
-        #
-        # QVideoWidget gets a native window of its own, and a native window
-        # is painted by the compositor above every ordinary widget that
-        # shares the screen with it — so the settings drawer opened
-        # *underneath* the video and raise_() could not help, because the
-        # two are not in the same painting order at all. A video item drawn
-        # into a QGraphicsView goes through Qt's own painter like any other
-        # widget, and anything laid over it stays over it.
-        #
-        # The surface is built whether or not Qt can play video, because a
-        # STILL PICTURE needs a scene and a view and nothing else. A Qt
-        # install without the multimedia plugins can still put a photo where
-        # the avatar sits, and `generate_image` has been looking for somewhere
-        # to show its own output since an earlier release.
-        self._video_scene = QGraphicsScene(self)
-        self._image_item = QGraphicsPixmapItem()
-        self._image_item.setTransformationMode(
-            Qt.TransformationMode.SmoothTransformation)
-        self._image_item.setVisible(False)
-        self._video_scene.addItem(self._image_item)
-        self._video_widget = QGraphicsView(self._video_scene)
-        self._video_widget.setStyleSheet("background: #000; border: none;")
-        self._video_widget.setFrameShape(QGraphicsView.Shape.NoFrame)
-        self._video_widget.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._video_widget.setVerticalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._video_widget.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
-        )
-        _vid_v.addWidget(self._video_widget, stretch=1)
-
-        # Initializing an audio backend can fail on machines without a sound
-        # server. Defer it until the first video; still images need no backend.
-        self._video_item = None
-        self._video_player = None
-        self._video_audio = None
-        self._video_sound = None
-        self._video_sound_out = None
-        self._video_sync = None
-
-        # Stack: 0 = animated HUD, 1 = live camera, 2 = video
-        self._hud_cam_stack = QStackedWidget()
-        # A full page (workspace, audit…) re-lays out the bottom bars so it gets the height.
-        self._hud_cam_stack.currentChanged.connect(lambda _i: QTimer.singleShot(0, self._fit_side_columns))
-        self._hud_cam_stack.addWidget(self.hud)
-        self._hud_cam_stack.addWidget(_cam_cont)
-        self._hud_cam_stack.addWidget(self._video_cont)
-        self._wide_pages = [_cam_cont, self._video_cont]          # these want the whole width
-
-        self._center_split = QSplitter(Qt.Orientation.Vertical)
-        self._center_split.setHandleWidth(10)
-        self._center_split.setStyleSheet(f"""
-            QSplitter::handle {{ background: transparent; }}
-            QSplitter::handle:hover {{ background: {C.PRI_GHO}; }}
-        """)
-        self._center_split.addWidget(self._hud_cam_stack)
-        self._center_split.addWidget(self._content_panel)
-        self._center_split.addWidget(self._quiz_panel)
-        self._center_split.setStretchFactor(0, 3)
-        self._center_split.setStretchFactor(1, 1)
-        self._center_split.setCollapsible(0, False)
-        body.addWidget(self._center_split, stretch=5)
-
-        # Conversation log and file drop: a card that floats on the right.
+        self.hud.covered = self._side_core.covered = self._whole_screen_open
+        body.addWidget(self._build_middle(), stretch=5)
         self._right_panel = self._build_right_panel()
-
         root.addLayout(body, stretch=1)
-        # The status strip is still built (other code updates it) but the
-        # dock and the top bar carry what it used to say.
-        self._build_footer().hide()
-
-        # Floating layer: cards and the dock sit above the centre.
         for card in (self._left_panel, self._right_panel):
             card.setParent(central)
         self._dock = self._build_dock()
         self._dock.setParent(central)
         self._build_rose_navigation(central)
         self._build_rose_home()
-        self._set_card_open(self._left_panel, False)
-        self._set_card_open(self._right_panel, False)
+        for card in (self._left_panel, self._right_panel):
+            self._set_card_open(card, False)
         self._dock.show()
 
-        self._warm_wake_state()
-        QTimer.singleShot(4000, self._refresh_shortcut_icon)
-        QTimer.singleShot(20_000, self._planned_code)
-
-        self._log._ai_name_lc = self._assistant_name.lower()
-
-        # Metric update timer
-        self._metric_tmr = QTimer(self)
-        self._metric_tmr.timeout.connect(self._update_metrics)
-        self._metric_tmr.start(2000)
-        self._update_metrics()
-
-        self._close_assistant_sig.connect(self.close)
-        self._request_update_sig.connect(self._start_update)
-        self._version_back_sig.connect(self._start_version_back)
-        self._update_progress_sig.connect(self._update_progress)
-        self._update_done_sig.connect(self._update_done)
-        self._update_approval_sig.connect(self._ask_release_approval)
-        self._remote_update_sig.connect(self._start_update)
-        self._log_sig.connect(self._log.append_log)
-        self._state_sig.connect(self._apply_state)
-        self._engine_status_sig.connect(self._apply_engine_status)
-        self._mode_note_sig.connect(self._apply_mode_note)
-        self._scan_generation = 0
-        self._gesture_generation = 0
-        self._gesture_thread = None
-        self._gesture_stop = threading.Event()
-        self._scan_research_sig.connect(self._research_scan)
-        self._scan_research_result_sig.connect(self._show_scan_research)
-        self._page_gesture_sig.connect(self._turn_book_by_gesture)
-        self._gesture_finished_sig.connect(self._gesture_finished)
-        self._hud_cam_stack.currentChanged.connect(self._stop_gestures_outside_book)
-        self._hud_cam_stack.currentChanged.connect(lambda _:self._fit_side_columns())
-        self._scan_request_sig.connect(self._start_camera_scan)
-        self._scan_result_sig.connect(self._show_camera_scan)
-        self._content_sig.connect(self._show_content)
-        self._tool_approval_sig.connect(self._ask_tool_approval)
-        self._audit_sig.connect(lambda run: (self._open_audit_page(), run and self._audit_page.start()))
-        self._holo_desk_sig.connect(self._holo_desk_command)
-        self._map_places_sig.connect(self._show_map_places)
-        self._world_layer_sig.connect(self._show_world_layer)
-        self._route_result_sig.connect(self._show_route)
-        self._world_map_sig.connect(self._show_world_map)
-        self._map_search_sig.connect(self._finish_map_search)
-        self._code_chat_sig.connect(self._code_chat_command)
-        self._hud_card_sig.connect(self._show_hud_card)
-        self._debate_sig.connect(self._debate_command)
-        self._youtube_sig.connect(self._youtube_command)
-        self._agent_window_sig.connect(self._step_aside)
-        self._skydive_sig.connect(self._skydive_cmd)
-        self._agent_overlay_sig.connect(self._agent_overlay_cmd)
-        try:
-            from gui.click_fx import reveal as _reveal
-            self._hud_cam_stack.currentChanged.connect(
-                lambda _i: _reveal(self._hud_cam_stack))
-        except Exception as exc:
-            print(f"[UI] page reveal unavailable: {exc}")
-        try:
-            from gui.click_fx import install as _install_click_fx
-            _install_click_fx()
-        except Exception as exc:
-            print(f"[UI] click effects unavailable: {exc}")
-        self._reconfig_sig.connect(self._show_setup)
-        self._confirm_sig.connect(self._show_confirm_banner)
-        self._confirm_hide_sig.connect(self._hide_confirm_banner)
-        self._cam_stream_sig.connect(self._on_cam_stream)
-        self._cam_frame_sig.connect(self._on_cam_frame)
-        self._wake_btns_sig.connect(self._refresh_wake_btns)
-        self._video_open_sig.connect(self._on_video_open)
-        self._image_open_sig.connect(self._on_image_open)
-        self._drawing_sig.connect(self._draw_live)
-        self._video_close_sig.connect(self._on_video_close)
-        self._video_mute_sig.connect(self._on_video_mute)
-        self._video_seek_sig.connect(self._on_video_seek)
-        self._video_speed_sig.connect(self._on_video_speed)
-        self._video_pause_sig.connect(self._on_video_pause)
-        self._clipboard_sig.connect(self._show_clipboard_panel)
-        self._wake_dl_sig.connect(self._on_wake_install_done)
-        self._quiz_sig.connect(self._show_quiz)
-        self._quiz_hide_sig.connect(self._hide_quiz)
-        self._control_center_sig.connect(self._set_control_center)
-        self._cam_stop = threading.Event()
-
-        # Camera preview overlay (child of central widget, positioned in resizeEvent)
-
-        # Clipboard panel (child of central widget, bottom-center)
-        self._clipboard_panel = ClipboardPanel(self.centralWidget())
-        self._clipboard_panel.action_requested.connect(self._on_clipboard_action)
+        self._clipboard_panel = ClipboardPanel(central)
+        self._clipboard_panel.action_requested.connect(self._tell_friday)
         QApplication.clipboard().dataChanged.connect(self._on_clipboard_changed)
-
-        self._overlay: SetupOverlay | None = None
+        self._listen_to_signals()
+        self._bind_keys()
+        self._refresh_identity_rows()
+        self._figures = QTimer(self)
+        self._figures.timeout.connect(self._show_figures)
+        self._figures.start(2000)
+        self._show_figures()
+        self._warm_wake_state()
+        QTimer.singleShot(4000, desktop_entry.renew_shortcut)
+        QTimer.singleShot(20_000, self._planned_code)
         self._ready = self._check_config()
         if not self._ready:
             self._show_setup()
 
-        sc_mute = QShortcut(QKeySequence("F4"), self)
-        sc_mute.activated.connect(self._toggle_mute)
-        sc_full = QShortcut(QKeySequence("F11"), self)
-        sc_full.activated.connect(self._toggle_fullscreen)
-        sc_intr = QShortcut(QKeySequence("Escape"), self)
-        sc_intr.activated.connect(self._escape)
-        sc_world = QShortcut(QKeySequence("Ctrl+Shift+O"), self)
-        sc_world.activated.connect(lambda: self._show_world_map(True))
-        sc_holo = QShortcut(QKeySequence("Ctrl+Shift+H"), self)
-        sc_holo.activated.connect(lambda: self._holo_desk_command({"params":{"mode":"open"}}))
+    def _open_at_a_size_that_fits(self) -> None:
+        """In the middle of the screen, a little smaller than what the taskbar leaves of it."""
+        self.setMinimumSize(_MIN_W, _MIN_H)
+        room = self.screen().availableGeometry()
+        self.resize(max(_MIN_W, min(_DEFAULT_W, room.width() - 48)), max(_MIN_H, min(_DEFAULT_H, room.height() - 64)))
+        place = self.rect()
+        place.moveCenter(room.center())
+        self.move(place.topLeft())
 
-        if sys.platform != "win32":                            # on Windows it is heard in every program (main.py)
-            QShortcut(QKeySequence("Ctrl+Shift+Space"), self).activated.connect(self._open_skydive)
+    def _build_middle(self) -> QWidget:
+        """The core, and what takes its place for a while (they share one stack, so there is only ever one); under it the plate with a text and the quiz."""
+        self._hud_cam_stack = QStackedWidget()
+        self._camera, self._film = CameraView(), FilmView()
+        for page in (self.hud, self._camera, self._film):
+            self._hud_cam_stack.addWidget(page)
+        self._wide_pages = [self._camera, self._film]                 # these want the whole width
+        self._hud_cam_stack.currentChanged.connect(self._page_changed)
+        self._camera.closed.connect(self.stop_camera_stream)
+        self._film.closed.connect(self._close_film)
+        self._film.sounds.connect(self._film_sounds)
+        self._film.said.connect(self._log_sig)
+        self._film.touched.connect(self._enlarge_picture)
+        self._content_panel, self._quiz_panel = self._build_content_panel(), QuizPanel()
+        self._quiz_panel.finished.connect(self._quiz_finished)
+        middle = self._center_split = QSplitter(Qt.Orientation.Vertical)
+        middle.setHandleWidth(10)
+        middle.setStyleSheet(f"QSplitter::handle {{ background: transparent; }} QSplitter::handle:hover {{ background: {C.PRI_GHO}; }}")
+        for part, share in ((self._hud_cam_stack, 3), (self._content_panel, 1), (self._quiz_panel, 0)):
+            middle.addWidget(part)
+            middle.setStretchFactor(middle.indexOf(part), share)
+        middle.setCollapsible(0, False)
+        return middle
 
-    # --- Live camera stream in HUD area ------------------------------------
-    def _on_cam_stream(self, start: bool) -> None:
-        if start:
-            self._latest_scan_frame = b""
-            self._hud_cam_stack.setCurrentIndex(1)
-        else:
-            self._latest_scan_frame = b""
-            if self._hud_cam_stack.currentIndex() == 1:
-                self._hud_cam_stack.setCurrentIndex(0)
-            self._cam_live_lbl.clear()
+    def _page_changed(self, index: int) -> None:
+        self._stop_gestures_outside_book(index)
+        self._fit_side_columns()
+        QTimer.singleShot(0, self._fit_side_columns)                  # again when the page itself has its size
+        try:
+            from gui.click_fx import reveal
+            reveal(self._hud_cam_stack)
+        except Exception as exc:                 # noqa: BLE001 - it only fades in
+            _swallowed(exc)
 
-    def _on_cam_frame(self, data: bytes) -> None:
-        self._latest_scan_frame = data
-        px = QPixmap()
-        px.loadFromData(data)
-        if not px.isNull():
-            w, h = self._cam_live_lbl.width(), self._cam_live_lbl.height()
-            if w > 1 and h > 1:
-                self._cam_live_lbl.setPixmap(
-                    px.scaled(w, h,
-                              Qt.AspectRatioMode.KeepAspectRatio,
-                              Qt.TransformationMode.SmoothTransformation)
-                )
+    def _listen_to_signals(self) -> None:
+        for signal, answer in (
+                (self._close_assistant_sig, self.close), (self._request_update_sig, self._start_update), (self._remote_update_sig, self._start_update),
+                (self._version_back_sig, self._start_version_back), (self._update_progress_sig, self._update_progress), (self._update_done_sig, self._update_done),
+                (self._update_approval_sig, self._ask_release_approval), (self._log_sig, self._log.append_log), (self._state_sig, self._apply_state),
+                (self._engine_status_sig, self._apply_engine_status), (self._mode_note_sig, self._apply_mode_note), (self._content_sig, self._show_content),
+                (self._hud_card_sig, self._show_hud_card), (self._quiz_sig, self._show_quiz), (self._quiz_hide_sig, self._quiz_panel.put_away),
+                (self._confirm_sig, self._show_confirm_banner), (self._confirm_hide_sig, self._hide_confirm_banner), (self._tool_approval_sig, self._ask_tool_approval),
+                (self._reconfig_sig, self._show_setup), (self._wake_btns_sig, self._refresh_wake_btns), (self._wake_dl_sig, self._on_wake_install_done),
+                (self._clipboard_sig, self._show_clipboard_panel), (self._cam_stream_sig, self._on_cam_stream), (self._cam_frame_sig, self._on_cam_frame),
+                (self._video_open_sig, self._open_film), (self._video_close_sig, self._close_film), (self._video_mute_sig, self._film.set_muted),
+                (self._video_seek_sig, self._film.seek), (self._video_speed_sig, self._film.set_speed), (self._video_pause_sig, self._film.pause),
+                (self._image_open_sig, self._open_picture), (self._drawing_sig, self._draw_live), (self._scan_request_sig, self._start_camera_scan),
+                (self._scan_result_sig, self._show_camera_scan), (self._scan_research_sig, self._research_scan), (self._scan_research_result_sig, self._show_scan_research),
+                (self._page_gesture_sig, self._turn_book_by_gesture), (self._gesture_finished_sig, self._gesture_finished), (self._audit_sig, self._audit_asked),
+                (self._control_center_sig, self._set_control_center), (self._world_map_sig, self._show_world_map), (self._map_search_sig, self._finish_map_search),
+                (self._map_places_sig, self._show_map_places), (self._world_layer_sig, self._show_world_layer), (self._route_result_sig, self._show_route),
+                (self._holo_desk_sig, self._holo_desk_command), (self._code_chat_sig, self._code_chat_command), (self._youtube_sig, self._youtube_command),
+                (self._debate_sig, self._debate_command), (self._skydive_sig, self._skydive_cmd), (self._agent_window_sig, self._step_aside),
+                (self._agent_overlay_sig, self._agent_overlay_cmd)):
+            signal.connect(answer)
+        try:
+            from gui.click_fx import install
+            install()
+        except Exception as exc:                 # noqa: BLE001
+            print(f"[Pencere] tıklama efektleri yok: {exc}")
 
+    def _audit_asked(self, begin: bool) -> None:
+        self._open_audit_page()
+        if begin:
+            self._audit_page.start()
+
+    def _bind_keys(self) -> None:
+        keys = {"F4": self._toggle_mute, "F11": self._toggle_fullscreen, "Escape": self._escape, "Ctrl+Shift+O": lambda: self._show_world_map(True),
+                "Ctrl+Shift+H": lambda: self._holo_desk_command({"params": {"mode": "open"}})}
+        if sys.platform != "win32":              # on Windows it is heard in every program (main.py)
+            keys["Ctrl+Shift+Space"] = self._open_skydive
+        for key, answer in keys.items():
+            QShortcut(QKeySequence(key), self).activated.connect(answer)
+
+    def _tell_friday(self, text: str) -> None:
+        """What the user wrote or did goes to her. In the background: her answer may begin with work."""
+        if self.on_text_command:
+            threading.Thread(target=self.on_text_command, args=(text,), daemon=True).start()
+
+    # ── the camera in the middle ─────────────────────────────────────────────
     def start_camera_stream(self) -> None:
-        self._gesture_stop.set()
+        self._gesture_stop.set()                 # one camera, one user of it
         self._cam_stop.clear()
         self._cam_stream_sig.emit(True)
-        t = threading.Thread(target=self._cam_loop, daemon=True, name="cam-stream")
-        t.start()
-
-    def _cam_loop(self) -> None:
-        try:
-            import cv2
-            # Reuse camera index detected by screen_processor (cached in api_keys.json)
-            cam_idx = 0
-            try:
-                from memory.config_manager import read_config
-                cfg = read_config(CONFIG_DIR / "api_keys.json")
-                cam_idx = int(cfg.get("camera_index", 0))
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
-            try:
-                backend = cv2.CAP_DSHOW if _OS == "Windows" else cv2.CAP_ANY
-            except AttributeError:
-                backend = 0
-            from actions.screen_processor import open_camera
-            cap = open_camera(cam_idx, backend)
-            if not cap.isOpened():
-                cap = cv2.VideoCapture(0)
-            if not cap.isOpened():
-                return
-            # warm-up frames
-            for _ in range(5):
-                cap.read()
-            while not self._cam_stop.wait(0.033) and cap.isOpened():
-                ret, frame = cap.read()
-                if ret and frame is not None:
-                    _, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 65])
-                    self._cam_frame_sig.emit(buf.tobytes())
-            cap.release()
-        except Exception as e:
-            print(f"[Camera] Stream error: {e}")
-        finally:
-            self._cam_stream_sig.emit(False)
+        threading.Thread(target=self._watch_camera, daemon=True, name="friday-camera").start()
 
     def stop_camera_stream(self) -> None:
         self._cam_stop.set()
+
+    def _watch_camera(self) -> None:
+        camera = None
+        try:
+            import cv2
+            from actions.screen_processor import open_camera
+            camera = open_camera()
+            for _ in range(5):                   # the first ones are dark
+                camera.read()
+            while camera.isOpened() and not self._cam_stop.wait(0.033):
+                seen, picture = camera.read()
+                if seen:
+                    self._cam_frame_sig.emit(cv2.imencode(".jpg", picture, [cv2.IMWRITE_JPEG_QUALITY, 65])[1].tobytes())
+        except Exception as exc:                 # noqa: BLE001
+            print(f"[Kamera] görüntü kesildi: {exc}")
+        finally:
+            if camera is not None:
+                camera.release()
+            self._cam_stream_sig.emit(False)
+
+    def _on_cam_stream(self, on: bool) -> None:
+        self._latest_scan_frame = b""
+        if on:
+            self._hud_cam_stack.setCurrentWidget(self._camera)
+            return
+        self._camera.clear()
+        if self._hud_cam_stack.currentWidget() is self._camera:
+            self._hud_cam_stack.setCurrentWidget(self.hud)
+
+    def _on_cam_frame(self, jpeg: bytes) -> None:
+        self._latest_scan_frame = jpeg
+        self._camera.show_frame(jpeg)
 
     def _start_camera_scan(self):
         if getattr(self, "_desktop_scan_busy", False):
@@ -588,7 +338,7 @@ class MainWindow(QMainWindow):
         from core.camera_scan import analyze, ScanBusy
 
         frame = getattr(self, "_latest_scan_frame", b"")
-        camera_open = self._hud_cam_stack.currentIndex() == 1
+        camera_open = self._hud_cam_stack.currentWidget() is self._camera
         if camera_open and not frame:
             self._log.append_log("SYS: Kamera henüz görüntü vermedi. Tekrar dene.")
             return
@@ -625,8 +375,8 @@ class MainWindow(QMainWindow):
     def _show_camera_scan(self, jpeg, result):
         if result["source"] == "Bilgisayar kamerası":
             self._desktop_scan_busy = False
-        if self._video_on:
-            self._on_video_close()
+        if self._film.kind:
+            self._close_film()
         if not hasattr(self, "_scan_panel"):
             from gui.scan_panel import ScanPanel
 
@@ -730,7 +480,6 @@ class MainWindow(QMainWindow):
         camera = None
         error = ""
         try:
-            import cv2
             from actions.screen_processor import open_camera
             from core.page_gesture import PageSwipe
 
@@ -761,588 +510,53 @@ class MainWindow(QMainWindow):
             self._book_panel.gestures.setChecked(False)
             self._book_panel.status.setText(error)
 
-    # --- Video in the HUD area ---------------------------------------------
-    #
-    # Everything below runs on the Qt thread. Plugins and the assistant reach it
-    # through the signals above, the same way every other panel is driven, so a
-    # background thread never touches a widget.
-    def _init_video_players(self) -> None:
-        self._video_item = QGraphicsVideoItem()
-        self._video_scene.addItem(self._video_item)
+    # ── a film or a picture in the middle (gui/film_view.py) ─────────────────
+    def _open_film(self, source: str, title: str, muted: bool, audio_source: str = "") -> None:
+        if self._film.play(source, title, muted, audio_source):
+            self._show_film()
 
-        self._video_audio = QAudioOutput()
-        self._video_audio.setMuted(True)
-        self._video_player = QMediaPlayer()
-        self._video_player.setVideoOutput(self._video_item)
-        # Keep the picture filling the view as the window is resized.
-        self._video_item.nativeSizeChanged.connect(self._fit_video)
-        self._video_player.setAudioOutput(self._video_audio)
-        self._video_player.errorOccurred.connect(self._on_video_error)
-        # Where the video is, kept on the Qt thread so video_state() can be
-        # read from any thread without touching the player.
-        self._video_player.positionChanged.connect(self._on_video_position)
-        self._video_player.durationChanged.connect(self._on_video_duration)
-        self._video_player.playbackStateChanged.connect(self._on_video_playback)
+    def _open_picture(self, path: str, title: str) -> None:
+        if self._film.show_picture(path, title):
+            self._show_film()
 
-        # A SECOND player, for sound that arrives separately.
-        #
-        # YouTube no longer serves a single stream carrying both picture and
-        # sound — not for new uploads and not for old ones; checked against
-        # three videos including the oldest on the site, and every one of
-        # them offered zero combined formats. Picture and sound are two
-        # URLs, so they are two players, started together and nudged back
-        # into line by the timer below.
-        #
-        # A local file or a direct video URL still uses the first player
-        # alone: one stream, one player, nothing to synchronise.
-        self._video_sound = QMediaPlayer()
-        self._video_sound_out = QAudioOutput()
-        self._video_sound_out.setMuted(True)
-        self._video_sound.setAudioOutput(self._video_sound_out)
-
-        self._video_sync = QTimer(self)
-        self._video_sync.setInterval(1000)
-        self._video_sync.timeout.connect(self._sync_video_sound)
-
-    def _on_video_open(self, source: str, title: str, muted: bool,
-                       audio_source: str = "") -> None:
-        if not HAVE_VIDEO:
-            self._log.append_log("SYS: Video playback is not available in this Qt "
-                           "install.")
-            return
-        if self._video_player is None:
-            self._init_video_players()
-        # A video and the live camera cannot share the centre of the HUD.
+    def _show_film(self) -> None:
         self._cam_stop.set()
+        self._hud_cam_stack.setCurrentWidget(self._film)
 
-        # A video's title is in its own language; left as written (see _show_content).
-        self._video_title.setText(f"▶  {(title[:44] if title else 'VİDEO')}")
-        self._video_split = bool(audio_source)
-        self._video_kind = "video"
-        self._video_pos_ms = self._video_dur_ms = 0
-        self._video_paused = False
-        # A picture may be on the surface; the two share it and only one can
-        # be visible.
-        self._image_item.setVisible(False)
-        self._image_item.setPixmap(QPixmap())
-        if self._video_item is not None:
-            self._video_item.setVisible(True)
-        self._video_mute_btn.setVisible(True)
-        self._set_video_muted(bool(muted))
+    def _close_film(self) -> None:
+        self._film.stop()
+        if self._hud_cam_stack.currentWidget() is self._film:
+            self._hud_cam_stack.setCurrentWidget(self.hud)
 
-        url = (QUrl.fromLocalFile(source) if Path(source).exists()
-               else QUrl(source))
-        self._video_player.setSource(url)
-        if self._video_split:
-            self._video_sound.setSource(QUrl(audio_source))
-        self._hud_cam_stack.setCurrentIndex(2)
-        self._video_on = True
-        # Re-run now that the video counts as playing: _set_video_muted ran
-        # before this line and saw no video, so its mic check was a no-op.
-        self._sync_mic_for_video()
-        self._on_video_speed(1.0)                             # a new video begins at its own pace
-        self._video_player.play()
-        if self._video_split:
-            self._video_sound.play()
-            self._video_sync.start()
+    def _enlarge_picture(self, picture, title: str) -> None:
+        from gui.picture_overlay import enlarge
+        enlarge(self, [(picture, title)])
 
-    def _draw_live(self, plans, picture: str, title: str) -> None:
-        from gui.live_plan import LivePlan
-        if getattr(self, "_live_plan", None) is None:
-            self._live_plan = LivePlan()
-        self._live_plan.on_done = lambda: self._on_image_open(picture, title) if picture else None
-        self._live_plan.play(plans)
-
-    def _on_image_open(self, path: str, title: str) -> None:
-        """Put a still picture where the avatar sits.
-
-        It shares the video's surface rather than adding a fourth page to the
-        stack, for the reason the video shared the camera's: something takes
-        the centre of the HUD for a while and then gives it back, and one
-        mechanism for that cannot contradict itself. The close button, the
-        stop command and the camera interlock all work on a picture already,
-        because they were never about video.
-        """
-        pixmap = QPixmap(path)
-        if pixmap.isNull():
-            self._log.append_log(
-                f"SYS: '{Path(path).name}' could not be shown — this Qt build "
-                f"does not read that image format."
-            )
-            return
-
-        self._cam_stop.set()            # the camera cannot share the centre
-        if self._video_sync:
-            self._video_sync.stop()
-        for p in (self._video_player, self._video_sound):
-            if p:
-                p.stop()
-                p.setSource(QUrl())
-        self._video_split = False
-        self._video_kind = "image"
-        # Silence first: a video whose sound was on has the microphone closed,
-        # and the picture replacing it must hand the microphone back.
-        self._set_video_muted(True)
-        self._video_mute_btn.setVisible(False)
-
-        if self._video_item is not None:
-            self._video_item.setVisible(False)
-        self._image_item.setPixmap(pixmap)
-        self._image_item.setVisible(True)
-        self._video_widget.viewport().installEventFilter(self)          # a click on it opens it over the whole window
-        self._video_widget.setToolTip("Büyütmek için tıkla")
-        self._video_title.setText(f"◧  {(title[:44] if title else 'GÖRSEL')}")
-        self._hud_cam_stack.setCurrentIndex(2)
-        self._video_on = True
-        self._sync_mic_for_video()
-        self._fit_video()
-
-    def _fit_video(self, *_a) -> None:
-        """Size whatever is on the surface to the panel, keeping its shape."""
-        if not self._video_widget:
-            return
-        try:
-            showing_image = self._image_item.isVisible()
-            item = self._image_item if showing_image else self._video_item
-            if item is None:
-                return
-            native = (QSizeF(self._image_item.pixmap().size()) if showing_image
-                      else self._video_item.nativeSize())
-            if native.isEmpty():
-                return
-            view = self._video_widget.viewport().size()
-            scale = min(view.width() / native.width(),
-                        view.height() / native.height())
-            if showing_image:
-                # A pixmap item has no setSize, so it is scaled instead — and
-                # capped, because a thumbnail blown up to fill the panel looks
-                # broken rather than large.
-                item.setScale(min(scale, 2.0))
-            else:
-                item.setSize(QSizeF(native.width() * scale,
-                                    native.height() * scale))
-            self._video_scene.setSceneRect(item.sceneBoundingRect())
-            self._video_widget.centerOn(item)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-
-    def _on_video_close(self) -> None:
-        if self._video_sync:
-            self._video_sync.stop()
-        for p in (self._video_player, self._video_sound):
-            if p:
-                p.stop()
-                p.setSource(QUrl())
-        self._video_split = False
-        self._video_on = False
-        self._video_kind = ""
-        self._image_item.setVisible(False)
-        self._video_widget.setToolTip("")
-        self._image_item.setPixmap(QPixmap())   # a full-resolution photo is MB
-        if self._video_item is not None:
-            self._video_item.setVisible(True)
-        self._video_mute_btn.setVisible(True)
-        self._hud_cam_stack.setCurrentIndex(0)
-        self._sync_mic_for_video()      # gives the microphone back
-
-    def _set_video_muted(self, muted: bool) -> None:
-        """Silence whichever output is carrying the sound for this video."""
-        muted = bool(muted)
-        if self._video_audio:
-            # When the sound is a separate stream this player has none, but
-            # muting it too costs nothing and keeps the two paths identical.
-            self._video_audio.setMuted(muted)
-        if self._video_sound_out:
-            self._video_sound_out.setMuted(muted)
-        self._sync_video_mute_btn()
-        self._sync_mic_for_video()
-
-    def _on_video_mute(self, muted: bool) -> None:
-        self._set_video_muted(muted)
-
-    def _sync_mic_for_video(self) -> None:
-        """Close the microphone while the video is making sound.
-
-        FRIDAY subtracts its OWN output from the microphone — that is what
-        core/echo.py does — but a video plays through a different output
-        entirely, so the guard has never heard of it and the assistant answers
-        the film. There is no arrangement in which an open microphone and a
-        loudspeaker in the same room do not do that.
-
-        So the microphone closes for exactly as long as the sound is on, and
-        opens again by itself the moment it goes off or the video is closed.
-        Only if FRIDAY closed it: a microphone the user muted themselves stays
-        muted, and pressing the mute key during a video hands the decision back
-        to them for good.
-        """
-        sound_on = bool(self._video_on and self._video_sound_out
-                        and not self._video_sound_out.isMuted())
-        if sound_on and not self._muted:
-            self._video_auto_muted = True
-            self._set_muted(True, "Videonun sesi açık olduğu için mikrofon sessize alındı. "
-                                  "Konuşmak için videoyu durdur veya F4'e bas. Yazılı komut kullanabilirsin.")
-        elif not sound_on and self._video_auto_muted:
-            self._video_auto_muted = False
+    def _film_sounds(self, on: bool) -> None:
+        """FRIDAY takes her own voice out of what the microphone hears (core/echo.py), but a film's sound she would answer. So the microphone is closed for as long as
+        it can be heard. One the user closed himself stays closed, and once he presses the button during a film it is his again."""
+        if on and not self._muted:
+            self._muted_for_film = True
+            self._set_muted(True, "Videonun sesi açık. Konuşmak için videoyu durdur ya da F4'e bas; yazarak da söyleyebilirsin.")
+        elif not on and self._muted_for_film:
+            self._muted_for_film = False
             self._set_muted(False, "Videonun sesi artık kapalı.")
-
-    def _sync_video_sound(self) -> None:
-        """Keep the separate soundtrack in step with the picture.
-
-        Two players started at the same moment do not stay together: they buffer
-        independently, and measured on a real stream they were about half a
-        second apart after nine seconds. So the sound is nudged back to the
-        picture whenever it drifts far enough to hear — and only then, because
-        correcting a smaller gap is itself audible.
-        """
-        if not (self._video_split and self._video_sound and self._video_player):
-            return
-        try:
-            if self._video_player.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
-                return
-            drift = self._video_sound.position() - self._video_player.position()
-            if abs(drift) > 300:
-                self._video_sound.setPosition(self._video_player.position())
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-
-    def _sync_video_mute_btn(self) -> None:
-        out = self._video_sound_out if self._video_split else self._video_audio
-        muted = bool(out and out.isMuted())
-        self._video_mute_btn.setText("🔇  SES KAPALI" if muted else "🔊  SES AÇIK")
-
-    def _toggle_video_mute(self) -> None:
-        out = self._video_sound_out if self._video_split else self._video_audio
-        if out:
-            self._set_video_muted(not out.isMuted())
-
-    def _on_video_error(self, *_a) -> None:
-        err = ""
-        try:
-            err = self._video_player.errorString()
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        self._log.append_log(f"SYS: The video could not be played{(' — ' + err) if err else ''}.")
-        self._on_video_close()
 
     def stop_video(self) -> None:
         self._video_close_sig.emit()
 
     def video_is_playing(self) -> bool:
-        return bool(self._video_on)
-
-    # ── position and pause, asked for by voice ───────────────────────────────
-    # "Skip ahead 30 seconds", "go to 1:20", "pause it": the player knows exactly
-    # where it is, so these are exact — unlike a seek sent as arrow keys to some
-    # other application.
-
-    def _on_video_position(self, ms: int) -> None:
-        self._video_pos_ms = int(ms)
-
-    def _on_video_duration(self, ms: int) -> None:
-        self._video_dur_ms = int(ms)
-
-    def _on_video_playback(self, state) -> None:
-        self._video_paused = state == QMediaPlayer.PlaybackState.PausedState
-
-    def _on_video_seek(self, seconds: float, relative: bool) -> None:
-        p = self._video_player
-        if not (HAVE_VIDEO and p and self._video_on and getattr(self, "_video_kind", "") == "video"):
-            return
-        target = p.position() + seconds * 1000 if relative else seconds * 1000
-        duration = p.duration()
-        if duration > 0:
-            target = min(target, max(0, duration - 500))
-        target = int(max(0, target))
-        p.setPosition(target)
-        if self._video_split and self._video_sound:
-            self._video_sound.setPosition(target)
-        self._video_pos_ms = target
-
-    def _on_video_speed(self, rate: float) -> None:
-        if not (HAVE_VIDEO and self._video_player and self._video_on and getattr(self, "_video_kind", "") == "video"):
-            return
-        for player in [self._video_player] + ([self._video_sound] if self._video_split and self._video_sound else []):
-            player.setPlaybackRate(rate)
-        self._video_rate = rate
-
-    def _on_video_pause(self, paused: bool) -> None:
-        if not (HAVE_VIDEO and self._video_player and self._video_on
-                and getattr(self, "_video_kind", "") == "video"):
-            return
-        players = [self._video_player] + ([self._video_sound] if self._video_split and self._video_sound else [])
-        for player in players:
-            player.pause() if paused else player.play()
-        if self._video_split and self._video_sync:
-            if paused:
-                self._video_sync.stop()
-            else:
-                self._video_sync.start()
+        return bool(self._film.kind)
 
     def video_state(self) -> dict:
-        """What is on the display: kind ('video' | 'image' | ''), position and
-        duration in seconds, paused. Safe to read from any thread."""
-        kind = getattr(self, "_video_kind", "") if self._video_on else ""
-        return {"kind": kind,
-                "position": getattr(self, "_video_pos_ms", 0) / 1000.0,
-                "duration": getattr(self, "_video_dur_ms", 0) / 1000.0,
-                "speed": getattr(self, "_video_rate", 1.0),
-                "paused": bool(getattr(self, "_video_paused", False))}
+        return self._film.state()
 
-    # ------------------------------------------------------------------
-    # Icon generation — arc-reactor style, rendered with Pillow
-    # ------------------------------------------------------------------
-    @staticmethod
-    def _build_friday_icon(out_path: Path) -> bool:
-        """
-        Render a FRIDAY core icon at 4× resolution and downsample
-        for crisp results at all sizes. Saves a multi-res .ico to out_path.
-        Returns True on success.
-        """
-        try:
-            import math
-            import PIL.Image
-            import PIL.ImageDraw
-            import PIL.ImageFilter
-        except ImportError:
-            return False
-
-        EMBER  = (255, 122, 47)
-        DIM    = (140, 58, 18)
-        DARK   = (10, 5, 3)
-        GLOW   = (220, 96, 30)
-        WHITE  = (255, 240, 222)
-
-        def _render(sz: int) -> PIL.Image.Image:
-            S  = sz * 4                     # draw at 4× then downscale
-            img = PIL.Image.new("RGBA", (S, S), (0, 0, 0, 0))
-            d   = PIL.ImageDraw.Draw(img)
-            cx = cy = S // 2
-
-            # ── filled background circle ──────────────────────────────────
-            R = S // 2 - 2
-            d.ellipse([cx-R, cy-R, cx+R, cy+R], fill=(*DARK, 255))
-
-            # ── outer border ring ─────────────────────────────────────────
-            lw = max(2, S // 40)
-            d.ellipse([cx-R, cy-R, cx+R, cy+R],
-                      outline=(*EMBER, 220), width=lw)
-
-            # ── mid decorative ring ───────────────────────────────────────
-            R2 = int(R * 0.72)
-            d.ellipse([cx-R2, cy-R2, cx+R2, cy+R2],
-                      outline=(*DIM, 180), width=max(1, lw // 2))
-
-            # ── 6 radial spokes (hex bolt) ────────────────────────────────
-            R_inner = int(R * 0.30)
-            R_outer = int(R * 0.62)
-            spoke_w = max(1, S // 80)
-            for i in range(6):
-                angle = math.radians(i * 60 - 30)
-                x1 = cx + int(R_inner * math.cos(angle))
-                y1 = cy + int(R_inner * math.sin(angle))
-                x2 = cx + int(R_outer * math.cos(angle))
-                y2 = cy + int(R_outer * math.sin(angle))
-                d.line([x1, y1, x2, y2], fill=(*GLOW, 200), width=spoke_w)
-
-            # ── 6 tick marks on outer ring ────────────────────────────────
-            for i in range(6):
-                angle = math.radians(i * 60)
-                for dr in range(lw * 2):
-                    rx = (R - lw - dr)
-                    d.point(
-                        [cx + int(rx * math.cos(angle)),
-                         cy + int(rx * math.sin(angle))],
-                        fill=(*WHITE, 220),
-                    )
-
-            # ── inner glowing ring ────────────────────────────────────────
-            Ri = int(R * 0.26)
-            d.ellipse([cx-Ri, cy-Ri, cx+Ri, cy+Ri],
-                      outline=(*EMBER, 255), width=max(2, lw))
-
-            # ── bright glow soft blur applied before core ─────────────────
-            # (draw a slightly larger circle on a separate layer)
-            glow_layer = PIL.Image.new("RGBA", (S, S), (0, 0, 0, 0))
-            gd = PIL.ImageDraw.Draw(glow_layer)
-            Rc = int(R * 0.13)
-            gd.ellipse([cx-Rc*2, cy-Rc*2, cx+Rc*2, cy+Rc*2],
-                       fill=(*EMBER, 110))
-            glow_layer = glow_layer.filter(PIL.ImageFilter.GaussianBlur(S // 14))
-            img = PIL.Image.alpha_composite(img, glow_layer)
-            d   = PIL.ImageDraw.Draw(img)
-
-            # ── core dot ──────────────────────────────────────────────────
-            d.ellipse([cx-Rc, cy-Rc, cx+Rc, cy+Rc], fill=(*WHITE, 255))
-
-            # ── downscale to target size ──────────────────────────────────
-            return img.resize((sz, sz), PIL.Image.LANCZOS)
-
-        try:
-            sizes  = [256, 128, 64, 48, 32, 16]
-            frames = [_render(s) for s in sizes]
-            frames[0].save(
-                out_path,
-                format="ICO",
-                append_images=frames[1:],
-                sizes=[(s, s) for s in sizes],
-            )
-            return True
-        except Exception as e:
-            print(f"[Shortcut] ⚠️  Icon generation failed: {e}")
-            return False
-
-    @staticmethod
-    def _create_lnk_windows(lnk: str, target: str, args: str,
-                             work_dir: str, icon_loc: str) -> None:
-        """
-        Create a Windows .lnk shortcut WITHOUT launching PowerShell or cmd.
-        Tries win32com (pywin32) first; falls back to wscript.exe + VBScript.
-        wscript.exe is a GUI-mode host — it never opens a console window.
-        """
-        # ── Option 1: pywin32 (pure Python COM, zero subprocess) ──────────
-        try:
-            from win32com.client import Dispatch   # type: ignore
-            sh = Dispatch("WScript.Shell")
-            sc = sh.CreateShortCut(lnk)
-            sc.TargetPath       = target
-            sc.Arguments        = f'"{args}"'
-            sc.WorkingDirectory = work_dir
-            sc.Description      = "FRIDAY AI Assistant"
-            sc.IconLocation     = icon_loc
-            sc.save()
-            return
-        except ImportError as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-
-        # ── Option 2: wscript.exe + VBScript (always available on Windows,
-        #    GUI-mode executable — never opens a console window) ────────────
-        vbs = "\n".join([
-            'Set ws = CreateObject("WScript.Shell")',
-            f'Set sc = ws.CreateShortcut("{lnk}")',
-            f'sc.TargetPath = "{target}"',
-            f'sc.Arguments = Chr(34) & "{args}" & Chr(34)',
-            f'sc.WorkingDirectory = "{work_dir}"',
-            'sc.Description = "FRIDAY AI Assistant"',
-            f'sc.IconLocation = "{icon_loc}"',
-            'sc.Save',
-        ])
-        import tempfile
-        fd, tmp = tempfile.mkstemp(suffix=".vbs")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(vbs)
-            proc = subprocess.Popen(
-                ["wscript.exe", "/nologo", tmp],
-                creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW,
-            )
-            proc.wait(timeout=10)
-        finally:
-            try:
-                os.unlink(tmp)
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
-
-    @staticmethod
-    def _get_desktop_dir() -> Path:
-        """
-        Resolve the user's REAL desktop directory instead of assuming
-        ~/Desktop, which breaks when:
-          • OneDrive "Known Folder Move" relocates the desktop
-            (C:/Users/x/OneDrive/Desktop) — very common on Win 10/11;
-          • the XDG desktop is localized on Linux (~/Masaüstü,
-            ~/Schreibtisch, ~/Bureau, …).
-        Falls back to ~/Desktop only as a last resort.
-        """
-        home = Path.home()
-        _os = platform.system()
-
-        if _os == "Windows":
-            # ── 1) SHGetKnownFolderPath(FOLDERID_Desktop) — the canonical
-            #       answer; follows OneDrive redirection. No dependencies. ──
-            try:
-                import ctypes
-                from ctypes import wintypes
-
-                class _GUID(ctypes.Structure):
-                    _fields_ = [("Data1", wintypes.DWORD),
-                                ("Data2", wintypes.WORD),
-                                ("Data3", wintypes.WORD),
-                                ("Data4", ctypes.c_ubyte * 8)]
-
-                # FOLDERID_Desktop {B4BFCC3A-DB2C-424C-B029-7FE99A87C641}
-                fid = _GUID(0xB4BFCC3A, 0xDB2C, 0x424C,
-                            (ctypes.c_ubyte * 8)(0xB0, 0x29, 0x7F, 0xE9,
-                                                 0x9A, 0x87, 0xC6, 0x41))
-                buf = ctypes.c_wchar_p()
-                if ctypes.windll.shell32.SHGetKnownFolderPath(
-                        ctypes.byref(fid), 0, None, ctypes.byref(buf)) == 0:
-                    p = Path(buf.value)
-                    ctypes.windll.ole32.CoTaskMemFree(buf)
-                    if p.is_dir():
-                        return p
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
-
-            # ── 2) Registry: User Shell Folders (may contain %VARS%) ──────
-            try:
-                import winreg
-                with winreg.OpenKey(
-                        winreg.HKEY_CURRENT_USER,
-                        r"Software\Microsoft\Windows\CurrentVersion"
-                        r"\Explorer\User Shell Folders") as key:
-                    val, _t = winreg.QueryValueEx(key, "Desktop")
-                p = Path(os.path.expandvars(val))
-                if p.is_dir():
-                    return p
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
-
-        elif _os == "Linux":
-            # ── xdg-user-dir honours localized names (~/Masaüstü, …) ──────
-            try:
-                out = subprocess.run(["xdg-user-dir", "DESKTOP"],
-                                     capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
-                p = Path(out.stdout.strip())
-                if out.stdout.strip() and p != home and p.is_dir():
-                    return p
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
-            try:
-                cfg = home / ".config" / "user-dirs.dirs"
-                for line in cfg.read_text(encoding="utf-8").splitlines():
-                    line = line.strip()
-                    if line.startswith("XDG_DESKTOP_DIR"):
-                        val = line.split("=", 1)[1].strip().strip('"')
-                        p = Path(val.replace("$HOME", str(home)))
-                        if p != home and p.is_dir():
-                            return p
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
-
-        # macOS: ~/Desktop is always the real path (localization is
-        # display-only). Everything else lands here as a last resort.
-        return home / "Desktop"
-
-    def _refresh_shortcut_icon(self) -> None:
-        """Once, on Windows: a FRIDAY.lnk made before the icon was renamed still points at the old
-        file name, so it is pointed at config/friday.ico again (nothing else about it changes)."""
-        if platform.system() != "Windows":
-            return
-        try:
-            from core.identity import data_home
-            done = data_home() / "shortcut_icon_friday"
-            lnk = self._get_desktop_dir() / "FRIDAY.lnk"
-            ico = Path(__file__).resolve().parent.parent / "config" / "friday.ico"
-            if done.exists() or not lnk.exists() or not ico.exists():
-                return
-            script = Path(__file__).resolve().parent.parent / "main.py"
-            pythonw = Path(sys.executable).parent / "pythonw.exe"
-            target = str(pythonw if pythonw.exists() else sys.executable)
-            self._create_lnk_windows(str(lnk), target, str(script), str(script.parent), str(ico))
-            done.parent.mkdir(parents=True, exist_ok=True)
-            done.write_text("1", encoding="utf-8")
-        except Exception as exc:
-            print(f"[FRIDAY] shortcut icon: {exc}")
+    def _draw_live(self, plans, picture: str, title: str) -> None:
+        from gui.live_plan import LivePlan
+        if getattr(self, "_live_plan", None) is None:
+            self._live_plan = LivePlan()
+        self._live_plan.on_done = lambda: self._open_picture(picture, title) if picture else None
+        self._live_plan.play(plans)
 
     def _ask_tool_approval(self, report, decided):
         """A learned tool waits: the person decides here, with a click."""
@@ -1367,132 +581,25 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             print(f"[FRIDAY] tool approval: {exc}")
 
-    def _create_desktop_shortcut(self):
-        """
-        Create a desktop shortcut on Windows / macOS / Linux.
-        Never opens a terminal, console, or PowerShell window on any platform.
-        """
-        import stat as _stat
-        script  = Path(__file__).resolve().parent.parent / "main.py"
-        python  = Path(sys.executable)
-        desktop = self._get_desktop_dir()
-
-        # Arc-reactor icon (.ico — also exported as .png for Linux/macOS)
-        ico_path = Path(__file__).resolve().parent.parent / "config" / "friday.ico"
-        if not ico_path.exists():
-            self._build_friday_icon(ico_path)
-
+    def _create_desktop_shortcut(self) -> None:
         try:
-            _os = platform.system()
-
-            # ── Windows ───────────────────────────────────────────────────────
-            if _os == "Windows":
-                pythonw  = python.parent / "pythonw.exe"
-                target   = str(pythonw if pythonw.exists() else python)
-                lnk      = str(desktop / "FRIDAY.lnk")
-                icon_loc = str(ico_path) if ico_path.exists() else f"{target},0"
-                self._create_lnk_windows(lnk, target, str(script),
-                                         str(script.parent), icon_loc)
-
-            # ── macOS — proper .app bundle (no Terminal window) ───────────────
-            elif _os == "Darwin":
-                app     = desktop / "FRIDAY.app"
-                mac_dir = app / "Contents" / "MacOS"
-                res_dir = app / "Contents" / "Resources"
-                mac_dir.mkdir(parents=True, exist_ok=True)
-                res_dir.mkdir(exist_ok=True)
-
-                # Launcher executable (bash — runs as background process,
-                # macOS does NOT open Terminal for executables inside .app bundles)
-                launcher = mac_dir / "FRIDAY"
-                launcher.write_text(
-                    "#!/usr/bin/env bash\n"
-                    f'cd "{script.parent}"\n'
-                    f'exec "{python}" "{script}"\n',
-                encoding="utf-8")
-                launcher.chmod(launcher.stat().st_mode
-                               | _stat.S_IEXEC | _stat.S_IXGRP | _stat.S_IXOTH)
-
-                # Minimal Info.plist (required for .app recognition)
-                (app / "Contents" / "Info.plist").write_text(
-                    '<?xml version="1.0" encoding="UTF-8"?>\n'
-                    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
-                    '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
-                    '<plist version="1.0"><dict>\n'
-                    '  <key>CFBundleExecutable</key><string>FRIDAY</string>\n'
-                    '  <key>CFBundleIdentifier</key>'
-                    '<string>com.friday.assistant</string>\n'
-                    '  <key>CFBundleName</key><string>FRIDAY</string>\n'
-                    '  <key>CFBundlePackageType</key><string>APPL</string>\n'
-                    '  <key>CFBundleVersion</key><string>1.0</string>\n'
-                    '</dict></plist>\n',
-                encoding="utf-8")
-
-                # Optional: copy icon as .icns (skip silently if Pillow is missing)
-                try:
-                    import PIL.Image
-                    icns = res_dir / "AppIcon.icns"
-                    PIL.Image.open(ico_path).save(icns, format="ICNS")
-                    # Inject icon reference into plist
-                    plist = app / "Contents" / "Info.plist"
-                    txt = plist.read_text(encoding="utf-8")
-                    plist.write_text(
-                        txt.replace(
-                            '</dict></plist>',
-                            '  <key>CFBundleIconFile</key>'
-                            '<string>AppIcon</string>\n</dict></plist>\n',
-                        ),
-                    encoding="utf-8")
-                except Exception as _swallowed_exc:
-                    _swallowed(_swallowed_exc)  # icon is optional
-
-            # ── Linux — .desktop file (Terminal=false, no console) ────────────
-            else:
-                # Export .ico → .png for better desktop integration
-                png_path = ico_path.with_suffix(".png")
-                if not png_path.exists() and ico_path.exists():
-                    try:
-                        import PIL.Image
-                        PIL.Image.open(ico_path).resize(
-                            (256, 256), PIL.Image.LANCZOS
-                        ).save(png_path, format="PNG")
-                    except Exception:
-                        png_path = ico_path  # fallback to .ico
-
-                icon_line = f"Icon={png_path}\n" if png_path.exists() else ""
-                desk = desktop / "FRIDAY.desktop"
-                desk.write_text(
-                    "[Desktop Entry]\n"
-                    "Name=FRIDAY\n"
-                    f"Exec={python} {script}\n"
-                    f"Path={script.parent}\n"
-                    "Type=Application\n"
-                    "Terminal=false\n"
-                    "Categories=Utility;\n"
-                    + icon_line,
-                encoding="utf-8")
-                desk.chmod(desk.stat().st_mode | 0o755)
-
-            self._log.append_log("SYS: Desktop shortcut created.")
-        except Exception as e:
-            self._log.append_log(f"ERR: Shortcut failed — {e}")
-
-    def _toggle_fullscreen(self):
-        if self.isFullScreen():
-            self.showNormal()
+            at = desktop_entry.make_shortcut()
+        except Exception as exc:                 # noqa: BLE001
+            self._log.append_log(f"ERR: Kısayol yapılamadı: {exc}")
         else:
-            self.showFullScreen()
+            self._log.append_log(f"SYS: {at.name} masaüstünde.")
 
-    def _place_setup_overlay(self):
-        """Centre the first-run panel. Also on show: a window that opens at its
-        saved size gets no resize after it becomes visible, and the panel was
-        left wherever the still-unsized window put it — the top-left corner."""
-        ov = self._overlay
-        if ov is None or ov.isHidden():
-            return
-        cw = self.centralWidget()
-        ow, oh = 460, 300
-        ov.setGeometry(max(0, (cw.width() - ow) // 2), max(0, (cw.height() - oh) // 2), ow, oh)
+    # ── the window itself ────────────────────────────────────────────────────
+    def _toggle_fullscreen(self) -> None:
+        self.setWindowState(self.windowState() ^ Qt.WindowState.WindowFullScreen)
+
+    def _in_the_middle(self, panel: QWidget, wide: int, high: int) -> None:
+        room = self.centralWidget().rect()
+        panel.setGeometry(max(0, (room.width() - wide) // 2), max(0, (room.height() - high) // 2), wide, high)
+
+    def _place_setup_overlay(self) -> None:
+        if self._overlay is not None:
+            self._in_the_middle(self._overlay, *self._SETUP)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -1509,54 +616,16 @@ class MainWindow(QMainWindow):
         super().resizeEvent(event)
         self._fit_side_columns()
         self._place_setup_overlay()
-        # Clipboard panel — bottom-center
-        if hasattr(self, '_clipboard_panel') and self._clipboard_panel.isVisible():
+        if hasattr(self, "_clipboard_panel"):
             self._position_clipboard_panel()
-        self._fit_video()
 
-    def _update_metrics(self):
+    def _show_figures(self) -> None:
         self._tick_clock()
-        snap = _metrics.snapshot()
-        self._last_metrics_snapshot = snap
-        cc = getattr(self, "_control_center", None)
-        if cc is not None and cc.isVisible():
-            cc.set_system_metrics(snap)
-
-        cpu, mem = snap["cpu"], snap["mem"]
-        self._g_cpu.set_value(cpu, f"{cpu:.0f}%")
-        self._g_mem.set_value(mem, f"{mem:.0f}%")
-
-        gpu = snap["gpu"]
-        if gpu >= 0:
-            self._g_gpu.set_value(gpu, f"{gpu:.0f}%")
-        else:
-            self._g_gpu.set_value(0, "N/A")
-
-        tmp = snap["tmp"]
-        if tmp >= 0:
-            self._g_tmp.set_value(min(100.0, tmp), f"{tmp:.0f}°")
-        else:
-            self._g_tmp.set_value(0, "N/A")
-
-        # NET in MB/s: the graph scales itself, the panel header carries the figure
-        net = snap["net"]
-        self._net_spark.push(net)
-        rate = f"{net * 1024:.0f} KB/s" if net < 1.0 else f"{net:.1f} MB/s"
-        self._net_panel.set_code(rate)
-        self._row_net.set_value(rate)
-
-        try:
-            elapsed = time.time() - psutil.boot_time()
-            h = int(elapsed // 3600)
-            m = int((elapsed % 3600) // 60)
-            self._row_uptime.set_value(f"{h:02d}:{m:02d}", "GREEN")
-        except Exception:
-            self._row_uptime.set_value("--:--", "GREEN")
-
-        try:
-            self._row_proc.set_value(str(len(psutil.pids())))
-        except Exception:
-            self._row_proc.set_value("--")
+        self._seen_figures = _metrics.snapshot()
+        self._left_panel.set_figures(self._seen_figures)
+        centre = getattr(self, "_control_center", None)
+        if centre is not None and centre.isVisible():
+            centre.set_system_metrics(self._seen_figures)
 
     def _build_header(self) -> QWidget:
         """The top of the screen: the clock at the left, at the right the way home (while something is
@@ -1571,9 +640,6 @@ class MainWindow(QMainWindow):
         outer.addWidget(box)
         grid = QGridLayout(box)
         grid.setContentsMargins(26, 14, 22, 4)
-
-        self._title_lbl = QLabel("FRIDAY")                 # kept for code that renames the assistant
-        self._title_lbl.hide()
 
         left = QHBoxLayout()
         left.setSpacing(14)
@@ -1990,7 +1056,7 @@ class MainWindow(QMainWindow):
     def _every_sound_off(self) -> None:
         """What this window plays itself: a video, YouTube's film and its voices, the debate."""
         room, page = getattr(self, "_debate", None), getattr(self, "_youtube", None)
-        for stop in (self._on_video_close if self._video_player is not None else None, room.room.stop if room is not None else None,
+        for stop in (self._close_film, room.room.stop if room is not None else None,
                      page.silence if page is not None else None):
             try:
                 if stop is not None:
@@ -2055,11 +1121,11 @@ class MainWindow(QMainWindow):
         debate = getattr(self, "_debate", None)
         if debate is not None and not debate.isHidden():
             out.append(("Masadaki çizim", debate.step_back) if debate.looking_closely() else ("Tartışma odası", debate.step_back))
-        if getattr(self, "_video_on", False) or getattr(self, "_video_kind", ""):
-            out.append(("Video / resim", self._on_video_close))
+        if self._film.kind:
+            out.append(("Video / resim", self._close_film))
         quiz = getattr(self, "_quiz_panel", None)
         if quiz is not None and quiz.isVisible():
-            out.append(("Soru paneli", self._hide_quiz))
+            out.append(("Soru paneli", quiz.put_away))
         content = getattr(self, "_content_panel", None)
         if content is not None and content.isVisible():
             out.append(("İçerik paneli", content.hide))
@@ -2152,10 +1218,6 @@ class MainWindow(QMainWindow):
         self.hud.installEventFilter(self)
 
     def eventFilter(self, watched, event):
-        if (event.type() == QEvent.Type.MouseButtonRelease and self._video_widget and watched is self._video_widget.viewport()
-                and getattr(self, "_video_kind", "") == "image"):
-            from gui.picture_overlay import enlarge
-            enlarge(self, [(self._image_item.pixmap(), self._video_title.text().lstrip("◧ "))])
         if watched is getattr(self, 'hud', None) and event.type() == QEvent.Type.Resize:
             QTimer.singleShot(0, self._fit_side_columns)
         if watched is getattr(self, "_side_core", None) and event.type() == QEvent.Type.MouseButtonRelease:
@@ -2201,8 +1263,7 @@ class MainWindow(QMainWindow):
         self._backdrop.show_plate(plate, .135 if beside else ((x0 + x1) / 2 / max(1, W) if page is None else .5))
         inset = 14 if page is not None else 0
         self._body_lay.setContentsMargins(x0 + inset, inset, W - x1 + inset, H - top - card_h + inset)
-        if hasattr(self, '_net_panel'):
-            self._net_panel.setVisible(card_h >= 640)
+        self._left_panel.net.setVisible(card_h >= 640)
         self._sync_header()
         self._sync_cc_btn()
         whole = [getattr(self, name, None) for name in ("_debate", "_code_chat", "_youtube")]
@@ -2235,328 +1296,68 @@ class MainWindow(QMainWindow):
             voice = str(get_voice() or "--").upper()
         except Exception:
             voice = "--"
-        if hasattr(self, "_row_engine"):
-            self._row_engine.set_value("GEMINI LIVE", "PRI")
-            self._row_voice.set_value(voice)
+        self._left_panel.set_voice(voice)
         self._sync_voice_presentation()
         if hasattr(self, "_mute_btn"):
             self._style_mute_btn()
-        self._refresh_status_strip()
 
-    def _sync_voice_presentation(self):
-        state = str(self._conversation_state or "INITIALISING").upper()
-        if hasattr(self, "hud"):
-            self.hud.state = state
-            self.hud.speaking = self._conversation_state == "SPEAKING"
-            self.hud.update()
-        if hasattr(self, "_state_chip"):
-            self._state_chip.set_state(state)
-        self._refresh_status_strip()
+    def _sync_voice_presentation(self) -> None:
+        """The core, the chip and the voice button all show the same."""
+        self.hud.state = str(self._conversation_state or "INITIALISING").upper()
+        self.hud.speaking = self.hud.state == "SPEAKING"
+        self.hud.update()
+        self._state_chip.set_state(self.hud.state)
 
-    def _apply_engine_status(self, phase):
+    def _apply_engine_status(self, phase: str) -> None:
         from gui.engine_status import PHASES
         self._engine_phase = phase if phase in PHASES else "initial"
-        self._refresh_status_strip()
-        cc = getattr(self, "_control_center", None)
-        if cc is not None:
-            cc.set_engine_status(self._engine_phase)
+        if getattr(self, "_control_center", None) is not None:
+            self._control_center.set_engine_status(self._engine_phase)
 
-    def _refresh_status_strip(self) -> None:
-        if not hasattr(self, "_status_strip"):
-            return
-        from gui.engine_status import engine_status
-        label, color = engine_status(self._engine_phase)
-        self._status_strip.set_items([
-            (f"SES · {upper(label)}", color),
-            ("MİKROFON · KAPALI", "MUTED_C") if self._muted else ("MİKROFON · AÇIK", "GREEN"),
-            (f"PROTOKOL · {APP_PROTOCOL}", "PRI"),
-        ])
-
-    def _build_left_panel(self) -> QWidget:
-        w = HoloPanel("SİSTEM", "CANLI", pad=14)
-        lay = w.body
-        lay.setSpacing(12)
-        close = IconButton("close", 24)
-        close.setToolTip("Kapat")
-        close.clicked.connect(lambda: self._set_card_open(w, False))
-        w.add_header_widget(close)
-
-        sysp = HoloPanel("DONANIM", "", flat=True)
-        grid_w = QWidget()
-        grid_w.setStyleSheet("background: transparent;")
-        grid = QGridLayout(grid_w)
-        grid.setContentsMargins(0, 4, 0, 4)
-        grid.setSpacing(10)
-        self._g_cpu = RingGauge("CPU")
-        self._g_mem = RingGauge("BELLEK")
-        self._g_gpu = RingGauge("GPU")
-        self._g_tmp = RingGauge("SICAKLIK")
-        for i, g in enumerate((self._g_cpu, self._g_mem, self._g_gpu, self._g_tmp)):
-            grid.addWidget(g, 0, i)                       # one row of four rings
-        sysp.body.addWidget(grid_w)
-        lay.addWidget(sysp)
-
-        self._net_panel = HoloPanel("AĞ", "--", flat=True)
-        self._net_spark = Sparkline(samples=60, floor=0.25)
-        self._net_panel.body.addWidget(self._net_spark)
-        lay.addWidget(self._net_panel)
-
-        stp = HoloPanel("DURUM", "", flat=True)
-        os_name = {"Windows": "WINDOWS", "Darwin": "MACOS", "Linux": "LINUX"}.get(_OS, _OS.upper())
-        self._row_uptime = DataRow("ÇALIŞMA SÜRESİ", "--:--", "GREEN")
-        self._row_proc = DataRow("SÜREÇLER", "--")
-        self._row_net = DataRow("Ağ", "--")
-        self._row_os = DataRow("SİSTEM", os_name)
-        self._row_engine = DataRow("MOTOR", "--", "PRI")
-        self._row_voice = DataRow("Ses", "--")
-        for row in (self._row_uptime, self._row_proc, self._row_net, self._row_os,
-                    self._row_engine, self._row_voice):
-            stp.body.addWidget(row)
-        lay.addWidget(stp)
-
-        # Background tasks (core/tasks). Read from the engine every two seconds —
-        # an in-memory list, no disk — and hidden rows cost nothing to paint.
-        self._tasks_panel = HoloPanel("KONUM", "", flat=True)
-        rows_box = QWidget()
-        rows_box.setStyleSheet("background: transparent;")
-        rows_lay = QVBoxLayout(rows_box)
-        rows_lay.setContentsMargins(0, 0, 4, 0)
-        rows_lay.setSpacing(6)
-        self._task_rows = []
-        for _ in range(6):
-            row = TaskRow()
-            row.clicked.connect(self._open_task)
-            row.hide()
-            rows_lay.addWidget(row)
-            self._task_rows.append(row)
-        self._tasks_empty = QLabel("Henüz arka plan görevi yok.")
-        self._tasks_empty.setFont(px_font(10))
-        self._tasks_empty.setWordWrap(True)
-        self._tasks_empty.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-        rows_lay.addWidget(self._tasks_empty)
-        rows_lay.addStretch()
-        # Scrolls rather than grows: the column must fit an 580-pixel-high
-        # window, and a task list that pushes the gauges into each other is
-        # worse than one that scrolls.
-        scroll = QScrollArea()
-        scroll.setWidget(rows_box)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }" + scroll_css())
-        scroll.viewport().setStyleSheet("background: transparent;")
-        scroll.setMinimumHeight(24)
-
-        # Routines (core/routines) share the panel, switched from its header: the
-        # column has no room for another panel, and both lists answer the same
-        # question — what is the assistant doing without being asked.
-        from PyQt6.QtWidgets import QStackedWidget
-        r_box = QWidget()
-        r_box.setStyleSheet("background: transparent;")
-        r_lay = QVBoxLayout(r_box)
-        r_lay.setContentsMargins(0, 0, 4, 0)
-        r_lay.setSpacing(6)
-        self._routine_rows = []
-        for _ in range(12):
-            row = RoutineRow()
-            row.clicked.connect(self._open_routine)
-            row.toggled.connect(self._toggle_routine)
-            row.hide()
-            r_lay.addWidget(row)
-            self._routine_rows.append(row)
-        self._routines_empty = QLabel("Henüz rutin yok. Sesli olarak oluşturabilirsin: "
-                                      "\"Her hafta içi 08.30’da hava durumunu söyle\".")
-        self._routines_empty.setFont(px_font(10))
-        self._routines_empty.setWordWrap(True)
-        self._routines_empty.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-        r_lay.addWidget(self._routines_empty)
-        r_lay.addStretch()
-        r_scroll = QScrollArea()
-        r_scroll.setWidget(r_box)
-        r_scroll.setWidgetResizable(True)
-        r_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        r_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        r_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }" + scroll_css())
-        r_scroll.viewport().setStyleSheet("background: transparent;")
-        r_scroll.setMinimumHeight(24)
-
-        self._tasks_stack = QStackedWidget()
-        self._tasks_stack.setStyleSheet("background: transparent;")
-        self._tasks_stack.addWidget(scroll)
-        self._tasks_stack.addWidget(r_scroll)
-        self._location_panel = LocationPanel()
-        self._location_panel.map.setCursor(Qt.CursorShape.PointingHandCursor)
+    # ── the card at the left (gui/system_card.py) ────────────────────────────
+    def _build_left_panel(self) -> SystemCard:
+        card = SystemCard()
+        card.closing.clicked.connect(lambda: self._set_card_open(card, False))
+        card.task_pressed.connect(self._open_task)
+        card.routine_pressed.connect(self._open_routine)
+        card.routine_switched.connect(self._toggle_routine)
+        self._location_panel = card.location
         self._location_panel.map.clicked.connect(self._explore_city_map)
-        self._tasks_stack.addWidget(self._location_panel)
-        self._tasks_stack.setCurrentIndex(2)
-        self._tasks_panel.body.addWidget(self._tasks_stack)
+        return card
 
-        self._panel_switch = QPushButton("Görevler")
-        self._panel_switch.setFont(px_font(11, QFont.Weight.DemiBold))
-        self._panel_switch.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._panel_switch.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self._panel_switch.setStyleSheet(btn_css("dim", align="center"))
-        at_least(self._panel_switch, 84, 24)
-        self._panel_switch.clicked.connect(self._flip_tasks_panel)
-        self._tasks_panel.add_header_widget(self._panel_switch)
-        lay.addWidget(self._tasks_panel, stretch=1)
-        self._tasks_tmr = QTimer(self)
-        self._tasks_tmr.timeout.connect(self._refresh_tasks)
-        self._tasks_tmr.start(2000)
-        self._refresh_identity_rows()
-        return w
-
-    def _flip_tasks_panel(self) -> None:
-        index = (self._tasks_stack.currentIndex() + 1) % 3
-        self._tasks_stack.setCurrentIndex(index)
-        self._tasks_panel.set_title(("GÖREVLER", "RUTİNLER", "KONUM")[index])
-        self._panel_switch.setText(("Rutinler", "Harita", "Görevler")[index])
-        self._tasks_panel.set_code("")
-        self._refresh_tasks()
-
-    def _refresh_routines(self) -> None:
-        import time as _time
+    def _toggle_routine(self, rid: str, on: bool) -> None:
+        from core.routines import desktop
         try:
-            from core.routines import desktop
-            eng = desktop.engine()
-            items = eng.list() if eng else []
-        except Exception:
-            eng, items = None, []
-
-        def when(r: dict) -> str:
-            try:
-                text = eng.describe(r)
-            except Exception:
-                text = ""
-            if r["trigger"]["type"] == "time" and r.get("next_ts") and r.get("enabled"):
-                text = f"next {_time.strftime('%a %H:%M', _time.localtime(r['next_ts']))} · {text}"
-            return text
-
-        def order(r: dict):
-            timed = r["trigger"]["type"] == "time"
-            return (not r.get("enabled"), timed, float(r.get("next_ts") or 0) if timed else 0.0)
-
-        items.sort(key=order)
-        for i, row in enumerate(self._routine_rows):
-            r = dict(items[i], _when=when(items[i])) if i < len(items) else None
-            row.set_routine(r)
-            row.setVisible(r is not None)
-        self._routines_empty.setVisible(not items)
-        on = sum(1 for r in items if r.get("enabled"))
-        self._tasks_panel.set_code(f"{on} ON" if items else "")
-
-    def _toggle_routine(self, rid: str, enabled: bool) -> None:
-        try:
-            from core.routines import desktop
-            eng = desktop.engine()
-            if eng is None:
-                return
-            r = eng.update(rid, enabled=bool(enabled))
-            if r.get("builtin") == "briefing":
-                # The daily summary switch in Ayarlar tells the same story.
-                desktop.mirror_brief_switch(r["enabled"])
-        except Exception as e:
-            self._log.append_log(f"SYS: Routine not changed — {e}")
-        self._refresh_routines()
+            routine = desktop.engine().update(rid, enabled=bool(on))
+            if routine.get("builtin") == "briefing":
+                desktop.mirror_brief_switch(routine["enabled"])       # the switch on the settings page is the same thing
+        except Exception as exc:                 # noqa: BLE001
+            self._log.append_log(f"SYS: Rutin değiştirilemedi: {exc}")
+        self._left_panel.refresh_routines()
 
     def _open_routine(self, rid: str) -> None:
-        import time as _time
-        try:
-            from core.routines import desktop
-            eng = desktop.engine()
-            r = eng.get(rid) if eng else None
-        except Exception:
-            eng, r = None, None
-        if not r:
-            return
-        stamp = lambda ts: _time.strftime("%Y-%m-%d %H:%M", _time.localtime(ts))  # noqa: E731
-        lines = [r["name"], "", f"Zaman: {eng.describe(r)}"]
-        if r["trigger"]["type"] == "time" and r.get("next_ts") and r.get("enabled"):
-            lines.append(f"Sonraki çalışma: {stamp(r['next_ts'])}")
-        what = {"say": "Söylüyor", "prompt": "Uyguluyor", "task": "Arka plan görevi"}.get(r["kind"])
-        if what and r.get("text"):
-            lines.append(f"{what}: {r['text']}")
-        for key, value in (r.get("options") or {}).items():
-            if isinstance(value, list):
-                lines.append(f"{key}:")
-                lines += [f"  · {v}" for v in value]
-            elif value not in ("", None):
-                lines.append(f"{key}: {value}")
-        lines.append(f"Durum: {'açık' if r.get('enabled') else 'kapalı'}"
-                     f"{' · sessiz saatlerde bekliyor' if r.get('quiet') else ''}"
-                     f" · {int(r.get('runs') or 0)} kez çalıştı")
-        if r.get("last_run"):
-            lines.append(f"Son çalışma: {stamp(r['last_run'])} — {r.get('last_result') or ''}")
-        lines += ["", "Sesli komutlarla değiştirebilirsin: "
-                      "\"Sabah özetini 08.30’a al\", \"hatırlatıcıyı kapat\", "
-                      "\"her cuma 17.00’de hatırlat\"."]
-        self._show_content("RUTİN", "\n".join(lines)[:4000])
-
-    def _refresh_tasks(self) -> None:
-        if getattr(self, "_tasks_stack", None) is not None and self._tasks_stack.currentIndex() == 2:
-            return
-        if getattr(self, "_tasks_stack", None) is not None and self._tasks_stack.currentIndex() == 1:
-            self._refresh_routines()
-            return
-        try:
-            from core.tasks import desktop
-            eng = desktop.engine()
-            tasks = eng.list(12) if eng else []
-        except Exception:
-            tasks = []
-        active = [t for t in tasks if t["status"] in ("running", "waiting_quota", "queued", "scheduled")]
-        shown = (active + [t for t in tasks if t not in active])[:len(self._task_rows)]
-        for i, row in enumerate(self._task_rows):
-            task = shown[i] if i < len(shown) else None
-            row.set_task(task)
-            row.setVisible(task is not None)
-        self._tasks_empty.setVisible(not shown)
-        self._tasks_panel.set_code(f"{len(active)} ACTIVE" if active else "")
+        if text := about_routine(rid):
+            self._show_content("RUTİN", text[:4000])
 
     def _open_task(self, tid: str) -> None:
-        try:
-            from core.tasks import desktop
-            eng = desktop.engine()
-            t = eng.get(tid) if eng else None
-        except Exception:
-            t = None
-        if not t:
-            return
-        if t["status"] == "done":
-            body = f"{t['title']}\n\n{(t.get('result') or '').strip()}"
-            if t.get("report"):
-                body += f"\n\n— Full report: {t['report']}"
-        else:
-            head = (f"{t['title']}\n\n{t['status']} · {t['used']['seconds'] / 60:.1f}/"
-                    f"{t['budget']['minutes']} min · {t['used']['rounds']} rounds")
-            if t.get("error"):
-                head += f"\n{t['error']}"
-            lines = [f"· {e['text']}" for e in (t.get("events") or [])[-14:]
-                     if e.get("kind") in ("progress", "tool", "note", "state", "finding")]
-            body = head + "\n\n" + "\n".join(lines)
-        self._show_content("BACKGROUND TASK", body[:4000])
+        if text := about_task(tid):
+            self._show_content("ARKA PLAN GÖREVİ", text[:4000])
 
-    def _build_right_panel(self) -> QWidget:
-        w = HoloPanel("SOHBET", "KAYIT", pad=14)
-        close = IconButton("close", 24)
-        close.setToolTip("Kapat")
-        close.clicked.connect(lambda: self._set_card_open(w, False))
-        w.add_header_widget(close)
-
-        self._log = LogWidget()
-        w.body.addWidget(self._log, stretch=1)
-
-        self._drop_zone = FileDropZone()
+    # ── the card at the right: the conversation ──────────────────────────────
+    def _build_right_panel(self) -> HoloPanel:
+        card = HoloPanel("SOHBET", "KAYIT", pad=14)
+        away = IconButton("close", 24)
+        away.setToolTip("Kapat")
+        away.clicked.connect(lambda: self._set_card_open(card, False))
+        card.add_header_widget(away)
+        self._log, self._drop_zone, self._file_hint = LogWidget(), FileDropZone(), QLabel("Dosya yüklenmedi")
         self._drop_zone.file_selected.connect(self._on_file_selected)
-        w.body.addWidget(self._drop_zone)
-
-        self._file_hint = QLabel("Dosya yüklenmedi")
+        self._file_hint.setWordWrap(True)
         self._file_hint.setFont(px_font(10))
         self._file_hint.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-        self._file_hint.setWordWrap(True)
-        w.body.addWidget(self._file_hint)
-        w.body.addWidget(self._build_input_row())
-        return w
+        for part, share in ((self._log, 1), (self._drop_zone, 0), (self._file_hint, 0), (self._build_input_row(), 0)):
+            card.body.addWidget(part, share)
+        return card
 
     def _build_dock(self) -> QWidget:
         """The row of buttons at the bottom, the only bar on screen. The buttons are made here;
@@ -2625,22 +1426,11 @@ class MainWindow(QMainWindow):
         self._input.setFocus()
 
     def _warm_wake_state(self) -> None:
-        """Work out the wake-word state off the UI thread, once.
-
-        It used to be resolved when the drawer opened, and that made opening the
-        drawer take two seconds the first time — measured at 2.10s, all of it
-        `import openwakeword` dragging in onnxruntime behind it. The button
-        count had nothing to do with it; the Qt thread was simply waiting on an
-        import. Afterwards the same check costs about a millisecond, so it only
-        ever needed to happen somewhere other than in front of the user.
-        """
-        def work():
-            try:
-                self._wake_state()
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
+        """Asked once in the background: the first question loads the ears' whole library, and the settings page stood still for two seconds."""
+        def ask():
+            self._wake_state()
             self._wake_btns_sig.emit()
-        threading.Thread(target=work, daemon=True, name="wake-state-warm").start()
+        threading.Thread(target=ask, daemon=True, name="friday-wake-state").start()
 
     def _open_settings_page(self):
         from gui.settings_page import SettingsPage
@@ -2861,112 +1651,65 @@ class MainWindow(QMainWindow):
         self._large_city_map.load_tiles()
         self._large_city_map.update()
 
-    def _build_input_row(self) -> QWidget:
-        box = CommandFrame()
-        box.setFixedHeight(42)
-        row = QHBoxLayout(box)
+    def _build_input_row(self) -> CommandFrame:
+        """Where the user writes: a paper clip, the line, and the arrow that sends it."""
+        frame = CommandFrame()
+        frame.setFixedHeight(42)
+        row = QHBoxLayout(frame)
         row.setContentsMargins(6, 0, 4, 0)
         row.setSpacing(8)
-        attach = IconButton("attach", 34)
-        attach.setToolTip("Dosya veya klasör ekle")
-        attach.clicked.connect(lambda: self._drop_zone._browse())
-        row.addWidget(attach)
-        prompt = QLabel("›")
-        prompt.setFont(px_font(22, QFont.Weight.Light))
-        prompt.setStyleSheet(f"color: {C.PRI}; background: transparent;")
-        row.addWidget(prompt)
 
+        def button(kind: str, hint: str, then) -> IconButton:
+            made = IconButton(kind, 34)
+            made.setToolTip(hint)
+            made.clicked.connect(lambda _checked=False: then())
+            return made
+        mark = QLabel("›")
+        mark.setFont(px_font(22, QFont.Weight.Light))
+        mark.setStyleSheet(f"color: {C.PRI}; background: transparent;")
         self._input = QLineEdit()
-        self._input.setPlaceholderText(f"{self._assistant_name} ile konuş…")
         self._input.setFont(px_font(15))
-        self._input.setStyleSheet(f"""
-            QLineEdit {{
-                background: transparent; color: {C.WHITE};
-                border: none; padding: 0;
-                selection-background-color: {C.PRI_GHO};
-            }}
-        """)
+        self._input.setPlaceholderText(f"{self._assistant_name} ile konuş…")
+        self._input.setStyleSheet(f"QLineEdit {{ background: transparent; color: {C.WHITE}; border: none; padding: 0; selection-background-color: {C.PRI_GHO}; }}")
         self._input.returnPressed.connect(self._send)
-        row.addWidget(self._input, stretch=1)
+        for part in (button("attach", "Dosya veya klasör ekle", self._drop_zone._browse), mark, self._input, button("send", "Gönder  [Enter]", self._send)):
+            row.addWidget(part, 1 if part is self._input else 0)
+        return frame
 
-        send = IconButton("send", 34)
-        send.setToolTip("Gönder  [Enter]")
-        send.clicked.connect(self._send)
-        row.addWidget(send)
-        return box
+    # ── the plate under the core: a result, the news, a summary ──────────────
+    def _build_content_panel(self) -> HoloPanel:
+        plate = HoloPanel("ÖZET")
+        plate.setObjectName("ContentPanel")
+        plate.hide()
+        away = IconButton("close", 22)
+        away.setToolTip("Kapat")
+        away.clicked.connect(plate.hide)
+        plate.add_header_widget(away)
+        text = self._content_display = QTextEdit()
+        text.setReadOnly(True)
+        text.setFont(px_font(15))
+        text.setMinimumHeight(60)
+        text.setFrameShape(QFrame.Shape.NoFrame)
+        text.setStyleSheet(f"QTextEdit {{ background: transparent; color: {C.TEXT}; border: none; selection-background-color: {C.PRI_GHO}; }}" + scroll_css())
+        plate.body.addWidget(text)
+        return plate
 
-    def _build_content_panel(self) -> QWidget:
-        """
-        Panel below the HUD — shows search results, news, briefings, reviews.
-        Hidden by default; appears when show_content() is called.
-        """
-        w = HoloPanel("ÖZET", "")
-        w.setObjectName("ContentPanel")
-        w.hide()
-        # The panel paints its own title and time; these stand in for the
-        # labels that used to hold them, so everything that sets them still does.
-        self._content_title_lbl = PanelText(w, "title")
-        self._content_ts_lbl = PanelText(w, "code")
+    def _reveal_below_hud(self, plate: QWidget, high: int) -> None:
+        """Open a plate under the core. When the other one opened over it, it may be shown and yet no line high: then it gets its height again."""
+        plate.show()
+        middle = self._center_split
+        heights, mine = middle.sizes(), middle.indexOf(plate)
+        if heights[mine] < 60:
+            whole = sum(heights) or middle.height()
+            middle.setSizes([max(120, whole - high) if n == 0 else high if n == mine else 0 for n in range(len(heights))])
 
-        dismiss = IconButton("close", 22)
-        dismiss.setToolTip("Kapat")
-        dismiss.clicked.connect(w.hide)
-        w.add_header_widget(dismiss)
-
-        self._content_display = QTextEdit()
-        self._content_display.setReadOnly(True)
-        self._content_display.setFont(px_font(15))
-        self._content_display.setMinimumHeight(60)
-        self._content_display.setFrameShape(QFrame.Shape.NoFrame)
-        self._content_display.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
-        )
-        self._content_display.setStyleSheet(f"""
-            QTextEdit {{
-                background: transparent;
-                color: {C.TEXT};
-                border: none;
-                selection-background-color: {C.PRI_GHO};
-            }}
-        """ + scroll_css())
-        w.body.addWidget(self._content_display)
-        return w
-
-    def _reveal_below_hud(self, panel: QWidget, want: int) -> None:
-        """Show a panel under the HUD at a usable height.
-
-        Checked every time, not only the first: showing the quiz gives the
-        content panel a height of 0 while leaving it "visible", so the next
-        search result, review or finished task landed in a panel nobody could
-        see."""
-        panel.show()
-        split = self._center_split
-        idx = split.indexOf(panel)
-        sizes = split.sizes()
-        if idx < 0 or sizes[idx] >= 60:
-            return
-        total = sum(sizes) or split.height()
-        new = [0] * len(sizes)
-        new[0] = max(total - want, 120)
-        new[idx] = want
-        split.setSizes(new)
-
-    def _show_content(self, title: str, text: str):
-        """Slot — runs on Qt main thread. Updates and shows the content panel."""
-        import time as _time
-        # The panel opens below the head, so the head looks down at it. It is a
-        # tiny thing that answers "did that land?" before you read a word.
-        self.hud.glance(0.0, -0.85, hold=1.3)
-        # Only the app's own label is upper-cased ("NEWS — …"); what follows the
-        # dash is a search or a name in the user's language, and str.upper()
-        # applies English rules to it (Turkish "istanbul" -> "ISTANBUL").
-        label, dash, rest = str(title or "").partition(" — ")
-        self._content_title_lbl.setText((upper(label) + dash + rest)[:48])
-        self._content_ts_lbl.setText(_time.strftime("%H:%M:%S"))
+    def _show_content(self, title: str, text: str) -> None:
+        self.hud.glance(0.0, -0.85, hold=1.3)    # she looks down at what has come
+        ours, dash, theirs = str(title or "").partition(" — ")
+        self._content_panel.set_title((upper(ours) + dash + theirs)[:48])         # behind the dash stands the user's word: not in capitals
+        self._content_panel.set_code(time.strftime("%H:%M:%S"))
         self._content_display.setPlainText(text)
-        self._content_display.moveCursor(
-            self._content_display.textCursor().MoveOperation.Start
-        )
+        self._content_display.verticalScrollBar().setValue(0)
         self._reveal_below_hud(self._content_panel, 220)
 
     def _whole_screen_open(self) -> bool:
@@ -3204,392 +1947,52 @@ class MainWindow(QMainWindow):
             cards = self._hud_cards = HudCards(self.hud)
         cards.push(card)
 
-    # ── document review ──────────────────────────────────────────────────────
-    # Rendered as rich text into the content panel that already exists, rather
-    # than into a panel of its own. A review is read, not clicked, so QTextEdit
-    # gives scrolling, selection and copy for nothing, and the HUD gains no
-    # widget it has to lay out. Severity decides colour and order here because
-    # that is presentation; the plugin supplies no styling and knows no palette,
-    # which is also what lets a re-theme repaint a review correctly.
+    # ── the quiz (gui/quiz_panel.py) ─────────────────────────────────────────
+    def _show_quiz(self, topic: str, questions, grade=None) -> None:
+        if questions:
+            self.hud.glance(0.0, -0.85, hold=1.3)
+            self._reveal_below_hud(self._quiz_panel, 250)
+            self._quiz_panel.begin(topic, questions, grade)
 
-    # Severity is marked by a symbol and a colour, not by a word. The findings
-    # themselves are in the user's language, and "[SERIOUS]" sitting inside a
-    # Turkish sentence is the kind of seam this project tries not to have —
-    # while translating the tag would mean a table per language, which is worse.
-    # A shape carries it in every language, and shape plus colour still reads
-    # for someone who cannot separate red from amber. What the marks mean
-    # arrives the way everything else does: FRIDAY says it out loud.
-    _REVIEW_MARKS = {"serious": ("RED", "▲"), "caution": ("ACC2", "●"), "note": ("PRI_DIM", "·")}
+    def _quiz_finished(self, result: str, line: str) -> None:
+        self._log.append_log(line)
+        self._tell_friday(result)
 
-    # ── quiz panel ───────────────────────────────────────────────────────────
-    # An interactive twin of the content panel. The plugin only ever hands over
-    # questions; everything about asking, marking and reporting happens here,
-    # and the finished result is pushed back into the conversation the same way
-    # a dropped file is — as a message FRIDAY reads and responds to. That keeps
-    # the tool call short (it returns the moment the board is up) and leaves the
-    # talking to the assistant, in the user's own language.
-
-    def _quiz_btn(self, text: str, primary: bool = False) -> QPushButton:
-        b = QPushButton(text)
-        b.setFont(px_font(12, QFont.Weight.DemiBold if primary else QFont.Weight.Normal,
-                          spacing=1.0 if primary else 0.0))
-        b.setCursor(Qt.CursorShape.PointingHandCursor)
-        b.setMinimumHeight(30)
-        b.setStyleSheet(btn_css("primary" if primary else "dim"))
-        return b
-
-    def _build_quiz_panel(self) -> QWidget:
-        w = HoloPanel("SINAV", "")
-        w.setObjectName("QuizPanel")
-        w.hide()
-        self._quiz_title_lbl = PanelText(w, "title")
-        self._quiz_count_lbl = PanelText(w, "code")
-
-        quit_btn = IconButton("close", 22)
-        quit_btn.setToolTip("Kapat")
-        quit_btn.clicked.connect(self._hide_quiz)
-        w.add_header_widget(quit_btn)
-
-        lay = w.body
-        lay.setSpacing(8)
-
-        self._quiz_q_lbl = QLabel("")
-        self._quiz_q_lbl.setWordWrap(True)
-        self._quiz_q_lbl.setFont(px_font(15))
-        self._quiz_q_lbl.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
-        lay.addWidget(self._quiz_q_lbl)
-
-        self._quiz_answers = QWidget()
-        self._quiz_answers.setStyleSheet("background: transparent;")
-        self._quiz_answers_lay = QVBoxLayout(self._quiz_answers)
-        self._quiz_answers_lay.setContentsMargins(0, 2, 0, 0)
-        self._quiz_answers_lay.setSpacing(5)
-        lay.addWidget(self._quiz_answers)
-
-        self._quiz_note_lbl = QLabel("")
-        self._quiz_note_lbl.setWordWrap(True)
-        self._quiz_note_lbl.setFont(px_font(12))
-        self._quiz_note_lbl.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
-        self._quiz_note_lbl.hide()
-        lay.addWidget(self._quiz_note_lbl)
-
-        foot = QHBoxLayout()
-        foot.addStretch()
-        self._quiz_next_btn = self._quiz_btn("İLERİ  →", primary=True)
-        self._quiz_next_btn.setFixedWidth(120)
-        self._quiz_next_btn.clicked.connect(self._quiz_next)
-        self._quiz_next_btn.hide()
-        foot.addWidget(self._quiz_next_btn)
-        lay.addLayout(foot)
-
-        self._quiz = None
-        return w
-
-    def _show_quiz(self, topic: str, questions, grader=None):
-        """Slot — Qt main thread. Puts a fresh quiz on the board."""
-        if not questions:
-            return
-        self._quiz = {
-            "topic": topic or "",
-            "questions": list(questions),
-            "grader": grader,
-            "i": 0,
-            "results": [],
-            "answered": False,
-        }
-        self._quiz_title_lbl.setText(upper(topic or "SINAV")[:48])
-        self.hud.glance(0.0, -0.85, hold=1.3)
-        self._reveal_below_hud(self._quiz_panel, 250)
-        self._quiz_render()
-
-    def _hide_quiz(self):
-        self._quiz = None
-        self._quiz_panel.hide()
-
-    def _quiz_clear_answers(self):
-        while self._quiz_answers_lay.count():
-            item = self._quiz_answers_lay.takeAt(0)
-            child = item.widget()
-            if child is not None:
-                child.setParent(None)
-                child.deleteLater()
-
-    def _quiz_render(self):
-        q = self._quiz["questions"][self._quiz["i"]]
-        n, total = self._quiz["i"] + 1, len(self._quiz["questions"])
-        self._quiz_count_lbl.setText(f"{n} / {total}")
-        self._quiz_q_lbl.setText(q.get("question", ""))
-        self._quiz_note_lbl.hide()
-        self._quiz_next_btn.hide()
-        self._quiz["answered"] = False
-        self._quiz_clear_answers()
-
-        opts = q.get("options") or []
-        if opts:
-            for text in opts:
-                b = self._quiz_btn("   " + text)
-                b.clicked.connect(lambda _=False, t=text: self._quiz_submit(t))
-                self._quiz_answers_lay.addWidget(b)
-        else:
-            row = QWidget(); row.setStyleSheet("background: transparent;")
-            h = QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(6)
-            field = QLineEdit()
-            field.setFont(hud_font(9))
-            field.setPlaceholderText("Yanıtın")
-            field.setStyleSheet(f"""
-                QLineEdit {{
-                    background: {C.PANEL2}; color: {C.WHITE};
-                    border: 1px solid {C.BORDER}; border-radius: 2px; padding: 4px 7px;
-                }}
-                QLineEdit:focus {{ border-color: {C.PRI_DIM}; }}
-            """)
-            send = self._quiz_btn("YANITLA", primary=True)
-            send.setFixedWidth(90)
-            field.returnPressed.connect(lambda: self._quiz_submit(field.text()))
-            send.clicked.connect(lambda: self._quiz_submit(field.text()))
-            h.addWidget(field, stretch=1)
-            h.addWidget(send)
-            self._quiz_answers_lay.addWidget(row)
-            field.setFocus()
-
-    def _quiz_submit(self, given: str):
-        if self._quiz is None or self._quiz["answered"]:
-            return
-        self._quiz["answered"] = True
-        q = self._quiz["questions"][self._quiz["i"]]
-        grader = self._quiz.get("grader")
-        verdict = None
-        if callable(grader):
-            try:
-                verdict = grader(q, given)
-            except Exception:
-                verdict = None
-        self._quiz["results"].append({
-            "question": q.get("question", ""),
-            "type": q.get("type", ""),
-            "given": str(given or "").strip(),
-            "answer": q.get("answer", ""),
-            "correct": verdict,
-        })
-
-        for i in range(self._quiz_answers_lay.count()):
-            wdg = self._quiz_answers_lay.itemAt(i).widget()
-            if wdg is not None:
-                wdg.setEnabled(False)
-
-        if verdict is True:
-            mark, colour = "✓  doğru", C.GREEN
-        elif verdict is False:
-            mark, colour = "✕  " + str(q.get("answer", "")), C.RED
-        else:
-            # Open answers and near-miss gap-fills are FRIDAY's to judge. Saying
-            # so is honest; marking it wrong here would be a guess.
-            mark, colour = "…  not edildi — bu yanıtı değerlendireceğim", C.ACC2
-        note = q.get("note") or ""
-        self._quiz_note_lbl.setText(mark + (("\n" + note) if note else ""))
-        self._quiz_note_lbl.setStyleSheet(f"color: {colour}; background: transparent;")
-        self._quiz_note_lbl.show()
-
-        last = self._quiz["i"] >= len(self._quiz["questions"]) - 1
-        self._quiz_next_btn.setText("BİTİR  →" if last else "İLERİ  →")
-        self._quiz_next_btn.show()
-        self._quiz_next_btn.setFocus()
-
-    def _quiz_next(self):
-        if self._quiz is None:
-            return
-        if self._quiz["i"] >= len(self._quiz["questions"]) - 1:
-            self._quiz_finish()
-        else:
-            self._quiz["i"] += 1
-            self._quiz_render()
-
-    def _quiz_finish(self):
-        if self._quiz is None:
-            return
-        topic = self._quiz["topic"]
-        results = self._quiz["results"]
-        right = sum(1 for r in results if r["correct"] is True)
-        unsure = sum(1 for r in results if r["correct"] is None)
-        total = len(results)
-        self._quiz_panel.hide()
-        self._quiz = None
-
-        self._log.append_log(f"QUIZ: {topic or 'quiz'} — {right}/{total} correct")
-
-        # Hand it back to FRIDAY as a message, not as a tool return: the tool
-        # call ended minutes ago. This is the same channel a dropped file uses.
-        lines = [f"[QUIZ_DONE] topic={topic or 'general'} | "
-                 f"auto-marked {right}/{total} correct"
-                 + (f", {unsure} still need your marking" if unsure else "")]
-        for i, r in enumerate(results, 1):
-            state = ("correct" if r["correct"] is True
-                     else "wrong" if r["correct"] is False else "NEEDS MARKING")
-            lines.append(
-                f"{i}. [{r['type']}] {r['question']} | they answered: "
-                f"{r['given'] or '(blank)'} | expected: {r['answer']} | {state}")
-        lines.append(
-            "Mark every question flagged NEEDS MARKING yourself — accept an answer "
-            "that means the same thing. Then tell them how they did in their own "
-            "language: the score, what they got wrong and why, in a couple of "
-            "sentences. Offer another round only if it fits. "
-            "Remember something only if it would still matter next week — that they "
-            "are working through a subject, or keep missing the same thing. A score "
-            "from one session is not worth a memory, and a memory per quiz would "
-            "bury the things that are.")
-        msg = "\n".join(lines)
-        if self.on_text_command:
-            threading.Thread(target=self.on_text_command, args=(msg,), daemon=True).start()
-
-    def _build_footer(self) -> QWidget:
-        self._status_strip = StatusStrip()
-        self._status_strip.set_right(
-            "F4 MUTE   ·   F11 FULLSCREEN   ·   ESC INTERRUPT")
-        self._refresh_status_strip()
-        return self._status_strip
-
-    def _on_file_selected(self, path: str):
-        self._current_file = path
-        p    = Path(path)
+    # ── a file or a folder was put on the card ───────────────────────────────
+    def _on_file_selected(self, path: str) -> None:
         from core import activity
-        activity.record("files", f"Dosya yüklendi: {p.name}", "ok")
-        cat  = _file_category(p)
-        icon, _ = _FILE_ICONS.get(cat, _FILE_ICONS["unknown"])
-        if cat == "folder":
-            n = self._drop_zone._folder_files
-            self._file_hint.setText(
-                f"{icon}  {p.name}  ·  {n} files  ·  Tell {self._assistant_name} "
-                f"what to change in it")
-            self._log.append_log(f"FOLDER: {p.name} ({n} files) loaded")
-            if self.on_text_command:
-                msg = (
-                    f"[FOLDER_UPLOADED] path={path} | name={p.name} | files={n} | "
-                    f"Briefly tell the user the project folder '{p.name}' is loaded "
-                    f"and that you can improve, fix or extend it with the coding "
-                    f"model — ask what they want changed. When they say, call "
-                    f"dev_agent with mode='improve' and their request as the "
-                    f"description."
-                )
-                threading.Thread(target=self.on_text_command, args=(msg,),
-                                 daemon=True).start()
-            return
-        size = _fmt_size(p.stat().st_size)
         from core.chat_text import short_name
-        self._file_hint.setText(f"{icon}  {short_name(p.name)}  ·  {size}  ·  {self._assistant_name}’a bu dosyayla ne yapılacağını söyle")
-        self._log.append_log(f"FILE: {short_name(p.name)} ({size}) yüklendi")
-        if self.on_text_command:
-            msg = (
-                f"[FILE_UPLOADED] path={path} | name={p.name} | "
-                f"type={p.suffix.lstrip('.')} | size={size} | "
-                f"Briefly tell the user you can see the file '{p.name}' "
-                f"({size}) has been uploaded and ask what they'd like to do with it."
-            )
-            threading.Thread(target=self.on_text_command, args=(msg,), daemon=True).start()
+        file = Path(path)
+        kind, name = _file_category(file), short_name(file.name)
+        activity.record("files", f"Dosya yüklendi: {file.name}", "ok")
+        if kind == "folder":
+            many = self._drop_zone._folder_files
+            about, asks = f"{many} dosya", (f"[FOLDER_UPLOADED] path={path} | name={file.name} | files={many} | Say in a sentence that the project folder is here and that you can improve, repair or "
+                                            "extend it, and ask what is to change. Once they say it, call dev_agent with mode='improve' and their wish as the description.")
+        else:
+            about = _fmt_size(file.stat().st_size)
+            asks = f"[FILE_UPLOADED] path={path} | name={file.name} | type={file.suffix[1:]} | size={about} | Say in a sentence that you have the file, and ask what to do with it."
+        self._file_hint.setText(f"{_FILE_ICONS[kind][0]}  {name}  ·  {about}  ·  Ne yapılacağını {self._assistant_name}’a söyle")
+        self._log.append_log(f"{'FOLDER' if kind == 'folder' else 'FILE'}: {name} ({about}) yüklendi")
+        self._tell_friday(asks)
 
-    # ── Auto-start ──────────────────────────────────────────────────────────────
-
-    # Start-with-the-computer entries: today's name first, then the one a version before the
-    # rename made (an existing old entry is moved to the new name, never left behind)
-    _AUTOSTART_NAMES = ("FRIDAY", "AETHER_AI")
-    _MAC_PLISTS = ("com.friday.assistant.plist", "com.aether.assistant.plist")
-    _LINUX_DESKTOPS = ("friday.desktop", "aether.desktop")
-
-    def _check_autostart(self) -> bool:
-        """Returns True if auto-start is currently registered on this OS."""
+    # ── switches on the settings page ────────────────────────────────────────
+    @staticmethod
+    def _check_autostart() -> bool:
         try:
-            if _OS == "Windows":
-                import winreg
-                key = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                    r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_ALL_ACCESS)
-                try:
-                    found, i = {}, 0
-                    while True:                            # read what is there; a missing name is normal
-                        try:
-                            vname, vdata, _t = winreg.EnumValue(key, i)
-                        except OSError:
-                            break
-                        if vname in self._AUTOSTART_NAMES:
-                            found[vname] = vdata
-                        i += 1
-                    new, old = self._AUTOSTART_NAMES
-                    if old in found:                       # move the old entry under FRIDAY's name
-                        try:
-                            if new not in found:
-                                winreg.SetValueEx(key, new, 0, winreg.REG_SZ, found[old])
-                            winreg.DeleteValue(key, old)
-                        except OSError as _swallowed_exc:
-                            _swallowed(_swallowed_exc)
-                    return bool(found)
-                finally:
-                    winreg.CloseKey(key)
-            elif _OS == "Darwin":
-                return any((Path.home() / "Library" / "LaunchAgents" / n).exists() for n in self._MAC_PLISTS)
-            else:
-                return any((Path.home() / ".config" / "autostart" / n).exists() for n in self._LINUX_DESKTOPS)
-        except Exception:
+            return desktop_entry.starts_with_computer()
+        except Exception as exc:                 # noqa: BLE001
+            _swallowed(exc)
             return False
 
-    def _toggle_autostart(self):
-        currently_on = self._check_autostart()
+    def _toggle_autostart(self) -> None:
+        on = not self._check_autostart()
         try:
-            script = str(Path(__file__).resolve().parent.parent / "main.py")
-            if _OS == "Windows":
-                import winreg
-                reg = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                    r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_ALL_ACCESS)
-                if currently_on:
-                    for name in self._AUTOSTART_NAMES:
-                        try:
-                            winreg.DeleteValue(reg, name)
-                        except FileNotFoundError as _swallowed_exc:
-                            _swallowed(_swallowed_exc)
-                else:
-                    pythonw = Path(sys.executable).parent / "pythonw.exe"
-                    exe = str(pythonw if pythonw.exists() else sys.executable)
-                    winreg.SetValueEx(reg, self._AUTOSTART_NAMES[0], 0, winreg.REG_SZ,
-                                      f'"{exe}" "{script}"')
-                winreg.CloseKey(reg)
-            elif _OS == "Darwin":
-                plist_dir = Path.home() / "Library" / "LaunchAgents"
-                plist_dir.mkdir(parents=True, exist_ok=True)
-                plist = plist_dir / self._MAC_PLISTS[0]
-                if currently_on:
-                    for n in self._MAC_PLISTS:
-                        (plist_dir / n).unlink(missing_ok=True)
-                else:
-                    plist.write_text(
-                        '<?xml version="1.0" encoding="UTF-8"?>\n'
-                        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
-                        '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
-                        '<plist version="1.0"><dict>\n'
-                        '  <key>Label</key><string>com.friday.assistant</string>\n'
-                        '  <key>ProgramArguments</key><array>\n'
-                        f'    <string>{sys.executable}</string>\n'
-                        f'    <string>{script}</string>\n'
-                        '  </array>\n'
-                        '  <key>RunAtLoad</key><true/>\n'
-                        '</dict></plist>\n',
-                    encoding="utf-8")
-            else:
-                desk_dir = Path.home() / ".config" / "autostart"
-                desk_dir.mkdir(parents=True, exist_ok=True)
-                desk = desk_dir / self._LINUX_DESKTOPS[0]
-                if currently_on:
-                    for n in self._LINUX_DESKTOPS:
-                        (desk_dir / n).unlink(missing_ok=True)
-                else:
-                    desk.write_text(
-                        "[Desktop Entry]\n"
-                        f"Name={self._assistant_name}\n"
-                        f"Exec={sys.executable} {script}\n"
-                        "Type=Application\nTerminal=false\n"
-                        "X-GNOME-Autostart-enabled=true\n",
-                    encoding="utf-8")
-            enabled = not currently_on
-            self._log.append_log(
-                f"SYS: Otomatik başlatma {'açıldı' if enabled else 'kapatıldı'}.")
-        except Exception as e:
-            self._log.append_log(f"ERR: Otomatik başlatma başarısız — {e}")
+            desktop_entry.start_with_computer(on)
+        except Exception as exc:                 # noqa: BLE001
+            self._log.append_log(f"ERR: Otomatik başlatma değiştirilemedi: {exc}")
+        else:
+            self._log.append_log(f"SYS: Otomatik başlatma {'açıldı' if on else 'kapatıldı'}.")
 
     def _toggle_full_authority(self):
         """The Tam Yetki switch — the only way it is switched on (core/full_authority.py)."""
@@ -3613,123 +2016,80 @@ class MainWindow(QMainWindow):
             full_authority.set_from_switch(True)
             self._log.append_log("SYS: TAM YETKİ AÇIK — FRIDAY onay sormadan çalışıyor.")
 
-    def _toggle_brief(self):
+    def _toggle_brief(self) -> None:
+        from core.routines import desktop
         from memory.config_manager import get_brief_enabled, save_brief_enabled
-        new_val = not get_brief_enabled()
-        save_brief_enabled(new_val)
-        # The briefing is a routine now (core/routines); the switch drives it.
+        on = not get_brief_enabled()
+        save_brief_enabled(on)
         try:
-            from core.routines import desktop as _routines
-            _routines.set_builtin_enabled("briefing", new_val)
-        except Exception as e:
-            print(f"[Routines] briefing switch not mirrored: {e}")
+            desktop.set_builtin_enabled("briefing", on)               # the summary itself is a routine
+        except Exception as exc:                 # noqa: BLE001
+            print(f"[Rutin] günlük özet rutini değişmedi: {exc}")
 
-    # ── Wake word settings ───────────────────────────────────────────────────
-
-    def _wake_state(self) -> dict:
-        """Combined state for the two wake-word buttons. Readiness is a cheap,
-        deterministic on-disk check now (see core.wake_word.is_ready), so there
-        is nothing to cache — the button never flickers to a stale value."""
-        if self.wake_get_state:
-            try:
-                s = self.wake_get_state()
-                return {"ready": bool(s.get("ready")),
-                        "enabled": bool(s.get("enabled")),
-                        "awake": bool(s.get("awake"))}
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
-        # Before FridayLive has wired its callback (drawer built at startup).
-        ready, enabled = False, False
-        try:
-            from core.wake_word import is_ready
-            from memory.config_manager import get_wake_word_enabled
-            ready, enabled = is_ready(), get_wake_word_enabled()
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        return {"ready": ready, "enabled": enabled, "awake": True}
-
-    def _refresh_wake_btns(self):
-        """The wake word's state changed: the settings page reads it again."""
-        page = self.__dict__.get("_settings_page")
-        if page is not None:
-            page.refresh()
-
-    def _toggle_hud_style(self):
-        """Swap the centrepiece. Both objects stay in memory, so the change is
-        instant and switching back costs nothing."""
+    def _toggle_hud_style(self) -> None:
+        """The core, or her hologram. Both are there already, so it changes at once."""
         from memory.config_manager import get_hud_style, save_hud_style
-        want = "core" if get_hud_style() == "face" else "face"
-        save_hud_style(want)
-        try:
-            self.hud.hud_style = want
-            self.hud.update()
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
+        style, words = ("core", "çekirdeğe") if get_hud_style() == "face" else ("face", "holograma")
+        save_hud_style(style)
+        self.hud.hud_style = style
+        self.hud.update()
         self._sync_swap_btn()
-        self._log.append_log(
-            "SYS: Görünüm holograma geçirildi." if want == "face"
-            else "SYS: Görünüm çekirdeğe geçirildi.")
+        self._log.append_log(f"SYS: Görünüm {words} geçirildi.")
 
-    def _toggle_ptt(self):
-        from memory.config_manager import (get_push_to_talk_enabled,
-                                           save_push_to_talk_enabled)
-        want = not get_push_to_talk_enabled()
-        save_push_to_talk_enabled(want)
-        scope = None
-        if self.on_push_to_talk:
-            try:
-                scope = self.on_push_to_talk(want)
-            except Exception as e:
-                self._log.append_log(f"ERR: Push-to-talk failed — {e}")
-                save_push_to_talk_enabled(False)
-                want = False
-        self._apply_ptt_shortcut(want and scope != "global")
+    # ── hold a key to talk ───────────────────────────────────────────────────
+    def _toggle_ptt(self) -> None:
+        from memory.config_manager import get_push_to_talk_enabled, save_push_to_talk_enabled
+        on, heard = not get_push_to_talk_enabled(), None
+        try:
+            heard = self.on_push_to_talk(on) if self.on_push_to_talk else None
+        except Exception as exc:                 # noqa: BLE001
+            on = False
+            self._log.append_log(f"ERR: Basılı tutarak konuşma açılamadı: {exc}")
+        save_push_to_talk_enabled(on)
+        self._hear_talk_key(on and heard != "global")
         self._sync_voice_presentation()
         self._style_mute_btn()
 
-    def _apply_ptt_shortcut(self, needed: bool):
-        """Bind the chord inside the window when no global hook is available.
+    def _hear_talk_key(self, here: bool) -> None:
+        """On macOS and Linux nobody tells a program about keys pressed elsewhere, so at least this window hears the talk key. Qt says that it was pressed, again and again
+        while it is held, and never that it was let go: that is when nothing has come for a moment."""
+        if not here:
+            key, self._talk_key = getattr(self, "_talk_key", None), None
+            if key is not None:
+                key.setEnabled(False)
+                key.deleteLater()
+            self._talk_held(False)
+        elif getattr(self, "_talk_key", None) is None:
+            from core.hotkey import chord_label
+            quiet = QTimer(self)
+            quiet.setSingleShot(True)
+            quiet.setInterval(420)
+            quiet.timeout.connect(lambda: self._talk_held(False))
+            self._talk_key = QShortcut(QKeySequence(chord_label()), self)
+            self._talk_key.activated.connect(lambda: (self._talk_held(True), quiet.start()))
 
-        On macOS and Linux there is no dependency-free way to read global key
-        state, so the chord is at least live whenever this window has focus.
-        Qt gives no key-release for a QShortcut, so a press latches the mic open
-        and a short timer closes it; held down, auto-repeat keeps pushing that
-        timer out, which behaves like holding a key.
-        """
-        from PyQt6.QtGui import QKeySequence, QShortcut
-        from core.hotkey import qt_sequence
+    def _talk_held(self, held: bool) -> None:
+        if self.ptt_hold:
+            self.ptt_hold(held)
 
-        if not needed:
-            sc = getattr(self, "_ptt_sc", None)
-            if sc is not None:
-                sc.setEnabled(False)
-                self._ptt_sc = None
-            self._ptt_hold(False)
-            return
-        if getattr(self, "_ptt_sc", None) is not None:
-            return
+    # ── the wake word ────────────────────────────────────────────────────────
+    def _wake_state(self) -> dict:
+        """{"ready": it is installed, "enabled", "awake"}. Until main.py answers, from what is on the disk."""
+        try:
+            if self.wake_get_state:
+                state = self.wake_get_state()
+            else:
+                from core.wake_word import is_ready
+                from memory.config_manager import get_wake_word_enabled
+                state = {"ready": is_ready(), "enabled": get_wake_word_enabled(), "awake": True}
+        except Exception as exc:                 # noqa: BLE001
+            _swallowed(exc)
+            state = {"awake": True}
+        return {name: bool(state.get(name)) for name in ("ready", "enabled", "awake")}
 
-        self._ptt_release = QTimer(self)
-        self._ptt_release.setSingleShot(True)
-        self._ptt_release.setInterval(420)
-        self._ptt_release.timeout.connect(lambda: self._ptt_hold(False))
-
-        def _press():
-            self._ptt_hold(True)
-            self._ptt_release.start()
-
-        self._ptt_sc = QShortcut(QKeySequence(qt_sequence()), self)
-        self._ptt_sc.setAutoRepeat(True)
-        self._ptt_sc.activated.connect(_press)
-
-    def _ptt_hold(self, held: bool):
-        """Report a windowed press/release to whoever owns the microphone."""
-        cb = getattr(self, "ptt_hold", None)
-        if cb:
-            try:
-                cb(bool(held))
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
+    def _refresh_wake_btns(self) -> None:
+        if (page := self.__dict__.get("_settings_page")) is not None:
+            page.refresh()
 
     def _toggle_wake_word(self):
         if self._wake_busy:
@@ -3767,12 +2127,9 @@ class MainWindow(QMainWindow):
         self._log_sig.emit(f"SYS: {msg}")
         self._refresh_wake_btns()
 
-    def _tap_wake_manual(self):
+    def _tap_wake_manual(self) -> None:
         if self.on_wake_manual:
-            try:
-                self.on_wake_manual()
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
+            self.on_wake_manual()
         self._refresh_wake_btns()
 
     def _save_user_name(self, name: str) -> None:
@@ -3788,33 +2145,37 @@ class MainWindow(QMainWindow):
         for old in closed[:-1]:
             old.deleteLater()
 
-    def _centre_overlay(self, ov) -> None:
-        """Place a floating overlay in the middle of the HUD and show it."""
-        cw = self.centralWidget()
-        ov.adjustSize()
-        ov.setGeometry(
-            max(0, (cw.width()  - ov.width())  // 2),
-            max(0, (cw.height() - ov.height()) // 2),
-            ov.width(), ov.height(),
-        )
-        ov.show()
-        ov.raise_()
+    # ── plates that open over the window ─────────────────────────────────────
+    def _over_it_all(self, plate: QWidget, wide: int = 0, high: int = 0) -> QWidget:
+        """In the middle, in the size it wants or the one that is said."""
+        if not wide:
+            plate.adjustSize()
+        self._in_the_middle(plate, wide or plate.width(), high or plate.height())
+        plate.show()
+        plate.raise_()
+        return plate
 
-    # ── Audio devices ────────────────────────────────────────────────────────
-
-    def _open_audio_devices(self):
+    def _open_audio_devices(self) -> None:
         self._only_the_last(AudioDeviceOverlay)
-        ov = AudioDeviceOverlay(parent=self.centralWidget())
-        ov.picked.connect(self._on_audio_devices_applied)
-        self._centre_overlay(ov)
-        self._audio_overlay = ov            # keep a reference so it isn't GC'd
+        plate = AudioDeviceOverlay(parent=self.centralWidget())
+        plate.picked.connect(self._on_audio_devices_applied)
+        self._over_it_all(plate)
 
-    def _on_audio_devices_applied(self):
-        self._log.append_log("SYS: Audio devices updated.")
+    def _on_audio_devices_applied(self) -> None:
+        self._log.append_log("SYS: Mikrofon ve hoparlör değişti.")
         if self.on_audio_device_change:
             self.on_audio_device_change()
 
-    # ── Engine & providers ───────────────────────────────────────────────────
+    def _open_plugin_manager(self) -> None:
+        self._only_the_last(PluginManagerOverlay)
+        room = self.centralWidget()
+        self._over_it_all(PluginManagerOverlay(self.get_plugins() if self.get_plugins else [], parent=room), room.width(), room.height())
+
+    def _open_plugin_settings(self) -> None:
+        self._only_the_last(PluginSettingsOverlay)
+        room = self.centralWidget()
+        forms = self.get_plugin_settings() if self.get_plugin_settings else []
+        self._over_it_all(PluginSettingsOverlay(forms, parent=room), PluginSettingsOverlay._OW, min(560, room.height() - 16))
 
     def _open_brains(self):
         """Ayarlar → Zekâ: which services think for FRIDAY, in which order."""
@@ -3829,130 +2190,78 @@ class MainWindow(QMainWindow):
         self._open_settings_page()
         self._settings_page.show_category('Hafıza')
 
-    # ── Irreversible-action confirmation ─────────────────────────────────────
-
-    def _show_confirm_banner(self, title: str, detail: str, token: str):
+    # ── "shall I?" (core/confirm.py) ─────────────────────────────────────────
+    def _show_confirm_banner(self, title: str, detail: str, token: str) -> None:
         self._hide_confirm_banner()
-        ov = ConfirmBanner(title, detail, parent=self.centralWidget())
-        ov.answered.connect(lambda accepted: self._on_confirm_answered(accepted, token))
-        self._centre_overlay(ov)
-        self._confirm_overlay = ov
+        self._confirm_overlay = ConfirmBanner(title, detail, parent=self.centralWidget())
+        self._confirm_overlay.answered.connect(partial(self._on_confirm_answered, token))
+        self._over_it_all(self._confirm_overlay)
 
-    def _hide_confirm_banner(self):
-        ov = getattr(self, "_confirm_overlay", None)
-        if ov is not None:
-            ov.hide()
-            ov.deleteLater()
-            self._confirm_overlay = None
+    def _hide_confirm_banner(self) -> None:
+        shown, self._confirm_overlay = self._confirm_overlay, None
+        if shown is not None:
+            shown.hide()
+            shown.deleteLater()
 
-    def _on_confirm_answered(self, accepted: bool, token: str):
-        # Tear the banner down first: core.confirm.resolve() may be about to
-        # shut the machine down, and a live widget mid-callback is not where you
-        # want to be when that happens.
-        self._hide_confirm_banner()
+    def _on_confirm_answered(self, token: str, yes: bool) -> None:
+        from core.confirm import resolve
+        self._hide_confirm_banner()              # first: the answer may switch the computer off
         try:
-            from core.confirm import resolve
-            resolve(bool(accepted), token)
-        except Exception as e:
-            self._log.append_log(f"ERR: Confirmation failed — {e}")
+            resolve(bool(yes), token)
+        except Exception as exc:                 # noqa: BLE001
+            self._log.append_log(f"ERR: Onay iletilemedi: {exc}")
 
-    def _open_plugin_manager(self):
-        plugins = self.get_plugins() if self.get_plugins else []
-        cw = self.centralWidget()
-        self._only_the_last(PluginManagerOverlay)
-        ov = PluginManagerOverlay(plugins, parent=cw)
-        ov.setGeometry(cw.rect())
-        ov.show()
-        ov.raise_()
-
-    def _open_plugin_settings(self):
-        sections = self.get_plugin_settings() if self.get_plugin_settings else []
-        cw = self.centralWidget()
-        self._only_the_last(PluginSettingsOverlay)
-        ov = PluginSettingsOverlay(sections, parent=cw)
-        ow = PluginSettingsOverlay._OW
-        oh = min(560, cw.height() - 16)
-        ov.setGeometry(
-            (cw.width()  - ow) // 2,
-            (cw.height() - oh) // 2,
-            ow, oh,
-        )
-        ov.show()
-        ov.raise_()
-        self._plugin_settings_overlay = ov   # keep a reference so it isn't GC'd
-
-    # ── Clipboard intelligence ───────────────────────────────────────────────────
-
-    def _on_clipboard_changed(self):
+    # ── what was copied ──────────────────────────────────────────────────────
+    def _on_clipboard_changed(self) -> None:
         try:
-            text = QApplication.clipboard().text().strip()
-            if len(text) >= 10:
-                self._clipboard_sig.emit(text)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
+            copied = QApplication.clipboard().text().strip()
+        except Exception as exc:                 # noqa: BLE001 - another program holds it
+            _swallowed(exc)
+            return
+        if len(copied) >= 10:
+            self._clipboard_sig.emit(copied)
 
-    def _show_clipboard_panel(self, text: str):
+    def _show_clipboard_panel(self, text: str) -> None:
         self._clipboard_panel.show_clipboard(text)
         self._position_clipboard_panel()
 
-    def _position_clipboard_panel(self):
-        cw = self.centralWidget()
-        pw = ClipboardPanel._W
-        ph = self._clipboard_panel.sizeHint().height() or ClipboardPanel._H
-        x = (cw.width() - pw) // 2
-        y = cw.height() - ph - self._DOCK_H - 32
-        self._clipboard_panel.setGeometry(x, y, pw, ph)
-        self._clipboard_panel.raise_()
+    def _position_clipboard_panel(self) -> None:
+        """Above the buttons, in the middle."""
+        panel, room = self._clipboard_panel, self.centralWidget().rect()
+        high = panel.sizeHint().height()
+        panel.setGeometry((room.width() - panel.width()) // 2, room.height() - self._DOCK_H - 32 - high, panel.width(), high)
+        panel.raise_()
 
-    def _on_clipboard_action(self, cmd: str):
-        if self.on_text_command:
-            threading.Thread(target=self.on_text_command, args=(cmd,), daemon=True).start()
-
-    # ────────────────────────────────────────────────────────────────────────────
-
-    def _do_interrupt(self):
+    # ── the voice ────────────────────────────────────────────────────────────
+    def _do_interrupt(self) -> None:
         if self.on_interrupt:
             self.on_interrupt()
 
-    def _toggle_mute(self):
-        # A deliberate press settles the question: whatever the video did, or is
-        # about to do, the user has now said what they want.
-        self._video_auto_muted = False
+    def _toggle_mute(self) -> None:
+        self._muted_for_film = False             # the user decided: no film opens or closes it any more
         self._set_muted(not self._muted)
 
-    def _set_muted(self, muted: bool, note: str = ""):
-        muted = bool(muted)
-        if muted == self._muted:
+    def _set_muted(self, muted: bool, why: str = "") -> None:
+        if bool(muted) == self._muted:
             return
-        self._muted = muted
-        self.hud.muted = muted
+        self._muted = self.hud.muted = bool(muted)
         if getattr(self, "_skydive", None) is not None:
-            self._skydive.panel.set_mic(not muted)
-        self._style_mute_btn()
-        if muted:
-            self._apply_state("MUTED")
-            self._log.append_log("SYS: Microphone muted." + (f" {note}" if note else ""))
-        else:
-            self._apply_state("LISTENING")
-            self._log.append_log("SYS: Microphone active." + (f" {note}" if note else ""))
+            self._skydive.panel.set_mic(not self._muted)
+        self._apply_state("MUTED" if self._muted else "LISTENING")
+        self._log.append_log(f"SYS: Mikrofon {'kapandı' if self._muted else 'açıldı'}. {why}".rstrip())
 
-    def _style_mute_btn(self):
+    def _style_mute_btn(self) -> None:
+        look, hint = (("mic_off", "MİKROFON KAPALI", "MUTED_C"), "Mikrofonu aç  [F4]") if self._muted else (
+            (("stop", "SUSTUR"), "FRIDAY'i sustur  [Esc]") if self._conversation_state == "SPEAKING" else (("mic", "MİKROFON AÇIK", "GREEN"), "Mikrofonu kapat  [F4]"))
         self._mute_btn._hero_off = self._muted
-        if self._muted:
-            self._mute_btn.set_look("mic_off", "MİKROFON KAPALI", "MUTED_C")
-            self._mute_btn.setToolTip("Mikrofonu aç / kapat  [F4]")
-        elif self._conversation_state == "SPEAKING":
-            self._mute_btn.set_look("stop", "SUSTUR")
-            self._mute_btn.setToolTip("FRIDAY'i sustur  [Esc]")
-        else:
-            self._mute_btn.set_look("mic", "MİKROFON AÇIK", "GREEN")
-            self._mute_btn.setToolTip("Mikrofonu aç / kapat  [F4]")
-        self._refresh_status_strip()
+        self._mute_btn.set_look(*look)
+        self._mute_btn.setToolTip(hint)
 
     def _send(self):
         txt = self._input.text().strip()
-        if not txt: return
         self._input.clear()
+        if not txt:
+            return
         from core.camera_scan import is_scan_command
         from plugins.normal_map import map_command_for_text
 
@@ -3968,13 +2277,11 @@ class MainWindow(QMainWindow):
         if map_command is not None:
             self._show_world_map(map_command)
             return
-        if self.on_text_command:
-            threading.Thread(target=self.on_text_command, args=(txt,), daemon=True).start()
+        self._tell_friday(txt)
 
     def _apply_mode_note(self, note: str):
-        if hasattr(self, "_state_chip"):
-            self._state_chip.set_note(note)
-            self._sync_header()
+        self._state_chip.set_note(note)
+        self._sync_header()
 
     def _apply_state(self, state: str):
         self._conversation_state = state
@@ -3998,7 +2305,7 @@ class MainWindow(QMainWindow):
                 cc.settings_requested.connect(self._settings_for_apps)
                 self._hud_cam_stack.addWidget(cc)
             self._control_center.set_state(self.hud.state, self.hud.speaking, self._muted)
-            self._control_center.set_system_metrics(getattr(self, "_last_metrics_snapshot", {}))
+            self._control_center.set_system_metrics(self._seen_figures)
             self._control_center.set_engine_status(self._engine_phase)
             self._hud_cam_stack.setCurrentWidget(self._control_center)
         elif self._hud_cam_stack.currentWidget() is getattr(self, "_control_center", None):
@@ -4026,43 +2333,34 @@ class MainWindow(QMainWindow):
             self._toggle_mute()
         self._log.append_log("SYS: Dinliyorum — konuşabilirsin.")
 
-    def _check_config(self) -> bool:
-        d = _read_full_config()
-        return bool(d.get("os_system") and d.get("gemini_api_key"))
+    # ── the first start: a key for Gemini, and which system this is ──────────
+    @staticmethod
+    def _check_config() -> bool:
+        kept = _read_full_config()
+        return all(kept.get(name) for name in ("gemini_api_key", "os_system"))
 
-    def _show_setup(self):
-        ov = SetupOverlay(self.centralWidget())
-        cw = self.centralWidget()
-        ow, oh = 460, 300
-        ov.setGeometry(
-            (cw.width()  - ow) // 2,
-            (cw.height() - oh) // 2,
-            ow, oh,
-        )
-        ov.done.connect(self._on_setup_done)
-        ov.cancelled.connect(self._close_setup)
-        ov.cancel_btn.setVisible(self._ready)                  # the first time there is nothing to go back to
-        ov.show()
-        self._overlay = ov
+    def _show_setup(self) -> None:
+        self._close_setup()
+        panel = self._overlay = SetupOverlay(self.centralWidget())
+        panel.done.connect(self._on_setup_done)
+        panel.cancelled.connect(self._close_setup)
+        panel.cancel_btn.setVisible(self._ready)                      # the first time there is nothing to go back to
+        self._over_it_all(panel, *self._SETUP)
 
-    def _close_setup(self):
-        if self._overlay:
-            self._overlay.hide()
-            self._overlay = None
+    def _close_setup(self) -> None:
+        panel, self._overlay = self._overlay, None
+        if panel is not None:
+            panel.hide()
+            panel.deleteLater()
 
-    def _on_setup_done(self, key: str, os_name: str):
-        # Merged into the settings, never written over them: everything else the user set stays.
+    def _on_setup_done(self, key: str, system: str) -> None:
+        from core import gemini
         from memory.config_manager import update_config
-        update_config(os_system=os_name, gemini_api_key=key)
-        try:
-            from core import gemini as _gemini
-            _gemini.api_key(refresh=True)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
+        update_config(gemini_api_key=key, os_system=system)           # beside what is set already, never instead of it
+        gemini.api_key(refresh=True)
         if self._ready and self.on_audio_device_change:
-            self.on_audio_device_change()                      # a new key: the voice connects again with it
+            self.on_audio_device_change()                             # the voice connects again, with the new key
         self._ready = True
         self._close_setup()
         self._apply_state("LISTENING")
-        self._assistant_name = _read_full_config().get("assistant_name", "FRIDAY") or "FRIDAY"
-        self._log.append_log(f"SYS: Initialised. OS={os_name.upper()}. {self._assistant_name} online.")
+        self._log.append_log(f"SYS: Hazırım ({system}).")

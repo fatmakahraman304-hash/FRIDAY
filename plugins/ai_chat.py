@@ -171,7 +171,7 @@ def _work(action, site, prompt, new, rounds, player):
         _busy.pop(site, None)
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core import web_chats
         p = parameters or {}

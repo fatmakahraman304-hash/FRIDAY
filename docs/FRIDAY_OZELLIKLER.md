@@ -547,7 +547,7 @@
 - Bakım notları (care_notes): on, off, status, set
 - Belge farkı (doc_compare): compare, word
 - Belgelerinde arama (my_documents): search, status, refresh, add_folder, remove_folder
-- Bilgisayar kontrolü (computer_control): type, smart_type, click, double_click, right_click, hotkey, press, scroll, move, copy, paste, screenshot, wait, clear_field, focus_window, close_app, end_program, busiest, screen_find, screen_click, random_data, user_data
+- Bilgisayar kontrolü (computer_control): type, smart_type, click, double_click, right_click, move, drag, hotkey, press, scroll, copy, paste, clear_field, screenshot, screen_find, screen_click, wait, focus_window, close_app, end_program, busiest, random_data, user_data
 - Bilgisayarın durumu ve yavaşlık nedeni (native_diagnostics): hardware, startup, focus, memory_processes, slowdown
 - Blender (blender_studio): new, edit, script, preview, undo, redo, learn_all, knowledge, inspect, render, shadows, animation, glb, open, guide, teach, study, lessons, install, status
 - Chrome köprüsü (chrome_bridge): status, setup
@@ -571,7 +571,7 @@
 - Galeri (gallery): list, show, send
 - Gece mesaisi (night_shift): schedule, show, off
 - Gemini hesapları (gemini_accounts): status, scan, login, hide, on, off
-- Geri al (undo)
+- Geri al (undo): undo, list
 - Gider (expenses): add, summary, list, remove, limit, monthly, excel
 - GitHub geliştirme (github_develop): prepare, inspect, develop, self_edit, self_release, sync, test, publish, merge
 - Gün raporu (day_report)
@@ -597,7 +597,7 @@
 - Klasör yedeği (folder_backup): now, daily, daily_off, list, changes, restore
 - Kod ajanı (dev_agent): improve, build, status, changes, undo, resume, stop, open, run
 - Kontrol Merkezi (control_center)
-- Konu takibi (manage_monitor)
+- Konu takibi (manage_monitor): add, remove, list
 - Laptop pili (laptop_battery): status, health, watch, unwatch
 - MCP bağlantısı (mcp_servers): add, list, tools, call, trust, remove
 - Masaüstü (desktop_control): wallpaper, wallpaper_url, current_wallpaper, organize, clean, list, stats
@@ -633,7 +633,7 @@
 - Süren işler (work_status)
 - Takvim (calendar_days): when, list, count, add, calendar
 - Tam yetki (full_authority): status, off
-- Tarayıcı (browser_control): go_to, search, click, type, scroll, fill_form, smart_click, smart_type, get_text, get_url, press, new_tab, close_tab, screenshot, back, forward, reload
+- Tarayıcı (browser_control): go_to, search, new_tab, close_tab, click, smart_click, type, smart_type, fill_form, press, scroll, get_text, get_url, screenshot, back, forward, reload
 - Tartışma odası (debate_room): open, read, show, proof, last, say, continue, summary, stop, close, voice_on, voice_off
 - Tekrar kartları (flashcards): make, add, review, aloud, mark, list, remove
 - Teslim takvimi (deadlines): add, list, plan, move, done, remove, calendar

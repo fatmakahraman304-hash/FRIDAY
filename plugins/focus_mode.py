@@ -82,7 +82,7 @@ def status_text(st: dict, now: float) -> str:
     return f"Odak modu açık{' (' + st['task'] + ')' if st.get('task') else ''}: {kit.fmt_minutes(left)} sonra — {nxt['text'].split('.')[0].lower()}."
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         p = parameters or {}
         act = str(p.get("action") or "start").lower()

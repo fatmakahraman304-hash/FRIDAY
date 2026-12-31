@@ -1,32 +1,21 @@
+"""FRIDAY begins here: what has to be done before anything else, the conversation with Gemini Live (`FridayLive`), and the window it belongs to (`main`)."""
 from __future__ import annotations
 
-import platform as _platform
-import subprocess as _subprocess
+import subprocess
+import sys
 
-# Hide Windows console windows by default while honoring explicit launch modes.
-if _platform.system() == "Windows":
-    _OrigPopen = _subprocess.Popen
+if sys.platform == "win32":
+    class _NoBlackWindow(subprocess.Popen):
+        """A program started in the background opens no console, unless it is asked for by its flags."""
 
-    class _Popen(_OrigPopen):
-        def __init__(self, args, **kw):
+        def __init__(self, *args, **kw):
             flags = kw.get("creationflags", 0)
-            if flags & (_subprocess.CREATE_NEW_CONSOLE | _subprocess.DETACHED_PROCESS):
-                kw["creationflags"] = flags & ~_subprocess.CREATE_NO_WINDOW
-            else:
-                kw["creationflags"] = flags | _subprocess.CREATE_NO_WINDOW
-            super().__init__(args, **kw)
+            wanted = flags & (subprocess.CREATE_NEW_CONSOLE | subprocess.DETACHED_PROCESS)
+            kw["creationflags"] = flags & ~subprocess.CREATE_NO_WINDOW if wanted else flags | subprocess.CREATE_NO_WINDOW
+            super().__init__(*args, **kw)
 
-    _subprocess.Popen = _Popen
+    subprocess.Popen = _NoBlackWindow
 
-
-# ── Console must survive non-UTF-8 code pages ────────────────────────────────
-# Every status line in this file carries an emoji, and on a legacy Windows
-# console the active code page is the system one — cp1254 in Turkey, cp1251 in
-# Russia, cp932 in Japan. Printing an emoji there raises UnicodeEncodeError, and
-# because most of these prints sit inside the receive loop it takes the session
-# down on startup. Reconfiguring to UTF-8 with a replacement fallback costs
-# nothing and makes the app launch the same way in every locale.
-import sys as _sys
 
 def _swallowed(exc=None):
     """core.swallowed.note, imported only when an error is actually swallowed: this module is
@@ -37,13 +26,13 @@ def _swallowed(exc=None):
     except Exception:   # noqa: S110 — logging an error must never become one
         return
 
-for _stream in ("stdout", "stderr"):
-    try:
-        _s = getattr(_sys, _stream, None)
-        if _s is not None and hasattr(_s, "reconfigure"):
-            _s.reconfigure(encoding="utf-8", errors="replace")
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)  # pythonw / redirected pipes / anything exotic — never fatal
+
+for _console in (sys.stdout, sys.stderr):        # a Turkish console knows no emoji, and one printed there would end the conversation. None under pythonw
+    if hasattr(_console, "reconfigure"):
+        try:
+            _console.reconfigure(encoding="utf-8", errors="replace")
+        except Exception as _exc:                # noqa: BLE001 - a pipe, or whatever stands in for a console there
+            _swallowed(_exc)
 
 # Do not load Qt, audio, settings or memory from a partially applied version.
 if __name__ == "__main__":
@@ -58,24 +47,20 @@ if __name__ == "__main__":
     if _one_home.settle(_StartupPath(__file__).resolve().parent):
         raise SystemExit(0)                      # her program's folder is moved now; she opens again from there
 
-# ── HTTPS trusts the system's roots AND certifi's ────────────────────────────
-# A Windows store that never fetched a root failed every urllib call to that
-# site with an "SSL problem" (CERTIFICATE_VERIFY_FAILED). core/tls.py.
-try:
+try:                                             # Windows may never have fetched the root of a site's certificate: certifi's are taken too (core/tls.py)
     from core import tls as _tls
     _tls.install()
-except Exception as _e:
-    print(f"[tls] not installed: {type(_e).__name__}")
-
-# ─────────────────────────────────────────────────────────────────────────────
+except Exception as _exc:                        # noqa: BLE001
+    print(f"[tls] {type(_exc).__name__}: {_exc}")
 
 import asyncio
+import base64
 import re
 import threading
 import time
-import sys
 import traceback
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -83,50 +68,50 @@ from pathlib import Path
 try:
     import sounddevice as sd
 except OSError as exc:
-    if _platform.system() == "Linux" and "PortAudio library not found" in str(exc):
+    if sys.platform.startswith("linux") and "PortAudio library not found" in str(exc):
         raise SystemExit(
             "FRIDAY ses kütüphanesi PortAudio bulunamadı. Linux paket yöneticisinden "
             "PortAudio’yu kurup yeniden başlat. Debian/Ubuntu paketi: libportaudio2."
         ) from exc
     raise
 import numpy as np
-from core.snap_wake import SnapDetector, is_sleep_command
-from core.voice_commands import is_close_command, other_message_command, whatsapp_call_command, whatsapp_command
-# The first window and local tools do not need Gemini's SDK. Deferred type
-# annotations keep these proxies cold until a real Live/config/tool response
-# first uses them; model IDs, payloads and provider routing stay unchanged.
+
+from actions.background_monitor import add_monitor, check_all as monitor_check_all, list_monitors, remove_monitor
+from actions.proactive import ProactiveEngine
+from actions.screen_processor import _capture_camera, _capture_screen
+from actions.system_monitor import SystemMonitor, get_system_status
+from actions.web_search import _news as _fetch_news_sync
+from core import audio_devices, confirm as confirm_gate, dictation, echo as core_echo, gemini as _gemini, hold, live_prompt, live_tools, mic_tone, my_words
+from core import outcome, pace as core_pace, provenance, skydive, undo as undo_stack, viseme
+from core.action_loader import discover_actions
+from core.echo import EchoGuard
+from core.last_words import LastWords
 from core.lazyimport import LazyModule
-
-genai = LazyModule("google.genai")
-types = LazyModule("google.genai.types")
+from core.plugin_loader import discover_plugins
+from core.snap_wake import SnapDetector, is_sleep_command
+from core.viseme import VisemeStream
+from core.voice_commands import is_close_command, other_message_command, whatsapp_call_command, whatsapp_command
+from core.wake_word import WakeWordDetector, is_ready as wake_is_ready
+from memory.config_manager import get_brief_enabled, get_input_device, get_output_device, get_push_to_talk_enabled, get_quick_reply_enabled, get_wake_word_enabled, save_wake_word_enabled
+from memory.memory_manager import MEMORY_CATEGORIES, asked_to_keep, load_memory, search_memory, set_trim_notifier, update_memory
 from ui import FridayUI
-from memory.memory_manager import (
-    MEMORY_CATEGORIES,
-    load_memory, update_memory, format_memory_for_prompt,
-    asked_to_keep, search_memory, set_trim_notifier,
-)
 
-# The file-backed tools (open_app, web_search, browser_control, …) are no longer
-# imported or declared here — they self-describe via a TOOL dict in their own
-# actions/*.py file and are auto-discovered by core.action_loader at startup.
-# Only tools that are tied to live-session state stay inline in this file
-# (screen_process, close_camera, save_memory, manage_monitor,
-# system_status).
-from core import dictation, hold, outcome, provenance, skydive
-from actions.screen_processor  import _capture_camera, _capture_screen
-from actions.system_monitor    import SystemMonitor, get_system_status
-from actions.proactive         import ProactiveEngine
-from actions.background_monitor import (
-    add_monitor, remove_monitor, list_monitors, check_all as monitor_check_all,
-)
-from actions.web_search        import _news as _fetch_news_sync
-from memory.config_manager     import (
-    normalized_assistant_name, get_brief_enabled, get_media_resolution, get_proactive_audio_enabled,
-    get_push_to_talk_enabled, get_quick_reply_enabled, get_thinking_enabled, get_turn_tuning, get_voice,
-    get_wake_word_enabled, save_wake_word_enabled,    get_input_device, get_output_device,
-)
-from core                     import gemini as _gemini
+genai = LazyModule("google.genai")               # with the first conversation: the window opens without it
+types = LazyModule("google.genai.types")
 
+LIVE_MODEL = _gemini.LIVE_MODELS[0]              # the one she speaks with now, chosen anew for every line; plugins that speak with a model of their own look here
+CHANNELS, CHUNK_SIZE = 1, 1024                   # one ear, one mouth; how much sound is taken or given at a time
+SEND_SAMPLE_RATE, RECEIVE_SAMPLE_RATE = 16000, 24000
+
+WAKE_SLEEP_TIMEOUT = 120.0                       # seconds nobody speaks until she waits for her name again
+_TAIL_MARGIN = 0.25                              # what a room goes on sounding when the speaker is done
+_STALL_LIMIT = 30.0                              # an answer comes within a second or two, and a slow tool is heard of in between: after this the line is dead
+_MOUTH_SLACK = 0.15                              # how far the mouth's clock may be off before it is set again
+_LOOK_AGAIN = 4.0                                # seconds until another picture may be taken: in the echo of her own words she asked for one again
+_REPEAT_MIN = 12                                 # letters: anything shorter may well be said twice ("evet, evet")
+_WORLD_NEWS = "top world news today"
+_WHY = {"new voice": "yeni ses", "audio device": "ses aygıtı değişti", "listening model": "dinleme modeli değişti", "new skill": "yeni yetenek", "go_away": "sunucu bağlantıyı tazeliyor",
+        "no response": "cevap gelmedi"}
 
 
 def _call_in_the_room() -> bool:
@@ -165,464 +150,26 @@ def _debate_room():
         return room if room is not None and room.is_open() else None
     except Exception:
         return None
-from core.plugin_loader        import discover_plugins
-from core                      import undo as undo_stack
-from core                      import confirm as confirm_gate
-from core                      import audio_devices
-from core.action_loader        import discover_actions
-from core import echo as core_echo, mic_tone, my_words, pace as core_pace
-from core.last_words import LastWords
-from core.echo                 import EchoGuard
-from core.viseme               import VisemeStream
-from core.wake_word            import (
-    WakeWordDetector, is_ready as wake_is_ready,
-)
-
-# How long the assistant stays awake with no user speech before it auto-sleeps
-# again (wake-word mode only).
-WAKE_SLEEP_TIMEOUT = 120.0   # seconds (2 minutes)
-
-from memory.config_manager import BASE_DIR
-API_CONFIG_PATH = BASE_DIR / "config" / "api_keys.json"
-PROMPT_PATH     = BASE_DIR / "core" / "prompt.txt"
-# The conversation's model. A NAME, not a decision: the ladder lives in
-# core/gemini.py and this is only whichever rung is currently in use, kept here
-# as a module attribute because plugins read it (chat_takeover asks main for it
-# so that upgrading the assistant upgrades the plugin too).
-#
-# It is reassigned on every connect, so a model that runs out of quota is
-# stepped over and the assistant keeps talking instead of failing to start.
-LIVE_MODEL          = "models/gemini-3.1-flash-live-preview"
-CHANNELS            = 1
-SEND_SAMPLE_RATE    = 16000 
-RECEIVE_SAMPLE_RATE = 24000
-CHUNK_SIZE          = 1024
-
-# RMS below which 16-bit PCM is treated as room silence; above _LEVEL_FULL it
-# reads as a full-height waveform. Tuned so ordinary speech lands mid-range and
-# the bars still move for a quiet talker — language- and device-independent.
-_LEVEL_FLOOR = 60.0
-_LEVEL_FULL  = 2600.0
 
 
-def _pcm_level(samples) -> float:
-    """Map a block of int16 PCM samples to a 0.0–1.0 loudness level for the HUD
-    waveform. Returns 0.0 on empty/invalid input so it can never raise."""
+def _has_key() -> bool:
+    from memory.config_manager import load_api_keys
     try:
-        x = np.asarray(samples, dtype=np.float32)
-        if x.size == 0:
-            return 0.0
-        rms = float(np.sqrt(np.mean(x * x)))
-    except Exception:
-        return 0.0
-    if rms <= _LEVEL_FLOOR:
-        return 0.0
-    return min(1.0, (rms - _LEVEL_FLOOR) / (_LEVEL_FULL - _LEVEL_FLOOR))
-
-
-# ── Viseme extraction ─────────────────────────────────────────────────────────
-# The avatar's mouth used to be driven by one RMS value per ~200 ms write batch,
-# which is five updates a second averaged over a fifth of a second — it could
-# only ever flap. These read the *shape* of each 20 ms slice straight from the
-# spectrum of the audio being played, so no transcript, no forced alignment and
-# no language assumption: it works the same for Turkish and English.
-#
-# Two numbers come out. Openness tracks the first formant — F1 climbs as the jaw
-# drops, so /a/ reads open and /i/ or /u/ read closed. Width tracks the second —
-# F2 is high for spread vowels (/i/, /e/) and low for rounded ones (/u/, /o/).
-# Extra time beyond the device's reported output latency before the microphone
-# is trusted again: covers room decay and the speaker's own settling.
-_TAIL_MARGIN = 0.25
-
-# How long a sent turn may go unanswered before the session is presumed dead.
-#
-# A Live session can go half-dead: the server stops answering but the socket is
-# never closed, so send_client_content() still succeeds — it is a write into a
-# buffer — and `session.receive()` simply awaits forever. Nothing raises. The
-# user's message reaches the activity log, the HUD stays on LISTENING, the
-# terminal prints nothing, and the assistant is gone until it is restarted.
-# That was the single worst failure this app could have, because it looked
-# exactly like the model choosing not to reply.
-#
-# The threshold is turn-scoped rather than idle-scoped, and measured rather than
-# guessed. An idle session receives NOTHING: watched for 150 s after a reply,
-# not one frame arrived unprompted, so "silence" cannot mean "dead". But an
-# ANSWERED turn is fast — first audio at 1.2 s, turn_complete at 3.6 s. Thirty
-# seconds is twenty-five times the measured first response, which leaves room
-# for a slow tool call (those send their own traffic, which clears the deadline)
-# while turning an unbounded hang into a blip.
-_STALL_LIMIT = 30.0
-
-_VIS_WIN = 1024        # ~43 ms analysis window at 24 kHz: enough for formants
-_VIS_HOP = 480         # 20 ms between frames, i.e. 50 shapes a second
-
-# Delay from handing the first bytes of a reply to an already-running output
-# stream to hearing them: one callback period, plus whatever the DAC adds.
-_FIRST_SOUND = CHUNK_SIZE / RECEIVE_SAMPLE_RATE      # ~43 ms
-# How far past the device's own buffer the mouth's timeline may drift before it
-# is re-anchored. The buffer is the hard limit on how much audio can be queued
-# ahead, so anything beyond it plus a margin for clock error is impossible.
-_CURSOR_SLACK = 0.15
-
-# Erring early is the safe direction. A viewer tolerates a mouth that moves
-# slightly before the sound far better than one that moves after it — the
-# broadcast limits are about 45 ms of lag against 125 ms of lead — so where
-# this is uncertain it is biased to lead.
-
-
-def _pcm_visemes(samples, sr: int = 24000):
-    """Slice a PCM block into (level, openness, width) frames, one per 20 ms.
-
-    Returns [] on anything unexpected — the mouth falls back to loudness-only
-    articulation rather than the caller having to handle an error.
-    """
-    try:
-        x = np.asarray(samples, dtype=np.float32)
-        if x.size < _VIS_WIN:
-            return []
-        win = np.hanning(_VIS_WIN).astype(np.float32)
-        freqs = np.fft.rfftfreq(_VIS_WIN, 1.0 / sr)
-        b_f1_lo = (freqs >= 150) & (freqs < 450)     # F1 of close vowels
-        b_f1_hi = (freqs >= 450) & (freqs < 1100)    # F1 of open vowels
-        b_f2_bk = (freqs >= 600) & (freqs < 1300)    # F2 of rounded vowels
-        b_f2_fr = (freqs >= 1700) & (freqs < 3200)   # F2 of spread vowels
-        b_hiss = (freqs >= 3800) & (freqs < 8000)    # fricatives
-
-        # One frame per hop across the *whole* block. Stepping only while a full
-        # window fits stopped 1024 - 480 samples short of the end, so a 200 ms
-        # batch yielded 160 ms of schedule: the mouth ran out of frames before
-        # the audio ran out of sound, and each batch no longer lined up with the
-        # end of the one before it. Losing 20 % of every batch is most of why
-        # the mouth did not track the words.
-        out = []
-        for start in range(0, x.size, _VIS_HOP):
-            # The level gates closures, so it is measured over exactly this
-            # 20 ms and never looks ahead. The spectrum needs a longer window
-            # to resolve formants and may be short-filled at the very end.
-            level = _pcm_level(x[start:start + _VIS_HOP])
-            seg = x[start:start + _VIS_WIN]
-            if seg.size < _VIS_WIN:
-                seg = np.concatenate([seg, np.zeros(_VIS_WIN - seg.size,
-                                                    dtype=np.float32)])
-            if level <= 0.0:
-                out.append((0.0, 0.0, 0.0))
-                continue
-            mag = np.abs(np.fft.rfft((seg - seg.mean()) * win))
-            f1l, f1h = float(mag[b_f1_lo].sum()), float(mag[b_f1_hi].sum())
-            f2b, f2f = float(mag[b_f2_bk].sum()), float(mag[b_f2_fr].sum())
-            hiss = float(mag[b_hiss].sum())
-
-            openness = f1h / (f1l + f1h + 1e-6)
-            width = (f2f - f2b) / (f2f + f2b + 1e-6)
-            # A wide-open jaw physically cannot purse, so openness damps width.
-            # /a/ has a low enough F2 to read as "rounded" on the bands alone;
-            # letting openness suppress the width term is what keeps an open
-            # vowel from pursing.
-            width *= (1.0 - openness) ** 0.8
-            # Fricatives are formed with a nearly closed mouth.
-            h = hiss / (f1l + f1h + f2b + f2f + hiss + 1e-6)
-            openness *= 1.0 - 0.65 * min(1.0, h * 2.5)
-            out.append((level,
-                        float(min(1.0, max(0.0, openness))),
-                        float(min(1.0, max(-1.0, width)))))
-        return out
-    except Exception:
-        return []
-
-
-def _describe_tools(declarations) -> str:
-    """One line per capability, straight from the live tool declarations.
-
-    Derived rather than written down: the action and plugin registries are
-    discovered at startup, so whatever the user has installed is what the model
-    is told it can do. Adding a plugin extends this by itself, and removing one
-    stops the model from claiming an ability it no longer has.
-    """
-    lines = []
-    for d in declarations or ():
-        try:
-            name = d.get("name") if isinstance(d, dict) else getattr(d, "name", None)
-            desc = (d.get("description") if isinstance(d, dict)
-                    else getattr(d, "description", "")) or ""
-        except Exception:
-            continue
-        if not name:
-            continue
-        desc = " ".join(str(desc).split())
-        lines.append(f"- {name}: {desc[:150]}" if desc else f"- {name}")
-    return "\n".join(lines)
-
-
-def _describe_limits(has_vision: bool, has_mic: bool) -> str:
-    """The other half of self-knowledge: what is out of reach, and why.
-
-    Derived from how the program is actually built, not from a list of refusals.
-    A model that knows its boundaries stops improvising around them, and stating
-    them as architecture rather than as rules keeps the answer honest in any
-    language.
-    """
-    out = [
-        "- Anything not listed above is outside your reach. Say so in one clause "
-        "and offer the nearest thing you can actually do — never mime an action "
-        "you cannot take, and never report a result you did not get.",
-        "- You act on this machine only. You cannot reach the user's other "
-        "devices, accounts or hardware except through the tools listed above.",
-        "- You remember what is in the memory block and what has been said this "
-        "session. Anything else you were told before is gone unless it was saved.",
-    ]
-    # What the PLATFORM forbids, before what the build lacks.
-    #
-    # On Wayland, and on a macOS without Accessibility, the keyboard, mouse and
-    # screen are simply not available to any program — and the APIs report
-    # success anyway. A model that does not know this reports clicks that never
-    # happened, which is how "it does not work properly on Linux" was described
-    # for a long time without anybody being able to name the failing part.
-    try:
-        from core import platform_support
-        out.extend(platform_support.describe_for_model(platform_support.detect()))
-    except Exception as _e:
-        print(f"[Limits] platform capabilities unavailable: {_e}")
-
-    if has_vision:
-        out.append(
-            "- Your sight is not continuous. You see nothing until you call a "
-            "vision tool, and then only that single frame at that moment — you "
-            "cannot watch, monitor or notice something changing on screen.")
-    else:
-        out.append("- You have no sight at all in this build.")
-    if has_mic:
-        out.append(
-            "- You hear nothing while the microphone is muted, and you cannot "
-            "unmute it yourself.")
-    return "\n".join(out)
-
-
-def _render_prompt(template: str, values: dict) -> str:
-    """Fill {tokens} in the prompt template.
-
-    A plain replace rather than str.format: the file is meant to be edited by
-    hand, and a stray brace in someone's own wording must never take the app
-    down at startup.
-    """
-    out = template or ""
-    for key, val in values.items():
-        out = out.replace("{" + key + "}", str(val))
-    return out
-
-
-def _get_api_key() -> str:
-    from memory.config_manager import read_config
-    return read_config(API_CONFIG_PATH)["gemini_api_key"]
-
-
-def _gemini_usable() -> bool:
-    """A Gemini key is stored, and the user has not chosen to run without Gemini."""
-    try:
-        from memory.config_manager import load_api_keys
-        cfg = load_api_keys()
-    except Exception:
+        return bool(str(load_api_keys().get("gemini_api_key") or "").strip())
+    except Exception as exc:                     # noqa: BLE001
+        _swallowed(exc)
         return False
-    return bool(str(cfg.get("gemini_api_key") or "").strip())
 
 
-def _load_system_prompt() -> str:
-    try:
-        return PROMPT_PATH.read_text(encoding="utf-8")
-    except Exception:
-        return (
-            "You are FRIDAY, the user's personal AI assistant. "
-            "Be concise, direct, and always use the provided tools to complete tasks. "
-            "Never simulate or guess results — always call the appropriate tool."
-        )
-
-_CTRL_RE = re.compile(r"<ctrl\d+>", re.IGNORECASE)
-
-# Transcript chunks shorter than this may legitimately repeat ("evet, evet"),
-# so only longer ones are treated as duplicates.
-_REPEAT_MIN = 12
+def _clean_transcript(text: str) -> str:
+    """What was written down, without the signs that are no letters."""
+    return re.sub(r"(?i)<ctrl\d+>|[\x00-\x08\x0b-\x1f]", "", text).strip()
 
 
-def _is_repeat_chunk(txt: str, buf: list) -> bool:
-    """True if this transcript chunk has already been seen this turn.
+def _is_repeat_chunk(text: str, said: list) -> bool:
+    """The server sends the end of an answer again when a tool worked in the middle of it."""
+    return text in (" ".join(said) if len(text) >= _REPEAT_MIN else said[-1:])
 
-    Guards against the API re-sending the tail of a response across the several
-    turn_completes a tool-using turn produces.
-    """
-    if len(txt) < _REPEAT_MIN:
-        return bool(buf) and txt == buf[-1]
-    joined = " ".join(buf)
-    return txt in joined
-
-def _clean_transcript(text: str) -> str:    
-    text = _CTRL_RE.sub("", text)
-    text = re.sub(r"[\x00-\x08\x0b-\x1f]", "", text)
-    return text.strip()
-
-TOOL_DECLARATIONS = [
-    # ── Inline tools ─────────────────────────────────────────────────────────
-    # These stay here (rather than in an actions/*.py TOOL dict) because their
-    # handling is woven into live-session state — vision capture/injection,
-    # camera stream, memory writes, the monitor engine, and shutdown. All other
-    # tools live in their own action file and are auto-discovered by
-    # core.action_loader (see FridayLive.__init__).
-    {
-        "name": "system_status",
-        "description": (
-            "Shows local system metrics in the desktop panel. CPU and RAM percentages are "
-            "returned to the model only when the user enables hardware sharing in Settings. "
-            "Never invent measurements that are not returned."
-        ),
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {},
-        }
-    },
-    {
-        "name": "screen_process",
-        "description": (
-            "Captures the screen or webcam image and lets you analyze it. "
-            "MUST be called when user asks what is on screen, what you see, "
-            "look at camera, analyze my screen, etc. "
-            "You have NO visual ability without this tool. "
-            "After the image is captured it is sent directly to you — describe what you see and answer the user's question. "
-            "For explicit 'verileri aktar ve yansıt' or camera scan requests, use camera_scan instead. "
-            "When using camera: the live view stays open until user says close it or calls close_camera."
-        ),
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "angle": {"type": "STRING", "description": "'screen' to capture display, 'camera' for webcam. Default: 'screen'"},
-                "text":  {"type": "STRING", "description": "The question or instruction about the captured image"}
-            },
-            "required": ["text"]
-        }
-    },
-    {
-        "name": "close_camera",
-        "description": (
-            "Closes the live camera view shown on screen. "
-            "Call when the user says (in ANY language): close camera, stop camera, "
-            "turn off camera, that's creepy, etc."
-        ),
-        "parameters": {"type": "OBJECT", "properties": {}, "required": []}
-    },
-    {
-        "name": "manage_monitor",
-        "description": (
-            "Add, remove, or list background monitoring topics. "
-            "FRIDAY checks these topics once a day and alerts the user when there is a new development. "
-            "Use 'add' when the user says 'monitor X', 'track X', 'follow X'. "
-            "Use 'remove' when the user says 'stop monitoring X'. "
-            "Use 'list' when the user asks what is being monitored. "
-            "Do NOT add crypto, financial, or trading topics."
-        ),
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "action": {
-                    "type":        "STRING",
-                    "description": "add | remove | list",
-                },
-                "topic": {
-                    "type":        "STRING",
-                    "description": "Topic to monitor or stop monitoring (e.g. 'space exploration', 'AI news')",
-                },
-            },
-            "required": ["action"],
-        },
-    },
-    {
-        "name": "save_memory",
-        "description": (
-            "Write something into long-term memory — ONLY when the user asks for it in so many words: 'bunu hatırla', "
-            "'kaydet', 'unutma', 'not al', 'aklında tut', 'bundan sonra …', 'remember that …'. What the user merely "
-            "tells you about themselves, their day, people or projects is conversation: use it now, never save it, and "
-            "do not offer to save it. Afterwards say in a few words that you will remember it. "
-            "Values in English, whatever the language spoken."
-        ),
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "category": {
-                    "type": "STRING",
-                    "description": (
-                        "identity — name, age, birthday, city, job, language, nationality | "
-                        "instructions — HOW THE USER WANTS YOU TO BEHAVE, said as a correction or a rule "
-                        "('don't call me sir', 'answer shorter', 'do not ask before X', 'never read the news "
-                        "in the morning'): value = the rule in English, followed every time from then on | "
-                        "preferences — favorite food/color/music/film/game/sport, hobbies | "
-                        "projects — active projects, goals, things being built | "
-                        "relationships — friends, family, partner, colleagues | "
-                        "wishes — future plans, things to buy, travel dreams | "
-                        "notes — habits, schedule, anything else worth remembering"
-                    )
-                },
-                "key":   {"type": "STRING", "description": "Short snake_case key (e.g. name, favorite_food, sister_name)"},
-                "value": {"type": "STRING", "description": "Concise value in English (e.g. Kullanıcı, pizza, older sister)"},
-                "remove": {"type": "BOOLEAN", "description": "true = forget this key (e.g. the user takes back an "
-                                                             "instruction: 'you can call me sir again')"},
-            },
-            "required": ["category", "key", "value"]
-        }
-    },
-    {
-        "name": "recall_memory",
-        "description": (
-            "Look up a fact you have stored about the user but which is NOT in "
-            "the memory block of your system prompt. "
-            "The prompt lists the keys it did not have room for under "
-            "'[ALSO REMEMBERED]' — if the user asks about anything named there, "
-            "call this FIRST. "
-            "Also call it before saying you do not know something personal, and "
-            "when the user asks what you remember about them (leave query empty "
-            "for everything). "
-            "This is a local file search: it is instant and costs nothing."
-        ),
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "query": {
-                    "type": "STRING",
-                    "description": (
-                        "Keyword to search for — a name, a topic, a category "
-                        "(e.g. 'ayse', 'coffee', 'projects'). "
-                        "Leave empty to list everything stored."
-                    ),
-                },
-            },
-            "required": [],
-        },
-    },
-    {
-        "name": "undo",
-        "description": (
-            "Reverse the last change YOU made to this computer — a file you "
-            "moved, renamed, created or wrote, or a setting you changed such as "
-            "volume, brightness, dark mode or WiFi, an edit to an architecture or "
-            "Blender project. It works after a restart too. "
-            "Call this whenever the user says undo, revert, take it back, put it "
-            "back, cancel that, or tells you that you did the wrong thing, in ANY "
-            "language. "
-            "Use action='list' when they ask what can be undone. "
-            "This only covers your own actions — it is not the Ctrl+Z of whatever "
-            "application is on screen (that is computer_settings with action 'undo')."
-        ),
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "action": {
-                    "type": "STRING",
-                    "description": "undo (default) — reverse the last change | list — show what can be undone",
-                },
-                "count": {
-                    "type": "INTEGER",
-                    "description": "how many of the last changes to reverse ('son üç işi geri al' → 3); default 1",
-                },
-            },
-            "required": [],
-        },
-    },
-]
 
 def _cut_speaker(stream) -> None:
     """Throw away what the sound device still holds and open it again for the next sentence."""
@@ -639,287 +186,163 @@ def _told_together(notes: list[str]) -> str:
             "and nothing twice; never a reply per note.\n\n" + "\n\n".join(f"({i}) {note}" for i, note in enumerate(notes, 1)))
 
 
-class _ReconnectSignal(Exception):
-    """Raised inside the session TaskGroup to force a clean, voluntary reconnect
-    (e.g. the user picked a new voice — the voice is fixed at connect time, so
-    the session must be rebuilt).
-
-    Carries `keep_context`: True for an ordinary rebuild, where the stored
-    resumption handle is replayed and the conversation continues; False when the
-    new session must genuinely start clean (see the voice-change note in
-    _on_voice_change)."""
+class _NewLine(Exception):
+    """Ends the conversation on purpose, to go on over a new line; with keep_context=False it begins empty."""
 
     def __init__(self, keep_context: bool = True):
         super().__init__()
         self.keep_context = keep_context
 
 
-def _is_reconnect_signal(exc: BaseException) -> bool:
-    """True if `exc` is a _ReconnectSignal, or a(n) (Base)ExceptionGroup that
-    wraps one — TaskGroup bundles child exceptions into a group."""
-    if isinstance(exc, _ReconnectSignal):
-        return True
+def _new_line(exc: BaseException) -> _NewLine | None:
+    """The `_NewLine` in what a group of tasks ended with, if that was it."""
     if isinstance(exc, BaseExceptionGroup):
-        return any(_is_reconnect_signal(sub) for sub in exc.exceptions)
-    return False
-
-
-def _keep_context_of(exc: BaseException) -> bool:
-    """Read `keep_context` off a reconnect signal, unwrapping the group the
-    TaskGroup put it in. Defaults to True: an unexpected shape must not silently
-    wipe the conversation."""
-    if isinstance(exc, _ReconnectSignal):
-        return getattr(exc, "keep_context", True)
-    if isinstance(exc, BaseExceptionGroup):
-        for sub in exc.exceptions:
-            if _is_reconnect_signal(sub):
-                return _keep_context_of(sub)
-    return True
+        return next(filter(None, map(_new_line, exc.exceptions)), None)
+    return exc if isinstance(exc, _NewLine) else None
 
 
 class FridayLive:
     def __init__(self, ui: FridayUI):
-        # Platform limits are announced once per run, not once per
-        # reconnect: a dropped connection is not news about Wayland.
-        self._platform_notes_shown = False
-        self.ui             = ui
-        self._asst_name     = "JARVI    S"   # updated each session from config
-        self.session              = None
-        self.audio_in_queue       = None
-        self.out_queue            = None
-        self._loop                     = None
-        self._is_speaking         = False
-        self._outbox: list        = []      # what arrived while there was no session (sent on reconnect)
-        self._away_since: float | None = None   # when the user was last seen leaving (core/away.py)
-        self._away_asleep         = False   # FRIDAY was asleep then: their wake command comes first
-        self._quiet_was_on        = False
-        self._quiet_slept         = False   # asleep for a meeting/call: wake when the quiet ends
-        self._voice_gain          = 1.0     # FRIDAY's own voice level (core/voice_level.py)
-        self._gain_checked        = float("-inf")
-        self._say_queue           = deque()  # (queued at, text): volunteered sentences waiting for calm
-        self._last_said_at        = float("-inf")   # quiet mode was on: tell what it held back once it ends
-        self._update_checked      = None    # when GitHub was last asked for a newer FRIDAY
-        self._update_offered      = ""      # the version already offered (asked once, not every half hour)
-        self._speaking_lock       = threading.Lock()
-        # True while another device (the phone first) is the one that answers
-        # out loud: this computer still runs commands, but stays silent and does
-        # not listen. core/sync_hub.voice_owner decides.
-        self._yield_voice         = False
-        self._pending_vision       = None    # (img_bytes, mime_type, question, angle) to inject after tool response
-        self._vision_cam_active    = False   # True if camera was opened for vision → auto-close after response
-        self._vision_close_pending = False   # True after vision injected; next turn_complete closes camera
-        self._vision_last_time     = 0.0     # monotonic time of last screen_process call (cooldown guard)
-        self._vision_busy          = False   # True while a vision capture/inject cycle is in flight
-        self._interrupted          = False   # True while draining audio after user interrupt
-        # Deadline for "we sent a turn and the server has said nothing since".
-        # None means nothing is outstanding. Armed by the send sites, cleared by
-        # the first frame of ANY response, watched by _watch_stall().
-        self._rx_deadline          = None
-        # Transcript-driven mouth shapes for the avatar. Fed from the receive
-        # loop as words arrive, drained by the playback loop against the audio.
-        self._visemes              = VisemeStream()
-        self._last_out_logged      = ""      # de-dupes a re-sent transcript tail
-        # Push-to-talk
-        self._ptt_enabled          = False
-        self._ptt_held             = False
-        self._ptt                  = None    # core.hotkey.PushToTalk
-        self._sky_key              = None    # Skydive's shortcut, heard in every program
-        self._sky_type             = None    # ...and the one between talking and typing
-        self._sky_turn             = False   # what is being said began while Skydive was open: it is for Skydive
-        self._sky_back             = False   # Skydive has just been shut: she may say that she is back
-        self._echo                 = core_echo.ACTIVE = EchoGuard()
-        # `stream.write()` returns when the buffer accepts the audio, not when the
-        # speaker has finished with it, so sound is still in the room after the
-        # speaking flag drops. Streaming the microphone during that gap is how an
-        # assistant ends up answering itself. Measured from the device rather than
-        # guessed; see _play_audio.
-        self._out_latency          = 0.20    # seconds, replaced with the real value
-        self._tail_until           = 0.0     # monotonic time the echo tail expires
-        # Wall-clock time at which the audio written next will begin to sound.
-        # The mouth is scheduled against this, never against "now": batches are
-        # handed to the device far faster than they play, so "now" ran the lips
-        # ahead of the words and cut every schedule short. 0 = nothing playing.
-        self._play_cursor          = 0.0
-        self.ui.on_push_to_talk   = self.set_push_to_talk
-        self.ui.ptt_hold          = self._on_ptt
-        self.ui.on_text_command   = self._on_text_command
-        self.ui.on_interrupt      = self.interrupt
-        self.ui.on_voice_change   = self._on_voice_change     # voice picker → rebuild session
-        self.ui.on_audio_device_change = self._on_audio_device_change
+        self.ui, self._asst_name = ui, "FRIDAY"
+        # The line to Gemini, and the loop it runs on
+        self.session = self.audio_in_queue = self.out_queue = self._loop = None
         self._reconnect_event: asyncio.Event | None = None
-        self._reconnect_keep = True   # False → next rebuild drops the resumption handle
-
-        # ── Session resumption ─────────────────────────────────────────
-        # The server issues a resumption handle every few seconds and reissues
-        # it as the conversation moves on. Before this, session_resumption was
-        # switched ON in the config and the update was never read, so the handle
-        # was thrown away and EVERY reconnect — a dropped packet, a voice change,
-        # switching microphone — started an empty session. "Unlimited sessions"
-        # leaked through exactly this hole.
-        #
-        # Deliberately in RAM only, never written to disk. Persisting it would
-        # make a fresh launch continue yesterday's conversation, which sounds
-        # appealing but breaks the session-summary flow: _save_session_summary
-        # runs at shutdown and the morning briefing pops it the next day. A
-        # conversation that never ends never produces a summary, and the
-        # "yesterday we talked about…" line silently disappears.
-        self._resume_handle: str | None = None
         self._turn_done_event: asyncio.Event | None = None
         self._remote_commands: asyncio.Queue | None = None   # what other devices asked this computer to do
-        self._briefing_sent    = False          # morning briefing fires once per process
-        self._sys_monitor      = SystemMonitor()  # persistent cooldown state
-        self._proactive        = ProactiveEngine()
-        self._last_user_speech = time.monotonic()  # updated on every user utterance
-        from memory.continuity import recover_jobs
-        if getattr(ui, "_jobs_recovered", False) is not True:
-            try:
-                recover_jobs()
-                ui._jobs_recovered = True
-            except Exception as exc:
-                print(f"[Memory] Job state could not be read: {exc}")
-        # A coding job cut off by a shutdown or an update in the last hours is
-        # picked up again by itself, from the stage it reached.
-        threading.Thread(target=self._resume_interrupted_work, daemon=True,
-                         name="resume-work").start()
-        self._session_log: deque = deque(maxlen=40)    # the last turns, for taking up a dropped connection
+        self._reconnect_keep, self._reconnect_reason = True, ""       # False: the next conversation begins empty
+        # What the server gives for taking up a conversation that broke off. Kept here and never on the disk: a new start is a new day, with its own summary of the last.
+        self._resume_handle: str | None = None
+        self._goaway_pending = False                 # the server said that it will close the line
+        self._rx_deadline = None                     # an answer is owed until then (_watch_stall)
+        self._enhanced_live = self._tuned_live = True         # what the server may refuse; taken back when it does
+        self._platform_notes_shown = False           # once in a run, and not at every new line
+        self._outbox: list = []                      # what arrived while there was no session (sent on reconnect)
+        self._say_queue = deque()                    # (queued at, text): volunteered sentences waiting for calm
+        self._last_said_at = float("-inf")
+        # Her voice
+        self._speaking_lock, self._is_speaking = threading.Lock(), False
+        self._interrupted = False                    # cut short: the rest of that answer is thrown away
+        self._yield_voice = False                    # another device answers aloud (core/sync_hub.voice_owner): here she works, silent and not listening
+        self._voice_gain, self._gain_checked = 1.0, float("-inf")     # her own level (core/voice_level.py)
+        self._visemes = VisemeStream()               # the mouth's shapes, from the words
+        self._out_latency = 0.20                     # what the speaker still holds when she has finished; asked of the device in _play_audio
+        self._tail_until = 0.0                       # until then her last words may still be in the room
+        self._play_cursor = 0.0                      # when the sound written next will be heard; the mouth goes by this
+        self._echo = core_echo.ACTIVE = EchoGuard()
+        self._last_out_logged = ""
+        # The user: when he last spoke, what he holds down, whether he is here
+        self._last_user_speech = time.monotonic()
+        self._session_log: deque = deque(maxlen=40)  # the last turns, for taking up a dropped connection
+        self._away_since: float | None = None        # when the user was last seen leaving (core/away.py)
+        self._away_asleep = False                    # FRIDAY was asleep then: their wake command comes first
+        self._quiet_was_on = False                   # quiet mode was on: tell what it held back once it ends
+        self._quiet_slept = False                    # asleep for a meeting/call: wake when the quiet ends
+        self._update_checked, self._update_offered = None, ""         # when GitHub was last asked; the version already offered (asked once, not every half hour)
+        self._ptt_enabled = self._ptt_held = False
+        self._ptt = None                             # core.hotkey.PushToTalk
+        self._sky_key = self._sky_type = None        # Skydive's shortcuts, heard in every program: open or close, and talking or typing
+        self._sky_turn = False                       # what is being said began while Skydive was open: it is for Skydive
+        self._sky_back = False                       # Skydive has just been shut: she may say that she is back
+        # Her eyes
+        self._pending_vision = None                  # (picture, its type, the question, "screen" | "camera"), sent right after the tool's answer
+        self._vision_cam_active = self._vision_close_pending = self._vision_busy = False
+        self._vision_last_time = float("-inf")
+        # What goes on by itself
+        self._sys_monitor, self._proactive, self._routines = SystemMonitor(), ProactiveEngine(), None
+        self._briefing_sent = False
 
-        self._enhanced_live = True  # proactive audio; auto-disabled if the server rejects it
-        self._tuned_live    = True  # turn-taking / media / thinking knobs; same fallback
+        ui.on_text_command, ui.on_interrupt = self._on_text_command, self.interrupt
+        ui.on_voice_change, ui.on_audio_device_change = self._on_voice_change, self._on_audio_device_change
+        ui.on_push_to_talk, ui.ptt_hold = self.set_push_to_talk, self._on_ptt
+        self._find_tools()
+        self._lend_abilities()
+        self._take_up_work()
+        self._begin_listening()
 
-        _base_dir = Path(__file__).resolve().parent
-        _inline_names = {t["name"] for t in TOOL_DECLARATIONS}
-
-        # File-backed tools: every actions/*.py with a TOOL dict, discovered the
-        # same way plugins are. Reserved names = the inline tools above, so an
-        # action can never shadow one.
-        self._action_registry = discover_actions(
-            actions_dir=_base_dir / "actions",
-            reserved_names=_inline_names,
-            logger=lambda msg: print(f"[Actions] {msg}"),
-        )
-
-        # Plugins must not collide with either an inline tool or a discovered action.
-        _core_names = _inline_names | self._action_registry.names()
-        self._plugin_registry = discover_plugins(
-            plugins_dir=_base_dir / "plugins",
-            core_tool_names=_core_names,
-            # Console gets the full boot transcript; the activity log gets only
-            # what the user has to know about. Every plugin loading correctly is
-            # the expected case and does not belong in their conversation.
-            logger=lambda msg: print(f"[Plugins] {msg}"),
-            notify=lambda msg: self.ui.write_log(f"SYS: {msg}"),
-        )
-        self.ui.get_plugins = self._plugin_registry.list_for_ui
+    def _find_tools(self) -> None:
+        """actions/ and plugins/ are read; a tool may not take the name of one that is there already."""
+        own, folder = {t["name"] for t in live_tools.TOOLS}, Path(__file__).resolve().parent
+        self._action_registry = discover_actions(folder / "actions", own, logger=lambda line: print(f"[Araçlar] {line}"))
+        shipped = own | self._action_registry.names()
+        self._plugin_registry = discover_plugins(folder / "plugins", shipped, logger=lambda line: print(f"[Eklentiler] {line}"),
+                                                 notify=lambda line: self.ui.write_log(f"SYS: {line}"))
+        self.ui.get_plugins, self.ui.get_plugin_settings = self._plugin_registry.list_for_ui, self._plugin_registry.settings_schemas
         # a tool FRIDAY learned can never be approved under the name of one she was shipped with
-        self.ui.reserved_tool_names = lambda: set(_core_names) | {p["name"] for p in self._plugin_registry.list_for_ui()
-                                                                 if not p.get("external")}
-        try:                                           # SİSTEM DENETİMİ tries every job with these same tools
-            from core import function_tests
-            function_tests.use_registries(self._action_registry, self._plugin_registry)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        try:                                           # the owner's own Chrome (browser_bridge/ extension)
-            from core import chrome_bridge
+        self.ui.reserved_tool_names = lambda: shipped | {p["name"] for p in self._plugin_registry.list_for_ui() if not p.get("external")}
+        from core import function_tests
+        function_tests.use_registries(self._action_registry, self._plugin_registry)          # SİSTEM DENETİMİ tries every job with these same tools
+
+    def _all_tools(self) -> list:
+        return live_tools.TOOLS + self._action_registry.get_tool_declarations() + self._plugin_registry.get_tool_declarations()
+
+    def _lend_abilities(self) -> None:
+        """What a plugin may ask of her, through the `player` it is given. All of it runs on the plugin's own thread, so that a long job does not stop the conversation."""
+        ui = self.ui
+        ui.request_say = self.plugin_say             # say something in the middle of a job
+        ui.tool_catalog, ui.run_tool = self._tool_catalog, self._run_tool_for_plugin
+        ui.reload_plugins = self.reload_plugins      # learn_new_skill: offer a just-written tool
+        ui.request_sleep = self._sleep_after_reply   # quiet_mode(listen=false): stop listening
+        ui.request_snap_sleep = lambda: self._after_reply(self._sleep_until_snap)            # quiet_mode(action=sleep): "uyu", said in other words
+        ui.lend_mic = self._lend_mic
+        ui.friday_talking = lambda: bool(self._is_speaking or self._tail_active())
+        ui.hear_again = lambda: self.request_reconnect(keep_context=False, reason="listening model")
+
+    def _take_up_work(self) -> None:
+        """Everything that waited for her to come back. One that fails is said and costs only itself."""
+        def chrome():
+            from core import chrome_bridge           # the owner's own Chrome (browser_bridge/ extension)
             threading.Thread(target=chrome_bridge.Bridge.get, name="chrome-bridge-start", daemon=True).start()
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        try:                                           # WhatsApp conversations the owner had left running
-            from core import whatsapp_chat
+
+        def whatsapp():                              # conversations the owner had left running
+            from core import whatsapp_call, whatsapp_chat
             whatsapp_chat.resume(self.ui)
-            from core import whatsapp_call
             whatsapp_call.resume(self.ui)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        threading.Thread(target=self._start_freellmapi, name="freellmapi-start", daemon=True).start()
-        self.ui.get_plugin_settings = self._plugin_registry.settings_schemas  # ⚙ settings tab
-        self.ui.request_say = self.plugin_say   # plugins: mid-task speech channel
-        self.ui.reload_plugins = self.reload_plugins   # learn_new_skill: offer a just-written tool
-        self.ui.request_sleep = self._sleep_after_reply   # quiet_mode(listen=false): stop listening
-        self.ui.request_snap_sleep = lambda: self._after_reply(self._sleep_until_snap)   # quiet_mode(action=sleep): "uyu", said in other words
 
-        # Tool access for plugins that ORCHESTRATE other tools rather than doing
-        # a job themselves — screen_agent is the first, and the reason this
-        # exists. A plan that can route "open the browser" to `open_app` instead
-        # of hunting for a desktop icon is both faster and far more likely to
-        # work, and the only thing standing in the way was that a plugin had no
-        # way to reach the registries. They hang on the UI object like every
-        # other capability plugins are given: request_say, get_plugins, the
-        # wake-word controls.
-        #
-        # These run on the CALLER's thread, which for a plugin is its own worker
-        # rather than the event loop, so a long tool does not stall the
-        # conversation. That is the same reason main.py calls the registries
-        # through run_in_executor from its own side.
-        self.ui.tool_catalog = self._tool_catalog
-        self.ui.run_tool     = self._run_tool_for_plugin
-        self.ui.lend_mic     = self._lend_mic
-        self.ui.friday_talking = lambda: bool(self._is_speaking or self._tail_active())
-        self.ui.hear_again   = lambda: self.request_reconnect(keep_context=False, reason="listening model")
+        def jobs():
+            from memory.continuity import recover_jobs
+            if getattr(self.ui, "_jobs_recovered", False) is not True:
+                recover_jobs()
+                self.ui._jobs_recovered = True
 
-        # Background tasks (core/tasks). Attached once request_say exists, so a
-        # finished task can speak; attaching is also what resumes any task a
-        # restart interrupted. A failure here costs the feature, never the app.
-        try:
-            from core.tasks import desktop as _tasks_desktop
-            _tasks_desktop.attach(self.ui)
-        except Exception as e:
-            print(f"[Tasks] background tasks unavailable: {e}")
+        def background():                            # finished ones can speak, and one that a restart cut off goes on
+            from core.tasks import desktop
+            desktop.attach(self.ui)
 
-        # Routines (core/routines): the opening briefing, the check-in, the news
-        # watch and every scheduled thing the user sets up. If they cannot load,
-        # _routines stays None and the fixed schedules they replaced run instead.
-        self._routines = None
-        try:
-            from core.routines import desktop as _routines_desktop
-            self._routines = _routines_desktop.attach(_routines_desktop.CallbackHost(
-                ready=self._routine_ready,
-                idle_seconds=lambda: time.monotonic() - self._last_user_speech,
-                say=self._routine_say,
-                prompt=self.plugin_say,
-                builtin=self._routine_builtin,
-                log=self.ui.write_log,
-            ))
-        except Exception as e:
-            print(f"[Routines] unavailable, using the fixed schedules: {e}")
-        try:
+        def routines():                              # without them _own_schedules does the least of it
+            from core.routines import desktop
+            self._routines = desktop.attach(desktop.CallbackHost(
+                ready=self._routine_ready, idle_seconds=lambda: time.monotonic() - self._last_user_speech, say=self._routine_say, prompt=self.plugin_say,
+                builtin=self._routine_builtin, log=self.ui.write_log))
+
+        def reminders():
             from actions.reminder import repair_waiting
             if fixed := repair_waiting():
                 self.ui.write_log(f"SYS: Bekleyen {fixed} hatırlatıcı onarıldı; Friday kapalıyken de görünecek.")
-        except Exception as e:
-            print(f"[Reminder] waiting ones not checked: {e}")
 
-        # ── Wake word ────────────────────────────────────────────────────────
-        # _awake gates the mic (see _listen_audio) and the background speakers.
-        # It is True whenever wake word is OFF, so default behaviour is unchanged.
-        self._wake_enabled     = get_wake_word_enabled()
-        self._awake            = not self._wake_enabled
+        for what, begin in (("Chrome bağlantısı", chrome), ("WhatsApp", whatsapp), ("yarım kalan işler", jobs), ("arka plan görevleri", background), ("rutinler", routines),
+                            ("hatırlatıcılar", reminders)):
+            try:
+                begin()
+            except Exception as exc:                 # noqa: BLE001
+                print(f"[FRIDAY] {what} açılmadı: {type(exc).__name__}: {exc}")
+        for name, work in (("resume-work", self._resume_interrupted_work), ("freellmapi-start", self._start_freellmapi)):
+            threading.Thread(target=work, daemon=True, name=name).start()
+
+    def _begin_listening(self) -> None:
+        """Awake unless she waits for her name; asleep, the microphone's sound goes nowhere but to the ear on this computer."""
+        self._wake_enabled = get_wake_word_enabled()
+        self._awake = not self._wake_enabled
+        self._wake_detector: WakeWordDetector | None = None
         self._snap_detector: SnapDetector | None = None
         self._snap_after = 0.0
-        self._wake_detector: WakeWordDetector | None = None
-        self._wake_sleep_timeout = WAKE_SLEEP_TIMEOUT
-
-        # Restore the saved push-to-talk preference. Doing it here rather than
-        # in __init__ means the hotkey thread only exists once there is a
-        # session to talk to.
-        if get_push_to_talk_enabled():
+        self.ui.wake_get_state, self.ui.on_wake_toggle, self.ui.on_wake_manual = self._wake_state, self._ui_wake_toggle, self._ui_wake_manual
+        self.ui.skydive_opened, self.ui.skydive_closed, self.ui.skydive_toggle = self._sky_opened, self._sky_closed, self._sky_toggle
+        for keys in (self._sky_keys, lambda: get_push_to_talk_enabled() and self.set_push_to_talk(True)):
             try:
-                self.set_push_to_talk(True)
-            except Exception as e:
-                print(f"[FRIDAY] ⚠ Push-to-talk unavailable: {e}")
-        self.ui.skydive_opened, self.ui.skydive_closed = self._sky_opened, self._sky_closed
-        self.ui.skydive_toggle = self._sky_toggle
-        try:
-            self._sky_keys()
-            skydive.keys_changed = self._sky_keys
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        # UI control surface for the Wake Word settings section.
-        self.ui.wake_is_ready    = wake_is_ready          # () -> bool
-        self.ui.wake_get_state   = self._wake_state       # () -> dict
-        self.ui.on_wake_toggle   = self._ui_wake_toggle   # (enable: bool) -> str
-        self.ui.on_wake_manual   = self._ui_wake_manual   # () -> toggle awake/asleep
-
-    # ── Wake word: state machine ─────────────────────────────────────────────
+                keys()
+            except Exception as exc:                 # noqa: BLE001
+                print(f"[FRIDAY] kısayol dinlenemiyor: {exc}")
+        skydive.keys_changed = self._sky_keys
 
 
     @staticmethod
@@ -932,27 +355,17 @@ class FridayLive:
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
 
+    # ── asleep and awake ─────────────────────────────────────────────────────
     def _wake_state(self) -> dict:
-        # A loaded, running detector is definitively ready; otherwise fall back
-        # to the cheap on-disk model-file check (no Model construction).
-        ready = bool(self._wake_detector and self._wake_detector.ready) or wake_is_ready()
-        return {"enabled": self._wake_enabled, "awake": self._awake, "ready": ready}
+        """{"enabled", "awake", "ready"}. A running ear is ready; otherwise its files are looked for, without loading it."""
+        running = self._wake_detector is not None and self._wake_detector.ready
+        return {"enabled": self._wake_enabled, "awake": self._awake, "ready": running or wake_is_ready()}
 
     def _ensure_wake_detector(self) -> bool:
-        """Load the detector once (model loads on first start). Idempotent."""
         if self._wake_detector is None:
-            self._wake_detector = WakeWordDetector(
-                on_detect=self._on_wake_detected,
-                logger=lambda m: print(f"[Wake] {m}"),
-                notify=lambda m: self.ui.write_log(f"SYS: {m}"),
-            )
-        if not self._wake_detector.ready:
-            return self._wake_detector.start()
-        return True
-
-    def _on_wake_detected(self) -> None:
-        """Called from the detector thread when 'Hey FRIDAY' is heard."""
-        self.wake(reason="wake word")
+            self._wake_detector = WakeWordDetector(on_detect=lambda: self.wake(reason="Hey FRIDAY"), logger=lambda line: print(f"[Uyandırma] {line}"),
+                                                   notify=lambda line: self.ui.write_log(f"SYS: {line}"))
+        return self._wake_detector.ready or self._wake_detector.start()
 
     def wake(self, reason: str = "wake word") -> None:
         if self._awake or self._leaving:
@@ -966,7 +379,7 @@ class FridayLive:
             self._quiet_slept = False
             from core import quiet
             quiet.listening_again()
-        self._last_user_speech = time.monotonic()   # start the auto-sleep clock now
+        self._last_user_speech = time.monotonic()   # from here on it counts how long nobody speaks
         try:
             from core import sync_hub
             sync_hub.set_active(True)
@@ -977,7 +390,7 @@ class FridayLive:
             _swallowed(_swallowed_exc)
         if not self.ui.muted:
             self.ui.set_state("LISTENING")
-        self.ui.write_log(f"SYS: Awake — {reason}.")
+        self.ui.write_log(f"SYS: Uyandım ({reason}).")
 
     def sleep(self, reason: str = "timeout") -> None:
         if not self._awake:
@@ -990,7 +403,7 @@ class FridayLive:
             _swallowed(_swallowed_exc)
         detector = getattr(self, "_wake_detector", None)
         if detector is not None:
-            detector.reset()        # nothing heard before sleeping may wake it again
+            detector.reset()        # what was said before she slept must not wake her
         self.set_speaking(False)
         # Asleep with nothing that listens is asleep for good: in a meeting no snap was heard at all (26.12.2026).
         named = bool(self._wake_enabled and detector is not None and detector.ready)
@@ -1032,124 +445,74 @@ class FridayLive:
             self.wake(reason="parmak şıklatması")
 
     async def _run_sleep_watch(self) -> None:
-        """Auto-sleep after the configured silence window (wake-word mode only)."""
+        """Waiting for her name, she goes back to sleep when nobody has spoken for a while. Never without a running ear: nothing would wake her."""
         while True:
             await asyncio.sleep(5)
-            if not self._wake_enabled or not self._awake:
+            ear = self._wake_detector
+            if not (self._wake_enabled and self._awake and ear is not None and ear.ready) or self._is_speaking or _debate_room():       # listening to a debate is not being away
                 continue
-            # Asleep with no detector running is asleep for good.
-            if not (self._wake_detector and self._wake_detector.ready):
-                continue
-            with self._speaking_lock:
-                speaking = self._is_speaking
-            if speaking or _debate_room():              # listening to a debate is not being away
-                continue
-            if (time.monotonic() - self._last_user_speech) > self._wake_sleep_timeout:
-                self.sleep(reason="no speech for 2 minutes")
-
-    # ── Wake word: UI callbacks (called from the Qt thread) ──────────────────
+            if time.monotonic() - self._last_user_speech > WAKE_SLEEP_TIMEOUT:
+                self.sleep(reason=f"{WAKE_SLEEP_TIMEOUT / 60:.0f} dakikadır konuşan yok")
 
     def _ui_wake_toggle(self, enable: bool) -> str:
-        """Enable/disable wake word from the settings UI. Returns a status token:
-        'enabled' | 'disabled' | 'need_download' | 'failed'."""
-        if enable:
-            if not wake_is_ready():
-                return "need_download"
-            if not self._ensure_wake_detector():
-                self._wake_enabled = False
-                save_wake_word_enabled(False)
-                self.ui.write_log("SYS: Hey FRIDAY algılayıcısı başlatılamadı. Uyandırma kapalı.")
-                return "failed"
-            save_wake_word_enabled(True)
-            self._wake_enabled = True
-            self.sleep(reason="wake word enabled")
-            return "enabled"
+        """The switch on the settings page: "enabled", "disabled", "need_download" (the ear is not installed) or "failed"."""
+        if enable and not wake_is_ready():
+            return "need_download"
+        on = bool(enable) and self._ensure_wake_detector()
+        self._wake_enabled = on
+        save_wake_word_enabled(on)
+        if on:
+            self.sleep(reason="uyandırma kelimesi açıldı")
+        elif enable:
+            self.ui.write_log("SYS: Hey FRIDAY algılayıcısı başlatılamadı. Uyandırma kapalı.")
+            return "failed"
         else:
-            self._wake_enabled = False
-            save_wake_word_enabled(False)
-            self.wake(reason="wake word disabled")
-            return "disabled"
+            self.wake(reason="uyandırma kelimesi kapatıldı")
+        return "enabled" if on else "disabled"
 
     def _ui_wake_manual(self) -> None:
-        """Manual sleep/wake button in the UI."""
-        if not self._wake_enabled and self._awake:
-            return
-        if self._awake:
-            self.sleep(reason="you tapped sleep")
-        else:
-            self.wake(reason="you tapped wake")
+        if not self._awake:
+            self.wake(reason="düğmeye bastın")
+        elif self._wake_enabled:                     # without her name to wake her she is not put to sleep from here
+            self.sleep(reason="düğmeye bastın")
 
+    # ── tools for a plugin that puts others to work ──────────────────────────
     def _tool_catalog(self) -> list[dict]:
-        """Every tool a plugin could route work to: name, description, schema.
-
-        Built from the same two registries the model's own tool list comes
-        from, so a planner reading this sees exactly what the assistant can
-        actually do — no second list to keep in step, and a plugin dropped in
-        tomorrow appears here on the next launch without anybody editing this
-        method.
-        """
+        """Every tool there is: name, description, fields."""
         try:
-            return (self._action_registry.get_tool_declarations()
-                    + self._plugin_registry.get_tool_declarations())
-        except Exception as e:
-            print(f"[ToolCatalog] {e}")
+            return self._action_registry.get_tool_declarations() + self._plugin_registry.get_tool_declarations()
+        except Exception as exc:                     # noqa: BLE001
+            print(f"[Araçlar] liste okunamadı: {exc}")
             return []
 
     def _run_tool_for_plugin(self, name: str, parameters: dict) -> str:
-        """Run one of the assistant's tools on behalf of an orchestrating plugin.
+        """One tool, for a plugin: what it said comes back and nothing goes to the conversation. A failure is told in core/outcome's words, which the caller knows from
+        a success."""
+        for registry in (self._action_registry, self._plugin_registry):
+            if registry.has(name):
+                try:
+                    return registry.run(name, parameters or {}, player=self.ui)
+                except Exception as exc:             # noqa: BLE001
+                    return outcome.failed(name, f"the tool raised an error: {exc}")
+        return outcome.failed(name, "there is no such tool")
 
-        WHY THIS IS NOT `_execute_tool`
-            That one belongs to the conversation: it feeds results back into the
-            Live session, honours per-tool scheduling, and runs inside the
-            receive loop. A plugin calling it would be injecting turns into the
-            conversation from a worker thread on behalf of a step the user never
-            asked about individually.
-
-            This is the plain version: run the tool, hand back what it said, let
-            the caller decide what any of it means. The plugin is already
-            narrating its own progress.
-        """
-        # Failures are written in core/outcome's vocabulary, because that is what
-        # the caller reads. A plain "Tool 'x' failed" sentence was counted as a
-        # tool that RAN by the screen agent, which only recognises status lines.
-        from core import outcome
-        parameters = parameters or {}
-        try:
-            if self._action_registry.has(name):
-                return self._action_registry.run(name, parameters,
-                                                 {"player": self.ui})
-            if self._plugin_registry.has(name):
-                return self._plugin_registry.run(name, parameters,
-                                                 player=self.ui,
-                                                 session_memory=None)
-        except Exception as e:
-            return outcome.failed(name, f"the tool raised an error: {e}")
-        return outcome.failed(name, "no tool with this name is available")
-
-    # ── Leaving ─────────────────────────────────────────────────────────────────
     def _keep_task(self, task: asyncio.Task) -> asyncio.Task:
-        """Hold a reference to a fire-and-forget task: the event loop keeps only
-        a weak one, and a task collected mid-run simply never finishes."""
-        tasks = self.__dict__.setdefault("_bg_tasks", set())
-        tasks.add(task)
-        task.add_done_callback(tasks.discard)
+        """asyncio holds a running task only loosely, and one that nobody else holds may be thrown away in the middle of its work."""
+        kept = self.__dict__.setdefault("_bg_tasks", set())
+        kept.add(task)
+        task.add_done_callback(kept.discard)
         return task
 
     def _stop_engines(self) -> None:
-        """Routines stop firing; a running background task stops after the round
-        in flight and stays `running` on disk, which the next launch resumes."""
+        """No routine begins any more; a background job ends after the step it is in and goes on at the next start."""
         try:
             if getattr(self, "_routines", None) is not None:
                 self._routines.shutdown()
-        except Exception as e:
-            print(f"[Routines] shutdown: {e}")
-        try:
-            from core.tasks import desktop as _tasks_desktop
-            eng = _tasks_desktop.engine()
-            if eng is not None:
-                eng.shutdown(wait=2.0)
-        except Exception as e:
-            print(f"[Tasks] shutdown: {e}")
+            from core.tasks import desktop
+            if (engine := desktop.engine()) is not None:
+                engine.shutdown(wait=2.0)
+        except Exception as exc:                     # noqa: BLE001
+            print(f"[FRIDAY] arka plan işleri durdurulurken: {exc}")
 
     _leaving = False
 
@@ -1178,22 +541,10 @@ class FridayLive:
         self._stop_engines()
         self._silenced.join(3.0)
 
-    # ── Routines (core/routines) ─────────────────────────────────────────────────
-    # The engine runs on its own thread and asks through these: can something be
-    # said now, and how to say it. Everything reaches the session the way a
-    # plugin's speech does.
-
+    # ── what the routines ask for (core/routines), on a thread of their own ──
     def _routine_ready(self) -> bool:
-        if not getattr(self, "session", None) or not getattr(self, "_loop", None):
-            return False
-        if not getattr(self, "_awake", False):
-            return False
-        lock = getattr(self, "_speaking_lock", None)
-        if lock is not None:
-            with lock:
-                if self._is_speaking:
-                    return False
-        return True
+        """Something said now would be heard, and would not cut into her own words."""
+        return bool(getattr(self, "session", None) and getattr(self, "_loop", None) and getattr(self, "_awake", False) and not self._is_speaking)
 
     def _routine_say(self, text: str) -> None:
         try:                                   # seen as well as heard
@@ -1203,85 +554,72 @@ class FridayLive:
                                   "detail": " ".join(str(text).split())[:80], "state": "ok"})
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
-        self.plugin_say(
-            "[REMINDER — the user asked earlier to be reminded of this now]\n"
-            f"{text}\n"
-            "Remind them now, briefly, in the language they speak with you. Do not call any tools."
-        )
+        self.plugin_say(f"[REMINDER — the user asked earlier to be reminded of this now]\n{text}\nTell them now, shortly, in the language they speak with you, and call no tool.")
 
     def _routine_builtin(self, name: str, options: dict) -> None:
-        if name in ("night_review", "night_briefing"):
-            from plugins import night_shift
+        """The routines FRIDAY was shipped with."""
+        if name in ("night_review", "night_briefing", "youtube_daily"):
+            from plugins import night_shift, youtube_studio
             if name == "night_review":
                 night_shift.build_report(options)
             else:
-                self.ui.write_log("SYS: " + night_shift.show_report(self.ui))
+                self.ui.write_log("SYS: " + (night_shift.show_report(self.ui) if name == "night_briefing" else youtube_studio.daily(options, self.ui, self.plugin_say)))
             return
-        if name == "youtube_daily":
-            from plugins import youtube_studio
-            self.ui.write_log("SYS: " + youtube_studio.daily(options, self.ui, self.plugin_say))
-            return
-        loop = getattr(self, "_loop", None)
-        if not loop or not self.session:
-            raise RuntimeError("the assistant is not connected")
-        if name == "briefing":
-            coro = self._send_startup_briefing(options)
-        elif name == "checkin":
-            coro = self._routine_checkin(options)
-        elif name == "news_watch":
-            coro = self._routine_news_watch()
-        else:
+        work = {"briefing": self._send_startup_briefing, "checkin": self._routine_checkin, "news_watch": self._routine_news_watch}.get(name)
+        if work is None:
             raise ValueError(f"unknown built-in routine '{name}'")
-        asyncio.run_coroutine_threadsafe(coro, loop)
+        if not (getattr(self, "_loop", None) and self.session):
+            raise RuntimeError("there is no line to the server now")
+        asyncio.run_coroutine_threadsafe(work(options), self._loop)
 
     async def _routine_checkin(self, options: dict) -> None:
-        """The proactive check-in, when the routine says the moment has come."""
+        """She asks by herself how it goes. What to ask is left to the model: it is given the hour, the memory and the last turns."""
         if not self.session or self._quiet():
             return
         self._proactive.mark_triggered()
+        focuses = [str(one) for one in options.get("focuses") or () if str(one).strip()]
         try:
-            memory       = await asyncio.to_thread(load_memory)
-            monitors     = await asyncio.to_thread(list_monitors)
-            recent_turns = list(self._session_log)[-8:]
-            prompt = self._proactive.build_prompt(
-                memory       = memory,
-                monitors     = monitors or None,
-                recent_turns = recent_turns or None,
-                focuses      = [str(f) for f in (options.get("focuses") or []) if str(f).strip()] or None,
-            )
-            self._say_queue.append((time.monotonic(), prompt))
-            print("[FRIDAY] Proactive check-in.")
-        except Exception as e:
-            print(f"[Proactive] ⚠️ {e}")
+            memory, followed = await asyncio.gather(asyncio.to_thread(load_memory), asyncio.to_thread(list_monitors))
+            self._say_queue.append((time.monotonic(), self._proactive.build_prompt(
+                memory=memory, monitors=followed or None, recent_turns=list(self._session_log)[-8:] or None, focuses=focuses or None)))
+        except Exception as exc:                     # noqa: BLE001
+            print(f"[FRIDAY] kendiliğinden soru hazırlanamadı: {exc}")
 
-    async def _routine_news_watch(self) -> None:
-        """New headlines on the watched topics, said aloud — one routine run."""
+    async def _routine_news_watch(self, _options: dict | None = None) -> None:
+        """New headlines on the followed subjects, said aloud."""
         if self._quiet():
             return
         try:
             self._tell_news(await asyncio.to_thread(monitor_check_all))
-        except Exception as e:
-            print(f"[Monitor] ⚠️ Background check error: {e}")
+        except Exception as exc:                     # noqa: BLE001
+            print(f"[FRIDAY] izlenen konulara bakılamadı: {exc}")
+
+    async def _own_schedules(self) -> None:
+        """Only when the routines could not be loaded: a look at the news every half hour, and a question when it has been still for long."""
+        news_at = time.monotonic() + 300
+        while True:
+            await asyncio.sleep(60)
+            now = time.monotonic()
+            if not self.session or not self._awake or self._is_speaking or self._quiet():
+                continue
+            if now >= news_at and now - self._last_user_speech > 30:
+                news_at = now + 1800
+                await self._routine_news_watch()
+            if self._proactive.should_trigger(self._last_user_speech):
+                await self._routine_checkin({})
 
     def _tell_news(self, alerts: list) -> None:
         """New headlines on followed subjects, one by one at a calm moment; kept while the user is away, and until the
         connection is back when it is down (a headline is found once and never again)."""
         if not alerts:
             return
-        entry = load_memory().get("identity", {}).get("language", {})
-        lang  = (entry.get("value", "") if isinstance(entry, dict) else str(entry)).strip() or "Turkish"
+        kept = load_memory().get("identity", {}).get("language", {})
+        lang = str(kept.get("value", "") if isinstance(kept, dict) else kept).strip() or "Turkish"
         for alert in alerts:
-            self.plugin_say(f"{alert}\n\nInform the user about this development naturally in {lang}. One brief sentence only.")
+            self.plugin_say(f"{alert}\n\nTell the user about it in {lang}, in one short sentence of your own.")
 
     def plugin_say(self, instruction: str) -> None:
-        """
-        Thread-safe speech channel for plugins: lets a plugin ask FRIDAY to
-        say something short WHILE its run() is still executing (plugins block
-        their executor thread, so they can't speak through the tool response
-        until they finish). The instruction is injected into the Live session
-        exactly like a proactive check-in; Gemini phrases it naturally in the
-        user's language. Silently a no-op when no session is connected.
-        """
+        """Have her say something, from any thread and in the middle of a job. `instruction` tells what; the words are her own, in the user's language."""
         if self._leaving:
             return
         if self._hold_for_later(instruction):
@@ -1303,12 +641,7 @@ class FridayLive:
     _SAY_MAX_WAIT = 120.0   # past this it is said anyway — late beats never
 
     def _calm_for_say(self, now: float) -> bool:
-        lock = getattr(self, "_speaking_lock", None)
-        speaking = self._is_speaking
-        if lock is not None:
-            with lock:
-                speaking = self._is_speaking
-        if speaking or (self.audio_in_queue is not None and not self.audio_in_queue.empty()):
+        if self._is_speaking or (self.audio_in_queue is not None and not self.audio_in_queue.empty()):
             return False
         if now - (self._last_user_speech or 0.0) < self._SAY_CALM:
             return False
@@ -1337,54 +670,29 @@ class FridayLive:
                 print(f"[PluginSay] {e}")
                 self._outbox.append(text)
 
-    # ── stall watchdog ───────────────────────────────────────────────────────
-
+    # ── a line that says nothing any more ────────────────────────────────────
     def _arm_stall(self) -> None:
-        """A user turn has gone out; start the clock if one is not already running.
-
-        Deliberately does NOT push an existing deadline forward. The question is
-        "how long since the server last said anything while we were waiting",
-        not "how long since the most recent send" — otherwise a burst of sends
-        into a dead socket would keep resetting the very timer meant to catch it.
-        """
-        if self._rx_deadline is None:
-            self._rx_deadline = time.monotonic() + _STALL_LIMIT
+        """Something was sent that wants an answer. The clock is not set again while it runs, or a few more questions into a dead line would keep it from ever ringing."""
+        self._rx_deadline = self._rx_deadline or time.monotonic() + _STALL_LIMIT
 
     def _clear_stall(self) -> None:
-        """The server spoke, so the return path is alive."""
         self._rx_deadline = None
 
     async def _watch_stall(self) -> None:
-        """Rebuild the session when a sent turn goes unanswered past the limit.
-
-        The reconnect keeps the resumption handle, so the conversation survives:
-        this costs a couple of seconds and a line in the log, where before it
-        cost the rest of the session with no indication anything was wrong.
-        """
-        while True:
+        """The server can stop answering without closing the line: what is sent goes out, nothing comes back and nothing fails. Then the line is made anew; the conversation goes on."""
+        while self._rx_deadline is None or time.monotonic() < self._rx_deadline:
             await asyncio.sleep(2)
-            deadline = self._rx_deadline
-            if deadline is None or time.monotonic() < deadline:
-                continue
-            self._clear_stall()
-            print(f"[FRIDAY] ⚠️  No response for {_STALL_LIMIT:.0f}s — "
-                  f"the live session is not answering. Rebuilding it.")
-            self.ui.write_log("SYS: The model stopped answering — reconnecting.")
-            self.request_reconnect(keep_context=True, reason="no response")
-            return          # this session is going away; the new one gets its own watcher
+        self._clear_stall()
+        self.ui.write_log(f"SYS: {_STALL_LIMIT:.0f} saniyedir cevap gelmiyor; yeniden bağlanıyorum.")
+        self.request_reconnect(keep_context=True, reason="no response")
 
     def reload_plugins(self, announce: str = "") -> list[str]:
-        """Thread-safe: re-scan plugins/ so a tool the coding agent just wrote
-        is offered to the model, then rebuild the session (keeping the
-        conversation) so the new tool list takes effect. `announce` is said
-        first thing in the new session. Returns the plugin names now loaded."""
-        base = Path(__file__).resolve().parent
-        core_names = ({t["name"] for t in TOOL_DECLARATIONS} | self._action_registry.names())
+        """Read plugins/ again, from any thread, and make the line anew so that the model is offered what was just written. `announce` is said there first. Returns the names of the
+        plugins there are."""
+        shipped = {t["name"] for t in live_tools.TOOLS} | self._action_registry.names()
         try:
-            registry = discover_plugins(
-                plugins_dir=base / "plugins", core_tool_names=core_names,
-                logger=lambda msg: print(f"[Plugins] {msg}"),
-                notify=lambda msg: self.ui.write_log(f"SYS: {msg}"))
+            registry = discover_plugins(Path(__file__).resolve().parent / "plugins", shipped, logger=lambda line: print(f"[Eklentiler] {line}"),
+                                        notify=lambda line: self.ui.write_log(f"SYS: {line}"))
         except Exception as exc:
             self.ui.write_log(f"SYS: Eklentiler yeniden yüklenemedi: {exc}")
             return []
@@ -1397,79 +705,39 @@ class FridayLive:
         return sorted(d.get("name", "") for d in registry.get_tool_declarations())
 
     def request_reconnect(self, keep_context: bool = True, reason: str = ""):
-        """Thread-safe: ask the run loop to tear down and rebuild the Live
-        session. Called from the Qt thread. No-op until the async loop and
-        reconnect event exist.
-
-        `keep_context=False` drops the resumption handle so the new session
-        starts empty — only for changes the server cannot apply to a resumed
-        session."""
-        loop = getattr(self, "_loop", None)
-        ev   = self._reconnect_event
-        self._reconnect_keep   = keep_context
-        self._reconnect_reason = reason
-        if loop and ev is not None:
-            loop.call_soon_threadsafe(ev.set)
+        """Make the line anew, from any thread. keep_context=False: the conversation begins empty, for what the server does not change in one that is taken up."""
+        self._reconnect_keep, self._reconnect_reason = keep_context, reason
+        if getattr(self, "_loop", None) and self._reconnect_event is not None:
+            self._loop.call_soon_threadsafe(self._reconnect_event.set)
 
     def _on_voice_change(self):
-        """Voice picker applied.
-
-        The voice is baked into the session at connect time, so a rebuild is
-        required. It is rebuilt WITHOUT the resumption handle on purpose:
-        resuming restores the server's own session state, and the safe reading
-        is that it restores the voice with it — which would make the picker
-        appear to do nothing. Losing context here is acceptable because changing
-        voice is a deliberate, rare act; losing it on a dropped packet was not."""
+        """The voice belongs to the conversation: one that is taken up again would come back with the old one."""
         self.request_reconnect(keep_context=False, reason="new voice")
 
     def _on_audio_device_change(self):
-        """Microphone or speaker changed. Both streams are opened inside the
-        session TaskGroup, so they can only be re-opened by rebuilding it —
-        but the conversation is kept, which is the whole reason resumption
-        landed before this feature did."""
+        """Microphone and speaker are opened together with the line."""
         self.request_reconnect(keep_context=True, reason="audio device")
 
     def _ensure_executor(self):
-        """Give the loop a working thread pool before every connect.
-
-        Reported: a reconnect died with "cannot schedule new futures after
-        shutdown" while resolving Gemini's address — the loop's default pool
-        had been shut down underneath a loop that was still running. Name
-        resolution, every tool and every `to_thread` go through that pool, so
-        once it is gone the assistant can never connect again and retries the
-        same failure forever. Whatever shut it, a fresh pool here turns that
-        into one lost attempt instead of a dead session.
-
-        The loop owns a pool of our own rather than asyncio's default, sized so
-        a long coding job or a slow tool cannot starve address lookups."""
-        from concurrent.futures import ThreadPoolExecutor
+        """Look at the threads before connecting. Once their pool had been shut under a loop that still ran, and from then on not even Gemini's address could be looked up: she tried
+        for ever and never came back. It is a pool of her own, large enough for a long coding job beside the small ones."""
         loop = asyncio.get_running_loop()
-        ex = getattr(loop, "_default_executor", None)
-        dead = ex is not None and (getattr(ex, "_shutdown", False)
-                                   or getattr(ex, "_broken", False))
-        if ex is None or dead or getattr(loop, "_executor_shutdown_called", False):
-            if dead:
-                print("[FRIDAY] ⚠️  Thread pool was shut down — replacing it")
-                self.ui.write_log("SYS: Recovered from a stopped worker pool.")
-            # Without this flag reset, asyncio refuses the new pool as well.
-            if getattr(loop, "_executor_shutdown_called", False):
-                loop._executor_shutdown_called = False
-            loop.set_default_executor(
-                ThreadPoolExecutor(max_workers=32, thread_name_prefix="friday"))
+        pool, refused = getattr(loop, "_default_executor", None), getattr(loop, "_executor_shutdown_called", False)
+        dead = pool is not None and (getattr(pool, "_shutdown", False) or getattr(pool, "_broken", False))
+        if pool is not None and not dead and not refused:
+            return
+        if refused:
+            loop._executor_shutdown_called = False   # else asyncio does not take the new one either
+        if dead:
+            self.ui.write_log("SYS: Duran iş parçacıkları yenilendi.")
+        loop.set_default_executor(ThreadPoolExecutor(max_workers=32, thread_name_prefix="friday"))
 
     async def _watch_reconnect(self):
-        """Session-scoped task: when a voluntary reconnect is requested, raise a
-        signal that unwinds the TaskGroup so the run loop rebuilds the session."""
-        assert self._reconnect_event is not None
+        """Ends the conversation when a new line is wanted; run() then makes it."""
         await self._reconnect_event.wait()
         self._reconnect_event.clear()
-        keep   = self._reconnect_keep
-        reason = getattr(self, "_reconnect_reason", "") or "settings"
-        self.ui.write_log(
-            f"SYS: Applying {reason} — reconnecting"
-            + ("..." if keep else " (starting a fresh conversation)...")
-        )
-        raise _ReconnectSignal(keep_context=keep)
+        self.ui.write_log(f"SYS: Yeniden bağlanıyorum ({_WHY.get(self._reconnect_reason, 'ayar değişti')})" + ("." if self._reconnect_keep else "; yeni bir konuşma başlıyor."))
+        raise _NewLine(self._reconnect_keep)
 
     def _resume_interrupted_work(self) -> None:
         time.sleep(25)                      # let the window and the session come up
@@ -1610,55 +878,33 @@ class FridayLive:
             self._loop
         )
 
+    # ── speaking ─────────────────────────────────────────────────────────────
     def _tail_active(self) -> bool:
-        """True while the speakers may still be finishing our last sentence."""
+        """Her last words may still be coming out of the speaker."""
         return time.monotonic() < self._tail_until
 
     def set_speaking(self, value: bool):
+        """When she stops, what the speaker still holds and the room's echo are waited for. The microphone stays open meanwhile, only her own voice is left out of it, so an answer at
+        once is heard."""
         with self._speaking_lock:
             self._is_speaking = value
-        if value:
-            self._tail_until = 0.0
-        else:
-            # Hold the guard open across the device's own output latency plus a
-            # margin for the room. The microphone is NOT muted during it — the
-            # guard still lets a genuine reply through, so answering instantly
-            # still works. Only our own echo is dropped.
-            self._tail_until = time.monotonic() + self._out_latency + _TAIL_MARGIN
-        # The echo history is deliberately NOT cleared here: the tail above
-        # still needs it to recognise our own voice. It is dropped when the
-        # tail expires. What the guard learned about the room always stays.
-        if value:
-            self.ui.set_state("SPEAKING")
-        elif not self.ui.muted:
-            self.ui.set_state("LISTENING")
+        self._tail_until = 0.0 if value else time.monotonic() + self._out_latency + _TAIL_MARGIN
+        if value or not self.ui.muted:
+            self.ui.set_state("SPEAKING" if value else "LISTENING")
 
     def set_push_to_talk(self, enabled: bool) -> str:
-        """Turn hold-to-talk on or off. Returns the scope actually achieved."""
+        """Hold a key to talk, or not. Returns where the key is heard: "global", the window alone, or "off"."""
         from core.hotkey import PushToTalk
-
-        self._ptt_enabled = bool(enabled)
-        self._ptt_held = False
+        self._ptt_enabled, self._ptt_held = bool(enabled), False
         if not enabled:
-            if self._ptt is not None:
-                self._ptt.stop()
-                self._ptt = None
+            key, self._ptt = self._ptt, None
+            if key is not None:
+                key.stop()
             return "off"
-
-        if self._ptt is None:
-            self._ptt = PushToTalk(self._on_ptt)
-        scope = self._ptt.start()
-        # A window-scoped chord is a real limitation, not a detail — say it once
-        # in the log so nobody wonders why it does nothing while another app is
-        # focused. Reporting it must never be able to undo the thing it reports.
-        try:
-            self.ui.write_log(
-                f"SYS: Push-to-talk on — hold {self._ptt.label}"
-                + ("." if scope == "global"
-                   else " (works while this window is focused)."))
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        return scope
+        self._ptt = self._ptt or PushToTalk(self._on_ptt)
+        heard = self._ptt.start()
+        self.ui.write_log(f"SYS: Konuşmak için basılı tut: {self._ptt.label}" + ("." if heard == "global" else " (yalnız bu pencere öndeyken)."))
+        return heard
 
     def _sky_keys(self) -> None:
         """Skydive's two shortcuts, heard in every program: open or close, and talking or typing. Again whenever they are changed."""
@@ -1738,303 +984,93 @@ class FridayLive:
                             "onları yapma. Şimdi yalnız çok kısa bir cümleyle yeniden sohbette olduğunu söyle.")
 
     def _on_ptt(self, held: bool) -> None:
-        """Chord pressed or released — may arrive on the hotkey thread."""
+        """The talk key goes down or up, on the thread that hears the keys. Going down also wakes her; going up does not put her to sleep."""
         self._ptt_held = held
-        if held:
-            # Holding the key is also a way to wake it, so push-to-talk works
-            # without having to say the wake word first.
-            if not self._awake:
-                self.wake(reason="push-to-talk")
-        try:
-            if held:
-                state = "LISTENING"
-            else:
-                # Releasing the key does NOT mean the assistant went to sleep.
-                #
-                # This used to paint SLEEPING unconditionally, and SLEEPING in
-                # this app means one specific thing — the wake-word gate is
-                # closed, the lids are down, nothing is being listened to at all.
-                # With push-to-talk on, every key release asserted that, so
-                # tapping WAKE NOW appeared to do nothing: the assistant really
-                # did wake, and the next release immediately painted it asleep
-                # again. Two different ideas were sharing one state.
-                state = ("SLEEPING" if not self._awake
-                         else "LISTENING")
-            self.ui.set_state(state)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
+        if held and not self._awake:
+            self.wake(reason="konuşma tuşu")
+        self.ui.set_state("LISTENING" if held or self._awake else "SLEEPING")
 
     def interrupt(self) -> None:
-        """Stop FRIDAY mid-speech: drain queued audio and open mic immediately."""
+        """Quiet, now: what is waiting to be said is thrown away, and she listens."""
         self._playback_epoch = getattr(self, "_playback_epoch", 0) + 1
-        self._interrupted = True
-        q = self.audio_in_queue
-        if q:
-            drained = 0
-            while True:
-                try:
-                    q.get_nowait()
-                    drained += 1
-                except Exception:
-                    break
-            if drained:
-                print(f"[FRIDAY] ✋ Interrupted — {drained} audio chunks discarded")
+        self._interrupted, self._play_cursor = True, 0.0
+        waiting = self.audio_in_queue
+        while waiting is not None and not waiting.empty():
+            try:
+                waiting.get_nowait()
+            except asyncio.QueueEmpty:
+                break
         self.set_speaking(False)
-        # The words we were about to mouth are never going to be spoken now.
-        self._visemes.reset()
-        self._play_cursor = 0.0     # next batch starts a fresh timeline
-        clear = getattr(self.ui, "clear_voice_animation", None)
-        if callable(clear):
+        self._visemes.reset()                        # these words are not said any more
+        if callable(clear := getattr(self.ui, "clear_voice_animation", None)):
             clear(self._playback_epoch)
         if self._turn_done_event:
             self._turn_done_event.clear()
-        self.ui.write_log("SYS: Interrupted — listening...")
+        self.ui.write_log("SYS: Sustum, dinliyorum.")
 
     def _build_config(self) -> types.LiveConnectConfig:
-        from datetime import datetime
-
-        # Load customization from config
+        """Everything the server is told when the line is opened (core/live_prompt.py)."""
+        from memory.config_manager import load_api_keys
         try:
-            from memory.config_manager import read_config
-            _cfg = read_config(API_CONFIG_PATH)
-            self._asst_name = normalized_assistant_name(_cfg.get("assistant_name"))
-            _user_name = (_cfg.get("user_name") or "").strip()
+            user = str(load_api_keys().get("user_name") or "").strip()
+        except Exception as exc:                     # noqa: BLE001
+            print(f"[FRIDAY] ayarlar okunamadı: {exc}")
+            user = ""
+        tools = self._all_tools()
+        told = live_prompt.written(self._asst_name, user, tools, vigil=getattr(self, "_vigil", None), say=self.ui.write_log)
+        return live_prompt.line(LIVE_MODEL, told, tools, self._resume_handle, by_herself=self._enhanced_live, fine=self._tuned_live)
+
+    # ── tools of the conversation itself (core/live_tools.py) ────────────────
+    async def _look(self, args: dict) -> str:
+        """One picture. It is sent right behind this answer (_flush_pending_vision), so she speaks once and with the picture before her."""
+        now, where = time.monotonic(), "camera" if str(args.get("angle") or "").strip().lower() == "camera" else "screen"
+        if self._vision_busy or now - self._vision_last_time < _LOOK_AGAIN:
+            return "NOT EXECUTED: the last picture is still being answered. Answer from that one and do not call this again."
+        self._vision_busy, self._vision_last_time = True, now
+        try:
+            picture, kind = await asyncio.to_thread(_capture_camera if where == "camera" else _capture_screen)
         except Exception:
-            self._asst_name = "FRIDAY"
-            _user_name = ""
+            self._vision_busy, self._vision_last_time = False, float("-inf")          # no picture came: the next request may try again
+            raise
+        if where == "camera":
+            self.ui.start_camera_stream()
+            self._vision_cam_active = True
+        self._pending_vision = (picture, kind, args.get("text") or "What do you see?", where)
+        return f"[VISION_ACTIVE] The {where} picture comes right behind this result. Say nothing until you have it, then answer once, from what is really in it."
 
-        memory     = load_memory()
-        mem_str    = format_memory_for_prompt(memory)
-        from memory.continuity import prompt_context
+    async def _take_back(self, args: dict) -> str:
+        what = str(args.get("action") or "undo").strip().lower()
+        if what not in ("undo", "list"):
+            return f"NOT EXECUTED: '{what}' is not one of undo, list."
+        if what == "list":
+            changes = undo_stack.history()
+            return "Can be taken back, the latest first:\n" + "\n".join(f"{n}. {change}" for n, change in enumerate(changes, 1)) if changes else "Nothing that could be taken back."
         try:
-            mem_str += prompt_context()
-        except Exception as exc:
-            self.ui.write_log(f"SYS: Kalıcı hafıza okunamadı: {exc}")
-        try:                                           # what worked after its own mistakes
-            from core import tool_lessons
-            mem_str += tool_lessons.prompt_block()
-        except Exception as exc:
-            print(f"[Lessons] {exc}")
-        try:                                           # corrected twice → done right by itself; the project at hand
-            from core import corrections, project_memory
-            mem_str += corrections.prompt_block() + project_memory.prompt_block()
-        except Exception as exc:
-            print(f"[Memory] rules / project: {exc}")
-        try:                                           # the user's named routines: saying one runs it
-            from core.routines import desktop as _rd
-            _eng = _rd.engine()
-            _named = [r["name"] for r in (_eng.list() if _eng else [])
-                      if r.get("trigger", {}).get("type") == "command" and r.get("enabled")]
-            if _named:
-                mem_str += ("\n[NAMED ROUTINES — when the user says one of these names, run it with "
-                            "routines(action=run_now, name=…)]: " + ", ".join(_named[:30]) + "\n")
-        except Exception as exc:
-            print(f"[Routines] names: {exc}")
-        try:
-            from core import sync_hub
-            mem_str += sync_hub.recent_context()      # what was said on the phone, TV …
-        except Exception as exc:
-            print(f"[Sync] recent context: {exc}")
-        try:
-            from core import user_now
-            mem_str += user_now.block(getattr(self, "_vigil", None))      # the user's moment: hour, hand-ins, what is open
-        except Exception as exc:
-            print(f"[UserNow] {exc}")
-        try:
-            from core import manner
-            mem_str += my_words.prompt_block()
-            mem_str += manner.note()                  # habits counted in her own last replies, to change now
-        except Exception as exc:
-            print(f"[Manner] {exc}")
-        sys_prompt = _load_system_prompt()
+            count = max(1, int(args.get("count") or 1))
+        except (TypeError, ValueError):
+            count = 1
+        return await asyncio.to_thread(undo_stack.undo_many, count)
 
-        now      = datetime.now()
-        time_str = now.strftime("%A, %B %d, %Y — %I:%M %p")
-        time_ctx = (
-            f"[CURRENT DATE & TIME]\n"
-            f"Right now it is: {time_str}\n"
-            f"Use this to calculate exact times for reminders.\n\n"
-        )
+    async def _follow_subject(self, args: dict) -> str:
+        what, subject = (str(args.get(name) or "").strip() for name in ("action", "topic"))
+        if what.lower() == "list":
+            followed = await asyncio.to_thread(list_monitors)
+            return "Followed: " + ", ".join(followed) if followed else "No topics are followed."
+        work = {"add": add_monitor, "remove": remove_monitor}.get(what.lower())
+        return await asyncio.to_thread(work, subject) if work and subject else "NOT EXECUTED: action must be add, remove or list, and add and remove need a topic."
 
-        # Identity injection — overrides any hardcoded name in prompt.txt
-        # Address form is a property of the language being spoken, so it is
-        # stated as a principle rather than a two-language lookup — the model
-        # already knows the respectful register of whatever language it is in.
-        _addr = (f"ADDRESS: Always call the user '{_user_name}'."
-                 if _user_name
-                 else 'ADDRESS: Call the user "patron" in Turkish ("boss" in English, the same '
-                      'friendly word for a boss in any other language) and use "sen". Never '
-                      '"efendim", "beyefendi", "sir" or any archaic or servile form.')
-        identity_ctx = (
-            f"[IDENTITY]\n"
-            f"Your name is {self._asst_name}. "
-            f"Always refer to yourself as {self._asst_name}.\n"
-            f"{_addr}\n\n"
-        )
-
-        # Everything the model is told about *itself* is derived here, not
-        # written into prompt.txt: the name comes from config, the platform from
-        # the host, the capability list from the registries that were just
-        # discovered. Rename the assistant, add a plugin or move to another OS
-        # and this follows without anyone editing a prompt.
-        _all_decls = (TOOL_DECLARATIONS
-                      + self._action_registry.get_tool_declarations()
-                      + self._plugin_registry.get_tool_declarations())
-
-        _names = {(d.get("name") if isinstance(d, dict) else getattr(d, "name", ""))
-                  for d in _all_decls}
-        sys_prompt = _render_prompt(sys_prompt, {
-            "assistant_name": self._asst_name,
-            "platform": f"{_platform.system()} {_platform.release()}".strip(),
-            "capabilities": _describe_tools(_all_decls),
-            "limits": _describe_limits(
-                has_vision="screen_process" in _names,
-                has_mic=True,
-            ),
-        })
-
-        parts = [time_ctx, identity_ctx]
-        if "blender_studio" in _names:
-            parts.append("For spoken Blender scene or neighborhood creation with project/render output, "
-                         "call blender_studio(action=new) with the full request and result=both when "
-                         "both outputs are requested. A generic app launch cannot create a scene. "
-                         "Report tool status accurately and only perform research if requested.")
-        if mem_str:
-            parts.append(mem_str)
-        parts.append(sys_prompt)
-        # Live ses modeli konuşmayı da yorumluyor; yalnızca STT motorunu
-        # ayarlamak Gemini Live oturumunu etkilemez. Bu talimat, Türkçeye
-        # öncelik verirken kullanıcı açıkça dil değiştirirse onu da korur.
-        parts.append(
-            "[TURKISH SPEECH UNDERSTANDING]\n"
-            "This is a Turkish-first voice conversation. Recognize everyday "
-            "Turkish pronunciation and inflected commands, including FRIDAY, "
-            "as the assistant's name. "
-            "Keep Turkish as the response language unless the user clearly "
-            "and intentionally requests another language or has an unmistakable "
-            "conversation in that language. A single unclear sound, accidental "
-            "foreign-looking transcript or short filler is NOT a language switch. "
-            "Do not invent words, commands, meanings, actions, objects or people "
-            "to fill unclear audio. If a short utterance is uncertain, ask one "
-            "short natural Turkish confirmation instead of acting on a guess. "
-            "When the user says 'yanlış anladın', 'öyle demedim' or corrects a "
-            "word, prioritize their correction and explicitly restate the "
-            "correct intent before proceeding. Distinguish questions ('yaptın mı') "
-            "from commands ('yap'); preserve negation ('yapma', 'kapatma'). "
-            "A pause can split one sentence into two turns: when an utterance stops "
-            "unfinished ('ışığı…', 'şu dosyayı…') wait for the rest without acting, and "
-            "read what follows as the end of that same sentence. "
-            "Do not repeat an operation because a partial audio transcript "
-            "or trailing speaker echo repeats. Never claim to have understood "
-            "a command that was not actually clear."
-        )
-        parts.append(
-            "In voice replies, use natural pacing and an expressive tone suited to "
-            "the conversation: warm and calm for concerns, brighter for good news, "
-            "and neutral for routine commands. Follow explicit voice tone requests."
-        )
-
-        cfg = dict(
-            response_modalities=["AUDIO"],
-            output_audio_transcription={},
-            input_audio_transcription={},
-            system_instruction="\n".join(parts),
-            tools=[{"function_declarations": _gemini.live_tools(LIVE_MODEL, _all_decls)}],
-            # Asks the server to issue session-resumption handles. Enabled but
-            # NOT yet used: no handle is captured from the resumption update and
-            # none is passed back here, so a reconnect starts a fresh session
-            # rather than continuing the old one. Left on because the handles
-            # cost nothing and are the prerequisite for doing it properly.
-            # Hand back the handle captured from the last session_resumption
-            # update. `handle=None` is exactly the old behaviour (ask for
-            # handles, start fresh), so the first connect of a run is unchanged.
-            session_resumption=types.SessionResumptionConfig(
-                handle=self._resume_handle
-            ),
-            # Sliding-window compression: session never dies from a full context
-            # window — FRIDAY can stay in one conversation for hours
-            context_window_compression=types.ContextWindowCompressionConfig(
-                sliding_window=types.SlidingWindow(),
-            ),
-            speech_config=types.SpeechConfig(
-                voice_config=types.VoiceConfig(
-                    prebuilt_voice_config=types.PrebuiltVoiceConfig(
-                        voice_name=get_voice()
-                    )
-                )
-            ),
-        )
-        if self._enhanced_live:
-            # Proactive audio: FRIDAY stays silent when speech isn't addressed
-            # to it (background chatter, talking to someone else in the room).
-            # (Affective dialog was dropped: gemini-3.1-flash-live does not
-            #  support it, and it never reliably detected tone in practice.
-            #  To restore it on a 2.5 native-audio model, add back:
-            #  cfg["enable_affective_dialog"] = True )
-            if get_proactive_audio_enabled() and not _gemini.new_ears(LIVE_MODEL):       # those do it by themselves
-                cfg["proactivity"] = types.ProactivityConfig(proactive_audio=True)
-
-        if self._tuned_live:
-            cfg.update(self._tuning_config())
-
-        return types.LiveConnectConfig(**cfg)
-
-    def _tuning_config(self) -> dict:
-        """The optional knobs, kept apart so one bad field can be dropped wholesale.
-
-        Every one of these is a preview-API field. If a future model release
-        stops accepting any of them the connection fails at setup, so the run
-        loop turns `_tuned_live` off and reconnects on the plain config rather
-        than leaving the user with an assistant that will not start.
-        """
-        out: dict = {}
-
-        # How long the server waits through a pause before deciding your turn is
-        # over. This — not the size of the prompt — is what most of the delay
-        # before a reply actually is, and the default has to suit everybody, so
-        # it is necessarily cautious.
-        turn = get_turn_tuning()
-        if turn.get("enabled", True):
-            detect = types.AutomaticActivityDetection(
-                silence_duration_ms=turn["silence_ms"],
-                prefix_padding_ms=turn["prefix_ms"],
-            )
-            if turn["end_sensitivity"] == "high":
-                detect.end_of_speech_sensitivity = types.EndSensitivity.END_SENSITIVITY_HIGH
-            elif turn["end_sensitivity"] == "low":
-                detect.end_of_speech_sensitivity = types.EndSensitivity.END_SENSITIVITY_LOW
-            if turn["start_sensitivity"] == "high":
-                detect.start_of_speech_sensitivity = types.StartSensitivity.START_SENSITIVITY_HIGH
-            elif turn["start_sensitivity"] == "low":
-                detect.start_of_speech_sensitivity = types.StartSensitivity.START_SENSITIVITY_LOW
-            out["realtime_input_config"] = types.RealtimeInputConfig(
-                automatic_activity_detection=detect)
-
-        # Turkish first: without a hint short Turkish sentences were written down in Spanish or
-        # English, and the words FRIDAY's own rules look for were not in them.
-        out["input_audio_transcription"] = _gemini.ears(LIVE_MODEL)
-
-        # Screenshots and camera frames are tokenised at this resolution and then
-        # stay in the session's context. 'medium' keeps on-screen text legible
-        # for a fraction of a full-resolution frame.
-        res = get_media_resolution()
-        if res != "default":
-            out["media_resolution"] = {
-                "low":    types.MediaResolution.MEDIA_RESOLUTION_LOW,
-                "medium": types.MediaResolution.MEDIA_RESOLUTION_MEDIUM,
-                "high":   types.MediaResolution.MEDIA_RESOLUTION_HIGH,
-            }[res]
-
-        # Thinking is left at the server default deliberately. Forcing the budget
-        # to zero was measured on gemini-3.1-flash-live over interleaved trials
-        # and did not make the first word arrive sooner — this model does not
-        # appear to deliberate on the Live path, so pinning the field only adds a
-        # way for a future release to behave differently. Set "thinking_enabled"
-        # in config/api_keys.json to true to let it reason instead.
-        if get_thinking_enabled() and not _gemini.new_ears(LIVE_MODEL):
-            out["thinking_config"] = types.ThinkingConfig(thinking_budget=-1)
-
-        return out
+    async def _own_tool(self, name: str, args: dict) -> str | None:
+        """One of her own tools; None when the name is not one of them."""
+        if name == "recall_memory":
+            return await asyncio.to_thread(search_memory, args.get("query", ""), limit=8)
+        if name == "system_status":
+            from core.hardware_privacy import system_status_result
+            return system_status_result(await asyncio.to_thread(get_system_status), self.ui)
+        if name == "close_camera":
+            self.ui.stop_camera_stream()
+            return "The camera is closed."
+        work = {"screen_process": self._look, "undo": self._take_back, "manage_monitor": self._follow_subject}.get(name)
+        return await work(args) if work else None
 
     def _hud_card(self, tool: str, args: dict, phase: str, result, card_id: str) -> None:
         """Show what a tool is doing as a HUD card. Never lets the screen cost a tool call."""
@@ -2238,6 +1274,7 @@ class FridayLive:
             except Exception as exc:
                 print(f"[Corrections] {exc}")
         threading.Thread(target=work, daemon=True, name="corrections").start()
+
     _CONTINUE = ("If the user's request had more steps after this one (e.g. 'then render it', 'then send it to my "
                  "phone'), go on with the next step now, after reporting this one; otherwise just report.")
     _goaway_pending = False
@@ -2855,7 +1892,7 @@ class FridayLive:
             if registry is not None and registry.has(name):
                 return registry.cleaned(name, args)
         from core.action_loader import coerce_parameters
-        return coerce_parameters(args, next((d.get("parameters") for d in TOOL_DECLARATIONS if d.get("name") == name), None))
+        return coerce_parameters(args, next((tool["parameters"] for tool in live_tools.TOOLS if tool["name"] == name), None))
 
     def _intent_guard(self, name: str, args: dict) -> str:
         """'' to run the tool, else why not: the user's words were a question, not an order."""
@@ -2889,14 +1926,11 @@ class FridayLive:
     async def _execute_tool_inner(self, fc) -> types.FunctionResponse:
         name = fc.name
         if name == "shutdown_friday":
-            return types.FunctionResponse(
-                id=fc.id, name=name, response={"result": "Use the explicit application close command."}
-            )
+            return types.FunctionResponse(id=fc.id, name=name, response={"result": "Use the explicit application close command."})
         # Put right first: every check below must see the very words the tool will get. ["clear"] was asked about nowhere and ran as "clear".
         args = self._cleaned_args(name, fc.args)
 
-        print(f"[FRIDAY] 🔧 {name}  {args}")
-        _t_tool = time.monotonic()
+        began = time.monotonic()
         self.ui.set_state("THINKING")
 
         # A question, a how-to or a "what if" never changes anything — whatever the tool.
@@ -2910,9 +1944,7 @@ class FridayLive:
 
 
         if name == "save_memory":
-            category = args.get("category", "notes")
-            key      = args.get("key", "")
-            value    = args.get("value", "")
+            category, key, value = args.get("category", "notes"), args.get("key", ""), args.get("value", "")
             if key and args.get("remove"):
                 from memory.memory_manager import forget, kept
                 from core import confirm
@@ -2940,13 +1972,9 @@ class FridayLive:
                         self.ui.set_state("LISTENING")
                     return types.FunctionResponse(id=fc.id, name=name, response={"result": f"NOT EXECUTED: {refused}."})
                 update_memory({category: {key: {"value": value}}})
-                print(f"[Memory] 💾 save_memory: {category}/{key} = {value}")
             if not self.ui.muted:
                 self.ui.set_state("LISTENING")
             return types.FunctionResponse(id=fc.id, name=name, response={"result": "Saved, as the user asked."})
-
-        loop   = asyncio.get_event_loop()
-        result = "Done."
 
         # Deleting for good is asked first, in one sentence (core/boundaries.py).
         from core import boundaries
@@ -2956,7 +1984,7 @@ class FridayLive:
             if leaving:
                 asked, gate = ("Bu adres açılsın mı?", f"{leaving}\n{str(args.get('url') or args)[:300]}"), f"boundary:leak:{name}"
         if asked:
-            result = await loop.run_in_executor(None, lambda: confirm_gate.request(
+            result = await asyncio.to_thread(lambda: confirm_gate.request(
                 gate, asked[0], asked[1], lambda: self._run_tool_for_plugin(name, args)))
             if not self.ui.muted:
                 self.ui.set_state("LISTENING")
@@ -2972,145 +2000,42 @@ class FridayLive:
                     print(f"[Undo] settings not read: {exc}")
 
         try:
-            if name == "recall_memory":
-                result = await asyncio.to_thread(search_memory, args.get("query", ""), limit=8)
-
-            elif name == "undo":
-                if str(args.get("action", "")).lower().strip() == "list":
-                    items = undo_stack.history()
-                    result = ("Things I can undo, most recent first:\n"
-                              + "\n".join(f"{i+1}. {t}" for i, t in enumerate(items))
-                              ) if items else "I have not changed anything I can undo yet."
-                else:
-                    try:
-                        count = max(1, int(args.get("count") or 1))
-                    except (TypeError, ValueError):
-                        count = 1
-                    result = await loop.run_in_executor(None, undo_stack.undo_many, count)
-
-            elif name == "screen_process":
-                import time as _t_mod
-                _now = _t_mod.monotonic()
-                _cooldown = 4.0  # seconds — covers echo window after speaking ends
-                if self._vision_busy or (_now - self._vision_last_time) < _cooldown:
-                    _wait = max(0, _cooldown - (_now - self._vision_last_time))
-                    print(f"[Vision] ⏳ Cooldown active ({_wait:.1f}s remaining) — ignoring duplicate call")
-                    result = "Vision is still processing the previous request. I will not call this again."
-                else:
-                    self._vision_busy      = True
-                    self._vision_last_time = _now
-                    angle     = args.get("angle", "screen").lower()
-                    user_text = args.get("text", "What do you see?")
-                    try:
-                        if angle == "camera":
-                            img_b, mime_t = await loop.run_in_executor(None, _capture_camera)
-                            self.ui.start_camera_stream()
-                            self._vision_cam_active = True
-                            print(f"[Vision] 📷 Camera: {len(img_b):,} bytes")
-                            _stall = "camera"
-                        else:
-                            img_b, mime_t = await loop.run_in_executor(None, _capture_screen)
-                            print(f"[Vision] 🖥️  Screen: {len(img_b):,} bytes")
-                            _stall = "screen"
-                    except Exception:
-                        self._vision_busy = False      # no picture came: the next request may try again
-                        self._vision_last_time = float("-inf")
-                        raise
-                    self._pending_vision = (img_b, mime_t, user_text, angle)
-                    # The image is attached to this same exchange, so there is
-                    # nothing to stall for and nothing to announce. Asking for an
-                    # acknowledgement here is what produced two spoken answers —
-                    # the model filled that turn by answering the question from
-                    # imagination, then answered it again once it could see.
-                    result = (
-                        f"[VISION_ACTIVE] {_stall.capitalize()} captured and attached to this "
-                        f"same exchange. Do not acknowledge and do not answer yet — the image "
-                        f"is arriving with this result. Reply once, from what you actually see "
-                        f"in it."
-                    )
-
-            elif name == "close_camera":
-                self.ui.stop_camera_stream()
-                result = "Camera closed."
-
-            elif name == "system_status":
-                r = await loop.run_in_executor(None, get_system_status)
-                from core.hardware_privacy import system_status_result
-                result = system_status_result(r, self.ui)
-
-            elif name == "manage_monitor":
-                action = args.get("action", "").lower().strip()
-                topic  = args.get("topic", "").strip()
-                if action == "add" and topic:
-                    result = await asyncio.to_thread(add_monitor, topic)
-                elif action == "remove" and topic:
-                    result = await asyncio.to_thread(remove_monitor, topic)
-                elif action == "list":
-                    topics = await asyncio.to_thread(list_monitors)
-                    result = ("Monitoring: " + ", ".join(topics)) if topics else "No topics are being monitored."
-                else:
-                    result = "Specify action (add/remove/list) and a topic."
+            if (own := await self._own_tool(name, args)) is not None:
+                result = own
 
             elif self._action_registry.has(name):
-                # file_processor: fall back to the currently-uploaded file when none is given
                 if name == "file_processor" and not args.get("file_path") and self.ui.current_file:
-                    args["file_path"] = self.ui.current_file
-                # dev_agent: a folder in the upload box is where the work goes.
-                #
-                # Decided HERE, not left to the model. Told plainly in the tool
-                # description, it still answered "create a quiz plugin" with
-                # mode='build' — a brand-new project in Desktop/FridayProjects,
-                # nowhere near the folder the user had just handed it. Somebody
-                # who loads a folder and asks for something means "in this
-                # folder", so every coding request goes there; clearing the
-                # upload box (✕) is how to ask for a separate new project.
-                if (name == "dev_agent" and not args.get("folder")
-                        and self.ui.current_file
-                        and Path(self.ui.current_file).is_dir()
-                        and str(args.get("mode") or "").lower() not in ("status", "stop", "open", "run", "resume")):
-                    args["folder"] = self.ui.current_file
-                    args["mode"] = "improve"
-                # While the call is still open, a tool's speak() is progress
-                # ("searching…", or the very result it is about to return).
-                # Sent as a user turn mid-call, the model answered it AND the
-                # tool result, so every such line was spoken twice — it goes
-                # to the activity log instead. Once the call has returned,
-                # speak() is a real later report (a background download that
-                # finished) and is spoken as before.
-                _open = [True]
+                    args["file_path"] = self.ui.current_file         # none was named: the one on the conversation's card
+                # A folder on that card is where the work goes, whatever the model says: with one lying there it still began "bir quiz eklentisi yap" as a new project somewhere else.
+                # Whoever wants a new one takes the folder off the card (✕).
+                if name == "dev_agent" and not args.get("folder") and self.ui.current_file and Path(self.ui.current_file).is_dir() \
+                        and str(args.get("mode") or "").lower() not in ("status", "stop", "open", "run", "resume"):
+                    args.update(folder=self.ui.current_file, mode="improve")
+                # What a tool says while it works is only written down: said aloud it was answered, and then the tool's result was too. Once it has returned (not once nobody waits for
+                # it any more), what it says is news and is spoken.
+                at_work = [True]
 
-                def _tool_speak(text, _open=_open, _name=name):
-                    if _open[0]:
+                def _tool_speak(text, at_work=at_work, _name=name):
+                    if at_work[0]:
                         self.ui.write_log(f"{_name}: {str(text)[:300]}")
                     else:
                         self.plugin_say(text)
-                _ctx = {"player": self.ui, "speak": _tool_speak,
-                        "response": None, "session_memory": None}
-                def _call(_open=_open):
-                    # Closed when the tool itself returns — not when the wait
-                    # ends, since a slow tool keeps running past it.
+
+                def _call(at_work=at_work):
                     try:
-                        return self._action_registry.run(name, args, _ctx)
+                        return self._action_registry.run(name, args, player=self.ui, speak=_tool_speak)
                     finally:
-                        _open[0] = False
+                        at_work[0] = False
                 r = await self._run_blocking(name, _call)
                 result = outcome.result_text(name, r)
-                # web_search: mirror results to the on-screen content panel
-                if (name == "web_search" and r
-                        and not r.startswith("No results")
-                        and not r.startswith("Search failed")):
-                    _mode  = args.get("mode", "search")
-                    _query = args.get("query") or ", ".join(args.get("items", []))
-                    _label = f"{_mode.upper()} — {_query[:38]}" if _query else _mode.upper()
-                    # unwrap: the untrusted markers are for the MODEL. Showing
-                    # them to the person who asked for the search is the
-                    # machinery leaking into the interface.
-                    self.ui.show_content(_label, outcome.unwrap(r))
+                if name == "web_search" and r and not r.startswith(("No results", "Search failed")):
+                    asked = args.get("query") or ", ".join(args.get("items", []))
+                    self.ui.show_content(" — ".join(filter(None, (args.get("mode", "search").upper(), asked[:38]))), outcome.unwrap(r))        # without the marks that are for the model
 
             else:
                 if self._plugin_registry.has(name):
                     r = await self._run_blocking(
-                        name, lambda: self._plugin_registry.run(name, args, player=self.ui, session_memory=None))
+                        name, lambda: self._plugin_registry.run(name, args, player=self.ui))
                     result = outcome.result_text(name, r)
                     if settings_before is not None:
                         await asyncio.to_thread(undo_stack.settings_commit, name, settings_before)
@@ -3125,31 +2050,15 @@ class FridayLive:
         if not self.ui.muted:
             self.ui.set_state("LISTENING")
 
-        # How long the tool itself took. A long silence after a tool call is
-        # either this number or the model's own time before and after it — and
-        # without it the two look identical from the outside.
-        print(f"[FRIDAY] 📤 {name} ({(time.monotonic() - _t_tool) * 1000:.0f} ms) "
-              f"→ {str(result)[:80]}")
-
-        # A tool that declared itself NON_BLOCKING also says when its answer may
-        # re-enter the conversation. Without this the model finishes whatever it
-        # was saying and then reads the result out on top of it — which, for
-        # something like a phone call already ringing, is exactly the noise the
-        # non-blocking call was meant to avoid. Tools that declared nothing get
-        # the API default and behave as they always have.
-        _sched = (self._action_registry.scheduling(name)
-                  or self._plugin_registry.scheduling(name))
-        _extra = {"scheduling": _sched} if _sched else {}
-        return types.FunctionResponse(
-            id=fc.id, name=name,
-            response={"result": result},
-            **_extra
-        )
+        print(f"[FRIDAY] 🔧 {name} {args} · {time.monotonic() - began:.1f} sn → {str(result)[:80]}")
+        # A tool that lets her go on talking also says when its answer may come in; without that she would read it out over her own sentence.
+        when = self._action_registry.scheduling(name) or self._plugin_registry.scheduling(name)
+        return types.FunctionResponse(id=fc.id, name=name, response={"result": result}, **({"scheduling": when} if when else {}))
 
     def _queue_mic_audio(self, queue, chunk):
-        """On the session loop, keep recent PCM when upload falls behind."""
+        """On the session's loop. When the line does not keep up, the oldest sound goes: what is said now matters. A microphone of the line before is not listened to."""
         if queue is not self.out_queue:
-            return  # a callback from the previous microphone/session
+            return
         if queue.full():
             queue.get_nowait()
             self._mic_dropped_chunks = getattr(self, "_mic_dropped_chunks", 0) + 1
@@ -3188,17 +2097,7 @@ class FridayLive:
             if not self._awake:
                 pace.open = False
                 continue
-            # Gemini 3.x Live rejects the old realtime_input.media_chunks field
-            # (what `media=...` maps to) and closes the socket with a 1007. Send
-            # mic / phone PCM through the new `audio` field instead. Queue items
-            # are {"data": <bytes>, "mime_type": <str>} from _listen_audio and
-            # the phone relay.
-            await self.session.send_realtime_input(
-                audio=types.Blob(
-                    data=msg["data"],
-                    mime_type=msg.get("mime_type", "audio/pcm"),
-                )
-            )
+            await self.session.send_realtime_input(audio=types.Blob(data=msg["data"], mime_type=msg.get("mime_type", "audio/pcm")))
             # The sentence is over: say so, and the server answers now instead of after its own 0.8 s of silence.
             # While she only writes down, a pause for thought is not the end of anything.
             before = pace.open
@@ -3227,9 +2126,7 @@ class FridayLive:
         self._mic_tap = taker
 
     async def _listen_audio(self):
-        print("[FRIDAY] 🎤 Mic started")
-        loop = asyncio.get_event_loop()
-        mic_queue = self.out_queue
+        loop, mic_queue = asyncio.get_running_loop(), self.out_queue
 
         # What the microphone just heard while FRIDAY spoke: once it proves to be a person,
         # the beginning of the sentence is still here to be sent.
@@ -3267,13 +2164,7 @@ class FridayLive:
                 if not self.ui.muted:
                     tap(indata.tobytes())
                 return
-            # ── Wake-word gate ───────────────────────────────────────────────
-            # While asleep, the mic audio NEVER goes to Gemini (nothing is
-            # streamed, so FRIDAY can't respond to speech not addressed to it and
-            # nothing leaves the machine). Frames are instead handed to the local
-            # detector, which runs its model in ITS OWN thread — the cost here is
-            # only a queue push, so the audio path is never slowed. When wake word
-            # is off (default) or we're awake, this is a single boolean check.
+            # Asleep: the sound goes to the ear on this computer, which works on a thread of its own, and never to Gemini.
             if not self._awake:
                 speech_blocks.clear()
                 if self.ui.muted:
@@ -3299,7 +2190,7 @@ class FridayLive:
                 self._tail_until = time.monotonic() + self._out_latency + _TAIL_MARGIN
                 speech_blocks.append(indata.tobytes())
                 heard = self._echo.cutting_in(
-                    self._echo.is_user_speech(indata, SEND_SAMPLE_RATE, _pcm_level(indata)))
+                    self._echo.is_user_speech(indata, SEND_SAMPLE_RATE, viseme.loudness(indata)))
                 room = _debate_room()
                 if heard and room is not None:
                     room.duck()
@@ -3314,7 +2205,7 @@ class FridayLive:
             if friday_speaking:
                 speech_blocks.append(indata.tobytes())
                 heard = self._echo.cutting_in(
-                    self._echo.is_user_speech(indata, SEND_SAMPLE_RATE, _pcm_level(indata)))
+                    self._echo.is_user_speech(indata, SEND_SAMPLE_RATE, viseme.loudness(indata)))
                 if heard:
                     # Probably being interrupted: go quiet NOW, stop once it is certain.
                     # Her softer voice also leaves the person's standing out more clearly.
@@ -3326,18 +2217,13 @@ class FridayLive:
                     loop.call_soon_threadsafe(cut_in, blocks)
                 return
 
-            # ── Echo tail ────────────────────────────────────────────────────
-            # The speaking flag has dropped but the speakers have not finished.
-            # Sending this to the model is how an assistant hears itself, decides
-            # it was addressed, and answers its own last sentence. The microphone
-            # stays OPEN — the guard only drops blocks that are our own voice, so
-            # replying the instant it stops still works.
+            # She has finished and the speaker has not: only what is not her own voice goes on, or she would answer her own last sentence.
             if self._tail_active():
                 speech_blocks.append(indata.tobytes())
                 if not self._echo.cutting_in(
-                        self._echo.is_user_speech(indata, SEND_SAMPLE_RATE, _pcm_level(indata))):
+                        self._echo.is_user_speech(indata, SEND_SAMPLE_RATE, viseme.loudness(indata))):
                     return
-                self._tail_until = 0.0          # a real voice ends the tail early
+                self._tail_until = 0.0          # somebody really speaks
                 speech_blocks.pop()             # this block is sent below, after the ones before it
                 # It took four blocks of speech to be sure, and a word begins softer than that: with three
                 # sent, a quick answer lost its beginning ("yapma" came through as "ma").
@@ -3348,102 +2234,39 @@ class FridayLive:
                 self._echo.reset()
             speech_blocks.clear()
 
-            loop.call_soon_threadsafe(
-                self._queue_mic_audio, mic_queue,
-                {"data": tone.apply(indata.tobytes()), "mime_type": "audio/pcm"},
-            )
+            loop.call_soon_threadsafe(self._queue_mic_audio, mic_queue, {"data": tone.apply(indata.tobytes()), "mime_type": "audio/pcm"})
             try:
-                self.ui.set_audio_level(_pcm_level(indata))
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
+                self.ui.set_audio_level(viseme.loudness(indata))
+            except Exception as exc:                 # noqa: BLE001 - the window is closing; an error in here would open a dialog of its own
+                _swallowed(exc)
 
+        def opened(device, latency=None):
+            if latency is None:
+                try:
+                    return opened(device, audio_devices.mic_latency(device))
+                except Exception as exc:                 # a driver that wants its own buffer gets it
+                    _swallowed(exc)
+                    latency = "high"
+            return sd.InputStream(device=device, latency=latency, callback=callback, samplerate=SEND_SAMPLE_RATE, blocksize=CHUNK_SIZE, channels=CHANNELS, dtype="int16")
+
+        # A microphone that is pulled out raises nothing: it only calls no more, and FRIDAY would stay deaf. A few seconds without a sound mean that it is gone.
+        from core import activity, selfheal
         try:
-            def _open_mic(dev, latency=None):
-                if latency is None:
-                    try:
-                        return _open_mic(dev, audio_devices.mic_latency(dev))
-                    except Exception as exc:                 # a driver that wants its own buffer gets it
-                        _swallowed(exc)
-                        latency = "high"
-                return sd.InputStream(
-                    latency=latency,
-                    samplerate=SEND_SAMPLE_RATE,
-                    channels=CHANNELS,
-                    dtype="int16",
-                    blocksize=CHUNK_SIZE,
-                    device=dev,
-                    callback=callback,
-                )
-
-            # Which microphone. resolve() returns None for "system default" and
-            # for a saved device that is no longer present — so a headset
-            # unplugged since the last run falls back to the built-in mic
-            # instead of raising on startup and taking the session with it.
-            _mic_name = get_input_device()
-            _mic_dev  = audio_devices.resolve(_mic_name, "input")
-            if _mic_dev is not None:
-                print(f"[FRIDAY] 🎤 Input device: {_mic_name}")
-            try:
-                _mic_stream = _open_mic(_mic_dev)
-            except Exception as _e:
-                # A device the picker listed but the driver will not open right
-                # now — exclusive mode, a webcam already in use, a virtual mic
-                # whose source went away. Chosen hardware failing must never
-                # mean the assistant cannot hear at all.
-                if _mic_dev is None:
-                    raise
-                print(f"[FRIDAY] ⚠️  Mic '{_mic_name}' failed: {_e} — using default")
-                self.ui.write_log(
-                    f"SYS: Microphone '{_mic_name}' unavailable — using system default."
-                )
-                _mic_stream = _open_mic(None)
-
-            # Self-healing: a microphone pulled out mid-session (headset unplugged,
-            # Bluetooth dropped) does not raise — the stream simply stops calling
-            # back and FRIDAY would stay deaf for good. No audio for a few seconds
-            # means: close it, find a microphone again (the chosen one, or the
-            # default) and carry on.
-            from core import selfheal
-            fails = 0
+            mic = self._open_device("input", opened)
             while True:
                 self._mic_heartbeat = time.monotonic()
-                with _mic_stream:
-                    print("[FRIDAY] 🎤 Mic stream open")
-                    while not selfheal.mic_dead(self._mic_heartbeat, getattr(_mic_stream, "active", True)):
+                with mic:
+                    while not selfheal.mic_dead(self._mic_heartbeat, getattr(mic, "active", True)):
                         await asyncio.sleep(0.25)
-                fails += 1
-                print("[FRIDAY] 🔧 Mic stopped sending audio — reopening")
                 self.ui.write_log("SYS: Mikrofon sustu (çıkarılmış ya da bağlantısı kopmuş olabilir) — yeniden bağlanıyorum.")
-                _mic_stream = None
-                for attempt in range(1, 61):
-                    await asyncio.sleep(min(2.0 * attempt, 10.0))
-                    try:
-                        dev = audio_devices.resolve(get_input_device(), "input")
-                        _mic_stream = _open_mic(dev)
-                        break
-                    except Exception:
-                        try:
-                            _mic_stream = _open_mic(None)
-                            break
-                        except Exception as e2:
-                            if attempt in (1, 10, 30):
-                                print(f"[FRIDAY] Mic still unavailable: {e2}")
-                if _mic_stream is None:
-                    raise RuntimeError("no microphone could be opened for two minutes")
+                mic = await self._open_again("input", opened, tries=60, longest=10.0)
+                if mic is None:
+                    raise RuntimeError("no microphone could be opened")
                 self.ui.write_log("SYS: ✅ Mikrofon yeniden bağlandı.")
-                try:
-                    from core import activity
-                    activity.record("voice", "Mikrofon kendiliğinden yeniden bağlandı", "ok", count=False)
-                except Exception as _swallowed_exc:
-                    _swallowed(_swallowed_exc)
-        except Exception as e:
-            if isinstance(e, RuntimeError) and "has been deleted" in str(e):
-                # The window was closed while the microphone loop was still
-                # running: the app is shutting down, not a microphone fault.
-                print("[FRIDAY] Mic: window closed — microphone stopped")
-                return
-            print(f"[FRIDAY] ❌ Mic: {e}")
-            raise
+                activity.record("voice", "Mikrofon kendiliğinden yeniden bağlandı", "ok", count=False)
+        except RuntimeError as exc:
+            if "has been deleted" not in str(exc):       # else the window was closed under it: FRIDAY ends
+                raise
 
     def _calls_cancelled(self, ids) -> None:
         """The user spoke meanwhile: the server waits for these answers no longer."""
@@ -3507,48 +2330,54 @@ class FridayLive:
             self._late_result(fc.name, result[:1500])
 
     async def _flush_pending_vision(self) -> bool:
-        """Send a captured frame immediately after its tool response.
-
-        The frame is already in hand by the time `screen_process` returns — the
-        capture happened inside the tool call. The old flow still made the model
-        speak a turn first and only injected the image on that turn's
-        turn_complete, which cost a whole extra round trip AND produced two
-        spoken answers: one improvised without the picture, then the real one.
-        Sending it here means the model has the tool result and the image before
-        it generates anything, so the user gets one answer, sooner.
-        """
+        """The picture a tool has just taken goes right behind the tool's answer, with where it comes from: a picture of this window has a face in it, and was taken for the user's."""
         if not (self._pending_vision and self.session):
             return False
-
-        import base64 as _b64
-        img_b, mime_t, question, angle = self._pending_vision
-        self._pending_vision = None
-        b64 = _b64.b64encode(img_b).decode("ascii")
-        print(f"[Vision] 📤 {len(img_b):,} bytes (angle={angle}) → main session")
-        provenance.picture(img_b, "kamera" if angle == "camera" else "ekran")        # an order written in it is not the owner's
-
-        # Label the source. Without it the image arrives carrying nothing but
-        # the user's own sentence, and a screenshot of this app — which has a
-        # face in the middle of it — got read as a photo of the user. What the
-        # label *means* is explained once, in the generated [SELF] block.
-        src = ("[IMAGE SOURCE: WEBCAM]" if angle == "camera"
-               else "[IMAGE SOURCE: SCREEN CAPTURE]")
-        await self.session.send_client_content(
-            turns={"role": "user", "parts": [
-                {"inline_data": {"mime_type": mime_t, "data": b64}},
-                {"text": f"{src}\n\n{question}"},
-            ]},
-            turn_complete=True,
-        )
-
-        if self._vision_cam_active:
-            # Camera: stay busy until FRIDAY has finished speaking the answer,
-            # then close the preview.
-            self._vision_cam_active    = False
-            self._vision_close_pending = True
-        else:
-            self._vision_busy = False
+        (picture, kind, question, where), self._pending_vision = self._pending_vision, None
+        provenance.picture(picture, "kamera" if where == "camera" else "ekran")        # an order written in it is not the owner's
+        print(f"[FRIDAY] 👁 {where}: {len(picture) // 1024} KB")
+        await self.session.send_client_content(turns={"role": "user", "parts": [
+            {"inline_data": {"mime_type": kind, "data": base64.b64encode(picture).decode("ascii")}},
+            {"text": f"[IMAGE SOURCE: {'WEBCAM' if where == 'camera' else 'SCREEN CAPTURE'}]\n\n{question}"}]}, turn_complete=True)
+        # The camera stays open until she has answered; the end of that turn closes it.
+        self._vision_cam_active, self._vision_close_pending, self._vision_busy = False, self._vision_cam_active, self._vision_cam_active
         return True
+
+    # ── microphone and speaker ───────────────────────────────────────────────
+    def _open_device(self, kind: str, open_it):
+        """`open_it(device)` with the chosen one, or the system's own when that is not there or cannot be opened (another program may hold it): she is never left deaf or dumb for it."""
+        name = get_input_device() if kind == "input" else get_output_device()
+        device = audio_devices.resolve(name, kind)
+        try:
+            return open_it(device)
+        except Exception as exc:                     # noqa: BLE001
+            if device is None:
+                raise
+            self.ui.write_log(f"SYS: {'Mikrofon' if kind == 'input' else 'Hoparlör'} açılamadı ({name}): {exc}. Bilgisayarın kendi aygıtını kullanıyorum.")
+            return open_it(None)
+
+    async def _open_again(self, kind: str, open_it, tries: int, longest: float):
+        """After it was pulled out or fell silent: tried again and again, a little later each time. None when it never came back."""
+        for attempt in range(1, tries + 1):
+            await asyncio.sleep(min(attempt * longest / 5, longest))
+            try:
+                return self._open_device(kind, open_it)
+            except Exception as exc:                 # noqa: BLE001
+                _swallowed(exc)
+        return None
+
+    def _move_mouth(self, sound, epoch: int) -> None:
+        """The mouth's shapes for a piece of sound, with the moment they will be heard. That is not now: pieces are handed over much faster than they are played. The first of a sentence
+        sounds one step of the device later, every other when the one before it ends; only a time that cannot be (past, or further off than the device can hold) begins anew."""
+        now = time.time()
+        if not now <= self._play_cursor <= now + self._out_latency + _MOUTH_SLACK:
+            self._play_cursor = now + CHUNK_SIZE / RECEIVE_SAMPLE_RATE
+        at, step = self._play_cursor, viseme.HOP / RECEIVE_SAMPLE_RATE
+        self._play_cursor += sound.size / RECEIVE_SAMPLE_RATE
+        if shapes := viseme.heard(sound, RECEIVE_SAMPLE_RATE):
+            self.ui.push_visemes(self._visemes.frames(shapes, step), step, at, epoch=epoch)
+        else:
+            self.ui.set_audio_level(viseme.loudness(sound))
 
     def _hear_hold(self, text: str) -> str:
         """"Acil dur" and its end (core/hold.py), said or written. The answer is on the screen; nothing has to be spoken for it to be true."""
@@ -3578,30 +2407,16 @@ class FridayLive:
     async def _receive_audio(self):
         self._sky_turn = False                       # a turn that the old connection never ended must not keep her silent
         self._sky_talk_again()
-        print("[FRIDAY] 👂 Recv started")
         out_buf, in_buf = [], []
 
         try:
             while True:
                 async for response in self.session.receive():
-                    # Anything at all from the server proves the return path is
-                    # alive, so the stall clock stops here rather than in any of
-                    # the branches below — a tool call, a transcript or a bare
-                    # keepalive all count.
-                    self._clear_stall()
-
-                    # ── Session resumption ───────────────────────────────────
-                    # The server sends this periodically. `resumable` goes false
-                    # while a turn is mid-flight — replaying a handle from that
-                    # moment is what the flag exists to prevent — so only
-                    # resumable handles are kept. This is three lines and it is
-                    # the entire fix for "every reconnect forgets everything".
-                    _sru = getattr(response, "session_resumption_update", None)
-                    if _sru is not None:
-                        if getattr(_sru, "resumable", False) and getattr(_sru, "new_handle", None):
-                            if self._resume_handle is None:
-                                print("[FRIDAY] 🔗 Session resumption armed")
-                            self._resume_handle = _sru.new_handle
+                    self._clear_stall()                      # whatever it is: the line lives
+                    # What the conversation can be taken up with. Not in the middle of a turn: the server says when.
+                    held = getattr(response, "session_resumption_update", None)
+                    if held is not None and held.resumable and held.new_handle:
+                        self._resume_handle = held.new_handle
 
                     # ── The server is about to close this connection ──────────
                     # It says so in advance (go_away). Reconnect on our terms —
@@ -3636,8 +2451,6 @@ class FridayLive:
                         else:
                             if self._turn_done_event and self._turn_done_event.is_set():
                                 self._turn_done_event.clear()
-                            # Split into ~50 ms chunks so interrupt() stops audio within 50 ms
-                            # (24000 Hz × 2 bytes/sample × 0.05 s = 2400 bytes per slice)
                             took = core_pace.mine().answered()
                             if took is not None:
                                 print(f"[FRIDAY] ⚡ Cevap {took:.2f} sn")
@@ -3648,20 +2461,9 @@ class FridayLive:
 
                         if sc.output_transcription and sc.output_transcription.text:
                             txt = _clean_transcript(sc.output_transcription.text)
-                            # A turn that involves a tool call passes through
-                            # several turn_completes, and the API re-sends the
-                            # tail of the transcript across them. Comparing only
-                            # against the previous chunk missed that — once
-                            # out_buf had been flushed and emptied, the repeat
-                            # sailed straight back in, which logged the answer
-                            # twice AND made the avatar mouth it twice.
                             if txt and not dictation.on() and not skydive.on() and not self._sky_turn and not self._for_the_room() and not _is_repeat_chunk(txt, out_buf):
                                 out_buf.append(txt)
                                 self.ui.set_caption(" ".join(out_buf))
-                                # Hand the words to the mouth as they arrive, so
-                                # the avatar can form the consonants the audio
-                                # alone cannot show. Pure string work — it adds
-                                # nothing measurable to the response path.
                                 self._visemes.feed_text(txt)
 
                         if sc.input_transcription and sc.input_transcription.text:
@@ -3772,12 +2574,9 @@ class FridayLive:
                             if self._goaway_pending:          # the turn is over: now is the quiet moment
                                 self.request_reconnect(keep_context=True, reason="go_away")
 
-                            # If this turn_complete ends an interrupted response, clear the
-                            # flag and skip all further processing for that turn.
-                            if self._interrupted:
+                            if self._interrupted:             # the end of an answer that was cut short: nothing of it counts
                                 self._interrupted = False
-                                in_buf  = []
-                                out_buf = []
+                                in_buf, out_buf = [], []
                                 self._visemes.reset()
                                 continue
 
@@ -3796,12 +2595,8 @@ class FridayLive:
                             in_buf = []
 
                             full_out = " ".join(out_buf).strip()
-                            # Second line of defence: even if a repeat slips
-                            # into a *fresh* buffer after a flush, never log the
-                            # same answer (or a tail of it) twice in a row.
-                            if full_out and len(full_out) >= _REPEAT_MIN and self._last_out_logged:
-                                if full_out in self._last_out_logged:
-                                    full_out = ""
+                            if len(full_out) >= _REPEAT_MIN and full_out in self._last_out_logged:       # the end of the last answer, once more
+                                full_out = ""
                             if full_out and self._awake:
                                 self._last_out_logged = full_out
                                 self.ui.write_log(f"{self._asst_name}: {full_out}")
@@ -3818,14 +2613,9 @@ class FridayLive:
                                 self._persist_turn("FRIDAY", full_out)
                             out_buf = []
 
-                            if self._vision_close_pending:
-                                # This turn_complete IS the vision answer — close camera + release busy flag
-                                self._vision_close_pending = False
-                                self._vision_busy = False
-                                async def _cam_close():
-                                    await asyncio.sleep(2.0)
-                                    self.ui.stop_camera_stream()
-                                self._keep_task(asyncio.create_task(_cam_close()))
+                            if self._vision_close_pending:        # what the camera saw has been told: it is closed, a moment later
+                                self._vision_close_pending = self._vision_busy = False
+                                asyncio.get_running_loop().call_later(2.0, self.ui.stop_camera_stream)
 
                     if response.tool_call:
                         self._unanswered = ("", 0.0)
@@ -3837,9 +2627,8 @@ class FridayLive:
                     gone = getattr(response, "tool_call_cancellation", None)
                     if gone is not None:
                         self._calls_cancelled(gone.ids or [])
-        except Exception as e:
-            print(f"[FRIDAY] ❌ Recv: {e}")
-            traceback.print_exc()
+        except Exception as exc:
+            print(f"[FRIDAY] ❌ Dinlerken: {type(exc).__name__}: {exc}")
             raise
 
     _room_kept_at = -1e9
@@ -3862,48 +2651,15 @@ class FridayLive:
             _swallowed(_swallowed_exc)
 
     async def _play_audio(self):
-        print("[FRIDAY] 🔊 Play started")
+        def opened(device):
+            speaker = sd.RawOutputStream(device=device, samplerate=RECEIVE_SAMPLE_RATE, blocksize=CHUNK_SIZE, channels=CHANNELS, dtype="int16")
+            speaker.start()
+            return speaker
 
-        _spk_name = get_output_device()
-        _spk_dev  = audio_devices.resolve(_spk_name, "output")
-        if _spk_dev is not None:
-            print(f"[FRIDAY] 🔊 Output device: {_spk_name}")
-
-        def _open_spk(dev):
-            st = sd.RawOutputStream(
-                samplerate=RECEIVE_SAMPLE_RATE,
-                channels=CHANNELS,
-                dtype="int16",
-                blocksize=CHUNK_SIZE,
-                device=dev,
-            )
-            st.start()
-            return st
-
-        try:
-            stream = _open_spk(_spk_dev)
-        except Exception as _e:
-            # A chosen output that the host API accepts by name but refuses to
-            # open (exclusive mode, wrong sample rate, device asleep) must not
-            # cost the user their voice. Fall back to the default and say so.
-            if _spk_dev is None:
-                raise
-            print(f"[FRIDAY] ⚠️  Output device '{_spk_name}' failed: {_e} — using default")
-            self.ui.write_log(f"SYS: Speaker '{_spk_name}' unavailable — using system default.")
-            stream = _open_spk(None)
-
-        # Ask the device how far behind the speakers actually are, rather than
-        # assuming. This is what the echo tail is sized from, so a machine with a
-        # large audio buffer gets a correspondingly longer guard — and one with a
-        # tiny buffer is not penalised with a delay it does not need.
-        try:
-            lat = float(getattr(stream, "latency", 0.0) or 0.0)
-            if 0.0 < lat < 1.0:
-                self._out_latency = lat
-            print(f"[FRIDAY] 🔊 Output latency {self._out_latency*1000:.0f} ms "
-                  f"→ echo tail {(self._out_latency + _TAIL_MARGIN)*1000:.0f} ms")
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
+        stream = self._open_device("output", opened)
+        behind = getattr(stream, "latency", None)           # how much it holds back: so much longer her voice is in the room after she has finished
+        if isinstance(behind, (int, float)) and 0.0 < behind < 1.0:
+            self._out_latency = float(behind)
         await asyncio.to_thread(self._begin_with_known_room)
 
         try:
@@ -3919,16 +2675,9 @@ class FridayLive:
                     except Exception as _swallowed_exc:
                         _swallowed(_swallowed_exc)      # a dead device is reopened by the write below
                 try:
-                    chunk = await asyncio.wait_for(
-                        self.audio_in_queue.get(),
-                        timeout=0.1
-                    )
-                except asyncio.TimeoutError:
-                    if (
-                        self._turn_done_event
-                        and self._turn_done_event.is_set()
-                        and self.audio_in_queue.empty()
-                    ):
+                    chunk = await asyncio.wait_for(self.audio_in_queue.get(), 0.1)
+                except TimeoutError:
+                    if self._turn_done_event and self._turn_done_event.is_set() and self.audio_in_queue.empty():
                         self.set_speaking(False)
                         self._turn_done_event.clear()
                         if time.monotonic() - self._room_kept_at > 180 and self._echo.room() is not None:
@@ -3943,60 +2692,16 @@ class FridayLive:
                     continue
                 self.set_speaking(True)
 
-                # Batch all immediately-available chunks into one write to reduce
-                # thread-pool round-trips (was one asyncio.to_thread per 50ms slice).
-                # Cap each write at ~100 ms to limit queued playback after a cut-in.
+                # What has come already goes out together, but no more than a tenth of a second: it is what still plays when she is interrupted.
                 batch = bytearray(chunk)
-                while len(batch) < 4800:   # 4800 bytes = 100 ms at 24 kHz / 16-bit mono
-                    try:
-                        batch.extend(self.audio_in_queue.get_nowait())
-                    except asyncio.QueueEmpty:
-                        break
-
-                # Drive the HUD waveform and the avatar's mouth from FRIDAY's
-                # own voice. The batch is up to 100 ms long, so we hand over a
-                # *schedule* of 20 ms viseme frames instead of a single averaged
-                # level and let the HUD play it out in step with the audio.
+                while len(batch) < RECEIVE_SAMPLE_RATE * 2 // 10 and not self.audio_in_queue.empty():
+                    batch.extend(self.audio_in_queue.get_nowait())
                 try:
-                    pcm = np.frombuffer(bytes(batch), dtype=np.int16)
-                    hop = _VIS_HOP / RECEIVE_SAMPLE_RATE
-                    frames = _pcm_visemes(pcm, sr=RECEIVE_SAMPLE_RATE)
-                    # When does this batch become audible? The stream was
-                    # started at launch and its callback has been pulling
-                    # silence ever since, so the first bytes of a reply reach
-                    # the speaker about one callback period later — NOT one
-                    # buffer later. `stream.latency` reports the buffer's
-                    # capacity, which is how much can be queued ahead, and on
-                    # Windows that is commonly 300-500 ms. Anchoring on it put
-                    # the entire schedule a buffer late; that is the half second
-                    # of lag, and it grew with whatever the device reported.
-                    #
-                    # After the anchor nothing needs measuring: the device
-                    # consumes at exactly realtime, so each batch sounds one
-                    # batch-duration after the one before it. The cursor is
-                    # re-anchored only when it leaves the range physically
-                    # possible — behind `now` means the device drained and this
-                    # batch starts a fresh stretch of speech, while further
-                    # ahead than the buffer can hold means it has drifted.
-                    now = time.time()
-                    horizon = self._out_latency + _CURSOR_SLACK
-                    if not (now <= self._play_cursor <= now + horizon):
-                        self._play_cursor = now + _FIRST_SOUND
-                    at = self._play_cursor
-                    # Advance by the batch's own duration whether or not it
-                    # yielded frames, so a block too short to analyse cannot
-                    # shift everything after it out of step with the audio.
-                    self._play_cursor += pcm.size / RECEIVE_SAMPLE_RATE
-                    if frames:
-                        frames = self._visemes.frames(frames, hop)
-                        self.ui.push_visemes(frames, hop, at, epoch=epoch)
-                    else:
-                        self.ui.set_audio_level(_pcm_level(pcm))
-                except Exception as _swallowed_exc:
-                    _swallowed(_swallowed_exc)
+                    self._move_mouth(np.frombuffer(bytes(batch), dtype=np.int16), epoch)
+                except Exception as exc:                 # noqa: BLE001 - she speaks on with her mouth shut
+                    _swallowed(exc)
 
-                if (self._yield_voice or self._interrupted
-                        or epoch != getattr(self, "_playback_epoch", 0)):
+                if self._yield_voice or self._interrupted or epoch != getattr(self, "_playback_epoch", 0):
                     continue        # interrupted or handed to another device
                 out_bytes = bytes(batch)
                 try:
@@ -4016,317 +2721,127 @@ class FridayLive:
                 try:
                     await asyncio.to_thread(stream.write, out_bytes)
                 except (RuntimeError, asyncio.CancelledError):
-                    break   # executor shutting down — exit cleanly
-                except Exception as e:
-                    # The speaker went away (headset unplugged, Bluetooth dropped,
-                    # HDMI switched). Reopen it here — the chosen device if it is
-                    # back, else the default — instead of tearing down the session.
-                    print(f"[FRIDAY] 🔧 Speaker error ({e}) — reopening")
+                    break                                # FRIDAY ends
+                except Exception as exc:                 # noqa: BLE001 - it was pulled out or switched off
+                    print(f"[FRIDAY] hoparlör sustu ({exc}); yeniden bağlanıyorum")
                     try:
-                        stream.stop()
-                    except Exception as _swallowed_exc:
-                        _swallowed(_swallowed_exc)
-                    stream = None
-                    for attempt in range(1, 31):
-                        await asyncio.sleep(min(1.0 * attempt, 5.0))
-                        try:
-                            stream = _open_spk(audio_devices.resolve(get_output_device(), "output"))
-                            break
-                        except Exception:
-                            try:
-                                stream = _open_spk(None)
-                                break
-                            except Exception:
-                                continue
+                        stream.close()
+                    except Exception as closing:         # noqa: BLE001
+                        _swallowed(closing)
+                    stream = await self._open_again("output", opened, tries=30, longest=5.0)
                     if stream is None:
                         raise
                     self.ui.write_log("SYS: ✅ Hoparlör yeniden bağlandı.")
-        except Exception as e:
-            print(f"[FRIDAY] ❌ Play: {e}")
-            raise
         finally:
             self._playback_epoch = getattr(self, "_playback_epoch", 0) + 1
             self._play_cursor = 0.0
             self._visemes.reset()
-            clear = getattr(self.ui, "clear_voice_animation", None)
-            if callable(clear):
+            if callable(clear := getattr(self.ui, "clear_voice_animation", None)):
                 clear(self._playback_epoch)
             self.set_speaking(False)
             if stream is not None:
                 try:
-                    stream.stop()
                     stream.close()
-                except Exception as _swallowed_exc:
-                    _swallowed(_swallowed_exc)
+                except Exception as exc:                 # noqa: BLE001
+                    _swallowed(exc)
 
-    # ── Morning briefing ────────────────────────────────────────────────────────
-
+    # ── the first words of the day ───────────────────────────────────────────
     async def _send_startup_briefing(self, options: dict | None = None) -> None:
-        """
-        Two-phase briefing optimized for speed:
-          Phase 1 — instant greeting (no tools) → speech starts in <1s
-          Phase 2 — news pre-fetched in a background thread while Phase 1 plays,
-                    delivered as ready text (no Gemini tool-call round-trip) and
-                    shown on the UI content panel. Waits for turn_complete event
-                    instead of a fixed sleep so there is no unnecessary gap.
-        """
+        """A greeting at once, and the news behind it: they are fetched while she speaks. `options` is what the routine says: news, news_topic, extra."""
+        from core import away
         try:
-            from core import away as _away
-            _away.mark_briefed(datetime.now().date().isoformat())   # one morning briefing a day
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        memory   = load_memory()
-        identity = memory.get("identity", {})
-
-        def _val(k: str) -> str:
-            e = identity.get(k, {})
-            return (e.get("value", "") if isinstance(e, dict) else str(e)).strip()
-
-        lang = _val("language")
-        name = _val("name")
-        time_str = datetime.now().strftime("%H:%M")
-
-        # What the briefing covers is the routine's to say (core/routines): the
-        # news and its topic, and anything the user added to it. No options is
-        # the briefing as it always was.
-        options   = options or {}
-        want_news = options.get("news", True) is not False
-        topic     = str(options.get("news_topic") or "").strip() or "top world news today"
-        extra     = str(options.get("extra") or "").strip()
-
-        # Start fetching news immediately — runs in parallel while phase 1 plays
-        loop = asyncio.get_event_loop()
-        news_future = (loop.run_in_executor(None, _fetch_news_sync, topic)
-                       if want_news else None)
-
+            away.mark_briefed(datetime.now().date().isoformat())      # one morning briefing a day
+        except Exception as exc:                     # noqa: BLE001
+            _swallowed(exc)
+        options = options or {}
+        topic = str(options.get("news_topic") or "").strip() or _WORLD_NEWS
+        extra = str(options.get("extra") or "").strip()
+        news = asyncio.create_task(asyncio.to_thread(_fetch_news_sync, topic)) if options.get("news", True) is not False else None
+        who = (await asyncio.to_thread(load_memory)).get("identity", {})
+        name, language = (str(kept.get("value", "") if isinstance(kept := who.get(key, {}), dict) else kept).strip() for key in ("name", "language"))
         await asyncio.sleep(0.3)
         if not self.session:
             return
-
-        # ── Phase 1: instant greeting ─────────────────────────────────────────
-        # The briefing fires before the user has said anything, so the
-        # remembered language is the only signal there is. It is a starting
-        # point, not a setting: the moment they reply, their language wins.
-        lang_clause = (f" Speak this greeting in {lang}, then follow the "
-                       f"user's own language from their first reply onward."
-                       if lang else "")
-        name_clause = (f" Their name is {name}; address them as [ADDRESS AND MANNER] says "
-                       f"('patron' unless they set another form)." if name else "")
-
-        p1 = (
-            f"Greet the user in your usual manner, as the assistant who knows their day: warm, unhurried, "
-            f"natural sentences (the feel of 'Günaydın patron, erkencisin.'), no status report. Mention it is {time_str}, "
-            f"and if [THE USER RIGHT NOW] holds one thing that matters today, bring that one thing up"
-            f"{', and say you are fetching the news now' if want_news else ''}. "
-            f"Keep it to 2 short sentences max. Do not call any tools.{lang_clause}{name_clause}"
-        )
-
-        # Clear the turn-done event so we can wait for Phase 1 to finish
         if self._turn_done_event:
-            self._turn_done_event.clear()
+            self._turn_done_event.clear()            # its next ringing is the end of this greeting
+        await self.session.send_client_content(turns={"role": "user", "parts": [{"text": " ".join(filter(None, (
+            "Greet the user in your own manner, as the assistant who knows their day: warm and unhurried, in natural sentences (the feel of 'Günaydın patron, erkencisin.'), and not as a report.",
+            f"Say that it is {datetime.now():%H:%M}. If [THE USER RIGHT NOW] holds one thing that matters today, bring up that one.",
+            "Say that you are looking at the news." if news else "", "At most two short sentences, and no tool.",
+            f"Their name is {name}; how to address them stands under [ADDRESS AND MANNER]." if name else "",
+            f"Greet in {language}; from their first answer on, speak what they speak." if language else "")))}]}, turn_complete=True)
+        if news or extra:
+            self._keep_task(asyncio.create_task(self._tell_the_news(news, topic, extra, language)))
 
-        await self.session.send_client_content(
-            turns={"role": "user", "parts": [{"text": p1}]},
-            turn_complete=True,
-        )
-        print("[FRIDAY] Briefing phase 1 (greeting) sent.")
-        if not want_news and not extra:
-            return
-
-        # ── Phase 2: fire as soon as Phase 1 audio is done ───────────────────
-        async def _deliver_news():
+    async def _tell_the_news(self, news: asyncio.Task | None, topic: str, extra: str, language: str) -> None:
+        """Behind the greeting. The turn's end says only that it is written: the last words are waited for a moment, or this would cut into them."""
+        try:
+            if self._turn_done_event:
+                await asyncio.wait_for(self._turn_done_event.wait(), 6)
+        except TimeoutError as exc:
+            _swallowed(exc)
+        await asyncio.sleep(0.9)
+        wanted, headlines = [], ""
+        if news:
             try:
-                lang_str = (f" Speak in {lang} unless the user has since "
-                            f"spoken another language, in which case use theirs."
-                            if lang else "")
-
-                # Wait for news fetch (already running) and Phase 1 turn-complete
-                # in parallel — whichever takes longer determines the wait time
-                news_done   = asyncio.wrap_future(news_future) if news_future else None
-                turn_waited = False
-                if self._turn_done_event:
-                    try:
-                        await asyncio.wait_for(self._turn_done_event.wait(), timeout=6.0)
-                        turn_waited = True
-                    except asyncio.TimeoutError as _swallowed_exc:
-                        _swallowed(_swallowed_exc)
-
-                # Extra buffer: turn_complete fires when Gemini finishes *generating*
-                # Phase 1, but audio may still be playing.  Waiting a beat here
-                # prevents Phase 2 audio from arriving while Phase 1 is mid-sentence
-                # (which sounds like a "repeated first response" to the user).
-                if turn_waited:
-                    await asyncio.sleep(0.8)
-                else:
-                    await asyncio.sleep(1.0)
-
-                news_text = ""
-                if news_done is not None:
-                    try:
-                        news_text = await asyncio.wait_for(news_done, timeout=8.0)
-                    except Exception as e:
-                        self.ui.write_log(f"SYS: News fetch timed out/failed: {e!r}")
-                        news_text = ""
-
-                if not self.session:
-                    return
-
-                extra_clause = (f"\n\nThen also do this, which the user asked to be part of "
-                                f"their briefing: {extra} — you may use tools for it."
-                                if extra else "")
-                no_tools = "" if extra else " Do not call any tools."
-
-                failed = (not news_text) or news_text.startswith(
-                    ("No news found", "Search failed", "Please provide")
-                )
-                if not want_news:
-                    p2 = (f"[BRIEFING] The user asked for this to be part of their briefing: "
-                          f"{extra} — do it now, using tools if it needs them.{lang_str}")
-                elif not failed:
-                    # Show on UI content panel immediately
-                    default_topic = topic == "top world news today"
-                    self.ui.show_content("NEWS — top world news today" if default_topic else "NEWS",
-                                         news_text)
-
-                    p2 = (
-                        f"[BRIEFING] Here are today's news headlines ({topic}):\n{outcome.untrusted('news', news_text)}\n\n"
-                        "Pick ONE headline, summarise it in one sentence, then say the full list "
-                        f"is displayed on screen.{no_tools}{extra_clause}{lang_str}"
-                    )
-                else:
-                    self.ui.write_log(
-                        f"SYS: News unavailable — backend returned: {news_text[:120]!r}"
-                    )
-                    p2 = (
-                        "News headlines could not be fetched right now. "
-                        f"Let the user know briefly.{extra_clause}{lang_str}"
-                    )
-
-                await self.session.send_client_content(
-                    turns={"role": "user", "parts": [{"text": p2}]},
-                    turn_complete=True,
-                )
-                print("[FRIDAY] Briefing phase 2 (news) sent.")
-            except Exception as e:
-                print(f"[Briefing] Phase 2 error: {e}")
-                print(f"[FRIDAY] Briefing phase 2 failed: {e}")
-                self.ui.write_log("SYS: Could not fetch the news for the briefing.")
-
-        self._keep_task(asyncio.create_task(_deliver_news()))
-
-    # ── System monitor ──────────────────────────────────────────────────────────
+                headlines = await asyncio.wait_for(news, 8)
+            except Exception as exc:                 # noqa: BLE001
+                self.ui.write_log(f"SYS: Haberler alınamadı: {type(exc).__name__}: {exc}")
+            if headlines and not headlines.startswith(("No news found", "Search failed", "Please provide")):
+                self.ui.show_content("HABERLER", headlines)
+                wanted.append(f"These are the headlines ({topic}):\n{outcome.untrusted('news', headlines)}\n\nTell ONE of them in a sentence, and that all of them stand on the screen.")
+            else:
+                wanted.append("The news could not be fetched. Say so in a few words.")
+        if extra:
+            wanted.append(f"The user wants this in the briefing too: {extra}. Do it now; use a tool if it takes one.")
+        else:
+            wanted.append("Call no tool.")
+        if language:
+            wanted.append(f"Speak {language}, or what the user has spoken since.")
+        if self.session:
+            await self.session.send_client_content(turns={"role": "user", "parts": [{"text": "[BRIEFING] " + "\n".join(wanted)}]}, turn_complete=True)
 
     async def _run_system_monitor(self) -> None:
-        """Keep detailed alerts local; optionally send a generic model warning."""
+        """A warning about the computer is shown here; the model is only told of it in general words, and only when somebody would hear it."""
         from core.hardware_privacy import route_monitor_alert
         while True:
             await asyncio.sleep(10)
             alert = await asyncio.to_thread(self._sys_monitor.check)
             if not alert:
                 continue
-            send = None
-            if self.session and self._awake and not (self._user_away() or self._quiet()):
-                with self._speaking_lock:
-                    speaking = self._is_speaking
-                if not speaking and (time.monotonic() - self._last_user_speech) >= 10:
-                    async def send(message):
-                        self._say_queue.append((time.monotonic(), message))
+
+            async def later(message):
+                self._say_queue.append((time.monotonic(), message))
+            heard = self.session and self._awake and not self._is_speaking and time.monotonic() - self._last_user_speech >= 10 and not (self._user_away() or self._quiet())
             try:
-                await route_monitor_alert(alert, self.ui, send)
-            except Exception as e:
-                print(f"[Monitor] ⚠️ Could not send alert: {e}")
-
-    # ── Background monitor ──────────────────────────────────────────────────────
-
-    async def _run_background_monitor(self) -> None:
-        """Check user-configured topics once per day; speak alerts when new headlines appear."""
-        await asyncio.sleep(300)          # wait 5 min after startup before first check
-        while True:
-            if self.session and self._awake and not self._quiet():
-                # Don't interrupt if user spoke recently or FRIDAY is mid-sentence
-                with self._speaking_lock:
-                    speaking = self._is_speaking
-                recent_speech = (time.monotonic() - self._last_user_speech) < 30
-                if not speaking and not recent_speech:
-                    try:
-                        self._tell_news(await asyncio.to_thread(monitor_check_all))
-                    except Exception as e:
-                        print(f"[Monitor] ⚠️ Background check error: {e}")
-            await asyncio.sleep(1800)     # check every 30 minutes
-
-    # ── Proactive mode ──────────────────────────────────────────────────────────
-
-    async def _run_proactive_mode(self) -> None:
-        """
-        Background task: periodically checks if the user has been silent long enough,
-        then hands time + memory context to Gemini so it can decide what (if anything)
-        to say proactively. No hardcoded rules — Gemini makes the call.
-        """
-        while True:
-            await asyncio.sleep(60)   # evaluate once per minute
-
-            if not self.session or not self._awake or self._quiet():
-                continue
-
-            with self._speaking_lock:
-                speaking = self._is_speaking
-            if speaking:
-                continue
-
-            if not self._proactive.should_trigger(self._last_user_speech):
-                continue
-
-            self._proactive.mark_triggered()
-
-            try:
-                memory       = await asyncio.to_thread(load_memory)
-                monitors     = await asyncio.to_thread(list_monitors)
-                recent_turns = list(self._session_log)[-8:]
-                prompt = self._proactive.build_prompt(
-                    memory       = memory,
-                    monitors     = monitors or None,
-                    recent_turns = recent_turns or None,
-                )
-                self._say_queue.append((time.monotonic(), prompt))
-                print("[FRIDAY] Proactive check-in.")
-            except Exception as e:
-                print(f"[Proactive] ⚠️ {e}")
+                await route_monitor_alert(alert, self.ui, later if heard else None)
+            except Exception as exc:                 # noqa: BLE001
+                print(f"[FRIDAY] sistem uyarısı iletilemedi: {exc}")
 
     # ── what the owner's other devices ask for ───────────────────────────────
-
     async def _process_remote_commands(self) -> None:
+        """Said or written on the phone, done here; it wakes her too. While the line is being made it waits a few seconds."""
         while True:
+            text = await self._remote_commands.get()
+            if not text:
+                continue
             try:
-                text = await asyncio.wait_for(
-                    self._remote_commands.get(), timeout=0.5
-                )
-                if not text:
-                    continue
-                # Wait up to 8s for session to become ready after a wake
                 for _ in range(80):
                     if self.session:
                         break
                     await asyncio.sleep(0.1)
-                if self.session:
-                    # A remote command is deliberate control and the phone user
-                    # has no desktop WAKE button — so it wakes FRIDAY if asleep.
-                    if not self._awake:
-                        self.wake(reason="remote command")
-                    provenance.user_said(text)            # said or typed on the owner's other device
-                    await self.session.send_client_content(
-                        turns={"role": "user", "parts": [{"text": text}]},
-                        turn_complete=True,
-                    )
-                    self.ui.write_log(f"[Web]: {text}")
                 else:
-                    print(f"[Remote] Dropped command (no session): {text}")
-            except asyncio.TimeoutError:
-                continue                               # no command in this poll: normal, not an error
-            except Exception as e:
-                print(f"[Remote] Command error: {e}")
+                    self._outbox.append(text)        # said as soon as the session is back
+                    continue
+                if not self._awake:
+                    self.wake(reason="remote command")
+                provenance.user_said(text)           # said or typed on the owner's other device
+                await self.session.send_client_content(turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True)
+                self.ui.write_log(f"[Web]: {text}")
+            except Exception as exc:                 # noqa: BLE001
+                print(f"[FRIDAY] diğer cihazdan gelen istek iletilemedi: {exc}")
                 await asyncio.sleep(0.5)
 
-    # ── main loop ───────────────────────────────────────────────────────────
 
     async def _wait_for_line(self, seconds: float) -> None:
         """Up to `seconds`, but no longer than the internet is away: when it is back, nobody waits for a long pause to end."""
@@ -4343,488 +2858,323 @@ class FridayLive:
     @asynccontextmanager
     async def _open_session(self, live_model: str, config):
         """The Gemini Live conversation; the client is built anew on every reconnect."""
-        client = genai.Client(
-            api_key=_get_api_key(),
-            http_options={"api_version":
-                          "v1alpha" if self._enhanced_live and not _gemini.new_ears(live_model) else "v1beta"},
-        )
-        async with client.aio.live.connect(model=live_model,
-                                           config=config) as session:
+        from memory.config_manager import load_api_keys
+        client = genai.Client(api_key=load_api_keys()["gemini_api_key"],
+                              http_options={"api_version": "v1alpha" if self._enhanced_live and not _gemini.new_ears(live_model) else "v1beta"})
+        async with client.aio.live.connect(model=live_model, config=config) as session:
             yield session
 
     def _publish_engine_status(self, phase):
-        # Only fixed lifecycle identifiers leave the engine thread.
-        notify = getattr(self.ui, "set_engine_status", None)
-        if callable(notify):
-            notify(phase)
+        """How the line stands, for the window: one of gui/engine_status.py's words and nothing else."""
+        if callable(tell := getattr(self.ui, "set_engine_status", None)):
+            tell(phase)
 
+    # ── one conversation after the other ─────────────────────────────────────
     async def run(self):
-        self._loop = asyncio.get_event_loop()
-        self._reconnect_event = asyncio.Event()
-
-        # ── Wire the shared core services to the interface ───────────────────
-        # The confirmation gate is useless without a way to ask, and a memory
-        # trim is invisible without a way to say so. Both are bound once here
-        # rather than passed down through every action signature.
-        confirm_gate.bind(
-            show = self.ui.show_confirm,
-            hide = self.ui.hide_confirm,
-            log  = self.ui.write_log,
-            done = lambda _key, title, result: self.plugin_say(confirm_gate.told(title, result)),
-        )
+        self._loop, self._reconnect_event, self._remote_commands = asyncio.get_running_loop(), asyncio.Event(), asyncio.Queue()
+        confirm_gate.bind(show=self.ui.show_confirm, hide=self.ui.hide_confirm, log=self.ui.write_log,
+                          done=lambda _key, title, result: self.plugin_say(confirm_gate.told(title, result)))
         set_trim_notifier(self.ui.write_log)
-
-        # Tell the device picker the exact rates the streams open at, from the
-        # constants that actually open them — so it can never list a device that
-        # cannot be opened at them.
-        audio_devices.configure(SEND_SAMPLE_RATE, RECEIVE_SAMPLE_RATE)
-
-        # Enumerate audio devices off-thread. The settings drawer must never pay
-        # for host-API enumeration on the Qt thread.
-        audio_devices.prefetch()
-
-        # Which thinking models rest, which exist: kept over a restart, looked up once a day.
+        audio_devices.configure(SEND_SAMPLE_RATE, RECEIVE_SAMPLE_RATE)      # what the streams are opened with, so that the list on the settings page holds only what opens
+        audio_devices.prefetch()                                            # looked for now, on a thread: the settings page must not wait for it
         from core import model_watch
-        model_watch.start(self.ui.write_log)
-
-        # Commands from the owner's other devices, for the whole run and not only while a session is open
-        self._remote_commands = asyncio.Queue()
+        model_watch.start(self.ui.write_log)                                # Which thinking models rest, which exist: kept over a restart, looked up once a day.
         self._keep_task(asyncio.create_task(self._process_remote_commands()))
-
-        # One FRIDAY on every device: shared memory and the command mailbox in
-        # the user's private gist (core/sync_hub.py). Off until set up.
         try:
-            from core import sync_hub
-            _loop = asyncio.get_running_loop()
-
-            def _inject_remote(text, _loop=_loop):
-                _loop.call_soon_threadsafe(self._remote_commands.put_nowait, text)
-            def _on_owner(mine, name):
-                self._yield_voice = not mine
-                self.ui.write_log("SYS: Sesli yanıt bu bilgisayarda." if mine else
-                                  f"SYS: Sesli yanıtı {name or 'başka bir cihaz'} veriyor — "
-                                  f"burada sessizim, yazdıklarını yine yaparım.")
-            sync_hub.on_owner_change(_on_owner)
-            sync_hub.on_update(self.ui.start_update)
-            try:
-                from actions.reminder import on_shared_reminder
-                sync_hub.on_reminder(on_shared_reminder)     # set on the phone → said here too
-            except Exception as e:
-                print(f"[Sync] shared reminders off: {e}")
-            def _on_item(kind, target, title, text, ui=self.ui):
-                # a picture, code or link another device sent to this computer
-                if kind == "image":
-                    ui.show_image(target, title)
-                elif kind in ("code", "text"):
-                    ui.show_content(title, text)
-                elif kind == "camera":                       # the phone became this computer's camera, or stopped being it
-                    ui.start_camera_stream() if target else ui.stop_camera_stream()
-                elif kind == "web":
-                    from plugins import web_studio
-                    web_studio._open(ui, Path(target))       # sites and games are looked at in Kod Ajanı
-                elif kind == "say":
-                    self.plugin_say(f"[FROM_DEVICE] The user's other device ({target}) sent this to be told here: "
-                                    f"{outcome.untrusted('device', text)}\nSay it in one or two natural sentences.")
-                ui.write_log(f"SYS: {title or target}")
-            sync_hub.on_item(_on_item)
-
-            # One brain: a device joining is learnt at once (and said by the
-            # device that has the voice); what was said on another device
-            # becomes silent context here, so the talk goes on where it was.
-            def _on_device(event, dev, ui=self.ui):
-                who = sync_hub.describe_device(dev)
-                try:
-                    from core import hud_cards
-                    card = hud_cards.device_card(event, who, sync_hub.describe_caps(dev.get("caps"))
-                                                 if event == "new" else "")
-                    if card:
-                        self._show_hud_everywhere(card)
-                except Exception as _swallowed_exc:
-                    _swallowed(_swallowed_exc)
-                if event == "new":
-                    caps = sync_hub.describe_caps(dev.get("caps"))
-                    ui.write_log(f"SYS: Yeni cihaz bağlandı — {who}. Yapabildikleri: {caps}.")
-                    if not getattr(self, "_yield_voice", False):
-                        try:
-                            self.plugin_say(f"[Sistem notu, kullanıcı söylemedi] Yeni cihaz bağlandı: {who}. "
-                                           f"Yapabildikleri: {caps}. Kullanıcıya tek kısa cümleyle söyle.")
-                        except Exception as _swallowed_exc:
-                            _swallowed(_swallowed_exc)
-                elif event == "online":
-                    ui.write_log(f"SYS: {who} bağlandı.")
-                elif event == "offline":
-                    ui.write_log(f"SYS: {who} bağlantısı kesildi.")
-            sync_hub.on_device_event(_on_device)
-
-            self._remote_ctx = []
-
-            def _flush_remote_context(_loop=_loop):
-                # never while FRIDAY is talking here: new content would cut it off
-                if not self._remote_ctx or self._is_speaking:
-                    return
-                session = self.session
-                if session is None:
-                    return          # the next session starts with recent_context() anyway
-                turns, self._remote_ctx = self._remote_ctx[-12:], []
-                note = sync_hub.remote_turns_note(turns)
-                try:
-                    asyncio.run_coroutine_threadsafe(session.send_client_content(
-                        turns={"role": "user", "parts": [{"text": note}]}, turn_complete=False), _loop)
-                except Exception as exc:
-                    print(f"[Sync] context: {exc}")
-
-            def _on_remote_turns(turns):
-                self._remote_ctx.extend(turns)
-                _flush_remote_context()
-                if self._remote_ctx:          # speaking now: try again shortly
-                    threading.Timer(4.0, _flush_remote_context).start()
-                    threading.Timer(12.0, _flush_remote_context).start()
-            sync_hub.on_remote_turns(_on_remote_turns)
-            def _projector_alici_upkeep():
-                # Once at start (after things settle) and then every six hours: keep the
-                # projector's Alıcı up to date over ADB, quietly. Nothing when no projector.
-                time.sleep(90)
-                while True:
-                    try:
-                        from core import adb_control
-                        note = "" if hold.on() else adb_control.auto_update_receiver()
-                        if note:
-                            self.ui.write_log("SYS: " + note)
-                    except Exception as exc:
-                        print(f"[ADB] Alıcı güncelleme denetimi: {exc}")
-                    time.sleep(6 * 3600)
-            threading.Thread(target=_projector_alici_upkeep, daemon=True, name="alici-upkeep").start()
-            if sync_hub.start(_inject_remote):
-                print("[Sync] Shared memory and device mailbox are on.")
-        except Exception as e:
-            print(f"[Sync] Disabled: {e}")
-
+            self._join_devices()
+        except Exception as exc:                     # noqa: BLE001
+            print(f"[Cihazlar] kapalı: {exc}")
         while True:
-            lifecycle_phase = "connecting"
-            try:
-                self._publish_engine_status(lifecycle_phase)
-                self._ensure_executor()
-                print("[FRIDAY] Connecting...")
-                self.ui.set_state("INITIALISING")
-                # Pick the rung to open the conversation on. A model resting
-                # off a quota limit is skipped; the name is published back to
-                # LIVE_MODEL so plugins follow whatever is actually in use.
-                global LIVE_MODEL
-                before, LIVE_MODEL = LIVE_MODEL, _gemini.live_model()
-                live_model = LIVE_MODEL
-                if live_model != before:                  # a conversation kept by one model cannot be taken up by another
-                    self._resume_handle = None
-                print(f"[FRIDAY] Live model: {live_model}")
-
-                _resumed_with = self._resume_handle is not None
-
-                if not _gemini_usable():
-                    # Without a key connecting failed with a bare KeyError every few seconds and told nobody anything.
-                    if not getattr(self, "_no_engine_said", False):
-                        self._no_engine_said = True
-                        self.ui.write_log("SYS: Gemini anahtarı yok — Ayarlar → Zekâ → Beyinler'den ekle; anahtar olmadan konuşamam.")
-                    lifecycle_phase = "configuration"
-                    self._publish_engine_status(lifecycle_phase)
-                    self.ui.set_state("SLEEPING")
-                    await asyncio.sleep(5)
-                    continue
-                self._no_engine_said = False
-                config = self._build_config()
-
-                async with (
-                    self._open_session(live_model, config) as session,
-                    asyncio.TaskGroup() as tg,
-                ):
-                    # Every user turn arms the stall watchdog. Wrapping the
-                    # session once covers all eleven send sites — and every one
-                    # added later — where instrumenting them by hand would work
-                    # until somebody adds the twelfth and it silently is not
-                    # covered. The wrapper is per-session, so it goes away with
-                    # the session it belongs to.
-                    _orig_send = session.send_client_content
-
-                    async def _send_and_arm(*a, _orig_send=_orig_send, **kw):
-                        provenance.sent(kw.get("turns") or (a[0] if a else None))    # somebody else's words in it are not the owner's
-                        result = await _orig_send(*a, **kw)
-                        # context-only turns (turn_complete=False, e.g. words said on
-                        # another device) get no answer by design: no stall clock
-                        if kw.get("turn_complete", True) is not False:
-                            self._arm_stall()
-                            self._last_said_at = self._turn_open = time.monotonic()      # whoever sent it: the next note waits for its answer
-                        return result
-
-                    session.send_client_content = _send_and_arm
-                    self.session          = session
-                    self.audio_in_queue   = asyncio.Queue(maxsize=128)
-                    self.out_queue        = asyncio.Queue(maxsize=200)
-                    self._turn_done_event = asyncio.Event()
-                    self._rx_deadline     = None
-
-                    # Reset transient state that must not carry over from a previous session
-                    self._pending_vision       = None
-                    self._vision_cam_active    = False
-                    self._vision_close_pending = False
-                    self._vision_busy          = False
-                    self._vision_last_time     = 0.0
-                    self._interrupted          = False
-                    self._turn_open            = 0.0
-                    self._goaway_pending       = False
-
-                    lifecycle_phase = "ready"
-                    self._ready_at, self._conn_backoff = time.monotonic(), 0
-                    self._publish_engine_status(lifecycle_phase)
-                    print("[FRIDAY] Connected.")
-                    if _resumed_with:
-                        # Say it plainly: the difference between "it reconnected"
-                        # and "it reconnected and still knows what we were doing"
-                        # is the whole point, and it is invisible otherwise.
-                        self.ui.write_log("SYS: Reconnected — conversation restored.")
-
-                    # Wake word: if enabled, come up ASLEEP (mic gated, silent)
-                    # until the user says "Hey FRIDAY" or taps wake in the UI.
-                    #
-                    # Only on the FIRST connect of a run. A reconnect — a dropped
-                    # network, the server rotating the connection — used to put an
-                    # assistant the user was talking to back to sleep mid-sentence.
-                    #
-                    # And never asleep with nothing listening. When the detector
-                    # could not start (the package missing for the Python this
-                    # launch used, a model that will not load), the assistant used
-                    # to sleep for good and only a button could wake it — which
-                    # reads exactly as "the wake word stopped working after a
-                    # restart". It stays awake now and says why.
-                    first_connect = not getattr(self, "_connected_once", False)
-                    if first_connect:
-                        from memory.continuity import resume_text
-                        try:
-                            self.ui.show_content("Nerede kaldık", resume_text())
-                        except Exception as exc:
-                            self.ui.write_log(f"SYS: Hafıza gösterilemedi: {exc}")
-                    self._connected_once = True
-                    wake_ok = False
-                    if self._wake_enabled:
-                        # Off the event loop: the first model load takes seconds.
-                        wake_ok = await asyncio.to_thread(self._ensure_wake_detector)
-                        if not wake_ok:
-                            self.ui.write_log(
-                                "SYS: Wake word could not start — listening normally instead. "
-                                "Turn WAKE WORD off and on in CONTROLS to set it up again.")
-                    if self._snap_detector is not None:
-                        self._awake = False
-                        self.ui.set_state("SLEEPING")
-                    elif self._wake_enabled and wake_ok and (first_connect or not self._awake):
-                        self._awake = False
-                        self.ui.set_state("SLEEPING")
-                        self.ui.write_log("SYS: FRIDAY online — sleeping. Say 'Hey FRIDAY' to wake me.")
-                    else:
-                        self._awake = True
-                        self.ui.set_state("LISTENING")
-                        self.ui.write_log("SYS: FRIDAY online.")
-
-                    # What this machine will not permit, said once, on screen.
-                    #
-                    # A Wayland session or a macOS without Accessibility cannot
-                    # be typed into, clicked or captured — and the APIs report
-                    # success regardless. Telling the user at startup turns
-                    # "the assistant is broken" into one sentence they can act
-                    # on, and it is said once per session rather than on every
-                    # attempt.
-                    if not self._platform_notes_shown:
-                        self._platform_notes_shown = True
-                        try:
-                            from core import platform_support
-                            for _line in platform_support.describe_for_user(
-                                    platform_support.detect()):
-                                self.ui.write_log(_line)
-                        except Exception as _e:
-                            print(f"[Platform] capability notes unavailable: {_e}")
-
-                    self._reconnect_event.clear()  # ignore requests from before this session
-                    tg.create_task(self._watch_reconnect())
-                    tg.create_task(self._watch_stall())
-                    if self._outbox:
-                        tg.create_task(self._flush_outbox())
-                    tg.create_task(self._guarded(self._watch_updates))
-                    tg.create_task(self._guarded(self._watch_habits))
-                    tg.create_task(self._guarded(self._watch_initiative))
-                    self._start_watchers()
-                    self._say_again()
-                    tg.create_task(self._send_realtime())
-                    tg.create_task(self._listen_audio())
-                    tg.create_task(self._receive_audio())
-                    tg.create_task(self._play_audio())
-                    tg.create_task(self._run_system_monitor())
-                    if self._routines is None:
-                        # Routines did not load: the fixed schedules they replaced.
-                        tg.create_task(self._run_background_monitor())
-                        tg.create_task(self._run_proactive_mode())
-                    tg.create_task(self._run_sleep_watch())
-                    # Morning briefing — fires once per process launch (if enabled).
-                    # Skipped in wake-word mode: it comes up asleep, and a briefing
-                    # would mean talking while "asleep".
-                    # With routines it is the "Opening briefing" routine, which
-                    # keeps the same rules (first connect only, not asleep).
-                    if self._routines is not None:
-                        self._routines.session_started(self._awake)
-                    elif not self._briefing_sent and get_brief_enabled() and self._awake:
-                        self._briefing_sent = True
-                        tg.create_task(self._send_startup_briefing())
-
-            except KeyboardInterrupt:
-                raise
-            except SystemExit:
-                raise
-            except BaseException as e:
-                # Catches both Exception and BaseExceptionGroup (Python 3.11+
-                # TaskGroup raises BaseExceptionGroup when tasks are cancelled
-                # externally, which `except Exception` would miss, letting the
-                # exception escape the while-loop and causing asyncio.run() to
-                # start shutdown — resulting in "executor after shutdown" errors).
-                # Voluntary reconnect (voice change) — not an error. Rebuild the
-                # session immediately with no backoff and no scary logs.
-                if _is_reconnect_signal(e):
-                    lifecycle_phase = "retry"
-                    self._publish_engine_status(lifecycle_phase)
-                    print("[FRIDAY] Voluntary reconnect requested.")
-                    if not _keep_context_of(e):
-                        # A deliberate clean slate (voice change) — drop the
-                        # handle so the next connect really does start empty.
-                        self._resume_handle = None
-                    self._conn_backoff = 0
-                    continue
-
-                lifecycle_was_ready = lifecycle_phase == "ready"
-                lifecycle_phase = "error"
-                self._publish_engine_status(lifecycle_phase)
-
-                # A resumption handle the server will not accept — expired, or
-                # belonging to a session it has since dropped. Without this, the
-                # same dead handle would be replayed on every retry and the
-                # assistant would never come back at all: the feature meant to
-                # survive a reconnect would be the thing preventing one. Drop it
-                # once and let the next attempt start clean.
-                if _resumed_with and (
-                    "resum" in str(e).lower()
-                    or "handle" in str(e).lower()
-                    or "INVALID_ARGUMENT" in str(e)
-                    or "NOT_FOUND" in str(e)
-                ):
-                    print("[FRIDAY] 🔗 Resumption handle rejected — starting a fresh session")
-                    self.ui.write_log("SYS: Could not restore the conversation — starting fresh.")
-                    self._resume_handle = None
-                    self._conn_backoff = 0
-                    continue
-
-                err_str = str(e)
-                print(f"[FRIDAY] Error ({type(e).__name__}): {e}")
-                traceback.print_exc()
-
-                # Out of quota, or this model is not available to this key —
-                # step down the ladder and reconnect straight away. This is the
-                # difference between "FRIDAY is quieter today" and "FRIDAY does
-                # not start today": one model means one daily limit, and the
-                # limit always arrives mid-conversation.
-                if _gemini.note_live_failure(live_model, err_str):
-                    nxt = _gemini.live_model()
-                    self.ui.write_log(
-                        f"SYS: Ses modeli {nxt.split('/')[-1]} oldu; öncekinin kotası doldu ya da sunucusu arızalı."
-                        if nxt != live_model else
-                        "SYS: Bütün ses modellerinin kotası dolu; yeniden deniyorum.")
-                    self._conn_backoff = 0 if nxt != live_model else 15
-                    if nxt == live_model:
-                        await asyncio.sleep(self._conn_backoff)
-                    continue
-
-                # Turn-taking / media / thinking knobs rejected by the server
-                # (preview API drift) — drop them first, because they are the
-                # newest fields and the cheapest to lose. Proactive audio is
-                # tried again on the next pass if the error persists.
-                if self._tuned_live and (
-                    "INVALID_ARGUMENT" in err_str
-                    or "Unknown name" in err_str
-                    or "unexpected keyword" in err_str
-                    or "realtime_input" in err_str.lower()
-                    or "media_resolution" in err_str.lower()
-                    or "thinking" in err_str.lower()
-                    or "transcription" in err_str.lower()
-                    or "language" in err_str.lower()
-                ):
-                    self._tuned_live = False
-                    print("[FRIDAY] Live tuning rejected — reconnecting without it.")
-                    continue
-
-                # Proactive audio rejected by the server (preview API drift) —
-                # drop it and reconnect with the plain config.
-                if self._enhanced_live and (
-                    "INVALID_ARGUMENT" in err_str
-                    or "proactiv" in err_str.lower()
-                    or "Unknown name" in err_str
-                    or "unexpected keyword" in err_str
-                ):
-                    self._enhanced_live = False
-                    self.ui.write_log(
-                        "SYS: Proactive audio unavailable — reconnecting without it."
-                    )
-                    continue
-
-                # Invalid API key — stop hammering the API, prompt re-configuration
-                if "API key not valid" in err_str or "1007" in err_str:
-                    lifecycle_phase = "configuration"
-                    self._publish_engine_status(lifecycle_phase)
-                    self.ui.write_log("ERR: API key invalid — please re-enter your key.")
-                    self.ui.set_state("SLEEPING")
-                    self.ui.prompt_reconfig()
-                    while not self.ui._win._ready:
-                        await asyncio.sleep(1)
-                    print("[FRIDAY] New API key saved — reconnecting...")
-                    self._conn_backoff = 3
-                    continue
-
-                # Network / timeout errors — log clearly and back off
-                is_net_err = any(k in err_str for k in (
-                    "TimeoutError", "timed out", "getaddrinfo", "CancelledError",
-                    "ConnectionRefusedError", "OSError", "Cannot connect",
-                ))
-                if is_net_err:
-                    _conn_backoff = min(getattr(self, "_conn_backoff", 3) * 2, 60)
-                    self._conn_backoff = _conn_backoff
-                    self.ui.write_log("NET: İnternete ulaşamıyorum; gelince kendim bağlanırım.")
-                else:
-                    # A line that had held and then broke is taken up at once; one that breaks every time gets a rest.
-                    lived = time.monotonic() - getattr(self, "_ready_at", -1e9)
-                    self._conn_backoff = 0.3 if lifecycle_was_ready and lived > 30 else 3
-            finally:
-                self.session = None
-                if lifecycle_phase in ("connecting", "ready"):
-                    self._publish_engine_status("offline")
-
+            pause = await self._one_line()
+            if pause is None:
+                continue
             self.set_speaking(False)
             self.ui.set_state("SLEEPING")
-
-            delay = getattr(self, "_conn_backoff", 3)
             self._publish_engine_status("retry")
-            print(f"[FRIDAY] Reconnecting in {delay}s...")
-            await self._wait_for_line(delay)
+            await self._wait_for_line(pause)
+
+    def _join_devices(self) -> None:
+        """One FRIDAY on every device: shared memory and the command mailbox in the user's private gist (core/sync_hub.py). Off until set up."""
+        from core import sync_hub
+        _loop = self._loop
+
+        def _inject_remote(text, _loop=_loop):
+            _loop.call_soon_threadsafe(self._remote_commands.put_nowait, text)
+        def _on_owner(mine, name):
+            self._yield_voice = not mine
+            self.ui.write_log("SYS: Sesli yanıt bu bilgisayarda." if mine else
+                              f"SYS: Sesli yanıtı {name or 'başka bir cihaz'} veriyor — "
+                              f"burada sessizim, yazdıklarını yine yaparım.")
+        sync_hub.on_owner_change(_on_owner)
+        sync_hub.on_update(self.ui.start_update)
+        try:
+            from actions.reminder import on_shared_reminder
+            sync_hub.on_reminder(on_shared_reminder)     # set on the phone → said here too
+        except Exception as e:
+            print(f"[Sync] shared reminders off: {e}")
+        def _on_item(kind, target, title, text, ui=self.ui):
+            # a picture, code or link another device sent to this computer
+            if kind == "image":
+                ui.show_image(target, title)
+            elif kind in ("code", "text"):
+                ui.show_content(title, text)
+            elif kind == "camera":                       # the phone became this computer's camera, or stopped being it
+                ui.start_camera_stream() if target else ui.stop_camera_stream()
+            elif kind == "web":
+                from plugins import web_studio
+                web_studio._open(ui, Path(target))       # sites and games are looked at in Kod Ajanı
+            elif kind == "say":
+                self.plugin_say(f"[FROM_DEVICE] The user's other device ({target}) sent this to be told here: "
+                                f"{outcome.untrusted('device', text)}\nSay it in one or two natural sentences.")
+            ui.write_log(f"SYS: {title or target}")
+        sync_hub.on_item(_on_item)
+
+        # One brain: a device joining is learnt at once (and said by the
+        # device that has the voice); what was said on another device
+        # becomes silent context here, so the talk goes on where it was.
+        def _on_device(event, dev, ui=self.ui):
+            who = sync_hub.describe_device(dev)
+            try:
+                from core import hud_cards
+                card = hud_cards.device_card(event, who, sync_hub.describe_caps(dev.get("caps"))
+                                             if event == "new" else "")
+                if card:
+                    self._show_hud_everywhere(card)
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
+            if event == "new":
+                caps = sync_hub.describe_caps(dev.get("caps"))
+                ui.write_log(f"SYS: Yeni cihaz bağlandı — {who}. Yapabildikleri: {caps}.")
+                if not getattr(self, "_yield_voice", False):
+                    try:
+                        self.plugin_say(f"[Sistem notu, kullanıcı söylemedi] Yeni cihaz bağlandı: {who}. "
+                                       f"Yapabildikleri: {caps}. Kullanıcıya tek kısa cümleyle söyle.")
+                    except Exception as _swallowed_exc:
+                        _swallowed(_swallowed_exc)
+            elif event == "online":
+                ui.write_log(f"SYS: {who} bağlandı.")
+            elif event == "offline":
+                ui.write_log(f"SYS: {who} bağlantısı kesildi.")
+        sync_hub.on_device_event(_on_device)
+
+        self._remote_ctx = []
+
+        def _flush_remote_context(_loop=_loop):
+            # never while FRIDAY is talking here: new content would cut it off
+            if not self._remote_ctx or self._is_speaking:
+                return
+            session = self.session
+            if session is None:
+                return          # the next session starts with recent_context() anyway
+            turns, self._remote_ctx = self._remote_ctx[-12:], []
+            note = sync_hub.remote_turns_note(turns)
+            try:
+                asyncio.run_coroutine_threadsafe(session.send_client_content(
+                    turns={"role": "user", "parts": [{"text": note}]}, turn_complete=False), _loop)
+            except Exception as exc:
+                print(f"[Sync] context: {exc}")
+
+        def _on_remote_turns(turns):
+            self._remote_ctx.extend(turns)
+            _flush_remote_context()
+            if self._remote_ctx:          # speaking now: try again shortly
+                threading.Timer(4.0, _flush_remote_context).start()
+                threading.Timer(12.0, _flush_remote_context).start()
+        sync_hub.on_remote_turns(_on_remote_turns)
+        def _projector_alici_upkeep():
+            # Once at start (after things settle) and then every six hours: keep the
+            # projector's Alıcı up to date over ADB, quietly. Nothing when no projector.
+            time.sleep(90)
+            while True:
+                try:
+                    from core import adb_control
+                    note = "" if hold.on() else adb_control.auto_update_receiver()
+                    if note:
+                        self.ui.write_log("SYS: " + note)
+                except Exception as exc:
+                    print(f"[ADB] Alıcı güncelleme denetimi: {exc}")
+                time.sleep(6 * 3600)
+        threading.Thread(target=_projector_alici_upkeep, daemon=True, name="alici-upkeep").start()
+        if sync_hub.start(_inject_remote):
+            print("[Sync] Shared memory and device mailbox are on.")
+
+    async def _one_line(self) -> float | None:
+        """One line, from connecting to its end. Returns how long to rest before the next one; None: none at all."""
+        global LIVE_MODEL
+        phase = "connecting"
+        self._publish_engine_status(phase)
+        self._ensure_executor()
+        self.ui.set_state("INITIALISING")
+        before, LIVE_MODEL = LIVE_MODEL, _gemini.live_model()          # the best one that does not rest for its quota
+        model = LIVE_MODEL
+        if model != before:                          # a conversation kept by one model cannot be taken up by another
+            self._resume_handle = None
+        resumed = self._resume_handle is not None
+        if not _has_key():
+            # Without a key connecting failed with a bare KeyError every few seconds and told nobody anything.
+            if not getattr(self, "_no_engine_said", False):
+                self._no_engine_said = True
+                self.ui.write_log("SYS: Gemini anahtarı yok — Ayarlar → Zekâ → Beyinler'den ekle; anahtar olmadan konuşamam.")
+            self._publish_engine_status("configuration")
+            self.ui.set_state("SLEEPING")
+            await asyncio.sleep(5)
+            return None
+        self._no_engine_said = False
+        try:
+            async with self._open_session(model, self._build_config()) as session, asyncio.TaskGroup() as together:
+                phase = "ready"
+                self._begin_conversation(session)
+                self._publish_engine_status(phase)
+                if resumed:
+                    self.ui.write_log("SYS: Yeniden bağlandım; konuşmaya kaldığımız yerden devam.")
+                await self._wake_or_sleep()
+                self._tell_what_is_forbidden()
+                self._reconnect_event.clear()        # what was asked for before this line is done with it
+                self._start_watchers()
+                self._say_again()
+                for work in self._works_of_a_line():
+                    together.create_task(work)
+            return self._pause                       # it ended by itself: she is being closed
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except BaseException as exc:                 # noqa: BLE001 - a group of tasks ends in a BaseExceptionGroup, which "except Exception" lets through: then she was gone
+            return await self._after_a_break(exc, model, resumed, was_ready=phase == "ready")
+        finally:
+            self.session = None
+
+    def _begin_conversation(self, session) -> None:
+        """A new line: nothing of the last one's half-done turn may come over to it."""
+        send = session.send_client_content
+
+        async def watched(*args, **kw):
+            """Whoever asks something, the answer is waited for from here on."""
+            provenance.sent(kw.get("turns") or (args[0] if args else None))    # somebody else's words in it are not the owner's
+            result = await send(*args, **kw)
+            # context-only turns (turn_complete=False, e.g. words said on another device) get no answer by design: no stall clock
+            if kw.get("turn_complete", True) is not False:
+                self._arm_stall()
+                self._last_said_at = self._turn_open = time.monotonic()      # whoever sent it: the next note waits for its answer
+            return result
+        session.send_client_content = watched
+        self.audio_in_queue, self.out_queue, self._turn_done_event = asyncio.Queue(maxsize=128), asyncio.Queue(maxsize=200), asyncio.Event()
+        self.session, self._rx_deadline, self._turn_open, self._pending_vision = session, None, 0.0, None
+        self._vision_cam_active = self._vision_close_pending = self._vision_busy = self._interrupted = self._goaway_pending = False
+        self._vision_last_time = float("-inf")
+        self._ready_at, self._pause = time.monotonic(), 0.0
+
+    async def _wake_or_sleep(self) -> None:
+        """Waiting for her name she begins asleep, at the first line of a run: a line that broke in the middle of a talk must not put her to sleep. And only when the ear really runs, or
+        nothing would wake her."""
+        first, self._connected_once = not getattr(self, "_connected_once", False), True
+        if first:
+            from memory.continuity import resume_text
+            try:
+                self.ui.show_content("Nerede kaldık", resume_text())
+            except Exception as exc:                 # noqa: BLE001
+                self.ui.write_log(f"SYS: Hafıza gösterilemedi: {exc}")
+        ear = self._wake_enabled and await asyncio.to_thread(self._ensure_wake_detector)          # it takes seconds the first time
+        if self._wake_enabled and not ear:
+            self.ui.write_log("SYS: 'Hey FRIDAY' dinlenemiyor; onun yerine hep dinliyorum. Ayarlar'dan uyandırma kelimesini kapatıp açarsan yeniden kurulur.")
+        by_name = bool(ear) and (first or not self._awake)
+        self._awake = self._snap_detector is None and not by_name
+        self.ui.set_state("LISTENING" if self._awake else "SLEEPING")
+        if self._awake:
+            self.ui.write_log("SYS: Buradayım, dinliyorum.")
+        elif self._snap_detector is None:
+            self.ui.write_log("SYS: Buradayım, uyuyorum. 'Hey FRIDAY' de, uyanayım.")
+
+    def _tell_what_is_forbidden(self) -> None:
+        """What this system lets no program do is said once in a run: there a click that never happened is reported as done, and she only looked broken."""
+        if self._platform_notes_shown:
+            return
+        self._platform_notes_shown = True
+        try:
+            from core import platform_support
+            for line in platform_support.describe_for_user(platform_support.detect()):
+                self.ui.write_log(line)
+        except Exception as exc:                     # noqa: BLE001
+            _swallowed(exc)
+
+    def _works_of_a_line(self) -> list:
+        """Everything that runs as long as the line does; when one of them breaks, all end and the line is made anew."""
+        works = [self._watch_reconnect(), self._watch_stall(), self._send_realtime(), self._listen_audio(), self._receive_audio(), self._play_audio(), self._run_system_monitor(),
+                 self._run_sleep_watch(), *(self._guarded(watcher) for watcher in (self._watch_updates, self._watch_habits, self._watch_initiative))]
+        if self._outbox:
+            works.append(self._flush_outbox())
+        if self._routines is not None:
+            self._routines.session_started(self._awake)                     # the briefing is one of them
+        else:
+            works.append(self._own_schedules())
+            if self._awake and not self._briefing_sent and get_brief_enabled():
+                self._briefing_sent = True
+                works.append(self._send_startup_briefing())
+        return works
+
+    async def _after_a_break(self, exc: BaseException, model: str, resumed: bool, was_ready: bool) -> float | None:
+        """Why the line ended, and what is changed before the next one. Returns the rest before it; None: at once."""
+        if (wanted := _new_line(exc)) is not None:   # nothing broke
+            self._publish_engine_status("retry")
+            if not wanted.keep_context:
+                self._resume_handle = None
+            return None
+        self._publish_engine_status("error")
+        why = str(exc)
+        print(f"[FRIDAY] ❌ Bağlantı: {type(exc).__name__}: {why}")
+
+        def about(*words) -> bool:
+            return any(word in why.lower() for word in words)
+        # Too old, or of a conversation the server has forgotten: tried again and again it would keep her from ever coming back.
+        if resumed and about("resum", "handle", "invalid_argument", "not_found"):
+            self._resume_handle = None
+            self.ui.write_log("SYS: Önceki konuşma sürdürülemedi; yeni bir konuşma başlıyor.")
+            return None
+        traceback.print_exception(exc)
+        if _gemini.note_live_failure(model, why):    # its quota is used up, or it is out of order: the next one speaks
+            other = _gemini.live_model()
+            if other != model:
+                self.ui.write_log(f"SYS: Ses modeli {other.split('/')[-1]} oldu; öncekinin kotası doldu ya da sunucusu arızalı.")
+            else:
+                self.ui.write_log("SYS: Bütün ses modellerinin kotası dolu; yeniden deniyorum.")
+                await asyncio.sleep(15)
+            return None
+        # The server no longer takes one of the fields it may do without: the newest go first, then the other.
+        refused = about("invalid_argument", "unknown name", "unexpected keyword")
+        if self._tuned_live and (refused or about("realtime_input", "media_resolution", "thinking", "transcription", "language")):
+            self._tuned_live = False
+            print("[FRIDAY] ince ayarlar kabul edilmedi; onlarsız bağlanıyorum")
+            return None
+        if self._enhanced_live and (refused or about("proactiv")):
+            self._enhanced_live = False
+            print("[FRIDAY] kendiliğinden susma kabul edilmedi; onsuz bağlanıyorum")
+            return None
+        if about("api key not valid", "1007"):
+            self._publish_engine_status("configuration")
+            self.ui.write_log("ERR: Gemini anahtarı geçersiz; yenisini gir.")
+            self.ui.set_state("SLEEPING")
+            self.ui.prompt_reconfig()
+            while not self.ui._win._ready:
+                await asyncio.sleep(1)
+            return None
+        if about("timeouterror", "timed out", "getaddrinfo", "cancellederror", "connectionrefusederror", "oserror", "cannot connect"):
+            self._pause = min(max(getattr(self, "_pause", 0.0), 3.0) * 2, 60.0)
+            self.ui.write_log("NET: İnternete ulaşamıyorum; gelince kendim bağlanırım.")
+        else:
+            # A line that had held and then broke is taken up at once; one that breaks every time gets a rest.
+            self._pause = 0.3 if was_ready and time.monotonic() - getattr(self, "_ready_at", -1e9) > 30 else 3.0
+        return self._pause
+
 
 def _exit_process(code: int = 0) -> None:
-    """End the process on purpose, after the atexit handlers.
-
-    A normal interpreter exit waits on every worker thread still inside a tool —
-    a plugin loop, a long download — so the window could close while the process
-    stayed behind. The atexit handlers still run first: plugins hand things back
-    there."""
+    """End now. Python itself would first wait for every tool that is still at work, and the program stayed behind long after its window was closed. What the plugins want done at
+    the end is done."""
     import atexit
-    import os as _os
-    try:
-        atexit._run_exitfuncs()
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
-    try:
-        sys.stdout.flush()
-        sys.stderr.flush()
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
-    _os._exit(code)
+    import os
+    for last in (atexit._run_exitfuncs, *(stream.flush for stream in (sys.stdout, sys.stderr) if stream is not None)):
+        try:
+            last()
+        except Exception as exc:                 # noqa: BLE001
+            _swallowed(exc)
+    os._exit(code)
 
 
 def main():
@@ -4898,10 +3248,7 @@ def main():
             print(f"[FRIDAY] Anahtar koruması denetlenemedi: {type(exc).__name__}")
         friday = FridayLive(ui)
         holder["friday"] = friday
-        try:
-            asyncio.run(friday.run())
-        except KeyboardInterrupt:
-            print("\n🔴 Shutting down...")
+        asyncio.run(friday.run())
 
     # One goodbye for every way out: the window's ✕, "kapan", an update's restart, Windows shutting down.
     def leave():
@@ -4921,7 +3268,7 @@ def main():
     one_friday.end_the_others_soon(root, ui.write_log)
     threading.Thread(target=runner, daemon=True).start()
     session_record.event("system", "Pencere ve arayüz hazır · ses oturumu başlatılıyor", "ok", kind="startup")
-    ui.root.mainloop()
+    ui.run()
     session_record.phase("kapanış")
 
     # os._exit below bypasses Python's usual wait for non-daemon threads.

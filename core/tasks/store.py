@@ -1,18 +1,12 @@
-"""core/tasks/store.py — tasks on disk, one JSON file each, written atomically.
+"""Background tasks on the disk.
 
-A task is a small `<id>.json` holding what the task is and where it has got to
-(the part the interface reads every couple of seconds), and one or more
-`<id>[.<key>].turns.json` files holding model conversations — its checkpoints,
-read only by the worker. Keeping them apart means listing tasks never parses a
-conversation full of web pages. A research task keeps one conversation per
-sub-question, hence the key.
-
-Written through a temporary file and a rename, so a crash or a power cut
-mid-write leaves the previous version rather than half of a new one.
+`<id>.json` is the task: what it is and how far it has come; the window reads it often. `<id>.turns.json` is its talk with the model, which only the
+worker reads (a research has one for each question, `<id>.<key>.turns.json`), and `<id>/` its folder. A file is always written beside the old one and then
+put in its place, so a power cut leaves the old one whole.
 """
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
+import copy
 import json
 import os
 import secrets
@@ -22,79 +16,70 @@ import threading
 import time
 from pathlib import Path
 
-_MAX_EVENTS = 200
-_KEEP_FINISHED = 100
+from core.swallowed import note as _swallowed
+
+_MAX_EVENTS, _KEEP_FINISHED = 200, 100
 
 
 def new_id() -> str:
-    return f"t{time.strftime('%m%d')}{secrets.token_hex(3)}"
+    return time.strftime("t%m%d") + secrets.token_hex(3)
 
 
 def write_json(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Each writer needs its own sibling: a shared .tmp can be truncated or
-    # renamed by another worker before this writer reaches os.replace().
-    payload = json.dumps(data, ensure_ascii=False, indent=1)
-    fd, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
-    tmp = Path(name)
+    text = json.dumps(data, ensure_ascii=False, indent=1)
+    handle, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)      # one for each writer: two would cut each other's off
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(payload)
-        # A virus scanner or indexer may briefly hold the target on Windows.
-        for attempt in range(5):
+        with open(handle, "w", encoding="utf-8") as file:
+            file.write(text)
+        for pause in (0.05, 0.1, 0.15, 0.2, None):
             try:
-                os.replace(tmp, path)
-                return
-            except PermissionError:
-                if attempt == 4:
+                os.replace(name, path)
+                break
+            except PermissionError:                            # Windows: a virus scanner is looking into it just now
+                if pause is None:
                     raise
-                time.sleep(0.05 * (attempt + 1))
+                time.sleep(pause)
     finally:
-        tmp.unlink(missing_ok=True)
+        Path(name).unlink(missing_ok=True)
 
 
 def read_json(path: Path, default):
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except (OSError, ValueError):
         return default
 
 
 class TaskStore:
+    """What it gives out are copies; a task is changed with `update` or `mutate` only."""
+
     def __init__(self, root: Path, *, encrypted_records=False):
-        self.root = Path(root)
+        self.root, self.encrypted_records = Path(root), encrypted_records
         self.root.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.RLock()
-        self._tasks: dict[str, dict] = {}
-        self._records = None
-        self.encrypted_records = encrypted_records
-        marker = self.root / "_live_records"
+        self._lock, self._tasks, self._records = threading.RLock(), {}, None
         if encrypted_records:
             from core.tasks.encrypted_records import EncryptedRecords
             self._records = EncryptedRecords(self.root)
-        elif marker.exists() or marker.is_symlink():
+        elif os.path.lexists(self.root / "_live_records"):
             raise RuntimeError("Encrypted task root requires explicit encrypted mode")
         try:
             for path in self.record_paths(self.root, "*.json"):
-                if path.name.endswith(".turns.json"):
-                    continue
-                data = self.read_record(path, None)
-                if isinstance(data, dict) and data.get("id"):
-                    self._tasks[data["id"]] = data
+                task = None if path.name.endswith(".turns.json") else self.read_record(path, None)
+                if isinstance(task, dict) and task.get("id"):
+                    self._tasks[task["id"]] = task
         except Exception:
             self.close()
             raise
 
+    # ── the files, plain or encrypted ────────────────────────────────────────
     def read_record(self, path, default):
         with self._lock:
             return self._records.read(path, default) if self._records else read_json(path, default)
 
     def write_record(self, path, data):
         with self._lock:
-            if self._records:
-                self._records.write(path, data)
-            else:
-                write_json(path, data)
+            (self._records.write if self._records else write_json)(path, data)
 
     def record_paths(self, folder, pattern):
         with self._lock:
@@ -109,75 +94,66 @@ class TaskStore:
             if self._records:
                 self._records.close()
 
-    # ── tasks ────────────────────────────────────────────────────────────────
-    def _path(self, tid: str) -> Path:
-        return self.root / f"{tid}.json"
+    def _path(self, tid: str, *more: str) -> Path:
+        return self.root / ".".join([tid, *filter(None, more), "json"])
 
     def workdir(self, tid: str) -> Path:
         return self.root / tid
 
+    # ── tasks ────────────────────────────────────────────────────────────────
+    def _keep(self, task: dict) -> dict:
+        task = json.loads(json.dumps(task))                    # as it will come back from the disk
+        self.write_record(self._path(task["id"]), task)        # first the disk: if that fails, nothing has changed
+        self._tasks[task["id"]] = task
+        return copy.deepcopy(task)
+
     def create(self, task: dict) -> dict:
         with self._lock:
-            task = json.loads(json.dumps(task))
-            self.write_record(self._path(task["id"]), task)
-            self._tasks[task["id"]] = task
+            kept = self._keep(task)
             self._prune()
-            return json.loads(json.dumps(task))
+            return kept
 
     def get(self, tid: str) -> dict | None:
         with self._lock:
-            t = self._tasks.get(str(tid or ""))
-            return json.loads(json.dumps(t)) if t else None
-
-    def mutate(self, tid: str, fn) -> dict | None:
-        """Change a task under the lock and write it. `fn(task)` edits in place."""
-        with self._lock:
-            original = self._tasks.get(tid)
-            if original is None:
-                return None
-            t = json.loads(json.dumps(original))
-            fn(t)
-            if len(t.get("events") or []) > _MAX_EVENTS:
-                t["events"] = t["events"][-_MAX_EVENTS:]
-            self.write_record(self._path(tid), t)
-            self._tasks[tid] = t
-            return json.loads(json.dumps(t))
-
-    def update(self, tid: str, **fields) -> dict | None:
-        return self.mutate(tid, lambda t: t.update(fields))
+            return copy.deepcopy(self._tasks.get(str(tid or "")))
 
     def all(self) -> list[dict]:
+        """The oldest first."""
         with self._lock:
-            return sorted((json.loads(json.dumps(t)) for t in self._tasks.values()),
-                          key=lambda t: t.get("created", 0))
+            return sorted(copy.deepcopy(list(self._tasks.values())), key=lambda task: task.get("created", 0))
 
-    # ── checkpoints ──────────────────────────────────────────────────────────
-    def _turns_path(self, tid: str, key: str = "") -> Path:
-        return self.root / (f"{tid}.{key}.turns.json" if key else f"{tid}.turns.json")
+    def mutate(self, tid: str, change) -> dict | None:
+        """`change(task)` alters it in place; nobody else comes between reading and writing."""
+        with self._lock:
+            task = self.get(tid)
+            if task is None:
+                return None
+            change(task)
+            if task.get("events"):
+                task["events"] = task["events"][-_MAX_EVENTS:]
+            return self._keep(task)
 
+    def update(self, tid: str, **fields) -> dict | None:
+        return self.mutate(tid, lambda task: task.update(fields))
+
+    # ── the talk with the model ──────────────────────────────────────────────
     def load_turns(self, tid: str, key: str = "") -> list:
-        with self._lock:
-            data = self.read_record(self._turns_path(tid, key), [])
-            return data if isinstance(data, list) else []
+        turns = self.read_record(self._path(tid, key, "turns"), [])
+        return turns if isinstance(turns, list) else []
 
     def save_turns(self, tid: str, turns: list, key: str = "") -> None:
-        with self._lock:
-            self.write_record(self._turns_path(tid, key), turns)
+        self.write_record(self._path(tid, key, "turns"), turns)
 
-    # ── housekeeping ─────────────────────────────────────────────────────────
     def _prune(self) -> None:
-        """Keep the newest finished tasks; their reports live on regardless."""
+        """The last hundred finished ones are kept; their reports stay in any case. Encrypted ones are never removed by themselves."""
         if self.encrypted_records:
-            return  # no automatic deletion until encrypted retention is designed
-        finished = sorted((t for t in self._tasks.values()
-                           if t.get("status") in ("done", "failed", "cancelled")),
-                          key=lambda t: t.get("created", 0))
-        for t in finished[:-_KEEP_FINISHED]:
-            tid = t["id"]
-            self._tasks.pop(tid, None)
-            for p in [self._path(tid)] + list(self.root.glob(f"{tid}.*turns.json")):
+            return
+        finished = [task["id"] for task in self.all() if task.get("status") in ("done", "failed", "cancelled")]
+        for tid in finished[:-_KEEP_FINISHED]:
+            del self._tasks[tid]
+            for path in (self._path(tid), *self.root.glob(f"{tid}.*turns.json")):
                 try:
-                    p.unlink()
-                except OSError as _swallowed_exc:
-                    _swallowed(_swallowed_exc)
+                    path.unlink()
+                except OSError as exc:
+                    _swallowed(exc)
             shutil.rmtree(self.workdir(tid), ignore_errors=True)

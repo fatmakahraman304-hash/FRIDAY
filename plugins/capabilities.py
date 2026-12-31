@@ -165,7 +165,7 @@ def overview(topic: str = "") -> str:
     return head + "\n" + "\n".join(lines)
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         text = overview(str((parameters or {}).get("topic") or ""))
         if player is not None and hasattr(player, "show_content"):

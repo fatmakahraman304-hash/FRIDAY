@@ -19,7 +19,7 @@ PLUGIN = {
 }
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core.window_flash import recent
         n = max(1, min(20, int((parameters or {}).get("limit") or 6)))

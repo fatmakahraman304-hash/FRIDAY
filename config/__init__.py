@@ -1,26 +1,30 @@
-# config/__init__.py
+"""The settings as they are saved (memory/config_manager.py), and which system this is, in the words the tools use."""
 import platform
-from pathlib import Path
 
-_CONFIG_PATH = Path(__file__).parent / "api_keys.json"
-
-def _platform_os() -> str:
-    """Auto-detect OS when config file is absent."""
-    return {"Windows": "windows", "Darwin": "mac", "Linux": "linux"}.get(
-        platform.system(), "linux"
-    )
 
 def get_config() -> dict:
+    from memory.config_manager import load_api_keys          # not before it is asked for: that file reads this package
     try:
-        from memory.config_manager import read_config
-        return read_config(_CONFIG_PATH)
-    except Exception:
+        return load_api_keys()
+    except Exception as exc:                     # noqa: BLE001 - a vault that does not open: the tools go on with what they can know themselves
+        from core.swallowed import note
+        note(exc)
         return {}
 
-def get_os() -> str:
-    """Returns: 'windows' | 'mac' | 'linux'"""
-    return get_config().get("os_system", _platform_os()).lower()
 
-def is_windows() -> bool: return get_os() == "windows"
-def is_mac()     -> bool: return get_os() == "mac"
-def is_linux()   -> bool: return get_os() == "linux"
+def get_os() -> str:
+    """"windows", "mac" or "linux": what the user chose at the first start, else what the computer says."""
+    here = {"Windows": "windows", "Darwin": "mac"}.get(platform.system(), "linux")
+    return str(get_config().get("os_system") or here).lower()
+
+
+def is_windows() -> bool:
+    return get_os() == "windows"
+
+
+def is_mac() -> bool:
+    return get_os() == "mac"
+
+
+def is_linux() -> bool:
+    return get_os() == "linux"

@@ -92,7 +92,7 @@ def _mark(action: str, src, text, find, p: dict):
     return out, f"{n} ayrı dosya oldu."
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from actions.file_controller import _undo_create
         from core import pdf_tools as pt

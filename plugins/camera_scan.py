@@ -11,7 +11,7 @@ PLUGIN = {
 }
 
 
-def run(parameters, player=None, session_memory=None):
+def run(parameters, player=None):
     request = getattr(player, "scan_camera", None)
     if not callable(request):
         return "Kamera taraması için FRIDAY masaüstü arayüzü gerekli."
