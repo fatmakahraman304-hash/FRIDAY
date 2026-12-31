@@ -7,7 +7,6 @@ automation window and no second profile: what the extension cannot do is said, w
 only opened with the address; nothing is clicked in it.
 """
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
 import copy
 import json
@@ -21,127 +20,60 @@ from typing import Optional
 from urllib.parse import quote_plus, urlsplit
 
 from core import appidentity, outcome
+from core.swallowed import note as _swallowed
 
-_OS = platform.system()   # "Windows" | "Darwin" | "Linux"
+_OS = platform.system()                                        # "Windows", "Darwin" or "Linux"
 
+
+# ── the address ──────────────────────────────────────────────────────────────
 def _normalize_url(url: str) -> str:
-    """
-    Bare words like "instagram" → "https://instagram.com"
-    Domains like "instagram.com" → "https://instagram.com"
-    Full URLs pass through unchanged.
-    """
-    url = url.strip()
-    # Trailing sentence punctuation is never part of an address, and it arrives
-    # more often than anyone would guess: a name lifted out of a sentence brings
-    # the full stop with it, and youtube.com/@name./videos opens an error page
-    # that looks like a page. Stripping it costs nothing and is true of every
-    # site in every language.
-    url = url.rstrip(".,;:!?'\"")
+    """"instagram" and "instagram.com" become https://instagram.com; a full address stays. The full stop or comma of the sentence it was
+    taken from is no part of it: with it a site shows an error page."""
+    url = url.strip().rstrip(".,;:!?'\"")
     if not url or url.casefold() == "about:blank":
         return "about:blank"
     if "://" not in url:
-        # A host:port is a useful local development address, not a URI scheme.
-        if re.match(r"^[^/:]+:\d+(?:/|$)", url):
-            url = "https://" + url
-        elif re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", url):
+        if re.match(r"[A-Za-z][A-Za-z0-9+.-]*:(?!\d+(?:/|$))", url):           # mailto:, javascript: … ("localhost:8000" is an address)
             raise ValueError("Tarayıcı yalnız HTTP ve HTTPS adreslerini açabilir.")
-        else:
-            # No dot at all → assume .com (e.g. "instagram" → "instagram.com").
-            if "." not in url:
-                url = url + ".com"
-            url = "https://" + url
-    parsed = urlsplit(url)
-    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        url = "https://" + (url if re.search(r"[.:]", url) else f"{url}.com")
+    parts = urlsplit(url)
+    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
         raise ValueError("Tarayıcı yalnız HTTP ve HTTPS adreslerini açabilir.")
-    if parsed.username is not None or parsed.password is not None:
+    if parts.username is not None or parts.password is not None:
         raise ValueError("Adres içinde kullanıcı adı veya parola kullanılamaz.")
     return url
 
 
-def _find_opera_windows() -> Optional[str]:
-    local  = os.environ.get("LOCALAPPDATA", "")
-    prog   = os.environ.get("PROGRAMFILES", "")
-    prog86 = os.environ.get("PROGRAMFILES(X86)", "")
+_SEARCH_ENGINES = {"google": "https://www.google.com/search?q=", "youtube": "https://www.youtube.com/results?search_query=", "bing": "https://www.bing.com/search?q=",
+                   "duckduckgo": "https://duckduckgo.com/?q=", "yandex": "https://yandex.com/search/?text="}
 
-    candidates = [
-        Path(local)  / "Programs" / "Opera"    / "opera.exe",
-        Path(local)  / "Programs" / "Opera GX" / "opera.exe",
-        Path(prog)   / "Opera"    / "opera.exe",
-        Path(prog86) / "Opera"    / "opera.exe",
-    ]
-    for p in candidates:
-        if p.exists():
-            print(f"[Browser] Opera found at: {p}")
-            return str(p)
 
-    try:
-        import winreg
-        keys = [
-            r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\opera.exe",
-            r"SOFTWARE\Clients\StartMenuInternet\OperaStable\shell\open\command",
-            r"SOFTWARE\Clients\StartMenuInternet\OperaGXStable\shell\open\command",
-            r"SOFTWARE\Clients\StartMenuInternet\opera\shell\open\command",
-        ]
-        for key_path in keys:
-            for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
-                try:
-                    k   = winreg.OpenKey(hive, key_path)
-                    val = winreg.QueryValue(k, None)
-                    winreg.CloseKey(k)
-                    exe = val.strip().strip('"').split('"')[0].split(" --")[0].strip()
-                    if exe and Path(exe).exists():
-                        print(f"[Browser] Opera found via registry: {exe}")
-                        return exe
-                except Exception:
-                    continue
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
-
-    return shutil.which("opera") or None
-
-def _find_exe_windows(prog_name: str) -> Optional[str]:
-    try:
-        import winreg
-        paths_to_try = [
-            rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{prog_name}.exe",
-            rf"SOFTWARE\Clients\StartMenuInternet\{prog_name}\shell\open\command",
-        ]
-        for key_path in paths_to_try:
-            for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
-                try:
-                    k   = winreg.OpenKey(hive, key_path)
-                    val = winreg.QueryValue(k, None)
-                    winreg.CloseKey(k)
-                    exe = val.strip().strip('"').split('"')[0].split(" --")[0].strip()
-                    if exe and Path(exe).exists():
-                        return exe
-                except Exception:
-                    continue
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
-    return None
-
-# the programs a browser may be called on each system; Chrome itself is found by core/chrome_bridge.py
+# ── the browsers of this computer ────────────────────────────────────────────
+# What each is called as a program; Chrome is found by core/chrome_bridge.py. Edge is never used: asking for it means Chrome.
 _BROWSER_SPECS: dict[str, dict[str, list[str]]] = {
-    "Windows": {"chrome": [], "firefox": ["firefox.exe"], "opera": ["opera.exe"], "operagx": [], "brave": ["brave.exe"], "vivaldi": ["vivaldi.exe"]},
+    "Windows": {"chrome": [], "firefox": ["firefox.exe"], "opera": ["opera.exe"], "operagx": ["opera.exe"], "brave": ["brave.exe"], "vivaldi": ["vivaldi.exe"]},
     "Darwin": {"chrome": [], "firefox": ["firefox"], "opera": ["opera"], "operagx": ["opera"], "brave": ["brave browser", "brave"], "vivaldi": ["vivaldi"], "safari": []},
     "Linux": {"chrome": [], "firefox": ["firefox"], "opera": ["opera", "opera-stable"], "operagx": ["opera", "opera-stable"], "brave": ["brave-browser", "brave"],
               "vivaldi": ["vivaldi-stable", "vivaldi"]},
 }
+_ALIASES = {**dict.fromkeys(("google chrome", "google-chrome", "edge", "microsoft edge", "ms edge", "msedge"), "chrome"), "mozilla firefox": "firefox",
+            **dict.fromkeys(("opera gx", "opera_gx"), "operagx")}
+_MAC_APP_NAMES = {"chrome": "Google Chrome", "firefox": "Firefox", "opera": "Opera", "operagx": "Opera GX", "brave": "Brave Browser", "vivaldi": "Vivaldi", "safari": "Safari"}
 
-_ALIASES: dict[str, str] = {
-    "google chrome":   "chrome",
-    "google-chrome":   "chrome",
-    # Edge is not used by FRIDAY at all (the user's choice): any request for it,
-    # or a system whose default browser is Edge, gets Chrome.
-    "edge":            "chrome",
-    "microsoft edge":  "chrome",
-    "ms edge":         "chrome",
-    "msedge":          "chrome",
-    "mozilla firefox": "firefox",
-    "opera gx":        "operagx",
-    "opera_gx":        "operagx",
-}
+
+def _in_registry(program: str, called: tuple[str, ...]) -> Optional[str]:
+    """The program file as its installer has registered it with Windows."""
+    import winreg
+    keys = [rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{program}.exe", *(rf"SOFTWARE\Clients\StartMenuInternet\{name}\shell\open\command" for name in called)]
+    for hive, key in ((hive, key) for key in keys for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER)):
+        try:
+            with winreg.OpenKey(hive, key) as opened:
+                file = re.match(r'"?([^"]+?\.exe)', winreg.QueryValue(opened, None).strip(), re.I)
+        except OSError:
+            continue
+        if file and Path(file[1]).exists():
+            return file[1]
+    return None
 
 
 def _find_browser(name: str) -> Optional[str]:
@@ -149,226 +81,89 @@ def _find_browser(name: str) -> Optional[str]:
     if name == "chrome":
         from core import chrome_bridge
         return chrome_bridge.chrome_exe()
-    bins = _BROWSER_SPECS.get(_OS, {}).get(name)
-    if bins is None:
+    programs = _BROWSER_SPECS.get(_OS, {}).get(name) or []
+    found = next(filter(None, map(shutil.which, programs)), None)
+    if found or _OS != "Windows" or not programs:
+        return found
+    opera = {"opera": ("Opera", "OperaStable"), "operagx": ("Opera GX", "OperaGXStable")}.get(name)
+    if opera:                                                  # it installs itself where no path leads
+        folders = [Path(root, *under, opera[0], "opera.exe") for key, under in (("LOCALAPPDATA", ("Programs",)), ("PROGRAMFILES", ()), ("PROGRAMFILES(X86)", ())) if (root := os.environ.get(key))]
+        if there := next((file for file in folders if file.exists()), None):
+            return str(there)
+    try:
+        return _in_registry(programs[0].removesuffix(".exe"), (opera[1], "opera") if opera else (name,))
+    except ImportError as exc:                                 # a test that only pretends to be on Windows
+        _swallowed(exc)
         return None
-    if _OS == "Windows" and name in ("opera", "operagx"):
-        return _find_opera_windows()
-    return next(filter(None, map(shutil.which, bins)), None) or (_find_exe_windows(name) if _OS == "Windows" else None)
 
 
 def _detect_default_browser() -> str:
+    """The one the system opens links with; Chrome when that is Edge or cannot be known."""
+    said = ""
     try:
         if _OS == "Windows":
             import winreg
-            k = winreg.OpenKey(
-                winreg.HKEY_CURRENT_USER,
-                r"Software\Microsoft\Windows\Shell\Associations"
-                r"\UrlAssociations\http\UserChoice",
-            )
-            prog_id = winreg.QueryValueEx(k, "ProgId")[0].lower()
-            winreg.CloseKey(k)
-            for kw in ("firefox", "opera", "brave", "vivaldi", "chrome"):
-                if kw in prog_id:
-                    return kw
-        elif _OS == "Darwin":
-            out = subprocess.run(
-                ["defaults", "read",
-                 "com.apple.LaunchServices/com.apple.launchservices.secure",
-                 "LSHandlers"],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5,
-            ).stdout.lower()
-            for kw in ("firefox", "opera", "brave", "vivaldi", "safari", "chrome"):
-                if kw in out:
-                    return kw
-        elif _OS == "Linux":
-            out = subprocess.run(
-                ["xdg-settings", "get", "default-web-browser"],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5,
-            ).stdout.lower()
-            for kw in ("firefox", "opera", "brave", "vivaldi", "chrome"):
-                if kw in out:
-                    return kw
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
-    return "chrome"
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\http\UserChoice") as key:
+                said = winreg.QueryValueEx(key, "ProgId")[0]
+        else:
+            ask = ["defaults", "read", "com.apple.LaunchServices/com.apple.launchservices.secure", "LSHandlers"] if _OS == "Darwin" else ["xdg-settings", "get", "default-web-browser"]
+            said = subprocess.run(ask, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5).stdout
+    except (OSError, ImportError, subprocess.SubprocessError) as exc:
+        _swallowed(exc)
+    return next((name for name in ("firefox", "opera", "brave", "vivaldi", *(["safari"] if _OS == "Darwin" else [])) if name in said.lower()), "chrome")
 
 
-_SEARCH_ENGINES: dict[str, str] = {
-    "google":     "https://www.google.com/search?q=",
-    "youtube":    "https://www.youtube.com/results?search_query=",
-    "bing":       "https://www.bing.com/search?q=",
-    "duckduckgo": "https://duckduckgo.com/?q=",
-    "yandex":     "https://yandex.com/search/?text=",
-}
-
-_MAC_APP_NAMES: dict[str, str] = {
-    "chrome":  "Google Chrome",
-    "firefox": "Firefox",
-    "opera":   "Opera",
-    "operagx": "Opera GX",
-    "brave":   "Brave Browser",
-    "vivaldi": "Vivaldi",
-    "safari":  "Safari",
-}
-
-# Chromium builds the accessibility tree for a PAGE only when it believes
-# something is listening. Nothing an outside program can do convinces it — both
-# a UIA walk and a WM_GETOBJECT probe were tried against a running browser and
-# returned the same empty panes.
-#
-# But the browser we START is ours to configure, and one flag changes the whole
-# picture. Measured on Chrome, same page, same profile:
-#
-#     plain                                21 elements, page text: 4
-#     --force-renderer-accessibility       25 elements, page text: 7,
-#                                          including a clickable link
-#
-# That is the difference between a page the assistant can read and click by
-# name, in the user's OWN signed-in browser, and one it has to guess at from a
-# screenshot or drive from a second window where nobody is logged in.
-#
-# It applies only when this launches the browser. A browser already running
-# ignores the flag and simply takes the URL, which is correct: we are not
-# restarting somebody's browser to gain a feature.
-_CHROMIUM_FAMILY = frozenset({"chrome", "opera", "operagx", "brave",
-                              "vivaldi"})
-
-
-def _launch_flags(name: str) -> list[str]:
-    return (["--force-renderer-accessibility"]
-            if name in _CHROMIUM_FAMILY else [])
-
-
-def _native_outcome(name: str, url: str) -> str:
-    """What a native launch actually established, as opposed to what it asked for.
-
-    THIS RETURNED A SENTENCE SAYING "Opened", AND IT WAS NOT TRUE ENOUGH
-        Handing a URL to a browser executable proves one thing: the executable
-        started. It proves nothing about the page. The address may 404, redirect
-        to a sign-in wall, or - the case that exposed this - be an address the
-        model invented because it did not know the real one.
-
-        Asked to open a user's own YouTube channel, the model guessed a path
-        that does not exist. The browser opened it, this function answered
-        "Opened in operagx: <that address>", and the assistant reported the
-        channel as open while the screen showed an error page. A bare success
-        sentence is exactly the invitation to invent the rest that the rest of
-        this project spent a release removing.
-
-    The browser itself CAN be confirmed, cheaply, from the process table, so
-    that part is reported as fact and the page is reported as unconfirmed. Two
-    different things, said separately, which is the whole point of the outcome
-    vocabulary.
-    """
-    running = bool(appidentity.running(name))
-    if not url:
-        if running:
-            return outcome.done("browser_control", browser=name, opened=True,
-                                verified=True)
-        return outcome.unverified(
-            "browser_control",
-            "the browser was launched but has not appeared in the process list "
-            "yet", browser=name)
-    return outcome.unverified(
-        "browser_control",
-        "the address was handed to the browser, which does not report back - "
-        "whether the page actually loaded, redirected or does not exist is NOT "
-        "known, so it must not be described as open",
-        browser=name, url=url, browser_running=running)
+def _start_browser(name: str, url: str) -> bool:
+    """The program itself, as the user would start it. One built on Chromium is told to describe its pages (core/screenview.py can read
+    them then); one that is running already ignores that and only takes the address."""
+    if _OS == "Darwin" and (app := _MAC_APP_NAMES.get(name)):
+        try:
+            if subprocess.run(["open", "-a", app, *([url] if url else [])], capture_output=True, timeout=10).returncode == 0:
+                return True
+        except (OSError, subprocess.SubprocessError) as exc:
+            _swallowed(exc)
+    program = _find_browser(name)
+    if not program:
+        print(f"[Browser] {name} bu bilgisayarda yok")
+        return False
+    readable = ["--force-renderer-accessibility"] if name not in ("firefox", "safari") else []
+    try:
+        subprocess.Popen([program, *readable, *([url] if url else [])], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except OSError as exc:
+        print(f"[Browser] {name} başlatılamadı: {exc}")
+        return False
 
 
 def _open_native(url: str, browser_name: Optional[str]) -> str:
-    """
-    Opens the user's REAL browser normally — with their own profile,
-    logged-in accounts and extensions. No automation attaches, so an
-    about:blank tab or a blank profile NEVER shows up.
-    If url is empty the browser starts with no URL (its own start page /
-    session restore) — exactly as if the user had opened it themselves.
-    Works on all three of Windows / macOS / Linux.
-    """
-    url = _normalize_url(url) if url and url.strip() else ""
-    if url == "about:blank":
-        url = ""
-
-    name = None
-    if browser_name:
-        name = _ALIASES.get(browser_name.lower().strip(), browser_name.lower().strip())
-    elif not url:
-        # No URL → only a window will open; needs the default browser's exe
-        name = _detect_default_browser()
-
-    # Specific browser → launch its own executable, exactly like the user would.
-    if name:
-        if _OS == "Darwin":
-            app = _MAC_APP_NAMES.get(name)
-            if app:
-                cmd = ["open", "-a", app] + ([url] if url else [])
-                try:
-                    subprocess.run(cmd, check=True, timeout=10)
-                    return _native_outcome(name, url)
-                except Exception as e:
-                    print(f"[Browser] 'open -a {app}' failed ({e}), trying binary…")
-
-        exe = _find_browser(name)
-        if exe:
-            try:
-                subprocess.Popen(
-                    [exe] + _launch_flags(name) + ([url] if url else []),
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                )
-                return _native_outcome(name, url)
-            except Exception as e:
-                print(f"[Browser] Native launch failed for {name}: {e}")
-        print(f"[Browser] '{name}' not found — falling back to default browser.")
-
+    """The address given to a browser, with the user's own profile. That the program is there can be seen; whether the page came cannot, so
+    it is never called open."""
+    url = _normalize_url(url or "")
+    url = "" if url == "about:blank" else url
+    said = (browser_name or "").lower().strip()
+    name = _ALIASES.get(said, said) or ("" if url else _detect_default_browser())
+    if name and _start_browser(name, url):
+        running = bool(appidentity.running(name))
+        if url:
+            return outcome.unverified("browser_control", "the address was handed to the browser, which does not report back - whether the page actually loaded, redirected or does not "
+                                      "exist is NOT known, so it must not be described as open", browser=name, url=url, browser_running=running)
+        return outcome.done("browser_control", browser=name, opened=True, verified=True) if running else outcome.unverified(
+            "browser_control", "the browser was launched but has not appeared in the process list yet", browser=name)
     if not url:
-        return outcome.failed(
-            "browser_control",
-            "no browser was found and no address was given to open")
-
-    # The owner's Chrome, else what the system uses (core/open_page.py): whichever takes it, none reports whether the page loaded.
-    from core import open_page
-    if open_page.page(url):
-        return outcome.unverified(
-            "browser_control",
-            "the address was handed to the browser, which does not report back - the page is not confirmed open", url=url)
-    return outcome.failed("browser_control", "no browser on this system could be opened", url=url)
+        return outcome.failed("browser_control", "no browser was found and no address was given to open")
+    from core import open_page                                 # the owner's Chrome, else what the system uses
+    if not open_page.page(url):
+        return outcome.failed("browser_control", "no browser on this system could be opened", url=url)
+    return outcome.unverified("browser_control", "the address was handed to the browser, which does not report back - the page is not confirmed open", url=url)
 
 
-# Every action this tool answers to. One list, used by the failure message and
-# by nothing else — it exists so that being told "that is not an action" also
-# tells you what the actions ARE.
-_ACTIONS = (
-    "go_to", "search", "new_tab", "close_tab",
-    "click", "smart_click", "type", "smart_type", "fill_form", "press",
-    "scroll", "get_text", "get_url", "screenshot",
-    "back", "forward", "reload",
-)
+# ── inside a page ────────────────────────────────────────────────────────────
+_ACTIONS = tuple("go_to search new_tab close_tab click smart_click type smart_type fill_form press scroll get_text get_url screenshot back forward reload".split())
 
 
 def _unknown_action(action: str) -> str:
-    """Refuse an action this tool does not have, and say what it does have.
-
-    THE OLD ANSWER WAS A SENTENCE, AND A SENTENCE IS NOT A FAILURE
-        `f"Unknown browser action: '{action}'"` is a plain string. Nothing above
-        this file could tell it apart from a success: it does not start with a
-        status, so `outcome.is_problem` reads it as fine, the screen agent's
-        loop counted the step as performed, and the assistant said the browser
-        control function "couldn't understand the action" only because the model
-        happened to read the English.
-
-        Worse, it taught nothing. A caller told "unknown action 'open'" and
-        nothing else has exactly one move available, which is to guess again.
-        Observed doing precisely that: open, then "", then open.
-
-    So this is a real failure with the valid list attached. A planner that
-    reads it can correct itself on the next attempt instead of re-rolling.
-    """
-    return outcome.failed(
-        "browser_control",
-        f"there is no browser action called {action or '(empty)'!r}",
-        valid_actions=", ".join(_ACTIONS))
+    """With what there is instead, so that the next try is no guess."""
+    return outcome.failed("browser_control", f"there is no browser action called {action or '(empty)'!r}", valid_actions=", ".join(_ACTIONS))
 
 
 def _other_browser(browser) -> str:
@@ -464,22 +259,18 @@ def _in_page(action: str, params: dict) -> str:
 
 
 def _browser_control(parameters: dict = None, response=None, player=None, session_memory=None) -> str:
-    params  = parameters or {}
-    action  = params.get("action", "").lower().strip()
-    browser = params.get("browser", "").lower().strip() or None
+    params = parameters or {}
+    action, browser = (str(params.get(key) or "").lower().strip() for key in ("action", "browser"))
     if action not in _ACTIONS:
         return _unknown_action(action)
     if action in ("go_to", "search", "new_tab"):
-        if action == "search":
-            base    = _SEARCH_ENGINES.get(params.get("engine", "google").lower(), _SEARCH_ENGINES["google"])
-            nav_url = base + quote_plus(params.get("query", ""))
-        else:
-            nav_url = params.get("url", "").strip()
+        engine = _SEARCH_ENGINES.get(str(params.get("engine") or "").lower(), _SEARCH_ENGINES["google"])
+        nav_url = engine + quote_plus(str(params.get("query") or "")) if action == "search" else str(params.get("url") or "").strip()
         result = _in_own_chrome(nav_url, browser) or _open_native(nav_url, browser)
     else:
         why = _why_not(browser)
         result = outcome.failed("browser_control", why, operation=action) if why else _in_page(action, params)
-    _log(player, result)
+    print(f"[Browser] {str(result)[:80]}")
     return result
 
 
@@ -550,117 +341,40 @@ def browser_control(parameters: dict = None, response=None, player=None, session
         return outcome.failed("browser_control", str(exc))
 
 
-def _log(player, text: str):
-    # ONE line, once. This printed the same string twice whenever a player was
-    # attached - which is always, in the real app - and the second copy read in
-    # the terminal like a second navigation. "Opened in operagx: <url>" twice in
-    # a row looks exactly like the browser being opened twice, and time was
-    # spent looking for a double-open that had never happened.
-    print(f"[Browser] {str(text)[:80]}")
+def _said(what: str, kind: str = "STRING") -> dict:
+    return {"type": kind, "description": what}
 
 
-# ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "browser_control",
     "description": (
-        "Generic click/type/press/form inputs require the user's matching HUD approval; model flags cannot authorize them. "
-        "Controls the web browser and everything INSIDE a web page: open an "
-        "address, search, click, type, scroll, read the page, manage tabs, go "
-        "back and forward. Anything happening on a website is this tool - it "
-        "reads the page itself, which nothing else in the assistant can do. "
-        "It works in the user's OWN Chrome, in the tab in front of them, with "
-        "their sign-ins; it has no window of its own. When it answers that the "
-        "FRIDAY Köprüsü extension is not connected, tell the user exactly that. "
-        "THIS TOOL OPENS THE BROWSER ITSELF. Never call open_app for the "
-        "browser first - doing both launches it twice, the second copy on a "
-        "different profile with none of the user's sign-ins. 'Open Chrome and "
-        "go to YouTube' is ONE call to this tool. "
-        "NEVER INVENT AN ADDRESS. Only pass a url you actually know. Anything "
-        "belonging to the user personally - their own channel, profile, "
-        "account page, inbox or playlist - has an address you do NOT know, and "
-        "guessing a path produces an error page that looks like a working one. "
-        "When the exact address is not known: open the site's own address "
-        "(youtube.com, instagram.com) and get to the rest with smart_click on "
-        "what the page shows, or use action='search', or ask the user. A "
-        "guessed path is never acceptable. "
-        "TO CLICK OR TYPE ON A PAGE, PREFER action='smart_click' or "
-        "action='smart_type' with a 'description' of what the thing SAYS on "
-        "screen - the visible label, in the page's own language. They search "
-        "the page by role, label, placeholder and text and find it. Plain "
-        "'click' with a 'selector' needs a CSS selector that is exactly right "
-        "for that site's markup, which is not something to guess at; use it "
-        "only when the selector is known. "
-        "For a job on a page that takes several steps - open a site, then find "
-        "and click something on it - call 'web_agent' instead: it plans the "
-        "steps, calls this tool for each of them, and checks after every one "
-        "that it actually worked. "
-        "Read the status it returns. 'done' means it was confirmed - for an "
-        "open, the url reported back is the page's OWN address, so if it "
-        "differs from what was asked for the site redirected and the user "
-        "should be told. 'unverified' means the address was handed to a browser "
-        "that does not report back: whether the page loaded, redirected or does "
-        "not exist is unknown, so say it was opened but NOT confirmed and never "
-        "that the page is up. 'failed' means nothing happened."
-    ),
+        "Web pages: opening an address, searching, and everything INSIDE a page (clicking, typing, scrolling, reading, tabs, back and forward). Whatever happens on a website is this "
+        "tool's; nothing else reads the page itself. It works in the user's OWN Chrome, in the tab in front of him, with his sign-ins, and has no window of its own. When it says that the "
+        "FRIDAY Köprüsü extension is not connected, tell him exactly that. Clicking, typing, keys and forms wait for his yes on the screen; no argument can give it. It opens the browser "
+        "ITSELF: never call open_app for it first ('Chrome'u aç, YouTube'a gir' is ONE call here). NEVER MAKE UP AN ADDRESS: pass only one you know. What is the user's own (his channel, "
+        "profile, account, inbox, a playlist) has an address you do not know, and a guessed one shows an error page that looks like a real one. Then open the site itself (youtube.com) and "
+        "go on with smart_click on what stands there, or search, or ask him. To click or type prefer smart_click and smart_type, with a description of what is WRITTEN on the thing, in "
+        "the page's language; click with a selector only when you really know the CSS selector. A job of several steps on a page is web_agent's: it plans them, does them with this tool "
+        "and looks after each. Go by the status: done was seen (the url that comes back is the page's own; if it is another than you asked for, the site has sent him on, and he should "
+        "know); unverified was handed over and not seen, so say that and never that the page is there; failed did not happen."),
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {
-                "type": "STRING",
-                "description": "go_to | search | click | type | scroll | fill_form | smart_click | smart_type | get_text | get_url | press | new_tab | close_tab | screenshot | back | forward | reload"
-            },
-            "browser": {
-                "type": "STRING",
-                "description": "Only to OPEN an address in another browser the user names: firefox | opera | operagx | brave | vivaldi | safari. Omit it: everything else happens in the user's own Chrome."
-            },
-            "url": {
-                "type": "STRING",
-                "description": "URL for go_to / new_tab action"
-            },
-            "query": {
-                "type": "STRING",
-                "description": "Search query for search action"
-            },
-            "engine": {
-                "type": "STRING",
-                "description": "Search engine: google | youtube | bing | duckduckgo | yandex (default: google)"
-            },
-            "selector": {
-                "type": "STRING",
-                "description": "CSS selector for click/type"
-            },
-            "text": {
-                "type": "STRING",
-                "description": "Text to click or type"
-            },
-            "description": {
-                "type": "STRING",
-                "description": "Element description for smart_click/smart_type"
-            },
-            "direction": {
-                "type": "STRING",
-                "description": "up | down for scroll"
-            },
-            "amount": {
-                "type": "INTEGER",
-                "description": "Scroll amount in pixels (default: 500)"
-            },
-            "key": {
-                "type": "STRING",
-                "description": "Key name for press action (e.g. Enter, Escape, F5)"
-            },
-            "path": {
-                "type": "STRING",
-                "description": "Save path for screenshot"
-            },
-            "clear_first": {
-                "type": "BOOLEAN",
-                "description": "Clear field before typing (default: true)"
-            }
+            "action": _said(" | ".join(_ACTIONS)),
+            "browser": _said("Only for OPENING an address in another browser he names: firefox | opera | operagx | brave | vivaldi | safari. Leave it out otherwise."),
+            "url": _said("go_to, new_tab: the address"),
+            "query": _said("search: what to look for"),
+            "engine": _said("search: google | youtube | bing | duckduckgo | yandex (google)"),
+            "selector": _said("click, type: a CSS selector"),
+            "text": _said("What to type, or the words to click on"),
+            "description": _said("smart_click, smart_type: what is written on the thing"),
+            "direction": _said("scroll: up | down"),
+            "amount": _said("scroll: how many pixels (500)", "INTEGER"),
+            "key": _said("press: Enter, Escape, F5 …"),
+            "path": _said("screenshot: where to save it"),
+            "clear_first": _said("type: empty the box first (true)", "BOOLEAN"),
         },
-        "required": [
-            "action"
-        ]
+        "required": ["action"],
     },
     "handler": browser_control,
 }

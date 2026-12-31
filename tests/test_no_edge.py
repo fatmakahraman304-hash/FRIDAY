@@ -1,4 +1,5 @@
 """The user does not want Edge: every browser path is Chrome."""
+import contextlib
 import re
 import unittest
 from pathlib import Path
@@ -18,7 +19,7 @@ class NoEdge(unittest.TestCase):
     def test_default_edge_falls_back_to_chrome(self):
         from actions import browser_control as bc
         import types
-        fake = types.SimpleNamespace(HKEY_CURRENT_USER=0, OpenKey=lambda *a: None,
+        fake = types.SimpleNamespace(HKEY_CURRENT_USER=0, OpenKey=lambda *a: contextlib.nullcontext(),
                                      QueryValueEx=lambda *a: ("MSEdgeHTM", 1), CloseKey=lambda *a: None)
         with mock.patch.object(bc, "_OS", "Windows"), mock.patch.dict("sys.modules", {"winreg": fake}):
             self.assertEqual(bc._detect_default_browser(), "chrome")
