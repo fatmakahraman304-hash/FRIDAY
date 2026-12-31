@@ -136,7 +136,12 @@ class Workspace:
 
     def _path(self, rel: str) -> Path:
         raw = str(rel or ".").strip()
-        if Path(raw).is_absolute() or re.match(r"^[a-zA-Z]:", raw):
+        if Path(raw).is_absolute():                            # a file of this very project by its whole name is that file
+            try:
+                raw = str(Path(raw).resolve().relative_to(self.root))
+            except (OSError, ValueError):
+                raise ValueError("Mutlak dosya yolu kullanılamaz; proje klasörünün dışına çıkılamaz.") from None
+        elif re.match(r"^[a-zA-Z]:", raw):
             raise ValueError("Mutlak dosya yolu kullanılamaz.")
         p = (self.root / raw).resolve()
         why = self._protected(p)

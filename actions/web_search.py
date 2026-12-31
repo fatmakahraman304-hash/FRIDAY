@@ -557,7 +557,7 @@ def web_search(
     params = parameters or {}
     query  = params.get("query", "").strip()
     mode   = params.get("mode",  "search").lower().strip()
-    items  = params.get("items", [])
+    items  = [str(i) for i in (params.get("items") or []) if isinstance(i, (str, int, float)) and str(i).strip()]
     aspect = params.get("aspect", "general").strip() or "general"
     recent = str(params.get("recent") or "").lower().strip()
     recent = recent if recent in SPAN else ""

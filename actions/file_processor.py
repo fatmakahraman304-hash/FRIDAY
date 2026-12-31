@@ -866,12 +866,18 @@ def _friendly_line(file_type: str, name: str, action: str) -> str:
 
 
 def file_processor(parameters: dict, player=None, speak=None) -> str:
-    file_path_str = parameters.get("file_path", "").strip()
+    file_path_str = str(parameters.get("file_path") or "").strip().strip("\"'“”").strip()          # Explorer's "copy as path" puts it in quotes
     if not file_path_str:
         return "No file path provided."
 
+    if len(file_path_str) > 1000 or "\n" in file_path_str:
+        return "failed: file_path holds a text, not the name of a file. Give the file's path, or its name."
     path = Path(file_path_str)
-    if not path.exists():                                      # "satış.csv", "masaüstü/plan.pdf", "kat planı": by its name in the user's folders
+    try:
+        there = path.exists()
+    except OSError:                                            # a name longer than a disk allows
+        there = False
+    if not there:                                      # "satış.csv", "masaüstü/plan.pdf", "kat planı": by its name in the user's folders
         from core import places
         hit, more = places.file(file_path_str)
         if hit is None:

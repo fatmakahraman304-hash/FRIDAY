@@ -5,6 +5,13 @@ from plugins import studio_utilities as plugin
 
 
 class UtilityTests(unittest.TestCase):
+    def test_the_units_people_say(self):
+        from core.studio_utilities import convert
+        for (n, a, b), want in {("100", "km/sa", "m/s"): "27.7777777778", ("1", "beygir", "kw"): "0.73549875", ("9000", "btu/saat", "kw"): "2.63763963155", ("1", "kwh", "kcal"): "860.420650096",
+                                ("4", "evlek", "kıbrıs dönümü"): "1", ("2", "bar", "kPa"): "200", ("1", "deniz mili/saat", "km/sa"): "1.852"}.items():
+            with self.subTest(f"{n} {a} → {b}"):
+                self.assertAlmostEqual(float(convert(n, a, b)), float(want), places=6)
+
     def test_convert_and_portions(self):
         self.assertEqual(u.convert(2,"km","m"),"2000")
         self.assertEqual(u.convert(32,"f","c"),"0")

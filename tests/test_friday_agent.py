@@ -14,6 +14,19 @@ def call(name, **args):
 
 
 class ToolSafetyTest(unittest.TestCase):
+    def test_a_project_file_by_its_whole_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve() / "proje"
+            (root / "src").mkdir(parents=True)
+            (root / "src/a.py").write_text("x = 1", encoding="utf-8")
+            (root / ".env").write_text("KEY=1", encoding="utf-8")
+            (root.parent / "dis.py").write_text("", encoding="utf-8")
+            ws = ja.Workspace(root, log=lambda m: None)
+            self.assertEqual(ws._path(str(root / "src/a.py")), root / "src/a.py")
+            for bad in (root / ".env", root.parent / "dis.py", root / "../dis.py"):
+                with self.subTest(str(bad)), self.assertRaises(ValueError):
+                    ws._path(str(bad))
+
     def test_stays_inside_the_folder(self):
         with tempfile.TemporaryDirectory() as d:
             ws = ja.Workspace(Path(d), log=lambda m: None)
