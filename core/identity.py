@@ -72,6 +72,12 @@ def OLD_PLUGINS():
     return (Path.home() / '.friday' / 'user_plugins',)
 
 
+def OLD_TRUST():
+    """The updater's trust store: whose signature an update must carry."""
+    base = local_base() if os.name == 'nt' else Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config')
+    return (base / 'FRIDAY' / 'update-trust',)
+
+
 def OLD_PICTURES():
     return tuple(Path.home() / folder / name for folder in ('Pictures', 'Resimler') for name in (LEGACY_RESULTS, 'FRIDAY'))
 
@@ -89,6 +95,16 @@ def logs_home():
 def coder_home():
     old = local_base() / 'FRIDAY-KodAjani'
     return _in_use(system_home() / 'kod-ajani' if usual_base() else old, (old,))
+
+
+def usual_trust():
+    default = _default_base() if os.name == 'nt' else Path.home() / '.config'
+    return os.path.normcase(OLD_TRUST()[0].parents[1]) == os.path.normcase(default)
+
+
+def trust_home():
+    old = OLD_TRUST()
+    return _in_use(system_home() / 'guncelleme-guven' if usual_trust() else old[0], old)
 
 
 def workspace_parent():

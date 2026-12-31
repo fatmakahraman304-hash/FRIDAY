@@ -55,6 +55,8 @@ if __name__ == "__main__":
     from core import one_friday as _one_friday
     if not _one_friday.enter(_StartupPath(__file__).resolve().parent):
         raise SystemExit(0)                      # FRIDAY is open already and has come forward
+    if _one_home.settle(_StartupPath(__file__).resolve().parent):
+        raise SystemExit(0)                      # her program's folder is moved now; she opens again from there
 
 # ── HTTPS trusts the system's roots AND certifi's ────────────────────────────
 # A Windows store that never fetched a root failed every urllib call to that
@@ -4876,6 +4878,13 @@ def main():
     stayed = threading.Timer(boot_watch.STAYED, boot_watch.stayed, args=(root,))
     stayed.daemon = True
     stayed.start()
+
+    def tidy():
+        try:
+            one_home.after_opening()
+        except Exception as exc:                 # noqa: BLE001 - tried again at the next start
+            print(f"[FRIDAY] OneDrive'daki klasör alınamadı: {type(exc).__name__}: {exc}")
+    threading.Thread(target=tidy, daemon=True, name="friday-tek-klasor").start()
     holder: dict = {}
 
     def runner():

@@ -589,6 +589,10 @@ def _one_home(tmp):
         need(len(oh.gather()) == 4, "dört klasör taşınmadı")
         need(all(file.read_text(encoding="utf-8") == text for file, text in old.items()), "eski yoldan dosyaya ulaşılamıyor")
         need((tmp / "FRIDAY/.sistem/veri/hafiza.txt").is_file() and (tmp / "FRIDAY/Oyunlar/yilan.html").is_file() and identity.data_home() == tmp / "FRIDAY/.sistem/veri", "yeni yerinde değil")
+        from core import move_program as mp
+        (tmp / "Kurulum").mkdir()
+        (tmp / "Kurulum/main.py").write_text("x", encoding="utf-8")
+        need(mp.run(tmp / "Kurulum", tmp / "FRIDAY/.sistem/program", tmp / "FRIDAY/.sistem/not.json", "", 0) == "" and (tmp / "Kurulum/main.py").is_file(), "program klasörü taşınmadı ya da eski yoldan açılmıyor")
         need("4 klasörü" in oh.take_note() and not oh.gather(), "bir kez söyleyip bırakmadı")
     return True, "dağınık dört klasör tek yerde; eski yollar hâlâ açılıyor, ikinci açılışta dokunmadı"
 
