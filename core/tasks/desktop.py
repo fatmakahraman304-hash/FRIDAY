@@ -104,7 +104,7 @@ def _plan_ended(plan: dict, why: str, stopped: bool) -> None:
     results = _plan_results(plan)
     _show("PLAN SONUÇLARI", "Plan sonuçları hazır", results, 6000)
     if how == "voice":
-        _say("BACKGROUND PLAN FINISHED", "Its steps are done; nobody has checked independently whether the outcome is right. Say that the results are ready, and do not claim "
+        _say("BACKGROUND PLAN FINISHED", "The steps are done; the outcome has not been independently verified. Say that the results are ready, and do not claim "
              "that anything in the real world succeeded.", "plan-results", results)
 
 
