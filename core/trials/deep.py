@@ -1478,6 +1478,22 @@ def _arch_critic(tmp):
     return True, "karanlık ve küçük odayı söyledi; 'bilerek yaptım' denince yalnız o projede sustu"
 
 
+@trial("arch_simple")
+def _arch_simple(_tmp):
+    """A room larger by the measure said, the pool put elsewhere, a part taken away: exact, and no model is asked."""
+    from core import verify
+    from plugins import _arch_templates as ready
+    from plugins import _blender_brain as brain
+    from plugins import architect as ar
+    plan = dict(ready.fallback_plan("3+1 iki katlı villa çiz, 12x10 metre, arkada havuz"), window_rule=3)
+    with patch("core.gemini.as_json", side_effect=AssertionError("model çağrıldı")):
+        for said in ("mutfağı 3 m² küçült", "yatak odası 1'i 50 cm sağa doğru büyüt", "havuzu sağa al", "havuzu kaldır"):
+            wrong = verify.edit_problems(said, plan, brain.edit_plan(plan, said))
+            need(not wrong, f"{said}: {'; '.join(wrong)}")
+    need(not [n for n in ar.check(plan) if "%0'i" in n], "penceresiz oda kaldı")
+    return True, "dört değişiklik modele sorulmadan, tam ölçüsüyle yapıldı; penceresiz oda yok"
+
+
 @trial("mcp_servers", "sahte sunucu")
 def _mcp_servers(tmp):
     """An outside program's tools: nothing starts before the yes, no key reaches it, a tool that changed is not used, its words stay data."""
