@@ -653,7 +653,7 @@
 - Yapılacaklar (todo_list): add, list, mark, done, clear_done, clear
 - Yeni araç öğrenme (learn_new_skill)
 - Yetenek listesi (capabilities)
-- YouTube stüdyosu (youtube_studio): accounts, clip_channel, clip_next, clip_links, clip_off, race, race_end, new_channel, brand, channels, use_channel, report, edit, delete, playlist, cover, research, clips, create, upload, daily, daily_off, series, resume, ideas, watch, learn, engine, voices, voice, local_voices, open, change, analyze, stats, comments, reply, privacy, templates, list, show, folder, status, stop, connect, disconnect
+- YouTube stüdyosu (youtube_studio): accounts, overview, open_all, schedule, race, race_end, new_channel, brand, channels, use_channel, report, edit, delete, playlist, cover, research, clips, create, upload, daily, daily_off, series, resume, ideas, watch, learn, engine, voices, voice, local_voices, open, change, analyze, stats, comments, reply, privacy, templates, list, show, folder, status, stop, connect, disconnect
 - YouTube videosu (youtube_video): play, summarize, find, get_info, trending
 - Çalışma düzeni (workspace_mode): place, design, save, restore, list, forget, game
 - Önemli gün (special_days): add, list, remove, calendar
