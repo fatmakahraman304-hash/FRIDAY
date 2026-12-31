@@ -238,7 +238,7 @@ class WhileAToolWorks(unittest.TestCase):
                 yield 0.02, self.call(t, f"k{n}")
                 if n < 4:
                     yield 0.02, self.off(t, f"k{n}")
-        ran, sent, told, _ = self.run_script(script)
+        ran, sent, told, _ = self.run_script(script, tool=0.8)      # still at work when the fifth arrives, on a slow computer too
         self.assertEqual((ran, sent, told), (["k0"], [("k4", "18 derece")], []))
 
     def test_what_was_changed_is_told_even_when_the_question_is_over(self):
