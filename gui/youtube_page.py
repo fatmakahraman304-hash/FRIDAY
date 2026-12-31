@@ -1307,12 +1307,26 @@ class YoutubePage(QWidget):
         self.accounts_btn.setToolTip("Chrome'unda açık Gmail hesaplarına ve her birindeki kanallara bakar; hiçbir şeyi değiştirmez.")
         self.gmail_btn = _button("Gmail ekle", "dim", lambda: self._channel_job({"action": "accounts", "add": True}), 36)
         self.gmail_btn.setToolTip("Bir Gmail hesabına daha giriş yapman için pencere açar.")
-        self.plan_btn = _button("Her kanala günde 2 Shorts", "choice", lambda: self._channel_job({"action": "schedule", "count": 2}), 36)
-        self.plan_btn.setToolTip("Bağlı bütün kanallara günde 2, haftada 14 Shorts kurar; önce listeyi gösterip sorar.")
+        self.plan_btn = _button("Her kanala günde 2 Shorts", "choice", lambda: self._channel_job({"action": "schedule", "count": 2, "time": f"{self.first_at.currentText()}, {self.last_at.currentText()}"}), 36)
+        self.plan_btn.setToolTip("Bağlı bütün kanallara günde 2, haftada 14 Shorts kurar; önce listeyi gösterip sorar. Saatleri değiştirince de buna bas.")
         self.all_btn = _button("Hepsinde kanal aç", "primary", lambda: self._channel_job({"action": "open_all", "topic": self.wish.text().strip(), "count": 2}), 36)
         self.all_btn.setToolTip("Senin işaretlediğin hesap dışındaki her Gmail'de ayrı bir kanal açar; hepsini tek onayda gösterir. Yarıda kalırsa kaldığı yerden sürer.")
         for b in (self.accounts_btn, self.gmail_btn, self.plan_btn, self.all_btn):
             row.addWidget(b)
+        cl.addLayout(row)
+        from core import youtube_fleet as fl
+        from plugins import youtube_studio as ys
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addWidget(_label("Shorts'ların YouTube'da açılacağı saatler", 13, C.TEXT_MED))
+        now = fl.hours("", ys._book()["hours"])
+        clock = [(t, t) for t in sorted({*now, *(f"{m // 60:02d}:{m % 60:02d}" for m in range(9 * 60, 22 * 60 + 1, 30))})]
+        self.first_at, self.last_at = self._combo(clock, now[0]), self._combo(clock, now[1])
+        for box in (self.first_at, self.last_at):
+            box.setFixedWidth(100)
+            box.setToolTip("Seçtikten sonra 'Her kanala günde 2 Shorts'a bas. Kanallar birbirinden onar dakika arayla açılır.")
+            row.addWidget(box)
+        row.addStretch(1)
         cl.addLayout(row)
         self.mail_box = QVBoxLayout()
         self.mail_box.setSpacing(0)

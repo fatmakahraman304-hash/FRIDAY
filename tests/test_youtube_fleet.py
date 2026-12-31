@@ -17,9 +17,9 @@ IDS = {m: "UC" + m[0] * 22 for m in MAILS}
 
 class Times(unittest.TestCase):
     def test_slots(self):
-        self.assertEqual(fl.slots(0), ["12:00", "19:00"])
-        self.assertEqual(fl.slots(3), ["12:30", "19:30"])
-        self.assertEqual((fl.slots(0, 1), fl.slots(1, 3)), (["12:00"], ["12:10", "15:40", "19:10"]))
+        self.assertEqual(fl.slots(0), ["17:00", "20:00"])
+        self.assertEqual(fl.slots(3), ["17:30", "20:30"])
+        self.assertEqual((fl.slots(0, 1), fl.slots(1, 3)), (["17:00"], ["17:10", "18:40", "20:10"]))
 
     def test_a_film_opens_at_its_slot_or_two_hours_after_the_last(self):
         day = lambda h, m=0: time.mktime((2027, 1, 5, h, m, 0, 0, 0, -1))                                             # noqa: E731
@@ -163,7 +163,20 @@ class Fleet(Kept):
         self.asked[1][3]()
         self.assertEqual((self.daily_of(B)["options"]["topic"], self.daily_of(B)["options"]["kids"]), ("uzay", False))
         self.assertEqual(len([r for r in self.eng.list() if r.get("builtin") == "youtube_daily"]), 2)
-        self.assertIn("günde 2 Shorts (12:00, 19:00), bugün 0/2", ys.run({"action": "overview"}))
+        self.assertIn("günde 2 Shorts (17:00, 20:00), bugün 0/2", ys.run({"action": "overview"}))
+
+    def test_his_own_hours(self):
+        plan = {"name": "Bir", "theme": "ülkeler", "format": "ulkeler", "kids": True, "slogan": "", "about": "", "keywords": [], "country": "TR"}
+        ys._plan(A, plan, "iki@gmail.com")
+        ys.run({"action": "schedule", "time": "18.30 ve 21:00"})
+        self.assertIn("18:30, 21:00", self.asked[0][2])
+        self.asked[0][3]()
+        self.assertEqual(self.daily_of(A)["options"]["slots"], ["18:30", "21:00"])
+        ys._shorts_every_day(self.eng, B, "İki", plan, 1, 2)           # one opened later keeps to them
+        self.assertEqual(self.daily_of(B)["options"]["slots"], ["18:40", "21:10"])
+        for bad in ("akşam", "17:00, 17:20", "03:00, 20:00", "18:00, 23:30"):
+            self.assertNotIn("PENDING", ys.run({"action": "schedule", "time": bad}))
+        self.assertEqual(len(self.asked), 1)
 
     # ── the day ──
     def day(self, sends, proof="yes", **more):
