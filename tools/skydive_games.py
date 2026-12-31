@@ -5,6 +5,7 @@
 A stand-in reads the plan out of what the page says about itself (where the ball and the player stand); eyes, hands, tracking and timing
 are FRIDAY's own. What a real model makes of a game it has never seen is another question, and is asked with --model: the key in FRIDAY's settings, on his own computer.
 """
+import faulthandler
 import json
 import statistics
 import sys
@@ -110,6 +111,7 @@ def reader(page):
 
 
 def main() -> int:
+    faulthandler.enable(all_threads=False)                     # core/logbook.py says why not all of them
     from core import skydive, skydive_exam
     skydive_exam.PAGE = PAGE
     page = skydive_exam.Page(own_profile="--own-profile" in sys.argv)

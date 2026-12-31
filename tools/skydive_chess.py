@@ -3,6 +3,7 @@
     python tools/skydive_chess.py --own-profile            a page of our own in Chrome with an opponent of its own; exit code 1 when the game is not won
     python tools/skydive_chess.py --own-profile --real     "satranç oyna" with nothing open: the real site, its own computer opponent
 """
+import faulthandler
 import json
 import sys
 import threading
@@ -104,6 +105,7 @@ def session(**more):
 
 
 def main() -> int:
+    faulthandler.enable(all_threads=False)                     # core/logbook.py says why not all of them
     from core import screenview
     bad = 0
     if "--real" in sys.argv:

@@ -4,6 +4,7 @@
     python tools/skydive_bench.py --model    the real model, with the key in FRIDAY's settings
     python tools/skydive_bench.py --soak 300 five minutes of work and rest on the same page, with the live screen; time, processor and memory
 """
+import faulthandler
 import json
 import statistics
 import sys
@@ -108,6 +109,7 @@ def soak(seconds: float, own: bool) -> int:
 
 
 def main() -> int:
+    faulthandler.enable(all_threads=False)                     # core/logbook.py says why not all of them
     if "--soak" in sys.argv:
         return soak(float(sys.argv[sys.argv.index("--soak") + 1]), "--own-profile" in sys.argv)
     from core import screen_agent, screenview, skydive, skydive_exam
