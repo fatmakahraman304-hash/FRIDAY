@@ -61,6 +61,9 @@ class Base(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / "notes.json"
         self.kept = [0]
+        for other in self.app.allWidgets():                    # a table another test left behind must not start its page among these
+            if isinstance(other, holo_stage.HoloStage):
+                other.stop()
         Life.made = []
         for p in (patch.object(globe_view, "_Process", Life), patch.object(globe_view, "available", lambda: True),
                   patch("memory.config_manager.get_holo_way", lambda: self.kept[-1]), patch("memory.config_manager.save_holo_way", self.kept.append),
