@@ -279,15 +279,14 @@ class TheWindow(unittest.TestCase):
         app = QApplication.instance() or QApplication([])
         from gui.window import MainWindow
         w, told = MainWindow(), []
-        w._on_video_close, w._video_player = mock.Mock(), object()
+        w._film.stop = mock.Mock()
         w.leaving.connect(lambda: told.append("leaving"))
         w.gone.connect(lambda: told.append("gone"))
         w.show()
         with mock.patch.object(QApplication, "platformName", return_value="windows"):
             w.close()
             self.assertEqual(told, ["leaving"])
-            w._on_video_close.assert_called()
-            w._video_player = None
+            w._film.stop.assert_called()
             end = time.monotonic() + 5
             while "gone" not in told and time.monotonic() < end:
                 app.processEvents()

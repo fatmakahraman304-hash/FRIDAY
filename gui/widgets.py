@@ -632,41 +632,6 @@ class DockBar(QWidget):
     """The row of buttons at the bottom; each of them is a plate of its own, so the row has none."""
 
 
-class StatusStrip(Painted):
-    """The lowest line: lights with their names at the left, a few words at the right. What does not fit is left out."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedHeight(26)
-        self._items: list[tuple[str, str]] = []
-        self._words = ""
-
-    def set_items(self, items) -> None:
-        items = [(str(name), str(colour)) for name, colour in items]
-        if items != self._items:
-            self._items = items
-            self.update()
-
-    def set_right(self, text: str) -> None:
-        self._words = str(text or "")
-        self.update()
-
-    def draw(self, p, W, H):
-        p.fillRect(self.rect(), with_alpha(C.DARK, 0.6))
-        p.setPen(QPen(with_alpha(C.PRI, 0.14), 1))
-        p.drawLine(QLineF(0, 0.5, W, 0.5))
-        font, x = px_font(10.5, MEDIUM, spacing=0.3), 14.0
-        _write(p, QRectF(0, 0, W - 14, H), self._words, font, C.TEXT_DIM, RIGHT)
-        wide = p.fontMetrics().horizontalAdvance
-        end = W - wide(self._words) - 24
-        for name, colour in self._items:
-            if x + 11 + wide(name) > end:
-                break
-            _dot(p, x + 3, H / 2, 2.6, _pal(colour) or C.PRI)
-            _write(p, QRectF(x + 11, 0, wide(name) + 4, H), name, font, C.TEXT_MED)
-            x += wide(name) + 34
-
-
 class CommandFrame(Painted):
     """The line one writes on; brighter while the cursor is in it."""
 

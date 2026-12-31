@@ -1,9 +1,5 @@
-"""The FRIDAY HUD, split out of ui.py.
-
-ui.py is still the entry point and still exports every name it always did,
-so main.py, plugins and anything written against older versions keep working.
-"""
+"""FRIDAY's window and everything in it. main.py and the tools reach it through `FridayUI` (ui.py)."""
 import os
 
-# Before any Qt import: Qt's video backend prints signed stream URLs otherwise.
+# Qt writes the whole address of every film it opens to the console, with this computer's own address in it. Said before Qt is loaded, unless the user said otherwise.
 os.environ.setdefault("QT_LOGGING_RULES", "qt.multimedia.*=false")

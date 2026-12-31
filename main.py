@@ -4916,7 +4916,7 @@ def main():
     one_friday.end_the_others_soon(root, ui.write_log)
     threading.Thread(target=runner, daemon=True).start()
     session_record.event("system", "Pencere ve arayüz hazır · ses oturumu başlatılıyor", "ok", kind="startup")
-    ui.root.mainloop()
+    ui.run()
     session_record.phase("kapanış")
 
     # os._exit below bypasses Python's usual wait for non-daemon threads.

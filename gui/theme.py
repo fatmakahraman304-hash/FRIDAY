@@ -1,19 +1,15 @@
 """What every part of the window needs to know: its colours, its sizes, the system it runs on, and what of Qt is there."""
 from __future__ import annotations
 
-import os
 import platform
 import re
 
-# Qt writes the whole address of every film it opens to the console, with this computer's own address in it. Said before Qt is loaded, unless the user said otherwise.
-os.environ.setdefault("QT_LOGGING_RULES", "qt.multimedia.*=false")
+from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import QApplication
 
-from PyQt6.QtGui import QColor  # noqa: E402
-from PyQt6.QtWidgets import QApplication  # noqa: E402
-
-from core import look  # noqa: E402
-from core.swallowed import note as _swallowed  # noqa: E402
-from memory.config_manager import CONFIG_DIR, load_api_keys  # noqa: E402, F401
+from core import look
+from core.swallowed import note as _swallowed
+from memory.config_manager import load_api_keys
 
 try:                                             # a part of Qt that a lean installation leaves out: without it there is no film in the window, and everything else
     from PyQt6.QtMultimedia import QAudioOutput, QMediaPlayer
@@ -29,7 +25,6 @@ except Exception as _missing:                    # noqa: BLE001 - her face is an
     HoloAvatar = None
     print(f"[Pencere] yüz çizilemeyecek: {_missing}")
 
-APP_PROTOCOL = "FRIDAY"
 _DEFAULT_W, _DEFAULT_H = 1760, 960
 _MIN_W, _MIN_H = 820, 580
 _OS = platform.system()                          # Windows, Darwin or Linux
