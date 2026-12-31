@@ -137,7 +137,7 @@ class Wired(Base):
         self.seen({1: "Taranmış sözleşme metni"})
         p = scan(self.tmp / "a.pdf", "x")
         said = file_processor._process_pdf(p, "extract_text", {})
-        self.assertIn("extracted", said)
+        self.assertIn("Saved:", said)
         self.assertTrue(any("Taranmış sözleşme metni" in f.read_text(encoding="utf-8") for f in self.tmp.glob("*.txt")))
 
     def test_elsewhere_it_is_quietly_not_there(self):

@@ -389,7 +389,7 @@ def _delete_through_confirmation(target: Path):
             return _r(FAIL, f"Silme onaylandı ama dosya silinmedi: {res[:120]}")
         return None
     if "CONFIRMATION_PENDING" not in res:
-        if "cannot confirm" in res or "interface is not available" in res:
+        if "no window to ask in" in res:
             return None if _player["ui"] is None else _r(FAIL, f"Silme onayı ekrana gelmedi: {res[:120]}")
         return _r(FAIL, f"Silme onay ekranına gitmedi: {res[:120]}")
     with confirm._lock:

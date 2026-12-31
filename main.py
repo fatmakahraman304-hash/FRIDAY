@@ -1039,7 +1039,10 @@ class FridayLive:
         return f"[VISION_ACTIVE] The {where} picture comes right behind this result. Say nothing until you have it, then answer once, from what is really in it."
 
     async def _take_back(self, args: dict) -> str:
-        if str(args.get("action") or "").strip().lower() == "list":
+        what = str(args.get("action") or "undo").strip().lower()
+        if what not in ("undo", "list"):
+            return f"NOT EXECUTED: '{what}' is not one of undo, list."
+        if what == "list":
             changes = undo_stack.history()
             return "Can be taken back, the latest first:\n" + "\n".join(f"{n}. {change}" for n, change in enumerate(changes, 1)) if changes else "Nothing that could be taken back."
         try:

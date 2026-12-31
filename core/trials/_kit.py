@@ -26,7 +26,7 @@ def use(name: str, parameters: dict | None = None, player=None) -> str:
     """Call a tool the way the conversation does: through the registry, with its declared types."""
     acts, plugs = registry()
     if acts.has(name):
-        return str(acts.run(name, dict(parameters or {}), {"player": player}))
+        return str(acts.run(name, dict(parameters or {}), player=player))
     if plugs.has(name):
         return str(plugs.run(name, dict(parameters or {}), player=player))
     raise AssertionError(f"'{name}' aracı yüklenmedi")

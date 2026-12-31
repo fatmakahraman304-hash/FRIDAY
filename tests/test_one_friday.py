@@ -186,7 +186,7 @@ class OneMouth(unittest.TestCase):
         direct = {f.name for f in live.body if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
                   for n in ast.walk(f) if isinstance(n, ast.Attribute) and n.attr == "send_client_content"}
         self.assertEqual(direct, {"_drain_say", "_flush_outbox", "_on_text_command", "_flush_pending_vision", "_process_remote_commands",
-                                  "_send_startup_briefing", "_tell_the_news", "_begin_conversation"})
+                                  "_send_startup_briefing", "_tell_the_news", "_begin_conversation", "_join_devices"})
 
 
 class WhileAToolWorks(unittest.TestCase):

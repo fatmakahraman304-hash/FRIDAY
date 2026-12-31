@@ -394,7 +394,7 @@ def _settings(_tmp):
     cm.save_plugin_config("deneme", {"b": 2})
     need(cm.get_plugin_config("deneme") == {"a": 1, "b": 2}, f"eklenti ayarı eskisini sildi: {cm.get_plugin_config('deneme')}")
     cm.save_plugin_enabled("habits", False)
-    need(not cm.get_plugin_enabled("habits") and "disabled" in use("habits", {"action": "list"}), "kapatılan eklenti çalıştı")
+    need(not cm.get_plugin_enabled("habits") and "switched off" in use("habits", {"action": "list"}), "kapatılan eklenti çalıştı")
     cm.save_plugin_enabled("habits", True)
     need(not wrong and len(done) >= 6, f"{wrong} · denenen: {done}")
     return True, f"{len(done)} ayar değişti, diskten okundu, geri alındı; kapatılan eklenti çalışmadı"
