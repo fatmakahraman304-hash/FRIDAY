@@ -1310,6 +1310,9 @@ function opYoutube(kind, a) {
       session: cfg('SESSION_INDEX'), brand: cfg('DELEGATED_SESSION_ID'), channel: cfg('CHANNEL_ID'),
       channels: [...new Set(html.match(/UC[\w-]{22}/g) || [])], mails: google ? [] : [...new Set((html.toLowerCase().match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g) || []))].slice(0, 50),
       title: (document.querySelector('meta[property="og:title"]') || {}).content || '', face: (document.querySelector('meta[property="og:image"]') || {}).content || '',
+      inside: deep('ytd-account-item-renderer').filter(seen).map(e => String(e.innerText || '').trim().split(/\n+/).map(t => t.trim()).filter(Boolean))
+        .filter(t => t.length && !t.slice(1).some(x => /^(kanal yok|no channel)$/i.test(x))).map(t => t[0].slice(0, 100)).slice(0, 100),
+      listed: deep('ytd-account-item-renderer').some(seen),
       fault: ((fault() || {}).innerText || '').replace(/\s+/g, ' ').trim().slice(0, 160),
       denied: /izniniz yok|don.t have permission|do not have permission/i.test(document.title + ' ' + text.slice(0, 1500)), text: google ? text.slice(0, 3000) : ''};
   }

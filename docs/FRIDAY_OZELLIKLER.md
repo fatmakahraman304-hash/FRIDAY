@@ -305,8 +305,8 @@
 - Uzun videodan Shorts: kaydını dinler, en iyi anları seçer, altyazılı dik videolara böler — `youtube_studio/clips`
 - Boyama ve 3B tarzında YouTube videosu: çizgi adam boyama dünyada, kesitli çizgi, 3B bilim kesiti, oyuncak dünya, kâğıt kesme — `youtube_studio/create`
 - Ülkeler haritada konuşuyor: gerçek harita, bayraklı ülke topları, şehir iğneleri, kendi dillerinde cümleler, ülke karşılaştırması — `youtube_studio/create`
+- Bütün Gmail hesaplarında YouTube kanalı: tek onayla sırayla açar, hesapları ve kanallarını listeler, her kanala günde 2 Shorts yükler — `youtube_studio/open_all, youtube_studio/overview, youtube_studio/schedule`
 - Kanal yarışı: her kanalda başka konu dener, hangisinin tuttuğunu sayılarla söyler, onunla devam eder — `youtube_studio/race, youtube_studio/race_end`
-- Klip kanalı: izinli uzun videoların en iyi anlarını her gün bulup Shorts yapar; kampanya ya da kendi yorumumuzla — `youtube_studio/clip_channel, youtube_studio/clip_next, youtube_studio/clip_links, youtube_studio/clip_off`
 - Video oynatıcı: oynat, duraklat, sar, sessiz — `video_player/pause, video_player/seek_to`
 - Videonun hızını değiştirme — `video_player/speed`
 
@@ -654,7 +654,7 @@
 - Yapılacaklar (todo_list): add, list, mark, done, clear_done, clear
 - Yeni araç öğrenme (learn_new_skill)
 - Yetenek listesi (capabilities)
-- YouTube stüdyosu (youtube_studio): accounts, clip_channel, clip_next, clip_links, clip_off, race, race_end, new_channel, brand, channels, use_channel, report, edit, delete, playlist, cover, research, clips, create, upload, daily, daily_off, series, resume, ideas, watch, learn, engine, voices, voice, local_voices, open, change, analyze, stats, comments, reply, privacy, templates, list, show, folder, status, stop, connect, disconnect
+- YouTube stüdyosu (youtube_studio): accounts, overview, open_all, schedule, race, race_end, new_channel, brand, channels, use_channel, report, edit, delete, playlist, cover, research, clips, create, upload, daily, daily_off, series, resume, ideas, watch, learn, engine, voices, voice, local_voices, open, change, analyze, stats, comments, reply, privacy, templates, list, show, folder, status, stop, connect, disconnect
 - YouTube videosu (youtube_video): play, summarize, find, get_info, trending
 - Çalışma düzeni (workspace_mode): place, design, save, restore, list, forget, game
 - Önemli gün (special_days): add, list, remove, calendar
