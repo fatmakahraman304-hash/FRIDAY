@@ -2068,18 +2068,15 @@ def _reply(cid: str, text: str) -> None:
 
 
 def _received_dir() -> Path:
-    for base in (Path.home() / "Documents", Path.home() / "Belgeler", Path.home() / "Desktop", Path.home()):
-        if base.exists():
-            from core.identity import artifact_home
-            d = artifact_home(base) / "Gelenler"
-            try:
-                d.mkdir(parents=True, exist_ok=True)
-                return d
-            except OSError:
-                continue
-    d = Path(__file__).resolve().parent.parent / "received"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    from core.identity import works_home
+    d = works_home() / "Gelenler"
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+    except OSError:
+        d = Path(__file__).resolve().parent.parent / "received"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
 
 
 def _safe_name(name: str, default: str) -> str:

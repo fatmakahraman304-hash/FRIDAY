@@ -449,7 +449,8 @@ def _in_page(action: str, params: dict) -> str:
             import base64
             import time as _t
             r = b.call("screenshot", 20, job="active")
-            path = Path(params.get("path") or (Path.home() / "Pictures" / "FRIDAY" /
+            from core.identity import pictures_home
+            path = Path(params.get("path") or (pictures_home() /
                                                   f"chrome-{_t.strftime('%Y%m%d-%H%M%S')}.png"))
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(base64.b64decode(r["data"]))

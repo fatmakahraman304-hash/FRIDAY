@@ -4,7 +4,7 @@ Resim üret ve değiştir — FRIDAY'ın kendi çizimi.
 "Bana gün batımında bir kartal çiz", sonra "gökyüzünü mor yap", "kartalın
 üstüne bir taç koy". Önce senin Chrome'unda Gemini'nin kendi sayfası çizer; bir Google
 hesabının günlük sınırı dolunca sıradaki hesaba geçer (core/gemini_web.py).
-Hepsi doluysa Gemini API, o da yoksa ücretsiz ressam (core/image_studio.py). Resim HUD'da açılır ve Resimler/FRIDAY'e kaydedilir.
+Hepsi doluysa Gemini API, o da yoksa ücretsiz ressam (core/image_studio.py). Resim HUD'da açılır ve FRIDAY/Resimler'e kaydedilir.
 """
 from core.swallowed import note as _swallowed
 

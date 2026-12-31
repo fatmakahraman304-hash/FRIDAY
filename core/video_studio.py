@@ -21,6 +21,7 @@ file) is the user's decision: the plugin asks on the HUD first. Node.js itself
 must already be installed (free, nodejs.org); FRIDAY only tells the user where.
 """
 from __future__ import annotations
+from core.identity import works_home
 from core.swallowed import note as _swallowed
 
 import hashlib
@@ -36,7 +37,7 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 TEMPLATE = BASE_DIR / "video_engine"
-HOME = Path.home() / "Documents" / "FRIDAY" / "Video Stüdyosu"
+HOME = works_home() / "Video Stüdyosu"
 MODEL_TIMEOUT_MS = 180_000
 RENDER_TIMEOUT_S = 1800
 _WIN = platform.system() == "Windows"

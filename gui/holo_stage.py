@@ -43,6 +43,9 @@ class HoloStage(GlobeView):
         self._fell_at, self._tries, self._asleep = 0.0, 0, False
         from memory.config_manager import get_holo_way
         self._way = 0 if first else min(get_holo_way(), len(WAYS) - 1)
+        self._again = QTimer(self)                     # the next way, a moment after one has ended
+        self._again.setSingleShot(True)
+        self._again.timeout.connect(self._start_again)
         self.died.connect(self._fell)
         self.missing.connect(lambda: self.said.emit("broken", {"text": "PyQt6-WebEngine kurulu değil"}))
         self.start(WAYS[self._way])
@@ -72,7 +75,11 @@ class HoloStage(GlobeView):
             return
         from memory.config_manager import save_holo_way
         save_holo_way(self._way)
-        QTimer.singleShot(400, self._start_again)
+        self._again.start(400)
+
+    def stop(self):
+        self._again.stop()                              # closed right after a crash: it must not come back unseen
+        super().stop()
 
     def _start_again(self):
         if not self.running() and not self._asleep:

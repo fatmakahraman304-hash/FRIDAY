@@ -8,13 +8,11 @@ import re
 
 
 def pin_path():
-    if os.name == 'nt':
-        directory = Path(os.environ.get('LOCALAPPDATA') or Path.home() / 'AppData/Local')
-    else:
-        directory = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config')
+    from core.identity import trust_home
+    directory = trust_home()
     if not directory.is_absolute():
         raise ValueError('Güncelleme güven dizini mutlak yol olmalı.')
-    return directory / 'FRIDAY' / 'update-trust' / 'publisher.pem'
+    return directory / 'publisher.pem'
 
 
 def _read_key(path):

@@ -1,6 +1,6 @@
 """The sites and games FRIDAY made, and what is known about a good one.
 
-They are made in Kod Ajanı (code_chat/arena.py: Arena, or Gemini when the user says so) and live in ~/Documents/FRIDAY/Web Tasarımları and
+They are made in Kod Ajanı (code_chat/arena.py: Arena, or Gemini when the user says so) and live in ~/FRIDAY/Web Tasarımları and
 Oyunlar. Here: where they are, a page asked of a model until it is whole, the checks before a site is published, and its package.
 """
 from __future__ import annotations
@@ -15,9 +15,10 @@ import time
 import unicodedata
 from pathlib import Path
 
+from core.identity import works_home
 from core.statefile import put_text
 
-ROOT = Path.home() / "Documents" / "FRIDAY" / "Web Tasarımları"
+ROOT = works_home() / "Web Tasarımları"
 MODEL_TIMEOUT_MS = 240_000
 
 DESIGN_RULES = """You are a senior web designer and front-end engineer. Produce ONE complete, production-quality
@@ -54,7 +55,7 @@ Hard rules:
 - No JavaScript errors.
 Reply with the HTML file only."""
 
-GAMES_ROOT = Path.home() / "Documents" / "FRIDAY" / "Oyunlar"
+GAMES_ROOT = works_home() / "Oyunlar"
 
 
 # ── names, folders, versions ────────────────────────────────────────────────
@@ -386,7 +387,7 @@ def serve(root: Path | None = None) -> str:
 
 def url_for(d: Path, root: Path | None = None) -> str:
     """One preview server for sites and games: it serves the folder above both
-    (Documents/FRIDAY), so opening a game never closes a site's preview."""
+    (~/FRIDAY), so opening a game never closes a site's preview."""
     from urllib.parse import quote
     d = Path(d)
     _shown.add(d.resolve())

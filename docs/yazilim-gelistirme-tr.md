@@ -2,7 +2,7 @@
 
 Kod Ajanı (`code_chat/`, sesle `dev_agent`) yeni proje oluşturur, yerel projeleri geliştirir ve hata
 kontrolleri yapar. `github_develop` Kullanıcı uyarlamasının GitHub deposunu ayrı
-`~/FridayDevelopment/FRIDAY` klasörüne alır.
+`~/FRIDAY/.sistem/gelistirme/FRIDAY` klasörüne alır.
 
 Komut akışı: geliştirme alanını hazırla → incele → istenen değişikliği geliştir
 → test et → seçilen kaynak dosyalarını yayınla → kontroller bittiyse main'e al.

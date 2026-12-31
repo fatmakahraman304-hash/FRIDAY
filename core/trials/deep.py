@@ -1273,6 +1273,7 @@ def _my_documents(tmp):
     (docs / "banka şifreleri.txt").write_text("çekme mesafesi 1234", encoding="utf-8")
     (docs / "bozuk.pdf").write_bytes(b"%PDF-1.4 bozuk")
     done = lambda: _until(lambda: not library._state["running"], 30)  # noqa: E731
+    library.set_folders([docs.parent / "Masa"])                         # not what the other trials made in FRIDAY's own folder
     need("Bütün diski" in use("my_documents", {"action": "add_folder", "folder": str(Path.home())}), "bütün kullanıcı klasörünü taramayı kabul etti")
     need("[STARTED]" in use("my_documents", {"action": "add_folder", "folder": str(docs)}) and done(), "klasör okunmadı")
     text = use("my_documents", {"action": "search", "question": "Çekme mesafesinin en azı kaç metre?"}, Screen())

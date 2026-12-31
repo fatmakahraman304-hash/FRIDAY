@@ -50,9 +50,13 @@ if __name__ == "__main__":
     from pathlib import Path as _StartupPath
     from core.startup_guard import preflight as _startup_preflight
     _startup_preflight(_StartupPath(__file__).resolve().parent)
+    from core import one_home as _one_home
+    _one_home.gather()                           # her folders in one place, before any of them is open
     from core import one_friday as _one_friday
     if not _one_friday.enter(_StartupPath(__file__).resolve().parent):
         raise SystemExit(0)                      # FRIDAY is open already and has come forward
+    if _one_home.settle(_StartupPath(__file__).resolve().parent):
+        raise SystemExit(0)                      # her program's folder is moved now; she opens again from there
 
 # ── HTTPS trusts the system's roots AND certifi's ────────────────────────────
 # A Windows store that never fetched a root failed every urllib call to that
@@ -4863,8 +4867,10 @@ def main():
     from core import boot_watch
     root = Path(__file__).resolve().parent
     note = boot_watch.take_note(root)
-    if note:
-        ui.write_log("SYS: " + note)
+    from core import one_home
+    for said in (note, one_home.take_note()):
+        if said:
+            ui.write_log("SYS: " + said)
     if boot_watch.SAFE:
         ui.write_log("SYS: Son iki açılış yarıda kaldı. Bu kez güvenli açtım: eklediğin eklentiler kapalı, bilgisayarın kendi mikrofonu ve "
                      "hoparlörü kullanılıyor. Kapatıp açınca eski düzenine döner.")
@@ -4872,6 +4878,13 @@ def main():
     stayed = threading.Timer(boot_watch.STAYED, boot_watch.stayed, args=(root,))
     stayed.daemon = True
     stayed.start()
+
+    def tidy():
+        try:
+            one_home.after_opening()
+        except Exception as exc:                 # noqa: BLE001 - tried again at the next start
+            print(f"[FRIDAY] OneDrive'daki klasör alınamadı: {type(exc).__name__}: {exc}")
+    threading.Thread(target=tidy, daemon=True, name="friday-tek-klasor").start()
     holder: dict = {}
 
     def runner():
