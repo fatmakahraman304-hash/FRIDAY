@@ -223,7 +223,7 @@ def send_message(parameters: dict, player=None) -> str:
     receiver, message, platform = (str((parameters or {}).get(name) or "").strip() for name in ("receiver", "message_text", "platform"))
     platform = platform or "whatsapp"
     if not receiver:
-        return outcome.failed("send_message", "no recipient was given")
+        return outcome.failed("send_message", "to whom was not said")
     if not message:
         return outcome.failed("send_message", "no message text was given", to=receiver)
     if not _PYAUTOGUI:

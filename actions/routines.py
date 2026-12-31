@@ -98,7 +98,7 @@ def _remove(engine, rid: str, _a: dict) -> str:
         gone = engine.get(rid) is None
     else:
         gone = engine.remove(rid)
-    return outcome.done(_ME, removed=rid) if gone else outcome.failed(_ME, "it could not be removed" if whole else "no routine with that id")
+    return outcome.done(_ME, removed=rid) if gone else outcome.failed(_ME, "it could not be removed" if whole else "there is no such routine")
 
 
 def routines(parameters: dict, player=None) -> str:

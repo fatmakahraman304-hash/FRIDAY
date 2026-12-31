@@ -86,7 +86,7 @@ def _get_camera_index() -> int:
 
 def _capture_camera() -> tuple[bytes, str]:
     if not _HAS_CV2:
-        raise RuntimeError("OpenCV (cv2) is not installed. Run: pip install opencv-python")
+        raise RuntimeError("OpenCV is missing: pip install opencv-python")
     camera = open_camera()
     opened = camera.isOpened()
     picture = _frame(camera, 10)

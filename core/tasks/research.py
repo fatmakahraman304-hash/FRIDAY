@@ -45,7 +45,7 @@ DONE_DECL = _asked(
     ["summary"], summary=(), confidence=("low", "medium", "high"))
 
 _CHECK_LABEL = {"exact": "quote verified", "partial": "quote partly verified", "missing": "QUOTE NOT FOUND ON THE PAGE — unverified",
-                "unread": "page could not be read — unverified", "no-quote": "no quote — unverified"}
+                "unread": "its page could not be read: not checked", "no-quote": "nothing quoted: not checked"}
 _ADVICE = {"unread": " -- The page could not be read, so this finding counts as unverified.",
            "missing": " -- That quote is not on the page. Copy the exact words from the page, or this finding counts as unverified.",
            "no-quote": " -- Without a quote this finding counts as unverified; add the exact words."}
@@ -242,7 +242,7 @@ class ResearchRunner:
             return " ".join(str(args.get(key) or "").split())[:most]
         claim, quote, url = said("claim", 700), said("quote", 500), str(args.get("source_url") or "").strip()
         if not claim or not url.startswith(("http://", "https://")):
-            return outcome.failed("record_finding", "needs the claim and the http(s) source_url it came from")
+            return outcome.failed("record_finding", "give the claim and source_url, the web address it stands at")
         page = self._page_text(url)
         if not page and "fetch_page" in self.tools.names and _url_key(url) not in self._opened_to_check:
             self._opened_to_check.add(_url_key(url))

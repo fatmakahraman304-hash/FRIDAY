@@ -135,7 +135,7 @@ def _save_summary(summary: str, link: str) -> str:
 
 def _handle_summarize(parameters: dict, player, speak) -> str:
     if not _TRANSCRIPT_OK:
-        return "youtube-transcript-api is not installed. Run: pip install youtube-transcript-api"
+        return "youtube-transcript-api is missing: pip install youtube-transcript-api"
     link, video = _video(parameters)
     if player:
         player.write_log("▶ YouTube videosunu özetliyorum")

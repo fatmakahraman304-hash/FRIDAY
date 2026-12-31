@@ -199,7 +199,7 @@ class TaskEngine:
         """A new task, for now or for a time. `extra` is the caller's own and cannot change what belongs to the engine."""
         text = str(task or "").strip()
         if not text:
-            raise ValueError("the task is empty")
+            raise ValueError("a task needs words")
         if model_tier not in ("fast", "smart"):
             raise ValueError("invalid background model tier")
         if task_id is not None and not re.fullmatch(r"t[0-9a-f]{24}-[1-6]", task_id):

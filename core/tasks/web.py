@@ -34,9 +34,9 @@ def check_url(url: str) -> str:
     url = str(url or "").strip()
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https"):
-        raise Refused("only http and https addresses can be read")
+        raise Refused("only a web address (http, https) can be read")
     if not parts.hostname:
-        raise Refused("the address has no host")
+        raise Refused("the address names no site")
     try:
         found = socket.getaddrinfo(parts.hostname, parts.port or parts.scheme)
     except socket.gaierror:
@@ -83,7 +83,7 @@ def _open(url: str):
         if not onward:
             raise FetchError(f"the site answered {answer.status_code}")
         at = check_url(urljoin(at, onward))
-    raise FetchError("too many redirects")
+    raise FetchError("the address leads on and on")
 
 
 def _body(answer, most: int) -> bytes:
@@ -132,7 +132,7 @@ def fetch_document(url: str) -> dict:
         raise FetchError(f"could not read the content ({type(exc).__name__})") from None
     doc["text"] = doc["text"].strip()
     if not doc["text"]:
-        raise FetchError("the page has no readable text (it may need a browser)")
+        raise FetchError("there is no text on the page; it may only show in a browser")
     return doc
 
 

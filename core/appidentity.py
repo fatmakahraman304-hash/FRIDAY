@@ -345,11 +345,11 @@ def request_close(match: Match, timeout: float = 6.0) -> tuple[bool, str]:
         if not windows:
             psutil.Process(match.pid).terminate()
     except psutil.NoSuchProcess:
-        return True, "it had already exited"
+        return True, "it was closed already"
     except psutil.AccessDenied:
         return False, "the system refused - it is running with higher privileges than the assistant"
     except Exception as exc:                                   # noqa: BLE001
-        return False, f"the close request failed ({exc})"
+        return False, f"it could not be asked to close ({exc})"
     until = time.monotonic() + timeout
     while time.monotonic() < until:
         if not is_running(match.pid):

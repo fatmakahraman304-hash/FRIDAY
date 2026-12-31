@@ -35,7 +35,7 @@ pyperclip = LazyModule("pyperclip")
 
 def _require_pyautogui() -> None:
     if not _PYAUTOGUI:
-        raise RuntimeError("PyAutoGUI not installed. Run: pip install pyautogui")
+        raise RuntimeError("pyautogui is missing: pip install pyautogui")
 
 
 def _require_pyperclip() -> bool:
@@ -148,7 +148,7 @@ def _clipboard_get() -> str:
         return pyperclip.paste()
     _require_pyautogui()
     _with_ctrl("c")
-    return "(copied — pyperclip unavailable for read)"
+    return "(copied; it cannot be read back without pyperclip)"
 
 
 def _clipboard_paste(text: str) -> str:

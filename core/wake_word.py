@@ -70,7 +70,7 @@ class WakeWordDetector:
             model.SetWords(True)
         except Exception as exc:                 # noqa: BLE001
             self._log(f"Uyandırma sözü: model açılamadı — {exc}")
-            self._notify("Wake word unavailable — use the WAKE NOW button.")
+            self._notify('"Hey FRIDAY" dinlenemiyor; ekrandaki düğmeyle uyandırabilirsin.')
             return False
         self._model, self._queue = model, queue.Queue(self.WAITING)
         threading.Thread(target=self._listen, args=(self._queue, model), name="friday-wake-word", daemon=True).start()

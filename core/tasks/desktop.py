@@ -109,7 +109,7 @@ def _plan_ended(plan: dict, why: str, stopped: bool) -> None:
 
 
 def _task_done(task: dict, title: str) -> None:
-    _call("write_log", f"SYS: Background task finished — {title}")
+    _call("write_log", f"SYS: Arka plan görevi bitti: {title}")
     if task.get("deliver") == "silent":
         return
     result = (task.get("result") or "").strip()

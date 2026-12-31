@@ -218,8 +218,6 @@ def _ddg_news(query: str, max_results: int = 8, recent: str = "") -> list[dict]:
         rows.append(r)
     rows = _fresh(rows, recent)
     rows.sort(key=lambda r: _day(r["date"]) or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
-    # Also covers the legacy-package case, where news() returns an empty list
-    # instead of raising.
     if not rows:
         return _ddg_search(query, max_results=max_results)
     web_find.keep(key, [dict(r) for r in rows[:max_results]])
@@ -409,7 +407,7 @@ def web_search(parameters: dict, player=None) -> str:
     if mode == "read" and not url:
         return "Which page? Give its address in url."
     if not (query or items or url or mode == "news"):
-        return "Please provide a search query."
+        return "What should be searched for?"
     site = web_find.host_of("https://" + re.sub(r"^https?://", "", said["site"]))
     if query and "." in site:
         query += f" site:{site}"

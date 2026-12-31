@@ -187,7 +187,7 @@ def _stop(player) -> str:
 
 def _sound(player, on: bool) -> str:
     if not player.video_is_playing():
-        return "Nothing is playing."
+        return "No film is on."
     player.set_video_muted(not on)
     return "Turned the video's sound on." if on else "Muted the video."
 
@@ -243,7 +243,7 @@ def _seek(player, action: str, params: dict, state: dict) -> str:
 def video_player(parameters: dict = None, player=None) -> str:
     params = parameters or {}
     if player is None:
-        return "There is no display to play a video on."
+        return "There is no window to show a video in."
     action = str(params.get("action") or "play").strip().lower()
     if action in ("stop", "close", "hide"):
         return _stop(player)

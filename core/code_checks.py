@@ -65,9 +65,9 @@ class Protection:
     def reason(self, rel: str) -> str:
         rel = rel.replace("\\", "/").lstrip("/")
         if _SECRET_RE.search(rel):
-            return "it looks like a file of secrets (keys, tokens, passwords)"
+            return "keys or passwords seem to be in it"
         if rel != ".gitignore" and _ignored(rel, self.patterns):
-            return "the project's .gitignore keeps it out of the code (local settings, data or output)"
+            return "the project's .gitignore leaves it out"
         return ""
 
 

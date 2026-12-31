@@ -44,7 +44,7 @@ def parse(text: str, file: str = "") -> AgentProfile:
     """The profile in this text; ValueError says what is wrong with it."""
     split = re.fullmatch(r"\ufeff?\s*---[ \t]*\n(.*?)\n---[ \t]*(?:\n(.*))?", text, re.S)
     if split is None:
-        raise ValueError("no header — a profile starts with a --- block")
+        raise ValueError("a profile begins with a --- block")
     said: dict[str, str] = {}
     for line in filter(None, map(str.strip, split[1].splitlines())):
         if line.startswith("#"):

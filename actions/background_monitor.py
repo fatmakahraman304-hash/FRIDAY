@@ -54,16 +54,16 @@ def _find(monitors: dict, topic: str, *, part: bool = False) -> str:
 def add_monitor(topic: str) -> str:
     topic = topic.strip()
     if not topic:
-        return "Please specify a topic to monitor."
+        return "Which topic?"
     if _NOT_FOLLOWED.search(topic):
-        return "I don't monitor crypto or financial topics."
+        return "Crypto and finance are not followed."
     monitors = _load()
     if there := _find(monitors, topic):
         return f"Already monitoring: {monitors[there]['topic']}"
     fresh = {"topic": topic, "added": date.today().isoformat(), "last_check": "", "last_hash": ""}
     _change(lambda now: now.setdefault(_slug(topic), fresh))
     print(f"[Takip] eklendi: {topic}")
-    return f"Now monitoring: {topic}"
+    return f"Followed from now on: {topic}"
 
 
 def remove_monitor(topic: str) -> str:
@@ -71,7 +71,7 @@ def remove_monitor(topic: str) -> str:
     monitors = _load()
     there = _find(monitors, topic, part=True) if topic else ""
     if not there:
-        return f"Not found in monitored topics: {topic}"
+        return f"Not among the followed topics: {topic}"
     _change(lambda now: now.pop(there, None))
     return f"Stopped monitoring: {monitors[there].get('topic', there)}"
 

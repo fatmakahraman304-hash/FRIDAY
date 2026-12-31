@@ -40,7 +40,7 @@ class PluginRegistry(Registry):
         if why := super().refusal(name):
             return why
         if not get_plugin_enabled(name):
-            return f"The '{name}' plugin is currently disabled."
+            return f"The '{name}' plugin is switched off."
         return "" if self._approved(self._tools[name]) else "Kullanıcı eklentisi onaylanmamış, değişmiş veya yeniden başlatma bekliyor."
 
     def broke(self, name: str, exc: Exception) -> None:

@@ -359,7 +359,7 @@ def get_largest_files(path: str = "downloads", count: int = 10) -> str:
             sizes.append((state.st_size, file, folder))
     top = sorted(sizes, reverse=True)[:min(count, 50)]
     if not top:
-        return "No files found."
+        return "There is no such file."
     rows = [f"  {_format_size(size):>10}  {file}  ({folder})" for size, file, folder in top]
     late = [f"(I stopped after {SEARCH_S:.0f} s: not every folder was looked at. Say so.)"] if cut else []
     return "\n".join((f"Top {len(top)} largest files in {root.name}/:", *rows, *late))

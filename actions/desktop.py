@@ -100,7 +100,7 @@ def _kde_put(path: Path) -> str:
     for tool in filter(shutil.which, ("qdbus", "qdbus6", "qdbus-qt6")):
         if not _run(tool, "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript", script)[1]:
             return ""
-    return "Plasma would not accept the wallpaper through qdbus"
+    return "Plasma did not take the picture (qdbus)"
 
 
 def _feh_put(path: Path) -> str:
@@ -137,7 +137,7 @@ def _apply(path: Path) -> str:
     except FileNotFoundError as exc:
         return f"the tool needed to set the wallpaper is not installed: {exc}"
     except subprocess.TimeoutExpired:
-        return "the desktop did not answer within 20 seconds"
+        return "the desktop gave no answer for 20 seconds"
     except Exception as exc:                                   # noqa: BLE001 - said to the user
         return f"{type(exc).__name__}: {exc}"
 

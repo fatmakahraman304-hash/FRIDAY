@@ -589,7 +589,7 @@ def _walk(root: Any, deadline: float, tell: Callable[[Any], _Told], children: Ca
     seen = 0
     while waiting and len(out) < MAX_ELEMENTS:
         if time.monotonic() > deadline:
-            raise TimeoutError("accessibility scan exceeded its budget")
+            raise TimeoutError("reading the window took too long")
         seen += 1
         if seen % 50 == 0:
             time.sleep(0.001)
@@ -641,7 +641,7 @@ def _scan_at_once(hwnd: Any, scale: float, deadline: float) -> list[Element]:
         root = uia.ElementFromHandleBuildCache(hwnd, ask)
     except COMError as exc:
         if time.monotonic() >= deadline - 0.05:
-            raise TimeoutError("accessibility scan exceeded its budget") from exc
+            raise TimeoutError("reading the window took too long") from exc
         raise
     types_ = {v: k for k, v in IUIA().known_control_types.items()}
     out = _Found()
@@ -790,7 +790,7 @@ def _scan_mac(pid: int, deadline: float) -> tuple[list[Element], str]:
         raise PermissionError("macOS has not granted Accessibility permission to this app; grant it in System Settings > Privacy & Security > Accessibility")
     app = AS.AXUIElementCreateApplication(pid)
     if app is None:
-        raise RuntimeError("the frontmost application exposes no accessibility tree")
+        raise RuntimeError("the program in front does not say what is in its window")
     titles: list[str] = []
 
     def ask(node: Any, what: str) -> Any:
@@ -820,7 +820,7 @@ def _scan_mac(pid: int, deadline: float) -> tuple[list[Element], str]:
 def _scan_linux(window: Any, deadline: float) -> list[Element]:
     import pyatspi
     if window is None:
-        raise RuntimeError("no active window is exposed through AT-SPI")
+        raise RuntimeError("AT-SPI names no window in front")
 
     def tell(node: Any) -> _Told:
         kind = str(node.getRoleName() or "").strip().lower()
@@ -877,11 +877,11 @@ def _scan_ocr(monitor: dict, deadline: float) -> list[Element]:
     if engine is None:
         raise RuntimeError("no OCR engine is installed; install rapidocr-onnxruntime to read surfaces that expose no accessibility information")
     if not (_HAS_MSS and _HAS_PIL):
-        raise RuntimeError("screen capture needs mss and pillow")
+        raise RuntimeError("a picture of the screen needs mss and pillow")
     import numpy as np
     image, monitor, px = capture(monitor)
     if time.monotonic() > deadline:
-        raise TimeoutError("OCR exceeded its budget before it started")
+        raise TimeoutError("no time was left to read the picture")
     out: list[Element] = []
     for box, words in _ocr_lines(engine(np.array(image))):
         try:

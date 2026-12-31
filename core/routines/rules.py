@@ -44,7 +44,7 @@ def parse_days(value) -> list[int]:
     said = value if isinstance(value, str) else ", ".join(map(str, value))
     days = turkish.weekdays(said) or sorted({int(n) for n in re.findall(r"\d+", said) if 1 <= int(n) <= 7})
     if not days:
-        raise ValueError("days are numbers 1-7, where 1 is Monday")
+        raise ValueError("days are written as 1-7, Monday is 1")
     return days
 
 
@@ -149,7 +149,7 @@ def rule_from_args(a: dict, tz) -> dict:
     if a.get("every_minutes"):
         minutes, span = int(a["every_minutes"]), turkish.span(a["between"]) if a.get("between") else ("00:00", "23:59")
         if minutes < 5:
-            raise ValueError("every_minutes must be at least 5")
+            raise ValueError("every_minutes: no less than 5")
         if span is None:
             raise ValueError("between must be 'HH:MM-HH:MM'")
         return {"type": "interval", "minutes": minutes, "start": span[0], "end": span[1], "days": parse_days(a.get("days"))}
@@ -158,7 +158,7 @@ def rule_from_args(a: dict, tz) -> dict:
         if not 1 <= day <= 31:
             raise ValueError("monthly_day is 1-31")
         if not at:
-            raise ValueError("a monthly routine needs a time (HH:MM)")
+            raise ValueError("a monthly routine needs its hour (HH:MM)")
         return {"type": "monthly", "day": day, "time": hhmm(at)}
     if at:
         return {"type": "weekly", "time": hhmm(at), "days": parse_days(a.get("days"))}
@@ -169,7 +169,7 @@ def rule_from_args(a: dict, tz) -> dict:
     try:
         return {"type": "once", "at_ts": datetime.strptime(said, "%Y-%m-%d %H:%M").replace(tzinfo=tz).timestamp()}
     except ValueError:
-        raise ValueError("'at' must be 'YYYY-MM-DD HH:MM'") from None
+        raise ValueError("'at' is written 'YYYY-MM-DD HH:MM'") from None
 
 
 def _repeating(a: dict, tz) -> dict:

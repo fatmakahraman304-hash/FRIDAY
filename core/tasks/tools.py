@@ -51,7 +51,7 @@ def _inside(root: Path, name: str) -> Path:
     root = root.resolve()
     path = (root / str(name or "")).resolve()
     if not path.is_relative_to(root):
-        raise PermissionError("that path is outside this task's folder")
+        raise PermissionError("that lies outside this task's folder")
     return path
 
 
@@ -88,7 +88,7 @@ class TaskTools:
 
     def execute(self, name: str, args: dict) -> str:
         if name not in self.names:
-            return outcome.failed(name, "this tool is not available to this agent")
+            return outcome.failed(name, "this agent has no such tool")
         own = {"fetch_page": self._fetch, "search_web": self._search, "notes": self._notes, "write_file": self._write, "recall_memory": self._recall,
                "system_snapshot": self._snapshot, "windows_power_status": self._power}
         try:
@@ -101,9 +101,9 @@ class TaskTools:
         from core.action_loader import call
         if name == "file_processor":
             if str(args.get("action") or "").lower() in ("run", "test"):
-                return outcome.failed(name, "running code is not available to background tasks")
+                return outcome.failed(name, "a background task may not run code")
             if not args.get("file_path"):
-                return outcome.failed(name, "file_path is required")
+                return outcome.failed(name, "which file? file_path is missing")
             args["file_path"] = str(_inside(self.workdir, args["file_path"]))
         tool = self._tool(name)
         said = outcome.result_text(name, call(tool["handler"], args, {}, tool.get("parameters")))
@@ -124,7 +124,7 @@ class TaskTools:
         from actions import web_search
         query = " ".join(str(args.get("query") or "").split())
         if not query:
-            return outcome.failed("search_web", "search needs a query")
+            return outcome.failed("search_web", "say what to search for")
         look = web_search._ddg_news if args.get("news") else web_search._ddg_search
         found = [row for row in look(query, max_results=min(max(int(args.get("max_results") or 8), 3), 15)) or () if row.get("url")]
         if not found:
@@ -138,7 +138,7 @@ class TaskTools:
             return file.read_text(encoding="utf-8")[-60_000:] if file.exists() else "No notes yet."
         note = " ".join(str(args.get("text") or "").split())
         if not note:
-            return outcome.failed("notes", "add needs the text of the note")
+            return outcome.failed("notes", "add needs a text")
         with file.open("a", encoding="utf-8") as out:
             out.write(f"- [{time.strftime('%H:%M')}] {note}\n")
         return outcome.done("notes", added=True, total_notes=len(file.read_text(encoding="utf-8").splitlines()))
@@ -146,7 +146,7 @@ class TaskTools:
     def _write(self, args: dict) -> str:
         content = str(args.get("content") or "")
         if len(content.encode("utf-8")) > _MAX_WRITE:
-            return outcome.failed("write_file", "that is larger than 2 MB")
+            return outcome.failed("write_file", "more than 2 MB is not written")
         file = _inside(self.workdir / "files", str(args.get("path") or "").strip() or "output.txt")
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(content, encoding="utf-8")

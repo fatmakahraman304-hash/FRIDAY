@@ -501,7 +501,7 @@ def type_text(text: str, *, target: Optional[Target] = None, clear_first: bool =
 def _deliver_text(text: str) -> tuple[str, str]:
     """(how it went out, '') or ('', why it did not): as characters, else through the clipboard, else plain letters as keys."""
     if not text:
-        return "nothing to type", ""
+        return "there is no text to type", ""
     reasons = []
     for how, way in (("unicode input", {"windows": _type_windows, "mac": _type_mac, "linux": _type_linux}[_OS]), ("clipboard", _paste)):
         try:
@@ -515,7 +515,7 @@ def _deliver_text(text: str) -> tuple[str, str]:
         reasons.append(trouble)
     if text.isascii():
         pyautogui.write(text, interval=ASCII_INTERVAL)
-        return "key presses (symbols may differ on non-US keyboard layouts)", ""
+        return "key by key (signs may differ on this keyboard)", ""
     return "", "; ".join(reasons)
 
 
@@ -588,10 +588,10 @@ def _type_linux(text: str) -> Optional[str]:
     import shutil
     import subprocess
     if os.environ.get("WAYLAND_DISPLAY") and not os.environ.get("DISPLAY"):
-        return "a Wayland session does not accept typed input from programs"
+        return "under Wayland no program may type into another"
     tool = shutil.which("xdotool")
     if not tool:
-        return "xdotool is not installed"
+        return "xdotool is missing"
     ran = subprocess.run([tool, "type", "--clearmodifiers", "--delay", "8", "--", text], capture_output=True, timeout=max(10.0, len(text) / 20))
     return None if ran.returncode == 0 else ran.stderr.decode("utf-8", "replace").strip() or f"xdotool exited with {ran.returncode}"
 
@@ -599,7 +599,7 @@ def _type_linux(text: str) -> Optional[str]:
 def _paste(text: str) -> Optional[str]:
     """Through the clipboard, and what was on it comes back. A picture reads as '' and is left alone. None: pasted."""
     if not _HAS_PYPERCLIP:
-        return "pyperclip is not installed. Run: pip install pyperclip"
+        return "pyperclip is missing: pip install pyperclip"
     before = ""
     try:
         before = pyperclip.paste()

@@ -18,7 +18,7 @@ def _start(eng, a: dict) -> str:
     if not text:
         return outcome.failed(_ME, "start needs the whole task, in the user's words")
     if a.get("at") and (begin := turkish.when(a["at"])) is None:       # also "yarın sabah 9", "yarım saat sonra"
-        return outcome.failed(_ME, "'at' must be 'YYYY-MM-DD HH:MM' or 'HH:MM'")
+        return outcome.failed(_ME, "'at' is written 'YYYY-MM-DD HH:MM' or 'HH:MM'")
     task = eng.start(text, agent=a.get("agent") or "general", minutes=a.get("minutes"), deliver=a.get("deliver") or "voice", not_before=begin.timestamp() if begin else 0.0,
                      files=[a["file_path"]] if a.get("file_path") else None)
     return outcome.started(_ME, task_id=task["id"], agent=task["agent"], minutes=task["budget"]["minutes"], starts=f"{begin:%Y-%m-%d %H:%M}" if begin else "now",

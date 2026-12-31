@@ -336,7 +336,7 @@ _LOG_RULES: tuple[tuple[str, dict], ...] = (
     (r"Günaydın — sabah brifingi", {"id": "brief", "kind": "info", "title": "SABAH BRİFİNGİ", "icon": "☀", "value": "GÜNAYDIN", "detail": "haberler, takvim, hava", "state": "ok"}),
     (r"Sen yokken", {"id": "away", "kind": "info", "title": "SEN YOKKEN", "icon": "⌂", "value": "ÖZET", "detail": "", "state": "ok"}),
     (r"Background task started — ", {"kind": "action", "title": "ARKA PLAN GÖREVİ", "icon": "⧗", "state": "running"}),
-    (r"Background task finished — ", {"kind": "action", "title": "ARKA PLAN GÖREVİ", "icon": "⧗", "state": "ok"}),
+    (r"Arka plan görevi bitti: ", {"kind": "action", "title": "ARKA PLAN GÖREVİ", "icon": "⧗", "state": "ok"}),
     (r"Background task failed — ", {"kind": "action", "title": "ARKA PLAN GÖREVİ", "icon": "⧗", "state": "fail"}),
     (r"Background task waiting for a model", {"kind": "action", "title": "ARKA PLAN GÖREVİ", "icon": "⧗", "state": "waiting"}),
     (r"Background task cancelled — ", {"kind": "action", "title": "ARKA PLAN GÖREVİ", "icon": "⧗", "state": "fail"}),

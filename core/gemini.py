@@ -170,7 +170,7 @@ def note_failure(model: str, msg: str, exc: BaseException | None = None) -> str:
         return "quota"
     if is_gone_error(msg):
         _cool(model, _GONE_SECONDS)
-        print(f"[Gemini] {model}: unavailable to this key — set aside")
+        print(f"[Gemini] {model}: not for this key; left aside")
         return "gone"
     if isinstance(exc, TimeoutError) or "timeout" in type(exc).__name__.lower() or is_unavailable_error(msg):
         _cool(model, _UNAVAILABLE_SECONDS)
@@ -371,7 +371,7 @@ def _live_call(contents, config, timeout_ms: int, key: str):
     if not parts:
         return None
     if not _LIVE_SLOTS.acquire(timeout=_LIVE_SLOT_WAIT):
-        raise RuntimeError("no free Live slot — leaving them for the conversation")
+        raise RuntimeError("the Live lines are kept for the conversation")
 
     def ask():
         try:
@@ -400,7 +400,7 @@ def _provider_call(model: str, contents, config, timeout_ms: int):
     said, _tools = brains.complete(spec, [*messages, {"role": "user", "content": brains.to_content(_items(contents))}], timeout=max(MIN_TIMEOUT_MS, int(timeout_ms)) / 1000,
                                    temperature=None if heat is None else float(heat))
     if not (said or "").strip():
-        raise RuntimeError("the provider returned an empty answer")
+        raise RuntimeError("the answer was empty")
     return _Reply(said)
 
 

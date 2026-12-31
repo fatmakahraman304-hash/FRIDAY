@@ -125,7 +125,7 @@ class RoutineEngine:
 
     def _must_find(self, rid: str) -> dict:
         if (r := self._find(rid)) is None:
-            raise ValueError("no routine with that id")
+            raise ValueError("there is no such routine")
         return r
 
     def get(self, rid: str) -> Optional[dict]:
@@ -174,7 +174,7 @@ class RoutineEngine:
     def _next_ts(self, trigger: dict) -> float:
         following = R.next_fire(trigger["rule"], local_dt(self._clock()))
         if following is None:
-            raise ValueError("that time has already passed")
+            raise ValueError("that moment is over")
         return following.timestamp()
 
     def add(self, name: str, kind: str, text: str = "", trigger: dict | None = None, options: dict | None = None, deliver: str = "voice", agent: str = "general",
@@ -184,7 +184,7 @@ class RoutineEngine:
         if kind not in KINDS:
             raise ValueError(f"kind must be one of {', '.join(KINDS)}")
         if kind != "builtin" and not text:
-            raise ValueError("a routine needs the text it says or the instruction it carries out")
+            raise ValueError("a routine needs a text to say or something to do")
         trigger = self._check_trigger(trigger or {})
         when = (float(next_ts) or self._next_ts(trigger)) if trigger["type"] == "time" else 0.0
         routine = {"id": "r" + secrets.token_hex(3), "name": " ".join(str(name or text or builtin).split())[:80], "kind": kind, "builtin": builtin, "text": text,
@@ -218,7 +218,7 @@ class RoutineEngine:
             if routine is None:
                 return False
             if routine.get("system"):
-                raise ValueError("a built-in routine can be turned off, not deleted")
+                raise ValueError("this one belongs to FRIDAY: it can be switched off but not deleted")
             self._doc["routines"].remove(routine)
             self._save()
             return True
@@ -243,7 +243,7 @@ class RoutineEngine:
         said = str(between or "").strip()
         span = turkish.span(said) if said else ()
         if span is None:
-            raise ValueError("quiet hours are 'HH:MM-HH:MM'")
+            raise ValueError("quiet hours are written 'HH:MM-HH:MM'")
         with self._lock:
             self._doc["quiet_hours"] = "-".join(span)
             self._save()
@@ -289,7 +289,7 @@ class RoutineEngine:
         if self._began_awake and ready:
             self._fire(r)
         elif self._began_awake:
-            self._log(f"[Routines] '{r['name']}' skipped: the assistant was not ready after start")
+            self._log(f"[Routines] '{r['name']}' left out: FRIDAY was not ready in time")
 
     def _look_idle(self, r: dict, now: float, ready: bool, idle: float) -> None:
         since = self._mono() - self._idle_at.get(r["id"], float("-inf"))

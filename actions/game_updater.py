@@ -209,10 +209,10 @@ def _search_steam_appid(game_name: str) -> tuple[Optional[str], Optional[str]]:
 # ── Steam: updating and installing ───────────────────────────────────────────
 def _update_steam_games(steam_path: Path, game_name: str = None) -> str:
     if not _ensure_steam_running(steam_path):
-        return "Could not start Steam."
+        return "Steam does not start."
     games = _get_steam_games(steam_path)
     if not games:
-        return "No Steam games found."
+        return "There is no game in Steam here."
     wanted = _by_name(games, game_name) if game_name else games
     if not wanted:
         return f"Game '{game_name}' not found. Installed: {_names(games, 5)}."
@@ -235,9 +235,9 @@ def _update_steam_games(steam_path: Path, game_name: str = None) -> str:
 
 def _install_steam_game(steam_path: Path, game_name: str = None, app_id: str = None) -> str:
     if not _ensure_steam_running(steam_path):
-        return "Could not start Steam."
+        return "Steam does not start."
     if not (game_name or app_id):
-        return "Please specify a game name or AppID."
+        return "Which game? Say its name or its AppID."
     exe, games = _steam_exe(steam_path), _get_steam_games(steam_path)
     here = next(iter([game for game in games if game["id"] == str(app_id)] if app_id else _by_name(games, game_name)), None)
     if here:
@@ -498,16 +498,16 @@ def _cancel_scheduled_update() -> str:
 def _get_schedule_status() -> str:
     if is_mac():
         there = any(_agent(label).exists() for label in LABELS)
-        return "Game update is scheduled." if there else "No scheduled game update found."
+        return "Game update is scheduled." if there else "No game update is planned."
     if is_linux():
         ours = _cron()[0]
-        return f"Game update is scheduled: {ours[0].split('#')[0].strip()}" if ours else "No scheduled game update found."
+        return f"Game update is scheduled: {ours[0].split('#')[0].strip()}" if ours else "No game update is planned."
     for task in TASKS:
         asked = _tell("schtasks", "/Query", "/TN", task, "/FO", "LIST")
         if asked.returncode == 0:
             when = next((line.strip() for line in asked.stdout.splitlines() if re.search(r"\d{1,2}[:.]\d{2}", line)), "")
             return f"Game update scheduled. {when}".strip()
-    return "No scheduled game update found."
+    return "No game update is planned."
 
 
 # ── the tool ─────────────────────────────────────────────────────────────────

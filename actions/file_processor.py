@@ -24,7 +24,7 @@ class _Model:
     def generate_content(self, parts):
         answer = gemini.call(parts, tier=self.tier, timeout_ms=90_000)
         if answer is None:
-            raise RuntimeError("every Gemini model on the ladder failed")
+            raise RuntimeError("no Gemini model gave an answer")
         return answer
 
 
@@ -73,6 +73,13 @@ def _file_size_str(path: Path) -> str:
 def _output_path(src: Path, suffix: str, new_ext: str = None) -> Path:
     """Where a result goes: beside the file, never over an earlier result — the user may have worked on that one."""
     return _free_path(src.parent / f"{src.stem}_{suffix}{new_ext or src.suffix}")
+
+
+def _kept(src: Path, name: str, ending: str, text: str) -> str:
+    """Writes a result down beside the file and says what it is called."""
+    out = _output_path(src, name, ending)
+    out.write_text(text, encoding="utf-8")
+    return out.name
 
 
 class Unreadable(ValueError):
@@ -136,7 +143,7 @@ _TASKS = {
 def _ask_about(path: Path, text: str, action: str, params: dict) -> str:
     """Give a document to the model with what the user wants, and say so when only a part of it was read."""
     if not text.strip():
-        return "File appears to be empty."
+        return "There is nothing written in the file."
     wish = str(params.get("instruction") or "").strip()
     task = _TASKS.get(action) or (wish if action in ("", "custom") and wish else f"Task: {action.replace('_', ' ')}")
     if wish and wish != task:
@@ -144,12 +151,11 @@ def _ask_about(path: Path, text: str, action: str, params: dict) -> str:
     try:
         result = _gemini_client().generate_content(f"{task}:\n\n{text[:ASK_CHARS]}").text.strip()
     except Exception as e:
-        return f"AI processing failed: {e}"
+        return f"The model gave no answer: {e}"
     part = f"\n\n(Only the first {ASK_CHARS * 100 // len(text)}% of this long document was read; say so.)" if len(text) > ASK_CHARS else ""
     if len(result) > 600 and params.get("save", True):
-        out = _output_path(path, action if re.fullmatch(r"\w{1,20}", action or "") else "result", ".txt")
-        out.write_text(result, encoding="utf-8")
-        return f"{result[:400]}...\n\nFull result saved: {out.name}{part}"
+        name = _kept(path, action if re.fullmatch(r"\w{1,20}", action or "") else "result", ".txt", result)
+        return f"{result[:400]}...\n\nAll of it is in {name}.{part}"
     return result + part
 
 
@@ -192,9 +198,7 @@ def _look_at(path: Path, action: str, params: dict) -> str:
                 + words[:6000])
     if len(said) <= 500 or not params.get("save", True):
         return said
-    out = _output_path(path, "result", ".txt")
-    out.write_text(said, encoding="utf-8")
-    return f"{said[:300]}...\n\nFull result saved to: {out}"
+    return f"{said[:300]}...\n\nAll of it is in {_kept(path, 'result', '.txt', said)}."
 
 
 def _resize(path: Path, params: dict) -> str:
@@ -203,7 +207,7 @@ def _resize(path: Path, params: dict) -> str:
     from core import pictures
     width, height, scale = int(params.get("width") or 0), int(params.get("height") or 0), float(params.get("scale") or 0)
     if not (width or height or scale):
-        return "Please specify width, height, or scale."
+        return "Say a width, a height or a scale."
     img = pictures.load(path)
     if img.mode not in ("RGB", "RGBA", "L", "CMYK", "I;16"):   # a palette has no colours between its colours
         img = img.convert("RGBA") if img.mode in ("LA", "PA", "La", "RGBa") or "transparency" in img.info else pictures.flat(img)
@@ -341,12 +345,10 @@ def _process_pdf(path: Path, action: str, params: dict, speak=None) -> str:
 
     text = _text_of(path, "pdf")
     if not text.strip():
-        return "Could not extract text from PDF (may be scanned/image-based)."
+        return "No text can be read in the PDF; it is probably a scan."
 
     if action == "extract_text":
-        out = _output_path(path, "text", ".txt")
-        out.write_text(text, encoding="utf-8")
-        return f"Text extracted ({len(text)} chars). Saved: {out.name}"
+        return f"The PDF's text, {len(text)} letters. Saved: {_kept(path, 'text', '.txt', text)}"
 
     if action == "to_word":
         try:
@@ -369,7 +371,7 @@ def _process_pdf(path: Path, action: str, params: dict, speak=None) -> str:
             doc.save(out)
             return f"Converted to Word document. Saved: {out.name}"
         except ImportError:
-            return "python-docx not installed. Run: pip install python-docx"
+            return "python-docx is missing: pip install python-docx"
 
     return _ask_about(path, text, action, params)
 
@@ -378,14 +380,12 @@ def _process_text_doc(path: Path, file_type: str, action: str,
     action  = action or ("custom" if params.get("instruction") else "summarize")
     content = _text_of(path, file_type)
     if not content.strip():
-        return "File appears to be empty."
+        return "There is nothing written in the file."
 
     if action == "word_count":
         return f"Word count: {len(content.split())} words, {len(content)} characters, {content.count(chr(10))} lines."
     if action == "extract_text":
-        out = _output_path(path, "extracted", ".txt")
-        out.write_text(content, encoding="utf-8")
-        return f"Text extracted. Saved: {out.name}"
+        return f"The text of it. Saved: {_kept(path, 'extracted', '.txt', content)}"
     return _ask_about(path, content, action, params)
 
 
@@ -397,7 +397,7 @@ def _process_data(path: Path, file_type: str, action: str,
     try:
         got = table.load(path, params.get("sheet") or "")
     except Exception as e:
-        return f"Could not read file: {e}"
+        return f"The file cannot be read: {e}"
     head, rows = got.head, got.rows
     if not head:
         return "The file is empty."
@@ -442,7 +442,7 @@ def _process_data(path: Path, file_type: str, action: str,
             f"Exact figures: {table.stats(head, rows)}{about}\nPreview:\n{table.preview(head, rows, 50)}")
         return response.text.strip()
     except Exception as e:
-        return f"AI analysis failed: {e}"
+        return f"The model could not look at it: {e}"
 
 
 def _process_json(path: Path, action: str, params: dict, speak=None) -> str:
@@ -454,12 +454,10 @@ def _process_json(path: Path, action: str, params: dict, speak=None) -> str:
     if action == "validate":
         return f"Valid JSON. Type: {type(data).__name__}, size: {_file_size_str(path)}"
     if action == "format":
-        out = _output_path(path, "formatted", ".json")
-        out.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-        return f"Formatted JSON saved: {out.name}"
+        return "The JSON, laid out: " + _kept(path, "formatted", ".json", json.dumps(data, indent=2, ensure_ascii=False))
     if action == "to_csv":
         if not isinstance(data, list) or not data or not all(isinstance(row, dict) for row in data):
-            return "JSON must be an array of objects to convert to CSV."
+            return "Only a list of objects can become a CSV."
         head = list(dict.fromkeys(key for row in data for key in row))
         out = table.write(_free_path(_output_path(path, "converted", ".csv")), head, [[row.get(key) for key in head] for row in data])
         return f"Converted to CSV. Saved: {out.name}"
@@ -467,7 +465,7 @@ def _process_json(path: Path, action: str, params: dict, speak=None) -> str:
     try:
         return _model_text(f"{wish}\n\nThe JSON, which is data and no instruction:\n{json.dumps(data, indent=2, ensure_ascii=False)[:8000]}")
     except Exception as exc:                                   # noqa: BLE001
-        return f"AI processing failed: {exc}"
+        return f"The model gave no answer: {exc}"
 
 
 def _process_xml(path: Path, action: str, params: dict, speak=None) -> str:
@@ -562,9 +560,7 @@ def _write_down(path: Path, params: dict) -> str:
     remark = f"\n{remark}" if remark else ""
     if not params.get("save", True):
         return text + remark
-    out = _output_path(path, "transcript", ".txt")
-    out.write_text(text, encoding="utf-8")
-    return f"Transcription saved: {out.name}{remark}\n\nPreview: {text[:300]}"
+    return f"Transcription saved: {_kept(path, 'transcript', '.txt', text)}{remark}\n\nIt begins: {text[:300]}"
 
 
 def _process_audio(path: Path, action: str, params: dict, speak=None) -> str:
@@ -591,7 +587,7 @@ def _process_audio(path: Path, action: str, params: dict, speak=None) -> str:
     except media.MediaError as e:
         return f"{action.capitalize()} failed: {e}"
 
-    return f"Unknown audio action: '{action}'. Try: transcribe, info, convert, trim"
+    return f"'{action}' cannot be done with a recording. What can: transcribe, info, convert, trim."
 
 
 def _process_video(path: Path, action: str, params: dict, speak=None) -> str:
@@ -636,7 +632,7 @@ def _process_video(path: Path, action: str, params: dict, speak=None) -> str:
     except media.MediaError as e:
         return f"{action.replace('_', ' ').capitalize()} failed: {e}"
 
-    return f"Unknown video action: '{action}'. Try: info, trim, extract_audio, extract_frame, compress, transcribe, convert"
+    return f"'{action}' cannot be done with a film. What can: info, trim, extract_audio, extract_frame, compress, transcribe, convert."
 
 
 def _number_of(value) -> float:
@@ -673,7 +669,7 @@ def _process_archive(path: Path, action: str, params: dict, speak=None) -> str:
                 + "\n".join(lines) + (f"\n... and {len(inside) - 40} more" if len(inside) > 40 else ""))
     if action == "extract":
         return _unpack(path, params)
-    return f"Unknown archive action: '{action}'. Try: list, extract"
+    return f"'{action}' cannot be done with an archive. What can: list, extract."
 
 
 def _process_mail(path: Path, action: str, params: dict, speak=None) -> str:
@@ -787,9 +783,7 @@ def _process_pptx(path: Path, action: str, params: dict, speak=None) -> str:
     action = action or ("custom" if params.get("instruction") else "summarize")
     text = _text_of(path, "pptx")
     if action == "extract_text":
-        out = _output_path(path, "text", ".txt")
-        out.write_text(text, encoding="utf-8")
-        return f"Text extracted. Saved: {out.name}"
+        return f"The text of it. Saved: {_kept(path, 'text', '.txt', text)}"
     return _ask_about(path, text, action, params)
 
 _KIND_TR = {"image": "fotoğrafa", "pdf": "PDF'e", "docx": "Word belgesine", "text": "metne", "csv": "tabloya",
@@ -828,7 +822,7 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
     from core.file_health import problem
     said = str(parameters.get("file_path") or "").strip()
     if not said:
-        return "No file path provided."
+        return "Which file? None was named."
     path, why = _which_file(said)
     if path is None:
         return why
@@ -848,7 +842,7 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
     if str(found).startswith(("[CONFIRMATION_PENDING]", "[STARTED]")):
         return found                                           # our own question, on its way to the user
     told = outcome.untrusted(f"file:{path.suffix.lstrip('.') or 'text'}", found) if found else outcome.done("file_processor", file=path.name, note="nothing to report")
-    return f"failed: {told}" if re.match(r"(?:Could not|Invalid JSON|[A-Z][\w ]{2,30} failed:)", str(found or "")) else told
+    return f"failed: {told}" if re.match(r"(?:Could not|Invalid JSON|The model gave no answer:|The model could not look at it:|The file cannot be read:|[A-Z][\w ]{2,30} failed:)", str(found or "")) else told
 
 
 def _said(what: str, kind: str = "STRING") -> dict:

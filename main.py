@@ -379,7 +379,7 @@ class FridayLive:
             self._quiet_slept = False
             from core import quiet
             quiet.listening_again()
-        self._last_user_speech = time.monotonic()   # start the auto-sleep clock now
+        self._last_user_speech = time.monotonic()   # from here on it counts how long nobody speaks
         try:
             from core import sync_hub
             sync_hub.set_active(True)
@@ -403,7 +403,7 @@ class FridayLive:
             _swallowed(_swallowed_exc)
         detector = getattr(self, "_wake_detector", None)
         if detector is not None:
-            detector.reset()        # nothing heard before sleeping may wake it again
+            detector.reset()        # what was said before she slept must not wake her
         self.set_speaking(False)
         # Asleep with nothing that listens is asleep for good: in a meeting no snap was heard at all (26.12.2026).
         named = bool(self._wake_enabled and detector is not None and detector.ready)
@@ -494,7 +494,7 @@ class FridayLive:
                     return registry.run(name, parameters or {}, player=self.ui)
                 except Exception as exc:             # noqa: BLE001
                     return outcome.failed(name, f"the tool raised an error: {exc}")
-        return outcome.failed(name, "no tool with this name is available")
+        return outcome.failed(name, "there is no such tool")
 
     def _keep_task(self, task: asyncio.Task) -> asyncio.Task:
         """asyncio holds a running task only loosely, and one that nobody else holds may be thrown away in the middle of its work."""
@@ -569,7 +569,7 @@ class FridayLive:
         if work is None:
             raise ValueError(f"unknown built-in routine '{name}'")
         if not (getattr(self, "_loop", None) and self.session):
-            raise RuntimeError("the assistant is not connected")
+            raise RuntimeError("there is no line to the server now")
         asyncio.run_coroutine_threadsafe(work(options), self._loop)
 
     async def _routine_checkin(self, options: dict) -> None:
@@ -2220,7 +2220,7 @@ class FridayLive:
                 if not self._echo.cutting_in(
                         self._echo.is_user_speech(indata, SEND_SAMPLE_RATE, viseme.loudness(indata))):
                     return
-                self._tail_until = 0.0          # a real voice ends the tail early
+                self._tail_until = 0.0          # somebody really speaks
                 speech_blocks.pop()             # this block is sent below, after the ones before it
                 # It took four blocks of speech to be sure, and a word begins softer than that: with three
                 # sent, a quick answer lost its beginning ("yapma" came through as "ma").
