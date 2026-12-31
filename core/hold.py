@@ -16,7 +16,7 @@ import time
 
 from core.swallowed import note as _swallowed
 
-ON = re.compile(r"(acil dur|acil durdur|acil olarak dur|her ?seyi durdur|her ?seyi birak dur|ne yapiyorsan dur|butun isleri durdur|emergency stop|stop everything)")
+ON = re.compile(r"(acil dur|acil durdur|acil olarak dur|her ?seyi durdur|hepsini durdur|her ?seyi (?:kes|birak)|hepsini (?:kes|birak)|her ?seyi birak dur|ne yapiyorsan dur|butun isleri durdur|emergency stop|stop everything)")
 OFF = re.compile(r"(kilidi (kaldir|ac)|acil durdurmayi (kaldir|bitir|kapat)|acil duru (kaldir|bitir|kapat)|calismaya devam et|devam edebilirsin|"
                  r"tekrar calisabilirsin|resume work)")
 _POLITE = r"(hey |hadi |tamam |peki |simdi )*(friday |jarvis )?"
@@ -67,7 +67,8 @@ def refuse(name: str, args: dict | None = None) -> str:
 def _said(text: str, what: re.Pattern) -> bool:
     from core.intent import _norm
     words = " ".join(re.sub(r"[.,!?…;:]+", " ", _norm(text)).split())
-    return bool(re.fullmatch(_POLITE + what.pattern + r"( (friday|jarvis|lutfen|hemen|artik|simdi))*", words))
+    one = _POLITE + r"(?:dur )*" + what.pattern + r"( (?:dur|friday|jarvis|lutfen|hemen|artik|simdi))*"      # said again and again in a fright: "dur dur acil dur acil dur"
+    return bool(re.fullmatch(rf"{one}(?: {one})*", words))
 
 
 def hear(text: str) -> str:

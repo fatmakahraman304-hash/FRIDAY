@@ -634,9 +634,11 @@ def hold_key(keys: str, seconds: float = 0.5) -> Act:
     ok, why = available()
     if not ok:
         return _fail("hold_key", why)
-    parts = [normalise_key(k) for k in re.split(r"[+\s]+", str(keys or "")) if k.strip()]
+    parts = split_keys(keys)
     if not parts:
         return _fail("hold_key", "no key was given")
+    if bad := unknown_key(parts):
+        return _fail("hold_key", f"there is no key called '{bad}'", target="+".join(parts))
     if _self_has_keyboard():
         return _fail("hold_key", SELF_FOCUS, target="+".join(parts))
     seconds = max(0.05, min(10.0, float(seconds or 0.5)))
@@ -796,15 +798,33 @@ def normalise_key(name: str) -> str:
     return key
 
 
+def split_keys(keys) -> list[str]:
+    """"ctrl+shift+n" → its keys. The plus sign is a key too: "ctrl++" was sent as Ctrl alone, and zooming in did nothing.
+    In a chord + and - are the number pad's: on a Turkish keyboard "+" itself stands on Shift+4, and Ctrl+Shift+4 is no zoom."""
+    said = re.sub(r"(?:^|(?<=[+\s]))\+$", "plus", " ".join(str(keys or "").split()))
+    parts = [k for k in re.split(r"[+\s]+", said) if k]
+    chord = len(parts) > 1
+    sign = {"plus": "add" if chord else "+", "arti": "add" if chord else "+", "artı": "add" if chord else "+", **({"-": "subtract", "minus": "subtract"} if chord else {})}
+    return [normalise_key(sign.get(k.lower(), k)) for k in parts]
+
+
+def unknown_key(parts) -> str:
+    """The first name no key goes by, or ''. pyautogui passes over such a name without a word, and the press was reported as done."""
+    known = getattr(pyautogui, "isValidKey", None)
+    return next((k for k in parts if known is not None and known(k) is False), "")
+
+
 def press(keys: str, *, presses: int = 1) -> Act:
     """A key or a chord: "enter", "esc", "ctrl+s", "alt+tab", "ctrl+shift+n"."""
     ok, why = available()
     if not ok:
         return _fail("press", why)
 
-    parts = [normalise_key(k) for k in re.split(r"[+\s]+", str(keys or "")) if k.strip()]
+    parts = split_keys(keys)
     if not parts:
         return _fail("press", "no key was given")
+    if bad := unknown_key(parts):
+        return _fail("press", f"there is no key called '{bad}'", target="+".join(parts))
     if _self_has_keyboard():
         return _fail("press", SELF_FOCUS, target="+".join(parts))
 

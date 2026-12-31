@@ -106,6 +106,14 @@ def number(text) -> float | None:
     t = re.sub(r"^(?:%\s*|yuzde\s+)|\s*%$", "", fold(text)).strip()
     if t in ("yarim", "yari", "yarisi"):
         return 0.5 if t == "yarim" and not str(text).strip().startswith("%") else None
+    if m := re.fullmatch(r"eksi (.+)", t):
+        n = number(m[1])
+        return -n if n is not None else None
+    if m := re.fullmatch(r"(.+) (?:virgul|nokta) ((?:sifir )*)(.+)", t):      # "uc virgul bes" 3.5, "bir nokta sifir bes" 1.05
+        whole, rest = number(m[1]), number(m[3])
+        if whole is None or rest is None or whole != int(whole) or rest != int(rest) or not 0 <= rest < 1000 or whole < 0:
+            return None
+        return float(f"{int(whole)}.{'0' * m[2].count('sifir')}{int(rest)}")
     return _digits(t) if _digits(t) is not None else _words(t)
 
 
@@ -296,7 +304,8 @@ def _said_day(t: str, today: date, past: bool) -> date | str | None:
     t = re.sub(r"\b(ocag|aralig)(?=(?:a|i|in)\b)", lambda m: m[1][:-1] + "k", t)
     t = re.sub(rf"\b({names}) ayi(?:nin|nda|na|n)?\b", r"\1", t)
     t = re.sub(r"\bsonu(?:nda|na|ni|nu)\b", "sonu", re.sub(r"\byil ?basi(?:nda|na|ni)?\b", "yilbasi", t))
-    fixed = {"yarindan sonra": "obur gun", "yarindan sonraki gun": "obur gun", "yarindan sonraki": "obur gun", "seneye bugun": "1 yil sonra", "yil sonu": "31 aralik", "bu yil sonu": "31 aralik", "yilbasi": "1 ocak"}
+    fixed = {"yarindan sonra": "obur gun", "yarindan sonraki gun": "obur gun", "yarindan sonraki": "obur gun", "seneye bugun": "1 yil sonra", "yil sonu": "31 aralik", "bu yil sonu": "31 aralik", "yilin son": "31 aralik", "yilbasi": "1 ocak",
+             "sevgililer": "14 subat", "kadinlar": "8 mart", "dunya kadinlar": "8 mart", "anneler": "mayisin ikinci pazari", "babalar": "haziranin ucuncu pazari", "ogretmenler": "24 kasim"}
     if t in fixed or t != was:
         return fixed.get(t, t)
     if m := re.fullmatch(r"(.+) (gun|hafta|ay)(?:e|ya|a)", t):               # "iki haftaya"
@@ -307,7 +316,9 @@ def _said_day(t: str, today: date, past: bool) -> date | str | None:
     if m := re.fullmatch(rf"ilk ({week})(?:ye|ya|a|e|yi|i|si)?", t):
         return m[1]
     month = lambda i: [(today.year + k, i) for k in ((-1, 0) if past else (0, 1))]                         # noqa: E731
-    if m := re.fullmatch(rf"({names})(?:in|un)? sonu", t):
+    if m := re.fullmatch(rf"({names})(?:in|un)? ilk", t):                    # "martin ilk gunu"
+        return f"1 {m[1]}"
+    if m := re.fullmatch(rf"({names})(?:in|un)? sonu?", t):
         i = MONTHS.index(m[1]) + 1
         return _pick_day([date(y + i // 12, i % 12 + 1, 1) - timedelta(days=1) for y, _m in month(i)], today, past)
     if m := re.fullmatch(rf"(?:({names})(?:in|un)?|(bu |gelecek |onumuzdeki )?ayin) (ilk|birinci|ikinci|ucuncu|dorduncu|besinci|son) ({week})(?:si|i)?(?:nde|nda|ne|na|ni)?", t):
@@ -467,8 +478,10 @@ def clock(text) -> str | None:
         if word != "gece" and t.endswith(" " + word):                                  # "saat 8 akşam"; "gece" there is "geçe"
             part, t = _PARTS[word], t[:-len(word)].strip()
             break
-    t = re.sub(r"^saat\s+", "", t)
+    t = re.sub(r"^saat\s+", "", t).replace(" nokta ", " ")          # "on dört nokta otuz"
     t = _apart(t)
+    if re.fullmatch(r"(?:.+ )?besinde(?:ki)?", t):                 # "sabahın beşinde": the s is its own, not the ending's
+        t = re.sub(r"inde(?:ki)?$", "", t)
     if number(t) is None and (m := re.search(r"(?:s?[iu]n(?:d[ae](?:ki)?|[ae])|s[iu]|y?[aeiu]|[dt][ae]n)$", t)):            # "altıya", "dokuzu", "dört buçuğa", (gecenin) "ikisinde"
         bare = re.sub(r"dord$", "dort", re.sub(r"bucug$", "bucuk", t[:m.start()]))
         t = bare if number(bare) is not None or number(bare.split(" ")[-1]) is not None else t
@@ -547,6 +560,16 @@ def at_night(said_clock, at: str = "") -> bool:
     return bool(re.match(r"(?:saat )?(?:gece\b|aksam(?:in|i)? (?:saat )?(?:on ?iki|12(?!\d)))", _tidy(fold(said_clock)))) and (at or clock(said_clock) or "9") < "06:00"
 
 
+def _half_said(said, at: str) -> bool:
+    """"3'te", "beş buçukta": one of the twelve hours, and nothing that says which half of the day. "03:00", "sabah 3" and "akşam 5" say it."""
+    t = _tidy(fold(said))
+    return "01:00" <= at < "12:00" and not re.search(r"\d[:.]\d|\b0\d", t) and not re.match(r"(?:saat )?gece\b", t) and not any(re.search(rf"\b{w}\b", t) for w in _PARTS if w != "gece")
+
+
+def _afternoon(at: str) -> str:
+    return f"{int(at[:2]) + 12:02d}{at[2:]}"
+
+
 def moment(text, now: datetime | None = None) -> str | None:
     """"yarın sabah 9", "15 Ocak 14:30", "cuma akşam sekizde" → "YYYY-MM-DD HH:MM". Both a day and a clock must be there."""
     now = now or datetime.now()
@@ -559,6 +582,8 @@ def moment(text, now: datetime | None = None) -> str | None:
         c = clock(" ".join(words[cut:])) if d else None
         if d and c and at_night(" ".join(words[cut:]), c) and (d != now.date() or now.hour >= 6 or c <= f"{now:%H:%M}"):
             d += timedelta(days=1)                              # "yarın gece 12" ends tomorrow; "bu gece 2" said at one in the morning is an hour away
+        elif d == now.date() and c and c <= f"{now:%H:%M}" < _afternoon(c) and _half_said(" ".join(words[cut:]), c):
+            c = _afternoon(c)                                   # "bugün 3'te", said at noon, is not nine hours ago
         if d and c:
             return f"{d.isoformat()} {c}"
     return None
@@ -573,6 +598,9 @@ def weekdays(text) -> list[int] | None:
     t = re.sub(r"(?<=\w) her gun$", "", " ".join(t.split()))
     if t in whole:
         return list(whole[t])
+    if m := re.fullmatch(r"(?:(her gun|hafta ici|hafta sonu) )?(.+?) (?:haric|disinda|haricinde)(?: (?:her gun|(hafta ici|hafta sonu)))?", t):      # "pazar hariç her gün"
+        base, without = weekdays(m[1] or m[3] or "her gun"), weekdays(m[2])
+        return [d for d in base if d not in without] or None if base and without else None
     one = "|".join(sorted(DAYS, key=len, reverse=True))
     if m := re.fullmatch(rf"({one})(?:(?:den|dan) |\s*-\s*)({one})(?:ye|ya|a|e)?(?: kadar)?", t):
         a, b = DAYS.index(m[1]), DAYS.index(m[2])
@@ -622,7 +650,7 @@ def repeat(text) -> dict | None:
     if re.fullmatch(rf"her (?:yilin )?.*\b(?:{names})\w*\b.*", t):
         got = day(re.sub(r"^her (?:yilin )?", "", t), date(2024, 1, 1))                                # a leap year: 29 February is a day of the year too
         return {"yearly": (got.month, got.day)} if got and not re.search(r"\d{4}|iki bin", t) else None
-    if t.startswith("her ") or t in ("gunluk", "hafta ici", "hafta sonu", "hafta sonlari") or re.fullmatch(rf"(?:(?:{week})(?:leri|lari|ler|lar)[ ,]*(?:ve )?)+", t):
+    if t.startswith("her ") or re.search(r"\b(?:haric|disinda|haricinde)\b", t) or t in ("gunluk", "hafta ici", "hafta sonu", "hafta sonlari") or re.fullmatch(rf"(?:(?:{week})(?:leri|lari|ler|lar)[ ,]*(?:ve )?)+", t):
         days = weekdays(re.sub(rf"\b({week})(?:ler|lar|ye|ya|a|e)\b", r"\1", t))
         return {"days": days} if days else None
     return None
@@ -636,6 +664,8 @@ def when(text, now: datetime | None = None) -> datetime | None:
         return datetime.strptime(got, "%Y-%m-%d %H:%M")
     if at := clock(said):
         t = now.replace(hour=int(at[:2]), minute=int(at[3:]), second=0, microsecond=0)
+        if t <= now and _half_said(said, at) and t + timedelta(hours=12) > now:
+            return t + timedelta(hours=12)                      # "3'te", said at noon
         return t if t > now else t + timedelta(days=1)
     wait = duration(re.sub(r"^(?:bundan|su andan|simdiden)(?: itibaren)? |\s+(?:sonra(?:ya|sina|si)?|icinde|kadar|daha)$", "", fold(said)))
     return now + timedelta(seconds=wait) if wait else None

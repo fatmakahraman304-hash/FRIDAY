@@ -199,14 +199,25 @@ def _click(x=None, y=None, button: str = "left", clicks: int = 1) -> str:
     return f"Clicked at current position [{button}]"
 
 
+def _known(keys) -> list[str]:
+    """The keys by the names the keyboard library knows; one it does not know is said, never passed over."""
+    from core import screenact
+    keys = [screenact.normalise_key(k) for k in keys]
+    if bad := screenact.unknown_key(keys):
+        raise ValueError(f"'{bad}' diye bir tuş yok")
+    return keys
+
+
 def _hotkey(*keys) -> str:
     _require_pyautogui()
+    keys = _known(keys)
     pyautogui.hotkey(*keys)
     return f"Hotkey: {'+'.join(keys)}"
 
 
 def _press(key: str) -> str:
     _require_pyautogui()
+    key = _known([str(key).strip() or key])[0]
     pyautogui.press(key)
     return f"Pressed: {key}"
 
@@ -594,7 +605,8 @@ def _computer_control(
         if action == "hotkey":
             raw  = params.get("keys", "")
             # "ctrl+c", "ctrl + c", "ctrl,c" and ["ctrl","c"] all mean the same.
-            keys = ([k.strip().lower() for k in re.split(r"[+,\s]+", raw) if k.strip()]
+            from core.screenact import split_keys
+            keys = (split_keys(raw.lower().replace(",", " "))
                     if isinstance(raw, str) else [str(k).strip().lower() for k in (raw or [])])
             if not keys:
                 return outcome.failed("computer_control", "no keys given for hotkey")
