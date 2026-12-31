@@ -213,9 +213,9 @@ def _go(target: Target, *, settle: bool = True) -> Point:
     return point
 
 
-def _done(action: str, point: Optional[Point] = None, detail: str = "", **more) -> Act:
-    if point is not None:
-        more = {"target": point.label, "origin": point.origin, "point": (point.x, point.y), **more}
+def _done(action: str, at: Optional[Point] = None, detail: str = "", **more) -> Act:
+    if at is not None:
+        more = {"target": at.label, "origin": at.origin, "point": (at.x, at.y), **more}
     return Act(True, action, detail=detail, **more)
 
 
