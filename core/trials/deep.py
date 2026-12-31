@@ -166,7 +166,7 @@ def _research_full(tmp):
         if "Plan the research" in system:
             return {"text": json.dumps({"goal": "Ahşap cephe bakımı", "report_language": "Türkçe", "complete_answer": "aralık",
                                         "subquestions": [{"q": "Bakım aralığı?", "queries": ["ahşap cephe bakım"]}]})}
-        if "Write the research report" in system:
+        if "[PHASE: WRITE]" in system:
             return {"text": "## Özet\nAhşap cephe beş yılda bir bakım ister [1]. Uydurma [7]."}
         return {"text": '{"gaps": [], "unsupported": []}'}
     from core.tasks import web
