@@ -50,7 +50,19 @@ class ChannelError(RuntimeError):
 
     def __init__(self, text: str, unknown: bool = False):
         super().__init__(text)
+        self.reason = getattr(text, "reason", "")                     # YouTube's own word for it, see REACH in core/youtube_fleet.py
         self.unknown = unknown
+
+
+class Why(str):
+    """A sentence that remembers Google's own word for the fault."""
+    reason = ""
+
+
+def _said(text: str, reason: str) -> Why:
+    out = Why(text)
+    out.reason = reason
+    return out
 
 
 class WrongChannel(ChannelError):
@@ -250,8 +262,8 @@ def _post_token(fields: dict) -> dict:
         raise ChannelError(f"Google'a ulaşılamadı ({type(exc).__name__})") from None
     if r.status_code != 200 or not data.get("access_token"):
         if data.get("error") == "invalid_grant":
-            raise ChannelError("YouTube girişinin süresi dolmuş; 'YouTube'u bağla' de (izin ekranı 'deneme'deyse yayınla, yoksa her hafta düşer)")
-        raise ChannelError(f"Google girişi kabul etmedi ({str(data.get('error') or r.status_code)[:60]})")
+            raise ChannelError(_said("YouTube girişinin süresi dolmuş; 'YouTube'u bağla' de (izin ekranı 'deneme'deyse yayınla, yoksa her hafta düşer)", "invalid_grant"))
+        raise ChannelError(_said(f"Google girişi kabul etmedi ({str(data.get('error') or r.status_code)[:60]})", str(data.get("error") or "")))
     return data
 
 
@@ -276,6 +288,11 @@ _WHY = {
     "youtubeSignupRequired": "Bu hesapta YouTube kanalı yok", "accessNotConfigured": "Google projesinde 'YouTube Data API v3' etkin değil",
     "commentsDisabled": "Bu videoda yorumlar kapalı", "invalidTitle": "YouTube başlığı kabul etmedi", "invalidDescription": "YouTube açıklamayı kabul etmedi",
     "invalidTags": "YouTube etiketleri kabul etmedi", "videoNotFound": "Video kanalda bulunamadı",
+    "dailyLimitExceeded": "Google projesinin bugünkü kullanım hakkı doldu; yarın yenilenir", "rateLimitExceeded": "YouTube çok hızlı gittiğimizi söylüyor; biraz sonra yeniden denenir", "userRateLimitExceeded": "YouTube çok hızlı gittiğimizi söylüyor; biraz sonra yeniden denenir",
+    "authenticatedUserAccountClosed": "Bu Google hesabı kapatılmış", "authenticatedUserAccountSuspended": "YouTube bu hesabı askıya almış; youtube.com'da hesabın durumuna bak", "accountClosed": "Bu kanal kapatılmış", "channelClosed": "Bu kanal kapatılmış", "channelSuspended": "YouTube bu kanalı askıya almış; Studio'da nedenine bak",
+    "insufficientPermissions": "FRIDAY'in bu kanalda izni eksik; kanalı yeniden bağla ve bütün kutuları işaretle", "ACCESS_TOKEN_SCOPE_INSUFFICIENT": "FRIDAY'in bu kanalda izni eksik; kanalı yeniden bağla ve bütün kutuları işaretle",
+    "forbidden": "YouTube bu kanalda bu işe izin vermiyor; Studio'da kanalın durumuna bak", "invalidPublishAt": "YouTube açılış saatini kabul etmedi", "invalidCategoryId": "YouTube video türünü kabul etmedi", "invalidVideoMetadata": "YouTube video bilgilerini kabul etmedi",
+    "mediaBodyRequired": "Video dosyası boş gitti", "backendError": "YouTube şu an cevap veremiyor; biraz sonra yeniden denenir", "processingFailure": "YouTube şu an cevap veremiyor; biraz sonra yeniden denenir",
 }
 
 
@@ -286,7 +303,7 @@ def _why(r) -> str:
         said = str(err.get("message") or "")
     except (ValueError, AttributeError, IndexError):
         reason = said = ""
-    return _WHY.get(reason) or f"YouTube kabul etmedi ({r.status_code}{': ' + reason if reason else ''}{' — ' + said[:120] if said else ''})"
+    return _said(_WHY.get(reason) or f"YouTube kabul etmedi ({r.status_code}{': ' + reason if reason else ''}{' — ' + said[:120] if said else ''})", reason)
 
 
 def _call(method: str, path: str, *, params=None, body=None, content=None, headers=None, base: str = API, timeout: float = 40) -> dict:

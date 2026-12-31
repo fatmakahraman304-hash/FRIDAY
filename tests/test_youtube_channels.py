@@ -196,7 +196,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             return
         elif path.startswith("/switcher"):
-            body = PAGE % (A, HEAD + f'<a href="/channel/{A}">Bir</a><a href="/channel/{B}">İki</a><ytd-account-item-renderer onclick="fetch(\'/as\')"><div>Kaşe ve Kupa</div><div>Abone yok</div></ytd-account-item-renderer>' + self.server.form)
+            body = PAGE % (A, HEAD + f'<a href="/channel/{A}">Bir</a><a href="/channel/{B}">İki</a><ytd-account-item-renderer onclick="fetch(\'/as\')"><div>Kaşe ve Kupa</div><div>Abone yok</div></ytd-account-item-renderer><ytd-account-item-renderer><div>Fatma</div><div>Kanal yok</div></ytd-account-item-renderer>' + self.server.form)
         elif path.startswith("/channel/"):
             name = next((dict(urllib.parse.parse_qsl(p.split("?")[1]))["n"] for p in self.server.seen if p.startswith("/made")), "")
             face = "yeni" if "/saved" in self.server.seen and "/round" in self.server.seen else "hesap"
@@ -299,6 +299,28 @@ class Opening(unittest.TestCase):
             with self.assertRaisesRegex(yo.PageError, "Eski kanalım"):
                 await o.open("oteki@gmail.com", {"name": "Merak Kuşu", "handle": "m"}, Path("/yok.png"))
         self.go(work, shows="Eski kanalım")
+
+    def test_the_channels_of_every_account(self):
+        async def work(o):
+            return await o.look_in()
+        rows, seen = self.go(work)
+        self.assertEqual([(r["email"], r["inside"]) for r in rows], [("fatmakahraman@gmail.com", ["Kaşe ve Kupa"]), ("oteki@gmail.com", ["Kaşe ve Kupa"])])
+        self.assertFalse([p for p in seen if p.startswith(("/made", "/as"))])      # only looked at
+
+    def test_a_channel_whose_opening_nobody_saw(self):
+        async def work(o):
+            return await o.find("oteki@gmail.com", "kaşe ve kupa"), await o.find("oteki@gmail.com", "Hiç Açılmamış")
+        (got, none), _seen = self.go(work, shows="Kaşe ve Kupa")
+        self.assertEqual((got, none), (A, ""))
+
+    def test_youtube_opens_no_more_today(self):
+        full = FORM.replace("fetch('/made?n='", "document.body.insertAdjacentHTML('beforeend','<div role=dialog><h1>Hata</h1><p>Çok fazla kanal oluşturdunuz</p></div>');0&&fetch('/made?n='").replace(".then(()=>location", ";0&&(()=>location")
+        self.assertNotIn(".then(()=>location", full)
+
+        async def work(o):
+            with self.assertRaisesRegex(yo.PageError, "Çok fazla kanal"):
+                await o.open("oteki@gmail.com", {"name": "Yeni", "handle": "yeni"}, None)
+        self.go(work, full)
 
     def test_a_page_that_never_opens(self):
         async def work(o):

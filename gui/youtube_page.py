@@ -77,7 +77,7 @@ def _scroll(inner: QWidget) -> QScrollArea:
     return s
 
 
-_CHANNEL_JOBS = ("youtube-design", "youtube-open", "youtube-brand", "youtube-connect", "youtube-accounts")      # told on the card "Yeni kanal aç"
+_CHANNEL_JOBS = ("youtube-all", "youtube-design", "youtube-open", "youtube-brand", "youtube-connect", "youtube-accounts")      # told on the card "Yeni kanal aç"
 
 
 class Tick(QCheckBox):
@@ -834,20 +834,20 @@ class YoutubePage(QWidget):
         rows = {r["key"]: r for r in now["steps"]}
         for key, row in self.steps.items():
             row.set_state(rows.get(key))
-            row.setVisible(key in rows if now["kind"] in ("youtube-upload", "youtube-connect", "youtube-engine", "youtube-watch", "youtube-learn", "youtube-voices", "youtube-design", "youtube-open", "youtube-brand", "youtube-cover", "youtube-accounts") else key not in ("yukleme", "izleme", "kanal") or key in rows)
+            row.setVisible(key in rows if now["kind"] in ("youtube-upload", "youtube-connect", "youtube-engine", "youtube-watch", "youtube-learn", "youtube-voices", "youtube-design", "youtube-open", "youtube-brand", "youtube-cover", "youtube-accounts", "youtube-all") else key not in ("yukleme", "izleme", "kanal") or key in rows)
         self.steps_title.setVisible(any(not r.isHidden() for r in self.steps.values()))
         self.make_btn.setEnabled(not running)
         self.learn_btn.setEnabled(not running)
         self.auto_btn.setEnabled(not running)
         self.cut_btn.setEnabled(not running)
         self.new_btn.setEnabled(not running)
-        self.accounts_btn.setEnabled(not running)
-        self.clip_btn.setEnabled(yc.connected())
-        self.clip_next.setEnabled(not running and yc.connected())
+        for b in (self.accounts_btn, self.gmail_btn, self.all_btn):
+            b.setEnabled(not running)
+        self.plan_btn.setEnabled(yc.connected())
         self.look_btn.setEnabled(not running and yc.connected())
         self.watch_btn.setEnabled(not running)
         if running and now["kind"] in _CHANNEL_JOBS:
-            self.channel_note.setText(f"{(now['stage'] or 'başlıyor').removeprefix('kanal: ')}  ·  {int(time.time() - now['at'])} sn")
+            self.channel_note.setText(f"{now['topic'] + '  ·  ' if now['kind'] == 'youtube-all' else ''}{(now['stage'] or 'başlıyor').removeprefix('kanal: ')}  ·  {int(time.time() - now['at'])} sn")
             self.channel_note.show()
         if running and now["kind"] == "youtube-watch":
             self.watch_note.setText(f"{now['stage'] or 'başlıyor'}  ·  {int(time.time() - now['at'])} sn")
@@ -1103,22 +1103,6 @@ class YoutubePage(QWidget):
             self._tick()
         self._run(params, said)
 
-    def _clip_folder(self) -> None:
-        from PyQt6.QtWidgets import QFileDialog
-        self.clip_folder = QFileDialog.getExistingDirectory(self, "Kullanma iznin olan videoların klasörü") or self.clip_folder
-        self.clip_pick.setText(Path(self.clip_folder).name[:18] if self.clip_folder else "Klasör seç")
-
-    def _clip_start(self) -> None:
-        self._clip_job({"action": "clip_channel", "topic": self.clip_who.text().strip(), "mode": self.clip_mode.currentData(), "folder": self.clip_folder})
-
-    def _clip_job(self, params: dict) -> None:
-        def said(got):
-            text = str(got)
-            self.clip_note.setText("Ekrandaki onayı bekliyor." if text.startswith("[CONFIRMATION_PENDING]") else text.removeprefix("[STARTED] ")[:1500])
-            self.clip_note.show()
-            self._tick()
-        self._run(params, said)
-
     def _fill_race(self) -> None:
         """Before the race: what each channel tries. During it: who goes on, when the owner has seen enough."""
         from core import youtube_channel as yc, youtube_film as yf
@@ -1156,11 +1140,6 @@ class YoutubePage(QWidget):
             kind = self._combo([(f["name"], k) for k, f in yf.FORMATS.items() if k not in ("uzun_belgesel", "podcast", "tanitim")], plan.get("format") or list(yf.FORMATS)[len(self.race_rows) % 7])
             kind.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             kind.setMinimumContentsLength(20)
-            clip = book["clippers"].get(c["id"])
-            if clip:                                                   # it goes on as the clip channel it is
-                topic.setText(f"{clip['who']} klipleri")
-                topic.setReadOnly(True)
-                kind.setEnabled(False)
             row.addWidget(name)
             row.addWidget(topic, 3)
             row.addWidget(kind, 2)
@@ -1211,29 +1190,53 @@ class YoutubePage(QWidget):
         self._channel_job({"action": "brand", "topic": self.wish.text().strip(), "own": own})
 
     def _fill_accounts(self) -> None:
+        """Every Gmail in a row of its own, its channels beside it, how each of them stands."""
+        from core import youtube_fleet as fl
         from plugins import youtube_studio as ys
-        book = ys._book()
-        rows, mine = [a for a in book["accounts"] if a], [m for m in book["mine"] if m]
-        now = (tuple(rows), tuple(mine))
-        if now == self._accounts_shown:
+        rows = ys._table()
+        if rows == self._accounts_shown:
             return
-        self._accounts_shown, chosen = now, self.account.currentData()
+        self._accounts_shown, chosen = rows, self.account.currentData()
         self.account.clear()
         self.account.addItem("Rastgele (benim hesabım hariç)", "")
-        for a in rows:
-            self.account.addItem(a + ("  (benim, dokunma)" if a in mine else ""), a)
+        while self.mail_box.count():
+            w = self.mail_box.takeAt(0).widget()
+            if w is not None:
+                w.hide()
+                w.deleteLater()
+        for r in rows:
+            mail, mine = r["account"], r["mine"]
+            if mail:
+                self.account.addItem(mail + ("  (benim, dokunma)" if mine else ""), mail)
+            line = QFrame()
+            line.setObjectName("mail")
+            line.setStyleSheet(f"QFrame#mail {{ border: none; border-top: 1px solid {C.BORDER}; }}")
+            row = QHBoxLayout(line)
+            row.setContentsMargins(0, 10, 0, 10)
+            row.setSpacing(14)
+            left = _label(mail or "Hesabı bilinmeyen kanallar", 13, C.TEXT, True)
+            left.setFixedWidth(270)
+            left.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            row.addWidget(left, 0, Qt.AlignmentFlag.AlignTop)
+            col = QVBoxLayout()
+            col.setSpacing(6)
+            for c in r["channels"]:
+                col.addWidget(_label(c["name"], 13, C.WHITE, True))
+                col.addWidget(_label(fl.state(c), 12, C.TEXT_MED if c["connected"] and c["daily"] and not c["note"] else C.TEXT_DIM, wrap=True))
+            if not r["channels"]:
+                col.addWidget(_label("kanal yok" if r["known"] else "kanallarına henüz bakılmadı", 13, C.TEXT_DIM), 0, Qt.AlignmentFlag.AlignTop)
+            row.addLayout(col, 1)
+            if mail:
+                b = _button("Benim hesabım değil, kullan" if mine else "Bu benim, dokunma", "dim", lambda mail=mail, mine=mine: self._mark_mine(mail, not mine), 32)
+                b.setToolTip("Senin işaretlediğin hesapta FRIDAY kanal açmaz, var olan kanalına dokunmaz.")
+                row.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
+            self.mail_box.addWidget(line)
+        if not rows:
+            self.mail_box.addWidget(_label("Henüz bakılmadı. 'Hesapları tara'ya basınca Chrome'unda açık Gmail'ler ve kanalları burada listelenir.", 13, C.TEXT_DIM, wrap=True))
         self.account.setCurrentIndex(max(0, self.account.findData(chosen)))
-        self._mine_text()
 
-    def _mine_text(self) -> None:
-        a = self.account.currentData()
-        self.mine_btn.setVisible(bool(a))
-        self.mine_btn.setText("Bu benim değil, kullan" if a in self._accounts_shown[1] else "Bu benim, dokunma")
-
-    def _mark_mine(self) -> None:
-        a = self.account.currentData()
-        if a:
-            self._run({"action": "accounts", "account": a, "mine": a not in self._accounts_shown[1]}, lambda got: (self.channel_note.setText(str(got)), self.channel_note.show(), self._fill_accounts()))
+    def _mark_mine(self, mail: str, mine: bool) -> None:
+        self._run({"action": "accounts", "account": mail, "mine": mine}, lambda got: (self.channel_note.setText(str(got)), self.channel_note.show(), self._fill_accounts()))
 
     def _choose_channel(self) -> None:
         cid = self.which.currentData()
@@ -1294,6 +1297,27 @@ class YoutubePage(QWidget):
         self.read_btn = _button("Kanalı incele", "primary", self._read, 38)
         row.addWidget(self.read_btn)
         lay.addLayout(row)
+        self.channel_note = _label("", 13, C.TEXT_MED, wrap=True)
+        self.channel_note.hide()
+        lay.addWidget(self.channel_note)
+        card, cl = _card()
+        row = QHBoxLayout()
+        row.addWidget(_label("Gmail hesaplarım ve kanalları", 14, C.WHITE, True), 1)
+        self.accounts_btn = _button("Hesapları tara", "dim", lambda: self._channel_job({"action": "accounts"}), 36)
+        self.accounts_btn.setToolTip("Chrome'unda açık Gmail hesaplarına ve her birindeki kanallara bakar; hiçbir şeyi değiştirmez.")
+        self.gmail_btn = _button("Gmail ekle", "dim", lambda: self._channel_job({"action": "accounts", "add": True}), 36)
+        self.gmail_btn.setToolTip("Bir Gmail hesabına daha giriş yapman için pencere açar.")
+        self.plan_btn = _button("Her kanala günde 2 Shorts", "choice", lambda: self._channel_job({"action": "schedule", "count": 2}), 36)
+        self.plan_btn.setToolTip("Bağlı bütün kanallara günde 2, haftada 14 Shorts kurar; önce listeyi gösterip sorar.")
+        self.all_btn = _button("Hepsinde kanal aç", "primary", lambda: self._channel_job({"action": "open_all", "topic": self.wish.text().strip(), "count": 2}), 36)
+        self.all_btn.setToolTip("Senin işaretlediğin hesap dışındaki her Gmail'de ayrı bir kanal açar; hepsini tek onayda gösterir. Yarıda kalırsa kaldığı yerden sürer.")
+        for b in (self.accounts_btn, self.gmail_btn, self.plan_btn, self.all_btn):
+            row.addWidget(b)
+        cl.addLayout(row)
+        self.mail_box = QVBoxLayout()
+        self.mail_box.setSpacing(0)
+        cl.addLayout(self.mail_box)
+        lay.addWidget(card)
         self.numbers, nl = _card()
         self.tiles = QHBoxLayout()
         self.tiles.setSpacing(12)
@@ -1303,7 +1327,7 @@ class YoutubePage(QWidget):
         nl.addWidget(self.numbers_text)
         lay.addWidget(self.numbers)
         card, cl = _card()
-        cl.addWidget(_label("Yeni kanal aç", 14, C.WHITE, True))
+        cl.addWidget(_label("Tek kanal aç", 14, C.WHITE, True))
         cl.addWidget(_label("FRIDAY adı, konuyu, hakkında yazısını, profil resmini ve banner'ı hazırlar, kendi hesabın dışındaki bir Google hesabını seçer ve sana gösterir. Onaylarsan kanalı açar. Senin adın ve fotoğrafın kanala konmaz.", 13, C.TEXT_DIM, wrap=True))
         row = QHBoxLayout()
         self.wish = QLineEdit()
@@ -1325,50 +1349,11 @@ class YoutubePage(QWidget):
         self.account = self._combo([("Rastgele (benim hesabım hariç)", "")], "")
         self.account.setMinimumWidth(300)
         self.account.setToolTip("Yeni kanalın açılacağı Google hesabı; Chrome'unda açık olanlar.")
-        self.account.activated.connect(lambda _i: self._mine_text())
         row.addWidget(self.account)
-        self.accounts_btn = _button("Hesapları göster", "dim", lambda: self._channel_job({"action": "accounts"}), 34)
-        self.mine_btn = _button("", "dim", self._mark_mine, 34)
-        row.addWidget(self.accounts_btn)
-        row.addWidget(self.mine_btn)
         row.addStretch(1)
         cl.addLayout(row)
-        self._accounts_shown: tuple = ()
+        self._accounts_shown: list | None = None
         self._fill_accounts()
-        self.channel_note = _label("", 13, C.TEXT_MED, wrap=True)
-        self.channel_note.hide()
-        cl.addWidget(self.channel_note)
-        lay.addWidget(card)
-        card, cl = _card()
-        row = QHBoxLayout()
-        row.addWidget(_label("Klip kanalı", 14, C.WHITE, True), 1)
-        row.addWidget(_button("Vyro'yu aç", "dim", lambda: QDesktopServices.openUrl(QUrl("https://vyro.com")), 34))
-        row.addWidget(_button("Kampanya bağlantıları", "dim", lambda: self._clip_job({"action": "clip_links"}), 34))
-        cl.addLayout(row)
-        cl.addWidget(_label("Kullanmana izin verilen uzun videoları bir klasöre koy; FRIDAY her gün en iyi anı bulup seçili kanalda Shorts olarak yayımlar.", 13, C.TEXT_DIM, wrap=True))
-        row = QHBoxLayout()
-        self.clip_who = QLineEdit("MrBeast")
-        self.clip_who.setToolTip("Videoların sahibi")
-        self.clip_who.setFont(px_font(13))
-        self.clip_who.setMinimumHeight(36)
-        self.clip_who.setMaxLength(60)
-        self.clip_who.setStyleSheet(self.wish.styleSheet())
-        self.clip_mode = self._combo([("Vyro kampanyası: İngilizce kalır, izlenme başına ödenir", "kampanya"), ("Yorumlu: Türkçe altyazı ve kendi yorumumuz", "yorum")], "kampanya")
-        self.clip_mode.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.clip_mode.setMinimumContentsLength(24)
-        self.clip_folder = ""
-        self.clip_pick = _button("Klasör seç", "dim", self._clip_folder, 36)
-        self.clip_btn = _button("Kanalı kur", "primary", self._clip_start, 36)
-        self.clip_next = _button("Şimdi bir klip yap", "choice", lambda: self._clip_job({"action": "clip_next"}), 36)
-        row.addWidget(self.clip_who, 2)
-        row.addWidget(self.clip_mode, 4)
-        for b in (self.clip_pick, self.clip_btn, self.clip_next):
-            row.addWidget(b)
-        cl.addLayout(row)
-        self.clip_note = _label("", 13, C.TEXT_MED, wrap=True)
-        self.clip_note.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.clip_note.hide()
-        cl.addWidget(self.clip_note)
         lay.addWidget(card)
         card, cl = _card()
         row = QHBoxLayout()
@@ -1425,6 +1410,7 @@ class YoutubePage(QWidget):
             self.which.addItem(c["name"], c["id"])
         self.which.setVisible(self.which.count() > 0)
         self._fill_race()
+        self._fill_accounts()
         from plugins import youtube_studio as ys
         r = ys._book()["report"]
         self.report.setText(r["text"] if r["at"] and (not said or said.startswith(r["text"][:40])) else said or "Henüz inceleme yapılmadı. Birkaç video yayınlandıktan sonra Kanalı incele'ye bas.")
