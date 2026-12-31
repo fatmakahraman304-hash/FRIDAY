@@ -5,7 +5,7 @@ jobs:
   t:
     runs-on: windows-latest
     timeout-minutes: 30
-    strategy: {fail-fast: false, matrix: {code: [eski, yeni]}}
+    strategy: {fail-fast: false, matrix: {code: [yeni]}}
     env: {PYTHONUTF8: "1", PYTHONUNBUFFERED: "1", QT_QPA_PLATFORM: windows}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -19,6 +19,6 @@ jobs:
       - shell: bash
         run: |
           set +e
-          for k in 1 2 3; do python -m unittest tests.test_crash_record 2>&1 | grep "FAIL\|^OK\|ERROR\|Ran"; done
-          for k in $(seq 1 14); do python tools/skydive_games.py --own-profile --only akor > o.txt 2>&1; echo "oyun $k ÇIKIŞ $? $(grep -o 'fatal exception.*\|freed.*' o.txt | sort | uniq -c | tr '\n' ';')"; done
+          true
+          for k in 1 2; do python tools/skydive_games.py --own-profile --only akor > o.txt 2>&1; echo "oyun $k ÇIKIŞ $? $(grep -o 'fatal exception.*\|freed.*' o.txt | sort | uniq -c | tr '\n' ';')"; tail -c 3000 o.txt; done
           true
