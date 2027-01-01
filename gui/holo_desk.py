@@ -568,6 +568,7 @@ class HoloDesk(QWidget):
         elif name=="note":self.write_notes(str(said.get("text","")))
         elif name=="ready":
             self.stage.note(self.notes,self.notes_locked);self._guide_key="";self._marked=None
+            if said.get("none"):self.stage.say("3D görüntü ekran kartı olmadan çiziliyor; hareket ederken biraz bulanık olur. Kartla denemek için: Anahtarlar → 3D görüntüyü yeniden başlat.")
         elif name=="dropped":self._dropped(said["path"])
         elif name in ("thumb","shot"):self._picture(name,said)
         elif name=="error":self.stage.say(str(said.get("text","")))

@@ -23,9 +23,9 @@
   // ── the room ──────────────────────────────────────────────────────────────
   let lost;
   function room() {
-    R = new T.WebGLRenderer({ canvas: $('stage'), antialias: true, stencil: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+    R = new T.WebGLRenderer({ canvas: $('stage'), antialias: false, stencil: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = .95;
-    R.shadowMap.enabled = true; R.shadowMap.type = T.PCFShadowMap; R.localClippingEnabled = true;
+    R.shadowMap.enabled = true; R.shadowMap.autoUpdate = false; R.shadowMap.type = T.PCFShadowMap; R.localClippingEnabled = true;
     scene = new T.Scene();
     const pm = new T.PMREMGenerator(R); scene.environment = pm.fromScene(new T.RoomEnvironment(), .035).texture; scene.environmentIntensity = .42; pm.dispose();
     cam = new T.PerspectiveCamera(36, 1, .05, 200); cam.position.set(4.4, 3.3, 6.6);
@@ -84,9 +84,11 @@
     beam.material.uniforms.c.value.set(col.pri); engrave();
     for (const it of items) it.dress();
   }
+  let coarse = .6, moving = false;
+  function points() { const w = innerWidth || 2, h = innerHeight || 2, pr = Math.min(devicePixelRatio || 1, [1, 1.25, 2][quality]) * (moving && !quality ? coarse : 1); R.setPixelRatio(pr); R.setSize(w, h, false); if (!moving || quality) { composer.setPixelRatio(pr); composer.setSize(w, h); } }
+  function whole() { if (moving) { moving = false; if (!quality) points(); } R.shadowMap.needsUpdate = true; composer.render(); }          // one good picture, now
   function size() {
-    const w = innerWidth || 2, h = innerHeight || 2, pr = Math.min(devicePixelRatio || 1, [1, 1.25, 2][quality]);
-    R.setPixelRatio(pr); R.setSize(w, h, false); composer.setPixelRatio(pr); composer.setSize(w, h);
+    const w = innerWidth || 2, h = innerHeight || 2; points(); wake();
     cam.aspect = w / h; cam.updateProjectionMatrix(); aside();
     $('handview').width = w; $('handview').height = h; fitFeed();
   }
@@ -229,7 +231,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
       this.parts.forEach((p, i) => p.n = i + 1); this.call(); this.measure(); this.dress(); dirtyList = true; return how;
     }
     meshes(f) { this.live ? this.live.traverse(o => o.isMesh && f(o, null)) : this.parts.forEach(p => p.meshes.forEach(m => f(m, p))); }
-    dress() {                                                                 // puts the chosen look, the cut and the selection on every mesh
+    dress() { wake();                                                         // puts the chosen look, the cut and the selection on every mesh
       const L = this.look || look;
       this.mats ||= {}; for (const m of Object.values(this.mats)) { m.dispose(); const i = ghosts.indexOf(m); if (i >= 0) ghosts.splice(i, 1); }
       this.mats = { holo: ghost(col.pri, .55, .1, 1), xray: ghost('#bfe3ff', .32, .05, 0), faint: ghost(col.pri, .1, .02, 0), pick: Object.assign(ghost(col.ok, .7, .2, 0, true), { depthTest: false }), lit: ghost(col.ok, .75, .05, 0, true), wire: new T.MeshBasicMaterial({ color: col.pri, wireframe: true, transparent: true, opacity: .32, toneMapped: false }), clay: new T.MeshStandardMaterial({ color: '#dcd8d1', roughness: .92, side: T.DoubleSide }) };
@@ -383,10 +385,10 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
   }
   function shoot(it, key) {                                                   // a small picture for the library
     if (!items.includes(it) || !active) return;
-    const c = document.createElement('canvas'); c.width = 320; c.height = 200; composer.render(); const s = R.domElement, k = Math.min(s.width / 320, s.height / 200) * .8;
+    const c = document.createElement('canvas'); c.width = 320; c.height = 200; whole(); const s = R.domElement, k = Math.min(s.width / 320, s.height / 200) * .8;
     c.getContext('2d').drawImage(s, (s.width - 320 * k) / 2, (s.height - 200 * k) / 2, 320 * k, 200 * k, 0, 0, 320, 200); tell('thumb', { key, data: c.toDataURL('image/jpeg', .82) });
   }
-  function arrange() {                                                        // the chosen one in the middle, the others around it
+  function arrange() { wake();                                                        // the chosen one in the middle, the others around it
     const rest = items.filter(i => i !== cur); if (cur) { cur.small = 1; if (!cur.moved) cur.spot.set(0, 0, 0); }
     rest.forEach((it, i) => { if (it.moved) return; const a = Math.PI * (1.12 + (rest.length === 1 ? 0 : i / (rest.length - 1)) * .76); it.small = .42; it.spot.set(Math.cos(a) * 2.75, 0, Math.sin(a) * 2.75 * .82); });
   }
@@ -487,7 +489,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
   function fitFeed() { if (!feedTex) return; const s = innerWidth / innerHeight / (16 / 9); feedTex.repeat.set(Math.min(1, s), Math.min(1, 1 / s)); feedTex.offset.set((1 - feedTex.repeat.x) / 2, (1 - feedTex.repeat.y) / 2); }
   function frame(data) {                                                      // the camera picture behind the model; it never leaves this page
     if (!data) { feed = null; scene.background = room.back; scene.backgroundIntensity = 1; return; }
-    const i = new Image(); i.onload = () => { if (!feedTex) { feedTex = new T.Texture(i); feedTex.colorSpace = T.SRGBColorSpace; } feedTex.image = i; feedTex.needsUpdate = true; if (!feed) { feed = true; scene.background = feedTex; scene.backgroundIntensity = .42; fitFeed(); } }; i.src = data;
+    const i = new Image(); i.onload = () => { if (!feedTex) { feedTex = new T.Texture(i); feedTex.colorSpace = T.SRGBColorSpace; } feedTex.image = i; feedTex.needsUpdate = true; wake(); if (!feed) { feed = true; scene.background = feedTex; scene.backgroundIntensity = .42; fitFeed(); } }; i.src = data;
   }
 
   // ── labels ────────────────────────────────────────────────────────────────
@@ -605,7 +607,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     }
     box.scrollTop = fresh ? 0 : top;
   }
-  let st = 0; function state() { clearTimeout(st); st = setTimeout(() => tell('state', { state: report() }), 60); }
+  let st = 0; function state() { wake(); clearTimeout(st); st = setTimeout(() => tell('state', { state: report() }), 60); }
   function report() { return { ref: cur?.ref || '', key: cur?.key || '', drawn: !!cur?.ref, tested: Object.entries(cur?.tested || {}).filter(([k]) => k !== 'weight').map(x => x[1]).join(' '), weight: cur?.weigh?.kg || 0, picture: cur?.picture || '', items: items.map(i => i.title), current: cur?.title || '', info: cur?.info || '', parts: cur ? cur.parts.slice(0, MOST_PARTS * 2).map(p => p.name) : [], hidden: cur ? cur.parts.filter(p => p.hidden).map(p => p.name) : [], picked: cur?.pick?.name || '', picked_info: cur?.pick?.info || '', of: cur?.of || null, size_m: cur?.meters ? cur.meters * Math.max(cur.size.x, cur.size.y, cur.size.z) : 0, apart: cur ? Math.round(cur.apartTo * 100) : 0, look: cur?.look || look, cut: cut.on ? cut.axis : '', running: !!cur?.running, moves: !!cur?.moves, measured: distance()?.text || '', size: cur && cur.meters ? ['x', 'y', 'z'].map(a => long(cur.size[a] * cur.meters)).join(' × ') : '' }; }
   let dims = false; function setDims(on) { dims = on; $('dimb').setAttribute('aria-pressed', on); if (on && cur && !cur.meters) say('Gerçek ölçüsü bilinmiyor. “Bu 4,5 metre” dersen metre olarak yazarım.'); }
   function buttons() {
@@ -631,7 +633,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     const keep = { p: cam.position.clone(), q: cam.quaternion.clone(), v: cam.view && { ...cam.view }, L: it.look, k: it.pick, b: it.born }, others = items.filter(i => i !== it), wasCut = cut.on;
     it.look = 'real'; it.pick = null; cut.on = false; it.dress(); others.forEach(i => i.root.visible = false); table.visible = false; const back = scene.background, dim = scene.backgroundIntensity; bloom.enabled = false; scene.background = new T.Color('#5b6068'); scene.backgroundIntensity = 1; it.reveal.constant = 1e4; cam.clearViewOffset(); scene.updateMatrixWorld();
     const box = it.box3(), c = box.getCenter(new T.Vector3()), d = box.getSize(v1).length() / 2 / Math.sin(cam.fov * Math.PI / 360) * .86;
-    [[.8, .55, 1], [1, .12, 0], [-.8, .45, -1], [.001, 1, .02]].forEach((a, i) => { cam.position.copy(c).addScaledVector(new T.Vector3(...a).normalize(), d); cam.lookAt(c); cam.updateMatrixWorld(); composer.render(); const s = R.domElement, k = Math.min(s.width / W, s.height / H); g.drawImage(s, (s.width - W * k) / 2, (s.height - H * k) / 2, W * k, H * k, i % 2 * W, (i >> 1) * H, W, H); });
+    [[.8, .55, 1], [1, .12, 0], [-.8, .45, -1], [.001, 1, .02]].forEach((a, i) => { cam.position.copy(c).addScaledVector(new T.Vector3(...a).normalize(), d); cam.lookAt(c); cam.updateMatrixWorld(); whole(); const s = R.domElement, k = Math.min(s.width / W, s.height / H); g.drawImage(s, (s.width - W * k) / 2, (s.height - H * k) / 2, W * k, H * k, i % 2 * W, (i >> 1) * H, W, H); });
     cam.position.copy(keep.p); cam.quaternion.copy(keep.q); table.visible = true; bloom.enabled = quality > 0; scene.background = back; scene.backgroundIntensity = dim; others.forEach(i => i.root.visible = true); it.look = keep.L; it.pick = keep.k; cut.on = wasCut; it.dress(); aside(); return sheet.toDataURL('image/jpeg', .88);
   }
   /* The parts pulled apart, each with its number, from the front and from behind: what they are named by. */
@@ -643,7 +645,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     others.forEach(i => i.root.visible = false); table.visible = false; bloom.enabled = false; scene.background = new T.Color('#5b6068'); scene.backgroundIntensity = 1; cam.clearViewOffset(); scene.updateMatrixWorld(true);
     const box = it.box3(), c = box.getCenter(new T.Vector3()), d = box.getSize(v1).length() / 2 / Math.sin(cam.fov * Math.PI / 360) * .9;
     [[.8, .5, 1], [-.8, .5, -1]].forEach((a, i) => {
-      cam.position.copy(c).addScaledVector(new T.Vector3(...a).normalize(), d); cam.lookAt(c); cam.updateMatrixWorld(); composer.render(); const s = R.domElement, k = Math.min(s.width / W, s.height / H), ox = (s.width - W * k) / 2, oy = (s.height - H * k) / 2; g.drawImage(s, ox, oy, W * k, H * k, i * W, 0, W, H);
+      cam.position.copy(c).addScaledVector(new T.Vector3(...a).normalize(), d); cam.lookAt(c); cam.updateMatrixWorld(); whole(); const s = R.domElement, k = Math.min(s.width / W, s.height / H), ox = (s.width - W * k) / 2, oy = (s.height - H * k) / 2; g.drawImage(s, ox, oy, W * k, H * k, i * W, 0, W, H);
       g.save(); g.beginPath(); g.rect(i * W, 0, W, H); g.clip(); g.font = '600 17px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
       for (const p of [...it.parts].sort((a, b) => b.vol - a.vol).slice(0, 48)) { p.holder.localToWorld(v2.copy(p.mid)).project(cam); if (v2.z > 1) continue; const x = i * W + ((v2.x + 1) / 2 * s.width - ox) / k, y = ((1 - v2.y) / 2 * s.height - oy) / k; g.fillStyle = '#000'; g.beginPath(); g.arc(x, y, 13, 0, 7); g.fill(); g.fillStyle = '#ffe08a'; g.fillText(p.n, x, y + 1); }
       g.restore();
@@ -670,7 +672,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
   function parcelled(raw) {
     const b = new Uint8Array(raw); let s = ''; for (let i = 0; i < b.length; i += 32766) s += btoa(String.fromCharCode.apply(null, b.subarray(i, i + 32766))); parcel = s; return s.length;
   }
-  function photo() { composer.render(); return R.domElement.toDataURL('image/png'); }
+  function photo() { whole(); return R.domElement.toDataURL('image/png'); }
 
   // ── what FRIDAY asks ──────────────────────────────────────────────────────
   const no = t => ({ ok: false, error: t }), yes = d => ({ ok: true, ...d }), EMPTY = 'Masada bir şey yok; önce ne getireceğimi söyle.';
@@ -718,11 +720,12 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     pack(kind, token) { work('Dosya hazırlanıyor…'); pack(kind).then(n => { work(''); tell('packed', { token, n }); }).catch(e => { work(''); tell('packed', { token, error: MSG(e) }); }); },
     piece(from, n) { const s = parcel.slice(from, from + n); if (from + n >= parcel.length) parcel = ''; return s; },
     note(t, locked) { $('note').value = t; $('note').readOnly = !!locked; },
-    light() { lighter(0); },                         // drawn without the graphics card
-    active(on) { if (active === on) return; active = on; if (on) { last = 0; slow = 0; requestAnimationFrame(loop); } },
-    still(t) { active = false; const now = performance.now() + (t || 0); for (const i of items) i.born -= 1e5; for (let k = 0; k < 160; k++) tick(now + k * 50, .05); composer.render(); drawLabels(); lists(); },   // the state a second later, drawn once (tests)
-    get debug() { return { items, cur, cam, scene, R, orbit, quality }; }
+    light() { if (quality) lighter(0); },                         // drawn without the graphics card
+    active(on) { if (active === on) return; active = on; if (on) wake(); },
+    still(t) { active = false; const now = performance.now() + (t || 0); for (const i of items) i.born -= 1e5; for (let k = 0; k < 160; k++) tick(now + k * 50, .05); whole(); drawLabels(); lists(); },   // the state a second later, drawn once (tests)
+    get debug() { return { items, cur, cam, scene, R, orbit, quality, asleep: !going }; }
   };
+  for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(holo))) if (typeof d.value === 'function' && k !== 'still' && k !== 'piece') holo[k] = (...a) => { const r = d.value(...a); wake(); return r; };      // whatever FRIDAY asks is seen
 
   // ── time ──────────────────────────────────────────────────────────────────
   function tick(now, dt) {
@@ -730,15 +733,32 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     if (turning && cur && !drag) { q1.setFromAxisAngle(v1.set(0, 1, 0), dt * .5); cur.spin.quaternion.premultiply(q1); }
     for (const v of tweens) { v.multiplyScalar(Math.exp(-dt * 6)); if (v.lengthSq() < 1e-10) { v.set(0, 0, 0); tweens.delete(v); } }
     forge.tick(now, dt); let rise = 0; for (const it of items) rise = Math.max(rise, it.step(now, dt)); placeCut();
-    beam.material.uniforms.k.value = .05 + (rise ? .1 : 0); ring.rotation.z = now / 22000; for (const g of ghosts) g.uniforms.time.value = now / 1000 % 1000;
-    orbit.update();
+    beam.material.uniforms.k.value = .05 + (rise ? .1 : 0); for (const g of ghosts) g.uniforms.time.value = now / 1000 % 1000;
+    if (orbit.update()) wake(true);
   }
   function lighter(q) { quality = q; slow = 0; bloom.enabled = q > 0; sun.shadow.mapSize.setScalar(q ? 1024 : 512); sun.shadow.map?.dispose(); sun.shadow.map = null; size(); }
+  /* A picture is drawn only while something moves (28.12.2026's rule for FRIDAY's own window; the table broke it: without a graphics card
+     it gave the whole computer to a table nobody touched, for one picture a second). wake(): something changed; wake(true): only the eye
+     moves, so the shadows stay. Without the card what moves is coarse, and it is drawn once more, sharp, when it stands. */
+  let awake = 0, stir = 0, going = false, cost = 0;
+  function wake(eye) { const t = performance.now() + 900; awake = Math.max(awake, t); if (!eye) stir = Math.max(stir, t); if (!going && active && composer && forge) { going = true; last = 0; requestAnimationFrame(loop); } }
+  const lively = now => !!(flight || turning || tweens.size || drag || forge.moving || items.some(i => i.running || i.apart !== i.apartTo || now - i.born < 1700));
   function loop(now) {
-    if (!active) return; requestAnimationFrame(loop); const raw = last ? (now - last) / 1000 : .016, dt = Math.min(raw, .05); last = now; tick(now, dt); composer.render(); drawLabels(); drawHands(); if (dirtyList) lists();
-    if (raw < 1) slow = slow * .96 + (raw > .042 ? 1 : 0) * .04; if (slow > .75 && quality > 0) lighter(quality - 1);     // a weak graphics card gets a lighter picture instead of a slow one
+    if (!active) { going = false; return; } if (last && now - last < 13) { requestAnimationFrame(loop); return; }                       // a 144 Hz screen does not need 144 pictures
+    const raw = last ? (now - last) / 1000 : .016, dt = Math.min(raw, quality ? .05 : .12); last = now; tick(now, dt); if (lively(now)) { stir = Math.max(stir, now + 250); awake = Math.max(awake, now + 250); }
+    const on = now < awake; if (on !== moving) { moving = on; if (!quality) points(); }
+    if (on && !quality) { R.setRenderTarget(null); R.render(scene, cam); } else if (on) { R.shadowMap.needsUpdate = now < stir; composer.render(); } else whole();
+    drawLabels(); drawHands(); if (dirtyList) lists();
+    if (raw < 1) slow = slow * .96 + (raw > (quality > 1 ? .026 : .042) ? 1 : 0) * .04; if (slow > .75 && quality > 0) lighter(quality - 1);     // a weak graphics card gets a lighter picture instead of a slow one
+    else if (!quality && on && raw !== .016) { cost = cost ? cost * .7 + raw * .3 : raw; const want = clamp(coarse * Math.sqrt(.045 / cost), .4, .85); if (Math.abs(want - coarse) > .08) { coarse = want; cost = 0; points(); } }
+    if (on) requestAnimationFrame(loop); else going = false;
   }
-  const shop = () => holoForge({ cur: () => cur, items: () => items, look: () => look, col: () => col, scene: () => scene, EMPTY, say, work, tell, el, long, tr, apart, state, dirty() { dirtyList = true; }, open(id) { if ($(id).hidden) sheet(id); }, wide(k) { home(); if (flight) { const d = flight.to.clone().sub(flight.b).multiplyScalar(k); flight.to.copy(flight.b).add(d); } }, closeGuide() { if (!$('guide').hidden) { $('guide').hidden = true; build(false); aside(); } }, size(m) { run({ do: 'size', meters: m }); } });
-  try { room(); forge = shop(); mouse(); buttons(); requestAnimationFrame(loop); tell('ready', { looks: window.HOLO_LOOKS }); }
+  function card() {                                                           // is there a graphics card behind this page at all?
+    const g = R.getContext(), x = g.getExtension('WEBGL_debug_renderer_info'), name = String(x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : ''); return { card: name, none: /swiftshader|llvmpipe|softpipe|warp|basic render/i.test(name) };
+  }
+  const shop = () => holoForge({ cur: () => cur, items: () => items, look: () => look, col: () => col, scene: () => scene, EMPTY, say, work, tell, el, long, tr, apart, state, dirty() { dirtyList = true; wake(); }, open(id) { if ($(id).hidden) sheet(id); }, wide(k) { home(); if (flight) { const d = flight.to.clone().sub(flight.b).multiplyScalar(k); flight.to.copy(flight.b).add(d); } }, closeGuide() { if (!$('guide').hidden) { $('guide').hidden = true; build(false); aside(); } }, size(m) { run({ do: 'size', meters: m }); } });
+  try { room(); forge = shop(); mouse(); buttons(); const has = card(); if (has.none) lighter(0);
+    for (const n of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'input', 'click']) addEventListener(n, e => { if (n !== 'pointermove' || e.buttons) wake(n === 'wheel' || !drag && e.target === R.domElement); }, { capture: true, passive: true });
+    wake(); tell('ready', { looks: window.HOLO_LOOKS, ...has }); }
   catch (e) { tell('broken', { text: String(e?.message || e) }); }
 })();
