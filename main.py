@@ -88,11 +88,13 @@ from core.action_loader import discover_actions
 from core.echo import EchoGuard
 from core.last_words import LastWords
 from core.lazyimport import LazyModule
+from core.live_transcript import combined_text, merge_input_chunk
 from core.plugin_loader import discover_plugins
 from core.snap_wake import SnapDetector, is_sleep_command
 from core.viseme import VisemeStream
 from core.voice_commands import is_close_command, other_message_command, whatsapp_call_command, whatsapp_command
 from core.wake_word import WakeWordDetector, is_ready as wake_is_ready
+from core.write_down import DICTATION, TALK, Writer
 from memory.config_manager import get_brief_enabled, get_input_device, get_output_device, get_push_to_talk_enabled, get_quick_reply_enabled, get_wake_word_enabled, save_wake_word_enabled
 from memory.memory_manager import MEMORY_CATEGORIES, asked_to_keep, load_memory, search_memory, set_trim_notifier, update_memory
 from ui import FridayUI
@@ -163,13 +165,15 @@ def _has_key() -> bool:
 
 
 def _clean_transcript(text: str) -> str:
-    """What was written down, without the signs that are no letters."""
-    return re.sub(r"(?i)<ctrl\d+>|[\x00-\x08\x0b-\x1f]", "", text).strip()
+    """What was written down, without the signs that are no letters. The spaces around it stay: they say where a word ends. "" when nothing is left."""
+    text = re.sub(r"(?i)<ctrl\d+>|[\x00-\x08\x0b-\x1f]", "", text)
+    return text if text.strip() else ""
 
 
 def _is_repeat_chunk(text: str, said: list) -> bool:
     """The server sends the end of an answer again when a tool worked in the middle of it."""
-    return text in (" ".join(said) if len(text) >= _REPEAT_MIN else said[-1:])
+    text = text.strip()
+    return text in (combined_text(said) if len(text) >= _REPEAT_MIN else [one.strip() for one in said[-1:]])
 
 
 def _cut_speaker(stream) -> None:
@@ -859,6 +863,7 @@ class FridayLive:
         # typed line cannot be overheard.)
         if not self._awake:
             self.wake(reason="yazılı komut")
+        self._writer.clear()                             # what was spoken before is not what is asked now
         self._user_before, self._last_user_text, self._last_user_at = self._last_user_text, text, time.monotonic()
         provenance.user_said(text)
         if not str(text).startswith("["):
@@ -1989,7 +1994,12 @@ class FridayLive:
         self.ui.set_state("THINKING")
 
         # A question, a how-to or a "what if" never changes anything — whatever the tool.
+        if (well := my_words.fix(self._writer.words())) and time.monotonic() - self._written_at < 20:
+            self._last_user_text = well                            # the guards below read what he said, not a guess at it
         blocked = self._intent_guard(name, args)
+        if blocked and self._writer.waiting() and (well := my_words.fix(await asyncio.to_thread(self._writer.words, 1.5))):
+            self._last_user_text = well                            # refused on a word that may have been written down wrong
+            blocked = self._intent_guard(name, args)
         blocked = blocked or self._lost_target(name, args)
         if blocked:
             print(f"[FRIDAY] 🛑 {name} not run — {blocked[:80]}")
@@ -2145,9 +2155,9 @@ class FridayLive:
                 # The server hears neither speech nor silence then, and would go on waiting for more.
                 released = self._ptt_enabled and not self._ptt_held
                 if time.monotonic() - last >= (0.15 if released else core_pace.STOPPED_S) and pace.stopped():
-                    if (room := _debate_room()) and self._awake and not dictation.on() and not skydive.on():
-                        self._room_sentence(room, time.monotonic())
                     await self.session.send_realtime_input(audio_stream_end=True)
+                    if self._awake:
+                        self._sentence_over(time.monotonic())
                 continue
             last = time.monotonic()
             if not self._awake:
@@ -2161,12 +2171,36 @@ class FridayLive:
             if not msg.get("again"):
                 self._last_sound.sent(msg["data"], pace.open or before, last)
                 skydive.microphone(msg["data"], pace.open or before, last)
-                if (room := _debate_room()) and not dictation.on() and not skydive.on():
-                    room.microphone(msg["data"], pace.open or before)
-                    if over:
-                        self._room_sentence(room, last)
+                if not skydive.on():                       # Skydive keeps and hears the recording itself
+                    room = None if dictation.on() else _debate_room()
+                    (room.microphone if room else self._writer.ear.feed)(msg["data"], pace.open or before)
             if over and get_quick_reply_enabled() and not dictation.on():
                 await self.session.send_realtime_input(audio_stream_end=True)
+            if over and not msg.get("again"):
+                self._sentence_over(last)                  # behind the signal: the answer comes first
+
+    _writer = Writer()                           # his sentences, written down from their recordings (core/write_down.py)
+
+    def _sentence_over(self, now: float) -> None:
+        """He has finished a sentence, by its sound: it is written down well beside the conversation. Never stops the microphone."""
+        try:
+            self._write_sentence(now)
+        except Exception as exc:                     # noqa: BLE001 - the rough words stand
+            _swallowed(exc)
+
+    def _write_sentence(self, now: float) -> None:
+        if skydive.on():
+            return
+        writing = dictation.on()
+        if not writing and (room := _debate_room()):
+            self._room_sentence(room, now)
+            return
+        fresh = now - self._last_user_at < 4 and self._in_started > self._written_at
+        lately = "\n".join(line[:300] for line in list(self._session_log)[-3:])
+        if self._writer.over(self._last_user_text if fresh else "", "" if writing else lately, DICTATION if writing else TALK):
+            self._written_at = now
+
+    _written_at = 0.0
 
     _last_sound = LastWords()                    # one conversation in this process
 
@@ -2499,7 +2533,7 @@ class FridayLive:
                         self._turn_open = 0.0 if sc and sc.turn_complete else time.monotonic()
 
                     if (response.data or response.tool_call) and in_buf and self._room_turn and self._awake and not self._room_told and not self._room_ear and not dictation.on():
-                        await self._tell_room(my_words.fix(" ".join(in_buf).strip()))     # the sentence is over: they need not wait for the turn's end
+                        await self._tell_room(my_words.fix(combined_text(in_buf)))     # the sentence is over: they need not wait for the turn's end
 
                     if response.data:
                         if skydive.on() and self._sky_turn and in_buf:
@@ -2519,12 +2553,11 @@ class FridayLive:
                             txt = _clean_transcript(hers)
                             if txt and not dictation.on() and not skydive.on() and not self._sky_turn and not self._for_the_room() and not _is_repeat_chunk(txt, out_buf):
                                 out_buf.append(txt)
-                                self.ui.set_caption(" ".join(out_buf))
+                                self.ui.set_caption(combined_text(out_buf))
                                 self._visemes.feed_text(txt)
 
                         if his := getattr(sc.input_transcription, "text", ""):
                             if txt := _clean_transcript(his):
-                                from core.live_transcript import merge_input_chunk, combined_text
                                 # Live API kimi zaman tüm cümleyi tekrar gönderir.
                                 # Düz metin parçalarını körü körüne biriktirmek
                                 # komutun iki kez duyulmuş gibi görünmesine yol açar.
@@ -2555,7 +2588,7 @@ class FridayLive:
                         if sc.turn_complete:
                             if core_pace.mine().changed:
                                 self._keep_task(asyncio.create_task(asyncio.to_thread(core_pace.keep, core_pace.mine())))
-                            user_text = my_words.fix(" ".join(in_buf).strip())
+                            user_text = my_words.fix(combined_text(in_buf))
                             if mic_tone.current().changed:
                                 self._keep_task(asyncio.create_task(asyncio.to_thread(mic_tone.keep)))
                             if dictation.on():               # written, not answered and not obeyed — before any command is looked for
@@ -2564,7 +2597,11 @@ class FridayLive:
                                 self._visemes.reset()
                                 if self._turn_done_event:
                                     self._turn_done_event.set()
-                                if user_text:
+                                again = self._writer.told_already(user_text)
+                                well = my_words.fix(await asyncio.to_thread(self._writer.take, user_text, 3.0))
+                                if not dictation.steers(user_text):
+                                    user_text = well
+                                if user_text and not again:
                                     await self._dictate(user_text)
                                 if self._goaway_pending:
                                     self.request_reconnect(keep_context=True, reason="go_away")
@@ -2640,20 +2677,24 @@ class FridayLive:
                                 continue
 
                             full_in = user_text if in_buf else ""
+                            well = my_words.fix(await asyncio.to_thread(self._writer.take, full_in, 0.7)) if full_in or out_buf else ""       # she has answered already; late: the rough words stand
                             if full_in or out_buf:
                                 self._unanswered = ("" if out_buf else full_in, time.monotonic())
-                            if full_in:
+                            if full_in and self._awake:
+                                if confirm_gate.hear(full_in, self._in_started):
+                                    well = full_in
+                                else:
+                                    self._hear_correction(well)
+                            if full_in := well:              # what is shown and remembered
+                                self._last_out_logged = ""   # new exchange
                                 self.ui.write_log(f"You: {full_in}")
-                                self._last_out_logged = ""   # what she says now answers something new
-                                if self._awake and not confirm_gate.hear(full_in, self._in_started):
-                                    self._hear_correction(full_in)
                                 from core import activity as _activity
                                 _activity.record("voice", f"FRIDAY'la konuştun: {full_in[:80]}", "info")
                                 self._session_log.append(f"User: {full_in}")
                                 self._persist_turn("Kullanıcı", full_in)
                             in_buf = []
 
-                            full_out = " ".join(out_buf).strip()
+                            full_out = combined_text(out_buf)
                             if len(full_out) >= _REPEAT_MIN and full_out in self._last_out_logged:       # the end of the last answer, once more
                                 full_out = ""
                             if full_out and self._awake:
@@ -3039,18 +3080,20 @@ class FridayLive:
                 threading.Timer(12.0, _flush_remote_context).start()
         sync_hub.on_remote_turns(_on_remote_turns)
         def _projector_alici_upkeep():
-            # Once at start (after things settle) and then every six hours: keep the
-            # projector's Alıcı up to date over ADB, quietly. Nothing when no projector.
+            # A while after the start and then every ten minutes: is the projector's Alıcı heard of? One that is not is put right;
+            # every six hours also brought up to date. Nothing without a projector, or while it is off.
+            from core import adb_control, projector_link
             time.sleep(90)
+            turn = 0
             while True:
-                try:
-                    from core import adb_control
-                    note = "" if hold.on() else adb_control.auto_update_receiver()
-                    if note:
-                        self.ui.write_log("SYS: " + note)
-                except Exception as exc:
-                    print(f"[ADB] Alıcı güncelleme denetimi: {exc}")
-                time.sleep(6 * 3600)
+                for look in (adb_control.auto_update_receiver,) * (turn % 36 == 0) + (projector_link.tend,):
+                    try:
+                        if not hold.on() and (note := look()):
+                            self.ui.write_log("SYS: " + note)
+                    except Exception as exc:         # noqa: BLE001
+                        print(f"[ADB] projeksiyon bakımı: {exc}")
+                turn += 1
+                time.sleep(600)
         threading.Thread(target=_projector_alici_upkeep, daemon=True, name="alici-upkeep").start()
         if sync_hub.start(_inject_remote):
             print("[Sync] Shared memory and device mailbox are on.")

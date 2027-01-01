@@ -582,10 +582,11 @@ def _remove_other_receivers(target: str, name: str) -> None:
             _run(["-s", target, "uninstall", other], timeout=60)
 
 
-def install_receiver(name: str = "", launch: bool = True, replace: bool = True) -> tuple[bool, str]:
+def install_receiver(name: str = "", launch: bool = True, replace: bool = True, link: bool = True) -> tuple[bool, str]:
     """Put the signed FRIDAY Alıcı on the projector over ADB (one time; afterwards the
     projector works without the laptop). An old copy signed with the retired key is
-    replaced, which is what the owner chose when the key was rotated."""
+    replaced, which is what the owner chose when the key was rotated.
+    link: one that is new there knows nobody yet; it is tied to the phone as well."""
     target, why = _target(name)
     if not target:
         return False, why
@@ -616,23 +617,29 @@ def install_receiver(name: str = "", launch: bool = True, replace: bool = True) 
             _swallowed(_swallowed_exc)
     if replace and verified:
         _remove_other_receivers(target, name)
-    # Some projector ROMs switch the service off when Settings closes; with this one-time
-    # grant the Alıcı turns it back on by itself (SelfHeal.java).
-    shell(f"pm grant {ALICI_PKG} android.permission.WRITE_SECURE_SETTINGS", name)
-    # Turn on its accessibility service (it presses the remote's keys) and open it.
-    ok, cur = shell("settings get secure enabled_accessibility_services", name)
-    cur = "" if not ok or cur.strip() in ("", "null") else cur.strip()
-    if ALICI_A11Y not in cur:
-        shell("settings put secure enabled_accessibility_services '" + (cur + ":" if cur else "") + ALICI_A11Y + "'", name)
-        shell("settings put secure accessibility_enabled 1", name)
+    allow_receiver(name)
+    if link and replace:
+        from core import projector_link
+        ok, said = projector_link.repair(name)
+        return ok, "FRIDAY Alıcı projeksiyona kuruldu. " + said
     if launch:
         shell(f"monkey -p {ALICI_PKG} -c android.intent.category.LAUNCHER 1", name)
     else:
         shell(f"am startservice -n {ALICI_PKG}/.ReceiverService", name)   # keep listening, don't cover the screen
     if not launch:
         return True, "FRIDAY Alıcı projeksiyonda güncellendi."
-    return True, ("FRIDAY Alıcı projeksiyona kuruldu ve açıldı. Şimdi telefonda 'Alıcıyı bağla'ya bas; "
-                  "bundan sonra laptop kapalıyken de çalışır.")
+    return True, "FRIDAY Alıcı projeksiyona kuruldu ve açıldı."
+
+
+def allow_receiver(name: str = "") -> None:
+    """What it needs of Android: its accessibility service (it presses the remote's keys), and leave to turn that on again by itself
+    where a projector switches it off (SelfHeal.java)."""
+    shell(f"pm grant {ALICI_PKG} android.permission.WRITE_SECURE_SETTINGS", name)
+    ok, cur = shell("settings get secure enabled_accessibility_services", name)
+    cur = "" if not ok or cur.strip() in ("", "null") else cur.strip()
+    if ALICI_A11Y not in cur:
+        shell("settings put secure enabled_accessibility_services '" + (cur + ":" if cur else "") + ALICI_A11Y + "'", name)
+        shell("settings put secure accessibility_enabled 1", name)
 
 
 ALICI_HOME = f"{ALICI_PKG}/.HomeActivity"

@@ -919,11 +919,10 @@ class Android(Way):
                 raise Trouble("Cihazın ekranındaki izin sorusuna cevap verilmedi. Onaylayıp yeniden dene.")
             time.sleep(3)
         self.rec["model"] = _clean(f"{A.devices()[self.name].get('maker', '')} {A.devices()[self.name].get('model', '')}") or self.rec.get("model", "")
-        if A.ALICI_PKG in (A.devices()[self.name].get("apps") or []):
-            return ""
-        tell("Cihazı tanıdım; şimdi FRIDAY Alıcı'yı üstüne kuruyorum.")
-        ok, msg = A.install_receiver(self.name, replace=False)
-        self.rec["note"] = "FRIDAY Alıcı kuruldu" if ok else f"kumanda çalışıyor ama FRIDAY Alıcı kurulamadı: {msg[:200]}"
+        tell("Cihazı tanıdım; şimdi FRIDAY Alıcı'yı üstüne kurup telefonuna bağlıyorum.")
+        from core import projector_link
+        ok, msg = projector_link.repair(self.name)
+        self.rec["note"] = msg[:300] if ok else f"bilgisayardan kumanda çalışıyor; telefondan kumanda henüz değil: {msg[:200]}"
         return ""
 
     def alive(self):

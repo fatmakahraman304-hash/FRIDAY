@@ -51,8 +51,19 @@ def fetched(_installed_code=0):
 
 
 A._fetch_alici = fetched
+# A made-up shared memory of the right form: the laptop hands it over and presses "Bağlan" on the real screen.
+from core import projector_link, sync_hub  # noqa: E402
+sync_hub.settings = lambda: {"github_token": "ghp_" + "a" * 36, "gist_id": "ab" * 16}
+sync_hub.github_login = lambda: ""
 ok, msg = A.install_receiver(launch=False)
-check("install the Alıcı", ok, msg)
+check("install the Alıcı and tie it to the phone", ok, msg)
+A.shell(f"am start -n {A.ALICI_PKG}/.MainActivity"); time.sleep(3)
+standing = projector_link._standing(projector_link._nodes(""))
+check("the Alıcı says it is linked and its line is up", standing == {"linked": True, "line": True}, standing)
+A.press("back"); A.shell(f"am force-stop {A.ALICI_PKG}"); time.sleep(2)
+ok, msg = projector_link.repair()
+check("repair wakes a stopped Alıcı", ok and "bağladım" not in msg, msg)
+print("bound:", A.shell("dumpsys accessibility | grep -i 'bound services'")[1][:200])
 pk = A.shell("pm list packages com.friday.alici")[1]
 check("release package present", "package:com.friday.alici\n" in pk + "\n" or pk.strip().endswith("com.friday.alici"), pk)
 granted = A.shell("dumpsys package com.friday.alici | grep WRITE_SECURE_SETTINGS")[1]

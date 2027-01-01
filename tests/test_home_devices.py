@@ -151,11 +151,12 @@ class Android(unittest.TestCase):
             return ok
         with net.house({}), mock.patch.object(A, "devices", self.real), mock.patch.object(A, "adb_path", lambda **_k: "adb"), mock.patch.object(H, "identify", lambda _ip: ("android", {"model": "x"})), \
                 mock.patch.object(H, "is_open", lambda *_a: True), mock.patch.object(A, "learn", learn), mock.patch.object(H.time, "sleep", lambda _s: None), \
-                mock.patch.object(A, "install_receiver", lambda n, **k: did.append((n, k)) or (True, "kuruldu")):
+                mock.patch("core.projector_link.repair", lambda n: did.append(n) or (False, "ortak hafıza kurulu değil")):
             how, said = H.install(HOME, "Projeksiyon", "", told.append)
         self.assertEqual(how, "ready")
         self.assertIn("HY320", said)
-        self.assertEqual(did, [("Projeksiyon", {"replace": False})])
+        self.assertEqual(did, ["Projeksiyon"])
+        self.assertIn("telefondan kumanda henüz değil", said)
         self.assertIn("Her zaman izin ver", told[0])
 
     def test_debugging_is_off(self):

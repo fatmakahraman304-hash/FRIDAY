@@ -49,6 +49,7 @@ CATALOG = [
         ("Ne yapabildiğini anlatma", ["tool:capabilities", "tool:assistant_help"]),
     ]),
     ("B", "Sesli asistan ve konuşma", [
+        ("Sohbette ve diktede söylediğin, sesinin kaydından doğru yazılır; parça parça gelen kelimeler bölünmez", ["code:core/write_down.py:Writer", "code:core/live_transcript.py:combined_text"]),
         ("Gerçek zamanlı sesli konuşma (Gemini Live)", ["code:main.py:FridayLive", "pkg:sounddevice", "pkg:google.genai=google-genai"]),
         ("'Hey FRIDAY' uyandırma kelimesi", ["code:core/wake_word.py:is_ready"]),
         ("Bas-konuş kısayolu (Ctrl+Space)", ["code:core/hotkey.py:chord_label"]),
@@ -324,6 +325,7 @@ CATALOG = [
         ("Kurulu televizyon ve projeksiyonda ses, uygulama, HDMI, kumanda tuşu, açma kapama", ["tool:home_devices/volume", "tool:home_devices/app", "tool:home_devices/on", "code:core/home_devices.py:act"]),
         ("Modem: internet durumu, ağdaki cihazlar, yönetim sayfası", ["tool:home_devices/clients", "tool:home_devices/page"]),
         ("Alıcı uygulaması sürüm kontrolü", ["code:core/adb_control.py:auto_update_receiver"]),
+        ("Projeksiyonu kendisi onarma: Alıcı'yı kurar, telefona bağlar, susarsa yeniden başlatır", ["tool:android_device/repair", "code:core/projector_link.py:repair"]),
     ]),
     ("P", "Hologram ve 3D masa", [
         ("Holo Masa aç / kapat / nesne / sıfırla", ["tool:holo_desk/open", "tool:holo_desk/object", "tool:holo_desk/reset"]),
@@ -581,7 +583,7 @@ CATALOG = [
     ("AA", "Medya ve eğlence", [
         ("Tartışma odası (JARVIS + ULTRON)", ["tool:debate_room/open", "tool:debate_room/summary"]),
         ("Tartışma odası üç sütun: JARVIS, sen, ULTRON; söz söylendikçe aydınlanır, birine söz verme, birini haklı bulma", ["code:gui/debate_room.py:your_name", "code:core/debate.py:other"]),
-        ("Tartışma odasında FRIDAY gibi canlı ve hızlı konuşma; söylediğin, sesinin kaydından doğru yazılır", ["code:core/debate_live.py:Lines", "code:core/debate_live.py:write_down"]),
+        ("Tartışma odasında FRIDAY gibi canlı ve hızlı konuşma; söylediğin, sesinin kaydından doğru yazılır", ["code:core/debate_live.py:Lines", "code:core/write_down.py:write_down"]),
         ("Akıcı ekran: çekirdek ve yüz ayrı süreçte çizilir, sayfa açıkken durur, takılma olursa yeri yazılır", ["code:gui/drawn_apart.py:painter", "code:gui/pulse.py:worst"]),
         ("Tartışma masası: plan, resim, belge koyma; iddiayı kaynağıyla araştırma; eski tartışmaya dönme",
          ["tool:debate_room/show", "tool:debate_room/proof", "tool:debate_room/last", "code:core/debate_table.py:proof"]),
@@ -809,6 +811,7 @@ TRIED_BY = {
     "Kurulu televizyon ve projeksiyonda ses, uygulama, HDMI, kumanda tuşu, açma kapama": ["try:home_devices"],
     "Modem: internet durumu, ağdaki cihazlar, yönetim sayfası": ["try:home_modem"],
     "Alıcı uygulaması sürüm kontrolü": ["try:receiver_version", "try:receiver_update"],
+    "Projeksiyonu kendisi onarma: Alıcı'yı kurar, telefona bağlar, susarsa yeniden başlatır": ["try:projector_repair"],
     "Holo Masa aç / kapat / nesne / sıfırla": ["try:hologram", "try:holo_screen"],
     "Ne istenirse masaya: açık kütüphanelerden gerçek model, yapay zekâ üretimi, parça parça çizim": ["try:holo_bring"],
     "Olmayan bir şeyi sözle tasarlama: tarif et, çizilsin; konuşa konuşa değiştir, geri al": ["try:holo_change"],
@@ -1043,6 +1046,7 @@ TRIED_BY = {
     "Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince": ["try:arena_only", "try:site_engine"],
     "Tartışma odası (JARVIS + ULTRON)": ["try:debate", "try:screen_rest"],
     "Tartışma odası üç sütun: JARVIS, sen, ULTRON; söz söylendikçe aydınlanır, birine söz verme, birini haklı bulma": ["try:debate"],
+    "Sohbette ve diktede söylediğin, sesinin kaydından doğru yazılır; parça parça gelen kelimeler bölünmez": ["try:write_down"],
     "Tartışma odasında FRIDAY gibi canlı ve hızlı konuşma; söylediğin, sesinin kaydından doğru yazılır": ["try:debate_live"],
     "Akıcı ekran: çekirdek ve yüz ayrı süreçte çizilir, sayfa açıkken durur, takılma olursa yeri yazılır": ["try:drawn_apart"],
     "Tartışma masası: plan, resim, belge koyma; iddiayı kaynağıyla araştırma; eski tartışmaya dönme": ["try:debate_table"],
