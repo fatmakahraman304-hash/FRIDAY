@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-474 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
+477 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -254,6 +254,9 @@
 - Dokunma, kaydırma, yazı, ekran görüntüsü
 - Çok adımlı projeksiyon görevleri
 - TV ekranında video / görsel / yazı — `send_to_device/video, send_to_device/image, send_to_device/screen`
+- IP adresinden televizyon, projeksiyon ve modem: cihazı tanır, kendini kurar, hazır olunca söyler — `home_devices/add, home_devices/scan`
+- Kurulu televizyon ve projeksiyonda ses, uygulama, HDMI, kumanda tuşu, açma kapama — `home_devices/volume, home_devices/app, home_devices/on`
+- Modem: internet durumu, ağdaki cihazlar, yönetim sayfası — `home_devices/clients, home_devices/page`
 - Alıcı uygulaması sürüm kontrolü
 - Projeksiyonu kendisi onarma: Alıcı'yı kurar, telefona bağlar, susarsa yeniden başlatır — `android_device/repair`
 
@@ -538,9 +541,9 @@
 
 # Her şey, tek tek
 
-338 parça, koddan kendiliğinden çıkarılır; yeni eklenen de buraya ve sistem denetimine kendiliğinden girer.
+339 parça, koddan kendiliğinden çıkarılır; yeni eklenen de buraya ve sistem denetimine kendiliğinden girer.
 
-## Araç (124)
+## Araç (125)
 - Acil dur ve işler (job_control): cancel, list, hold
 - Akıllı ev (smart_home): on, off, toggle, set, scene, state, list, check, setup, status, timers, cancel_timers
 - Alışkanlık (habits): add, done, undo, list, remove
@@ -568,6 +571,7 @@
 - Ekran ajanı (screen_agent): start, stop, resume, status
 - Ekran süresi (screen_time): start, report, stop, limit
 - Ekrana bakma (screen_process)
+- Ev cihazları (home_devices): add, scan, list, status, on, off, volume, volume_up, volume_down, mute, unmute, key, app, youtube, input, play, pause, stop, clients, page, forget
 - Ev uyarıları (home_alerts): on, off, status
 - FRIDAY'in ses düzeyi (voice_volume): set, louder, softer, night_on, night_off, status
 - Fotoğraf araması (image_search)

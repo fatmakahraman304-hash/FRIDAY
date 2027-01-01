@@ -36,6 +36,7 @@ habits.py
 hearing.py
 holo_desk.py
 home_alerts.py
+home_devices.py
 ifc_model.py
 image_search.py
 install_package.py

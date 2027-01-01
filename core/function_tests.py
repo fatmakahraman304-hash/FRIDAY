@@ -1003,6 +1003,7 @@ def tests():
          simple("plugin_review", {"path": str(ROOT / "plugins" / "_template.py")}, "Eklenti inceleme (çalıştırılmadı)")),
         ("Kod projesi incelemesi", "Kod ajanı", simple("github_develop", {"mode": "inspect"}, "GitHub proje incelemesi")),
         ("WiZ ampul arama", "Akıllı ev", t_wiz),
+        ("Televizyon, projeksiyon ve modem listesi", "Projeksiyon ve TV", simple("home_devices", {"action": "list"}, "Kurulu ev cihazları (komut gönderilmedi)")),
         ("Kontrol Merkezi aç/kapat", "Arayüz ve HUD",
          _ui_panel("control_center", {"action": "open"}, {"action": "close"}, "Kontrol Merkezi")),
         ("Dünya haritası aç/kapat", "Arayüz ve HUD",
