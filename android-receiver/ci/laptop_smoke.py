@@ -1,7 +1,9 @@
 """The laptop's side, against the Android TV emulator: FRIDAY's own ADB code (core.adb_control)
-learns the device, opens apps, touches like a mouse, installs the real signed Alıcı from the
-release, turns the FRIDAY home screen on and off, and checks the version. Prints OK/FAIL."""
+learns the device, opens apps, touches like a mouse, installs the Alıcı built from this very code
+(signed with a key of this run only; the published one waits for its owner's approval), turns the FRIDAY home screen on and off, and checks the version. Prints OK/FAIL."""
+import shutil
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -39,8 +41,18 @@ for label, call in (("tap", lambda: A.tap(w // 2, h // 2)), ("long_press", lambd
 A.show_pointer(False)
 A.press("home"); time.sleep(2)
 
+built = Path(sys.argv[1]).resolve()
+check("the built APK is the app the laptop looks for", A._is_this_app(built.read_bytes()), built.name)
+
+
+def fetched(_installed_code=0):
+    path = tempfile.mkstemp(suffix=".apk")[1]           # the laptop's code deletes what it was given
+    return shutil.copyfile(built, path), "", True
+
+
+A._fetch_alici = fetched
 ok, msg = A.install_receiver(launch=False)
-check("install the signed Alıcı from the release", ok, msg)
+check("install the Alıcı", ok, msg)
 pk = A.shell("pm list packages com.friday.alici")[1]
 check("release package present", "package:com.friday.alici\n" in pk + "\n" or pk.strip().endswith("com.friday.alici"), pk)
 granted = A.shell("dumpsys package com.friday.alici | grep WRITE_SECURE_SETTINGS")[1]

@@ -24,6 +24,27 @@ class AliciInstall(unittest.TestCase):
         self.assertNotIn(["-s", "1.2.3.4:5555", "uninstall", A.ALICI_PKG], calls)
         self.assertIn("silip değiştirmiyorum", msg)
 
+    def test_the_app_before_this_one_is_not_put_on(self):
+        import io
+        import zipfile
+        from core import adb_control as A
+
+        def apk(package, way):
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, "w") as z:
+                z.writestr("AndroidManifest.xml", b"\x03\x00\x08\x00" + package.encode(way))
+                z.writestr("classes.dex", b"x" * 60_000)
+            return out.getvalue()
+        for package, way, fine in ((A.ALICI_PKG, "utf-16-le", True), (A.ALICI_PKG, "utf-8", True), ("com.onceki.alici", "utf-16-le", False)):
+            with mock.patch.object(A, "_download", return_value=apk(package, way)), mock.patch.object(A, "_verify_alici", return_value=(True, "")):
+                path, why, _verified = A._fetch_alici()
+            self.assertEqual(bool(path), fine, why)
+            if path:
+                pathlib.Path(path).unlink()
+            else:
+                self.assertIn("onay", why)
+        self.assertFalse(A._is_this_app(b"PK-not-a-zip"))
+
     def _install(self, verified):
         from core import adb_control as A
         calls = []

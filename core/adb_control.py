@@ -502,6 +502,17 @@ def _verify_alici(blob: bytes, installed_code: int = 0) -> tuple[bool, str]:
     return True, f"imza doğrulandı (sürüm {doc['version']})"
 
 
+def _is_this_app(blob: bytes) -> bool:
+    """Is it the app this program works with? What is published may still be the one before it, and that would be put on and never answer."""
+    import io
+    import zipfile
+    try:
+        manifest = zipfile.ZipFile(io.BytesIO(blob)).read("AndroidManifest.xml")
+    except (zipfile.BadZipFile, KeyError, OSError):
+        return False
+    return any(ALICI_PKG.encode(way) in manifest for way in ("utf-16-le", "utf-8"))
+
+
 def _fetch_alici(installed_code: int = 0) -> tuple[str | None, str, bool]:
     """(path, why, verified)."""
     import tempfile
@@ -516,6 +527,9 @@ def _fetch_alici(installed_code: int = 0) -> tuple[str | None, str, bool]:
         verified, _note = _verify_alici(blob, installed_code)
     except us.UpdateSecurityError as exc:
         return None, str(exc) + " Kurulum yapılmadı.", False
+    if not _is_this_app(blob):
+        return None, ("Yeni Alıcı henüz yayınlanmadı: GitHub'da senin imza onayını bekliyor (Actions → FRIDAY Alıcı → Review deployments → Approve). "
+                      "Kurulum yapılmadı; projeksiyondaki uygulamaya dokunmadım."), False
     fd, path = tempfile.mkstemp(prefix="friday-alici-", suffix=".apk")
     with os.fdopen(fd, "wb") as f:
         f.write(blob)
