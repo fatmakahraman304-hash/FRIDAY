@@ -137,37 +137,34 @@ def _windows() -> dict:
     """The marked words and the whole text of the program in front, from Windows itself; nothing is pressed and the clipboard stays as it is."""
     import ctypes
 
-    import comtypes
+    from core import com_home
+    com_home.ready()
     import comtypes.client
-    comtypes.CoInitialize()
-    try:
-        comtypes.client.GetModule("UIAutomationCore.dll")
-        from comtypes.gen import UIAutomationClient as U
-        uia = comtypes.client.CreateObject("{ff48dba4-60ef-4201-aa87-54103eef594e}", interface=U.IUIAutomation)
+    comtypes.client.GetModule("UIAutomationCore.dll")
+    from comtypes.gen import UIAutomationClient as U
+    uia = comtypes.client.CreateObject("{ff48dba4-60ef-4201-aa87-54103eef594e}", interface=U.IUIAutomation)
 
-        def pattern(el):
-            got = el and el.GetCurrentPattern(U.UIA_TextPatternId)
-            return got.QueryInterface(U.IUIAutomationTextPattern) if got else None
+    def pattern(el):
+        got = el and el.GetCurrentPattern(U.UIA_TextPatternId)
+        return got.QueryInterface(U.IUIAutomationTextPattern) if got else None
 
-        def marked(p) -> str:
-            ranges = p.GetSelection()
-            return "\n".join(ranges.GetElement(i).GetText(MOST) for i in range(ranges.Length)).strip()
-        selected, text = "", ""
-        focus = uia.GetFocusedElement()
-        if focus and not focus.CurrentIsPassword:
-            p = pattern(focus)
-            if p is not None:
-                selected, text = marked(p), p.DocumentRange.GetText(MOST).strip()
-        window = uia.ElementFromHandle(ctypes.windll.user32.GetForegroundWindow())
-        page = window.FindFirst(U.TreeScope_Descendants, uia.CreatePropertyCondition(U.UIA_ControlTypePropertyId, U.UIA_DocumentControlTypeId))
-        p = pattern(page) if page else None
+    def marked(p) -> str:
+        ranges = p.GetSelection()
+        return "\n".join(ranges.GetElement(i).GetText(MOST) for i in range(ranges.Length)).strip()
+    selected, text = "", ""
+    focus = uia.GetFocusedElement()
+    if focus and not focus.CurrentIsPassword:
+        p = pattern(focus)
         if p is not None:
-            selected = selected or marked(p)
-            whole = p.DocumentRange.GetText(MOST).strip()
-            text = whole if len(whole) > len(text) else text
-        return {"selected": selected, "text": text}
-    finally:
-        comtypes.CoUninitialize()
+            selected, text = marked(p), p.DocumentRange.GetText(MOST).strip()
+    window = uia.ElementFromHandle(ctypes.windll.user32.GetForegroundWindow())
+    page = window.FindFirst(U.TreeScope_Descendants, uia.CreatePropertyCondition(U.UIA_ControlTypePropertyId, U.UIA_DocumentControlTypeId))
+    p = pattern(page) if page else None
+    if p is not None:
+        selected = selected or marked(p)
+        whole = p.DocumentRange.GetText(MOST).strip()
+        text = whole if len(whole) > len(text) else text
+    return {"selected": selected, "text": text}
 
 
 def from_view(view) -> str:

@@ -433,10 +433,33 @@ def _keys(said: str) -> list[str]:
     return [normalise_key(key) for key in re.split(r"[+\s,]+", str(said or "")) if key]
 
 
+def split_keys(keys) -> list[str]:
+    """"ctrl+shift+n" → its keys. The plus sign is a key too: "ctrl++" was sent as Ctrl alone, and zooming in did nothing.
+    In a chord + and - are the number pad's: on a Turkish keyboard "+" itself stands on Shift+4, and Ctrl+Shift+4 is no zoom."""
+    said = re.sub(r"(?:^|(?<=[+\s]))\+$", "plus", " ".join(str(keys or "").split()))
+    parts = [k for k in re.split(r"[+\s]+", said) if k]
+    chord = len(parts) > 1
+    plus = "add" if chord else "+"
+    sign = {"plus": plus, "arti": plus, "artı": plus, **({"-": "subtract", "minus": "subtract"} if chord else {})}
+    return [normalise_key(sign.get(k.lower(), k)) for k in parts]
+
+
+def unknown_key(parts) -> str:
+    """The first name no key goes by, or ''. pyautogui passes over such a name without a word, and the press was reported as done."""
+    try:
+        known = getattr(pyautogui, "isValidKey", None)
+    except Exception as exc:                               # no screen: the press itself says so, better than a word about its name
+        _swallowed(exc)
+        return ""
+    return next((k for k in parts if known is not None and known(k) is False), "")
+
+
 def _keys_for_others(said: str) -> list[str]:
-    keys = [normalise_key(key) for key in re.split(r"[+\s]+", str(said or "")) if key]
+    keys = split_keys(said)
     if not keys:
         raise _No("no key was given")
+    if bad := unknown_key(keys):
+        raise _No(f"there is no key called '{bad}'", Point(0, 0, "", "+".join(keys)))
     if _self_has_keyboard():
         raise _No(SELF_FOCUS, Point(0, 0, "", "+".join(keys)))
     return keys

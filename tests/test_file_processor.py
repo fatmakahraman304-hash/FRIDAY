@@ -28,6 +28,14 @@ class Files(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             return outcome.unwrap(fp.file_processor({"file_path": str(path), "action": action, **more}))
 
+    def test_a_text_for_a_path_and_a_path_in_quotes(self):
+        note = self.dir / "not.txt"
+        note.write_text("merhaba", encoding="utf-8")
+        self.assertNotIn("not found", fp.file_processor({"file_path": f'"{note}"', "action": "info"}).lower())
+        for said in ("9" * 300, "x" * 5000, "ilk satır\nikinci satır"):
+            with self.subTest(said[:12]):
+                self.assertRegex(fp.file_processor({"file_path": said}), "not found|holds a text")
+
     def test_an_older_turkish_text_keeps_its_letters(self):
         p = self.dir / "eski.txt"
         for enc in ("cp1254", "utf-8", "utf-8-sig", "utf-16"):

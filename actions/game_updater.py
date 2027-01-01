@@ -315,6 +315,8 @@ def _handle_install_dialog(game_name: str) -> str:
     """Steam asks where a game is to go: the disk with the most room, and Install."""
     by_hand = f"Please choose the disk and click Install in Steam for '{game_name}'."
     try:
+        from core import com_home
+        com_home.ready()
         from pywinauto import Desktop
         dialog, until = None, time.monotonic() + 20
         while dialog is None and time.monotonic() < until:

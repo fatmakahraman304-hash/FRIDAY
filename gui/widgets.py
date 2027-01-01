@@ -11,7 +11,7 @@ from collections import deque
 from pathlib import Path
 
 from PyQt6.QtCore import QEvent, QLineF, QPointF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QBrush, QConicalGradient, QCursor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient, QTextBlockFormat, QTextCharFormat
+from PyQt6.QtGui import QBrush, QColor, QConicalGradient, QCursor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient, QTextBlockFormat, QTextCharFormat
 from PyQt6.QtWidgets import QApplication, QFileDialog, QFrame, QMenu, QPushButton, QSizePolicy, QTextEdit, QVBoxLayout, QWidget
 
 from core import turkish
@@ -105,6 +105,18 @@ class LogWidget(QTextEdit):
         self._tmr.setInterval(20)
         self._tmr.timeout.connect(self._step)
         self._sig.connect(self._take)
+
+    HINT = ("Konuştuklarımız burada görünür.\n\nMikrofona bas ya da aşağıya yaz. Örneğin:\n·  Yarın 9'da toplantıyı hatırlat\n·  Bu arsaya iki katlı villa çiz\n"
+            "·  Skydive aç\n·  Neler yapabiliyorsun?")
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.document().isEmpty():                # an empty panel said nothing; Qt's own hint shows one line only
+            p = QPainter(self.viewport())
+            p.setPen(QColor(C.TEXT_DIM))
+            p.setFont(self.font())
+            p.drawText(self.viewport().rect().adjusted(10, 10, -10, -10), int(Qt.TextFlag.TextWordWrap), self.HINT)
+            p.end()
 
     def append_log(self, text: str):
         from core.redact import clean            # the log is on screen, in screenshots and copied out

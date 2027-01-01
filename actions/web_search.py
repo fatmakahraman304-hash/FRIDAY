@@ -402,7 +402,7 @@ _NOTHING = ("No verified current", "No news found", "No results found")
 def web_search(parameters: dict, player=None) -> str:
     wish = parameters or {}
     said = {name: str(wish.get(name) or "").strip() for name in ("query", "mode", "aspect", "recent", "url", "site")}
-    query, url, items = said["query"], said["url"], wish.get("items") or []
+    query, url, items = said["query"], said["url"], [str(i) for i in (wish.get("items") or []) if isinstance(i, (str, int, float)) and str(i).strip()]
     recent = said["recent"].lower() if said["recent"].lower() in SPAN else ""
     mode = "read" if url else "compare" if items else said["mode"].lower() or "search"
     if mode == "read" and not url:

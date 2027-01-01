@@ -59,7 +59,7 @@ def wishes(text: str) -> dict:
     count = re.search(r"(\d+)\s*(?:adet |tane |kw )?(?:güneş|gunes|solar|fotovolt)", t)
     return {"form": form, "style": style, "garage": cars, "carport": _has(t, "sundurma") and _has(t, "araç", "arac", "araba", "otopark"),
             "pergola": _has(t, "pergola", "kamelya", "veranda", "üstü kapalı teras"), "pool": _has(t, "havuz", "pool"),
-            "chimney": _has(t, "şömine", "somine", "baca", "soba"), "solar": (int(count[1]) if count else 10) if _has(t, "güneş paneli", "gunes paneli", "güneş enerji", "gunes enerji", "solar", "fotovolt") else 0,
+            "chimney": _has(t, "şömine", "somine", "baca", "soba"), "solar": (int(count[1]) if count else 10) if _has(t, "güneş panel", "gunes panel", "güneş enerji", "gunes enerji", "solar", "fotovolt") else 0,
             "skylight": _has(t, "ışıklık", "isiklik", "çatı pencere", "cati pencere", "skylight", "tepe pencere"), "wall": _has(t, "bahçe duvar", "bahce duvar", "çevre duvar", "cevre duvar"),
             "garden": _has(t, "bahçe", "bahce", "ağaç", "agac", "peyzaj", "garden"), "shed": bool(re.search(r"tek (?:eğim|egim|yöne|yone)", t)),
             "rooms": _rooms_said(t), **levels.wanted(text)}
@@ -383,7 +383,7 @@ def build(text, form, key, w=None) -> dict:
     _around(plan, yard, side, key, w)
     if side == "back":
         plan["render"] = {"view": "aerial", "yaw": -140, "pitch": 20, "sun": -165}
-    plan.update(name=f"{STYLES[key]['said'][:1].upper().replace('i', 'İ')}{STYLES[key]['said'][1:]} {'villa' if _has(text, 'villa') or floors > 1 else 'ev'}", form=form, window_rule=2, furnish=2, brief=str(text)[:300], fallback=True)
+    plan.update(name=f"{STYLES[key]['said'][:1].upper().replace('i', 'İ')}{STYLES[key]['said'][1:]} {'villa' if _has(text, 'villa') or floors > 1 else 'ev'}", form=form, window_rule=3, furnish=2, brief=str(text)[:300], fallback=True)
     if short:
         plan["unmet"] = [*(plan.get("unmet") or []), *short]
     return plan

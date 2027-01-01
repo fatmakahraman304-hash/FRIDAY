@@ -632,6 +632,10 @@ def edit_plan(plan: dict, instruction: str) -> dict:
     added = _arch_modern.part_wish(instruction, plan)
     if added is not None and not [b for b in check_plan(added) if b not in check_plan(plan)]:
         return _checked(instruction, added, keep=plan)
+    from plugins import _arch_simple                         # a part taken away, the pool put elsewhere, a room larger by so much: exact, and without a brain
+    plain = _arch_simple.wish(instruction, plan)
+    if plain is not None and not [b for b in check_plan(plain) if b not in check_plan(plan)]:
+        return _checked(instruction, plain, keep=plan)
     ask = (f"{PLAN_DOC}\n\nCurrent building plan:\n{json.dumps(plan, ensure_ascii=False)}\n\n"
            f"The user says: {instruction}\n"
            "Apply exactly this change and keep EVERYTHING else identical (same sizes, rooms, names, extras, style). "
@@ -656,7 +660,7 @@ def door_rule(plan, request, keep):
         if keep is None or keep.get("door_rule") == 2 or (INNER_DOOR.search(request or "") and not OTHER_DOOR.search(request or "")):
             plan["door_rule"] = 2
             if keep is None:                                   # small high windows in bathrooms and garages: new plans only
-                plan["window_rule"] = plan["furnish"] = 2
+                plan["window_rule"], plan["furnish"] = 3, 2
         else:
             plan.pop("door_rule", None)
         for key in ("window_rule", "furnish"):
@@ -785,7 +789,8 @@ def _checked(request, plan, keep=None, words=None):
         return inside
     if bad:
         if not isinstance(plan, dict):
-            raise ValueError("Bina planı üretilemedi: model üç denemede de JSON nesnesi döndürmedi.")
+            raise ValueError("Bina planı üretilemedi: şu an hiçbir beyin cevap vermedi (ücretsiz kota dolmuş ya da internet kesilmiş olabilir). "
+                             "Ayarlar → Zekâ'dan başka bir ücretsiz servis bağlarsan beklemeden sürer.")
         raise ValueError("Bina planını doğru kuramadım: " + "; ".join(bad[:3]))
     return plan
 

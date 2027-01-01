@@ -58,6 +58,23 @@ class Processes(unittest.TestCase):
         self.assertEqual(first.stdout.readline().strip(), "CALLED")
         self.assertIsNone(first.poll())
 
+    def test_two_starts_asking_in_the_same_moment_open_no_second_one(self):
+        """Windows gives a file to one program at a time: the refused one took it for a broken disk and opened beside the first."""
+        from core import one_friday as o
+        call = self.dir / "goster"
+        call.write_text("1", encoding="utf-8")
+        real = Path.write_text
+
+        def refused(path, *a, **k):
+            if path == call:
+                raise PermissionError(13, "being used by another process")
+            return real(path, *a, **k)
+        with mock.patch.object(o, "_call", lambda: call), mock.patch.object(o, "_state", lambda: self.dir / "durum.json"), mock.patch.object(o, "_take", return_value=False), \
+                mock.patch.object(Path, "write_text", refused), mock.patch.object(o, "_holder", return_value={"stage": "opening", "at": time.time()}):
+            self.assertFalse(o.enter(self.dir))
+        with mock.patch.object(o, "_take", side_effect=OSError(30, "read-only")):              # a disk that cannot be written to still keeps nobody out
+            self.assertTrue(o.enter(self.dir))
+
     def test_a_double_click_while_it_opens_waits_for_no_answer(self):
         first = self.start("opening")
         first.stdout.readline()
@@ -241,7 +258,7 @@ class WhileAToolWorks(unittest.TestCase):
                 yield 0.02, self.call(t, f"k{n}")
                 if n < 4:
                     yield 0.02, self.off(t, f"k{n}")
-        ran, sent, told, _ = self.run_script(script)
+        ran, sent, told, _ = self.run_script(script, tool=0.8)      # still at work when the fifth arrives, on a slow computer too
         self.assertEqual((ran, sent, told), (["k0"], [("k4", "18 derece")], []))
 
     def test_what_was_changed_is_told_even_when_the_question_is_over(self):

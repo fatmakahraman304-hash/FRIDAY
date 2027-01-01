@@ -57,7 +57,7 @@ from collections import deque
 from urllib.parse import quote
 
 from core import chess_play as chess, screen_agent as sa, screen_watch, skydive_card as cards, skydive_meter as meters, skydive_play as play, skydive_programs as programs, skydive_text as texts, skydive_undo
-from core import skydive_hear as hearing, skydive_swift as swift
+from core import skydive_hear as hearing, skydive_swift as swift, turkish
 from core.library import fold
 from core.screen_secrets import hide
 from core.swallowed import note as _swallowed
@@ -103,7 +103,7 @@ def plain(text: str) -> str:
 
 
 _CLOSE = re.compile(r"(?:skydive|sky dive|skaydayv|skaydiv|skay dayv)(?: ?(?:i|yi|dan|den|modunu|modundan))?(?: modu(?:nu|ndan)?)? (?:kapat|cik|bitir|sonlandir|birak)")
-_STOP = {"dur", "bekle", "durdur", "birak", "yeter", "iptal", "vazgec", "dur bir dakika", "bir dakika", "bir saniye", "dur bekle", "stop"}
+_STOP = {"dur", "bekle", "durdur", "birak", "yeter", "iptal", "vazgec", "dur bir dakika", "bir dakika", "bir saniye", "dur bekle", "stop", "bekle biraz", "biraz bekle", "dur biraz", "dur bi", "dur artik", "yapma", "yapma dur", "yok dur", "hayir dur"}
 _GO = {"devam", "devam et", "surdur", "kaldigin yerden devam et"}
 _CLEAR = {"yazilari temizle", "yazilari sil", "yazilari kaldir", "ekrandaki yazilari sil", "ekrandaki yazilari temizle", "balonlari sil", "balonlari temizle", "balonlari kapat", "isaretleri temizle", "isaretleri sil", "isaretleri kaldir", "ekrani temizle", "cizimleri sil", "cizimleri temizle"}
 _ASKING = {"onay sorma": "noask", "bana onay sorma": "noask", "onay isteme": "noask", "onaysiz yap": "noask",
@@ -126,7 +126,7 @@ def opens(text: str) -> bool:
 
 def order(text: str) -> str:
     """'close', 'stop', 'go', 'clear', 'slower', 'faster', 'ask', 'noask', 'back' (take the job back) when the whole sentence is an order to Skydive itself, else ''."""
-    said = hearing.sky(plain(text))
+    said = re.sub(r"\b(\w+)(?: \1\b)+", r"\1", hearing.sky(plain(text)))          # "dur dur dur" is one "dur"
     if _CLOSE.fullmatch(said):
         return "close"
     if said in _ASKING:
@@ -209,10 +209,14 @@ _KEYS = {"kaydet": "ctrl+s", "geri al": "ctrl+z", "yinele": "ctrl+y", "ileri al"
          "hepsini sec": "ctrl+a", "tumunu sec": "ctrl+a", "yeni sekme": "ctrl+t", "yeni sekme ac": "ctrl+t", "sekmeyi kapat": "ctrl+w",
          "sonraki sekme": "ctrl+tab", "onceki sekme": "ctrl+shift+tab", "geri don": "alt+left", "onceki sayfa": "alt+left",
          "sayfayi yenile": "f5", "yenile": "f5", "tam ekran": "f11", "tam ekran yap": "f11", "masaustunu goster": "win+d", "masaustune don": "win+d",
-         "yakinlastir": "ctrl++", "uzaklastir": "ctrl+-", "en basa git": "ctrl+home", "en sona git": "ctrl+end", "en basa don": "ctrl+home", "en alta in": "ctrl+end", "en asagi in": "ctrl+end", "en uste cik": "ctrl+home", "en yukari cik": "ctrl+home",
+         "yakinlastir": "ctrl++", "uzaklastir": "ctrl+-", "en basa git": "ctrl+home", "en sona git": "ctrl+end", "en basa don": "ctrl+home", "en alta in": "ctrl+end", "en asagi in": "ctrl+end", "sayfanin en altina in": "ctrl+end", "sayfanin sonuna git": "ctrl+end", "sayfanin en ustune cik": "ctrl+home", "sayfanin basina git": "ctrl+home", "en uste cik": "ctrl+home", "en yukari cik": "ctrl+home",
          "sekme ac": "ctrl+t", "bir sekme ac": "ctrl+t", "bu sekmeyi kapat": "ctrl+w", "yeni pencere ac": "ctrl+n", "geri git": "alt+left", "ileri git": "alt+right", "ileri don": "alt+right", "kapattigin sekmeyi ac": "ctrl+shift+t",
          "bunu kopyala": "ctrl+c", "buraya yapistir": "ctrl+v", "bunu kaydet": "ctrl+s", "her seyi sec": "ctrl+a", "kaydet sunu": "ctrl+s", "son yaptigimi geri al": "ctrl+z", "sayfayi yakinlastir": "ctrl++", "sayfayi uzaklastir": "ctrl+-",
          "sayfayi buyut": "ctrl++", "sayfayi kucult": "ctrl+-", "yaziyi buyut": "ctrl++", "tam ekrandan cik": "f11", "pencereyi buyut": "win+up", "pencereyi kucult": "win+down", "masaustunu ac": "win+d"}
+_PRESSED = {"enter": "enter", "entir": "enter", "esc": "esc", "escape": "esc", "tab": "tab", "bosluk": "space", "yukari ok": "up", "asagi ok": "down", "sag ok": "right", "sol ok": "left", "home": "home", "end": "end",
+            "page up": "pageup", "page down": "pagedown", **{f"f{i}": f"f{i}" for i in range(1, 13)}}
+_PRESS = re.compile(r"(" + "|".join(sorted(_PRESSED, key=len, reverse=True)) + r")(?: tusu(?:na)?)?(?: (?:y?[ae]|n[ae]))? bas")
+_TAB = re.compile(r"(?:(?:bir )?(sonraki|onceki)|(\w+)) sekme(?:ye|yi|sine)? (?:gec|git|ac|don)")
 _APPS = {"chrome": "Google Chrome", "google chrome": "Google Chrome", "tarayici": "Google Chrome", "blender": "Blender", "word": "Word", "excel": "Excel",
          "powerpoint": "PowerPoint", "not defteri": "Notepad", "hesap makinesi": "Calculator", "dosya gezgini": "File Explorer", "spotify": "Spotify",
          "whatsapp": "WhatsApp", "autocad": "AutoCAD", "photoshop": "Photoshop", "sketchup": "SketchUp", "revit": "Revit", "paint": "Paint",
@@ -249,7 +253,7 @@ _SITES = {"youtube": "https://www.youtube.com", "yutup": "https://www.youtube.co
 
 def _site(said: str) -> str:
     bare = re.sub(r" (?:y?[iuea]|n[iu]|ye|ya)$", "", said)
-    return _SITES.get(bare, "") or _SITES.get(re.sub(r"(?<=\w{4})(?:y?[iue])$", "", bare), "")
+    return _SITES.get(bare, "") or _SITES.get(re.sub(r"(?<=\w{4})(?:y?[iuea])$", "", bare), "")
 
 
 _SCROLL = re.compile(r"(?:(sayfayi|biraz|cok|iyice|daha|biraz daha) )*(asagi|yukari) (?:kaydir|in|cik)(?: (?:biraz|daha))*")
@@ -273,6 +277,14 @@ def quick(clause: str, view=None) -> list[dict]:
         return [{"action": "type", "text": next(g for g in m.groups() if g).strip()}]
     if said in _KEYS:
         return [_key(_KEYS[said])] * count
+    m = _PRESS.fullmatch(said)
+    if m:
+        return [_key(_PRESSED[m[1]])] * count
+    m = _TAB.fullmatch(said)
+    if m and (m[1] or m[2] not in ("yeni", "bir", "bu", "su")):
+        place = 0 if m[1] else turkish.nth(m[2], 9)
+        keys = {"sonraki": "ctrl+tab", "onceki": "ctrl+shift+tab"}[m[1]] if m[1] else f"ctrl+{place}" if place and place <= 9 else ""
+        return [_key(keys)] * (count if m[1] else 1) if keys else []
     m = _SCROLL.fullmatch(said)
     if m:
         return count * [{"action": "scroll", "direction": "down" if m[2] == "asagi" else "up",
@@ -281,6 +293,9 @@ def quick(clause: str, view=None) -> list[dict]:
     app = _heard_app(m[1]) if m else ""
     if app:
         return [{"action": "open_app", "text": app}]
+    if m and _site(m[1]):
+        return [{"action": "go_url", "text": _site(m[1])}]
+    m = re.fullmatch(r"(.+?) (?:git|gir|gec)", said)          # "YouTube'a git"
     if m and _site(m[1]):
         return [{"action": "go_url", "text": _site(m[1])}]
     m = re.fullmatch(r"(.+?)(?: (?:e|a|ye|ya|dugmesine|butonuna|yazisina|baglantisina))? (?:tikla|bas)", said)

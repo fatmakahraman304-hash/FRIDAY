@@ -4,6 +4,7 @@
 
 A stand-in gives the lines; opening, typing, watching and the rules are FRIDAY's own. AutoCAD itself needs a licence and is not tried here.
 """
+import faulthandler
 import json
 import sys
 import time
@@ -16,6 +17,7 @@ LINES = ["line", "0,0", "200,0", "200,120", "0,120", "0,0", "", "line", "80,0", 
 
 
 def main() -> int:
+    faulthandler.enable(all_threads=False)                     # core/logbook.py says why not all of them
     import subprocess
 
     import numpy as np

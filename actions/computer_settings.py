@@ -67,6 +67,8 @@ def _number(value) -> Optional[int]:
 # ── sound ────────────────────────────────────────────────────────────────────
 def _win_endpoint_volume():
     """The master volume of Windows. pycaw hands it over ready since 2025; before that it has to be opened."""
+    from core import com_home
+    com_home.ready()
     from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
     speakers = AudioUtilities.GetSpeakers()
     if (ready := getattr(speakers, "EndpointVolume", None)) is not None:

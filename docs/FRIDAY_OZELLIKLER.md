@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-479 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
+481 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -335,6 +335,7 @@
 ## U. Mimari proje ve çizimler
 - Kat planı, mobilya, tavan, elektrik / aydınlatma planı — `architect/design`
 - Kesit, görünüş, çatı planı, alan tablosu, vaziyet
+- Basit değişiklik modelsiz ve tam ölçüyle: oda büyütme, küçültme, havuzun yeri, balkon kaldırma; her yaşama odasında pencere — `architect/edit`
 - DXF (2D / 3D), ölçekli PDF pafta
 - Ofisin kendi çizim standardı: her proje senin ruhsat paftaların gibi (aks, kolon, zincir, kod, kot, antet, MO1 / M:2…) — `architect/rules`
 - IFC4 BIM, SketchUp Ruby, OBJ
@@ -458,6 +459,7 @@
 - Ağ kontrolü, disk temizliği — `network_check, disk_cleanup/scan`
 - İnternet hızını ölçme (indirme, yükleme) ve Wi-Fi çekimi — `network_check`
 - Hata kaydı ve sistem denetimi — `self_check/full, native_diagnostics`
+- Sessiz kapanmanın yerini kaydetme; kaydın kendisi FRIDAY'i düşürmez
 - İmzalı güncelleme — `self_update/check`
 - Testler yeşil olmadan imza yok (Windows + güvenlik + bağımlılık kilidi)
 - Yarıda kesilen güncellemeyi kendiliğinden toparlama (düzenlediğin dosyaya dokunmaz)

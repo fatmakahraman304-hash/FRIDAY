@@ -96,12 +96,23 @@ def _smart_type(text: str, clear_first: bool = True) -> str:
     return "Smart-typed" + _write(text, len(text) > 20, 0.04)
 
 
+def _known(keys) -> list[str]:
+    """The keys by the names the keyboard library knows; one it does not know is said, never passed over."""
+    from core import screenact
+    keys = [screenact.normalise_key(key) for key in keys]
+    if bad := screenact.unknown_key(keys):
+        raise ValueError(f"'{bad}' diye bir tuş yok")
+    return keys
+
+
 def _hotkey(keys) -> str:
     """"ctrl+c", "Ctrl + C", "ctrl,c" and ["ctrl", "c"] are the same."""
-    together = [str(key).strip().lower() for key in (re.split(r"[+,\s]+", keys) if isinstance(keys, str) else keys or []) if str(key).strip()]
+    from core.screenact import split_keys
+    together = split_keys(keys.lower().replace(",", " ")) if isinstance(keys, str) else [str(key).strip().lower() for key in keys or [] if str(key).strip()]
     if not together:
         return outcome.failed("computer_control", "no keys given for hotkey")
     _require_pyautogui()
+    together = _known(together)
     pyautogui.hotkey(*together)
     return f"Hotkey: {'+'.join(together)}"
 
@@ -109,6 +120,7 @@ def _hotkey(keys) -> str:
 def _press(key: str) -> str:
     """One key, down and up."""
     _require_pyautogui()
+    key = _known([str(key).strip() or key])[0]
     pyautogui.press(key)
     return "Pressed: " + str(key)
 

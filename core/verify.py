@@ -242,6 +242,10 @@ def request_problems(request: str, plan: dict) -> list[str]:
             out.append(f"{label} istenmedi ama planda duruyor")
         elif not gone and not there and re.search(r"\bekle|\bkoy|\byap|\bolsun|l[iu]\b|\bciz|\btasarla|\bistiyorum", t):
             out.append(f"{label} istendi ama planda yok")
+    from plugins import _arch_simple as simple
+    side = simple.pool_side(request)
+    if side and (now := simple.where_pool(plan)) and now != side and not re.search(r"havuz\w*( \w+){0,2} " + _REMOVE, t):
+        out.append(f"havuz {simple.TR_SIDE[side]} tarafta istendi, planda {simple.TR_SIDE[now]} tarafta")
     from plugins import _arch_levels as levels
     want = levels.wanted(request)                                      # "Bodrum'da bir ev" is the town, "bodrumlu ev" a basement
     for key, label, there in (("basement", "bodrum kat", bool(levels.basement_of(plan))), ("lift", "asansör", "asansor" in rooms), ("gallery", "galeri boşluğu", "galeri" in rooms)):

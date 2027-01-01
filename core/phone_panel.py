@@ -477,6 +477,11 @@ def _eye_show():
             return
 
 
+def _hold(a: dict) -> dict:
+    from core import hold
+    return {"held": bool(a.get("on")), "words": hold.from_afar(a.get("on") is True)}
+
+
 def _tv_do(a):
     """A key of the phone's projector remote: pressed from here, over the home network."""
     from core import adb_control
@@ -494,7 +499,7 @@ def _here(a):
 
 
 _OPS = {
-    "tv.do": _tv_do, "here": _here,
+    "hold": _hold, "tv.do": _tv_do, "here": _here,
     "job.start": _job_start, "job.list": _job_list, "job.pic": _job_pic, "job.file": _job_file, "job.page": _job_page, "job.show": _job_show, "eye": _eye,
     "hello": lambda _a: {"v": 1},
     "code.list": _code_list, "code.open": _code_open, "code.send": _code_send, "code.stop": _code_stop, "code.answer": _code_answer, "code.verdict": _code_verdict,

@@ -52,13 +52,10 @@ def name_of(tool) -> str:
 
 
 def abilities(tools) -> str:
-    """A line for every tool there is, the user's own included, so that she never claims one that was taken away."""
-    lines = []
-    for tool in tools or ():
-        about = tool.get("description") if isinstance(tool, dict) else getattr(tool, "description", "")
-        if name_of(tool):
-            lines.append(": ".join(filter(None, (f"- {name_of(tool)}", " ".join(str(about or "").split())[:150]))))
-    return "\n".join(lines)
+    """The names of all tools there are, the user's own included, so that she never claims one that was taken away. Names only: the
+    declarations go to the model beside this text, and the beginning of each description stood here a second time."""
+    names = [name_of(tool) for tool in tools or () if name_of(tool)]
+    return f"{', '.join(names)}.\nWhat each of them does stands in its own declaration; go by that." if names else ""
 
 
 def limits(sees: bool = True) -> str:
