@@ -128,7 +128,8 @@ bölüme ayrılır ve bunların gerçek parça olmadığı söylenir. “Bu ne?�
 için masanın resmi seçili yapay zekâya gider (kamera görüntüsü açıksa arkada o da görünür).
 
 Görüntü `web/holo` içindedir (three.js, MIT) ve bilgisayarın ekran kartıyla çizilir; zayıf kartta kendiliğinden
-hafifler. Sayfanın internete ve FRIDAY'in dosyalarına erişimi yoktur; yalnız masaya konan modeli okur.
+hafifler. Yalnız bir şey hareket ederken çizer; dururken bilgisayarı hiç yormaz. Kartsız çizerken hareket sırasında
+bulanık, durunca keskindir. Sayfanın internete ve FRIDAY'in dosyalarına erişimi yoktur; yalnız masaya konan modeli okur.
 
 Sayfa FRIDAY'in yanında, kendi sürecinde çalışır (`gui/holo_page.py`); çökerse FRIDAY'e bir şey olmaz. Üç çizim yolu
 vardır: ekran kartıyla, kartsız, en sonda da kartsız ve penceresiz. Biri çökünce masa ötekiyle kendiliğinden açılır,

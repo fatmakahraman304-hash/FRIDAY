@@ -175,6 +175,6 @@
     $('raise').onclick = () => job ? stop() : go(raise); $('kg').oninput = () => { kept.kg = 10 ** ($('kg').value / 100); $('kgl').textContent = kg(kept.kg); const it = H.cur(); if (show?.kind === 'load' && show.it === it && !busy) pressed(it, kept.spot, kept.kg); }; $('drop').oninput = () => { kept.m = 10 ** ($('drop').value / 100); $('dropl').textContent = long(kept.m); };
     $('onwhat').onclick = () => go(() => load(H.cur(), { kg: kept.kg, part: H.cur()?.pick })); $('most').onclick = () => go(() => load(H.cur(), { part: H.cur()?.pick })); $('fall').onclick = () => go(() => drop(H.cur(), { height: kept.m })); $('tip').onclick = () => go(() => tip(H.cur())); $('keep').onclick = () => H.tell('mark', {}); $('make').onclick = () => H.tell('produce', {});
     $('shopsize').onsubmit = e => { e.preventDefault(); const m = parseFloat($('meters').value.replace(',', '.')) / 100; if (m > 0) { H.size(m); draw(); } };
-    return { tick, cool, draw, thrown, raise, stop, files, test(o) { return test(o); }, marks(l) { marks = l || []; draw(); }, get busy() { return busy || job && 'parçalar kuruluyor'; } };
+    return { get moving() { return !!job || loose.length > 0 || !!show && show.t < (show.kind === 'load' ? 1.8 : 5.5) || !!arms && (arms.show > 0 || sparks.life.some(x => x > 0)); }, tick, cool, draw, thrown, raise, stop, files, test(o) { return test(o); }, marks(l) { marks = l || []; draw(); }, get busy() { return busy || job && 'parçalar kuruluyor'; } };
   };
 })();

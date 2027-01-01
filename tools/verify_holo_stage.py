@@ -57,6 +57,12 @@ def main() -> int:
         until(lambda: desk.stage is None or desk.stage.state.get("items") == ["Çekirdek"], "first thing on the table")
         assert desk.stage is not None, desk.status.text()
         assert not desk.camera.isChecked() and desk._thread is None, "camera opened by itself"
+        asleep = []
+
+        def rests():
+            desk.stage.runJavaScript("holo.debug.asleep", asleep.append)
+            return any(asleep)
+        until(rests, "the table stops drawing when nothing moves", 120)
         shot("1-acilis")
         # typed into the page: FRIDAY has the keyboard, the page gets the letters
         from PyQt6.QtTest import QTest

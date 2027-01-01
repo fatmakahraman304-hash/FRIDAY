@@ -389,8 +389,8 @@ S.name = "FRIDAY";
     const beat = { ...myBeat(), active: false, claim: '' };
     // Encrypting takes a moment a closing page may not have: use the goodbye sealed at the last heartbeat.
     const text = S.memKey ? sealedBye : JSON.stringify(beat);
-    if (!text) { try { Presence.send(true, true); } catch {} return; }
-    try { Presence.send(true, true); } catch {}
+    if (!text) { try { Presence.send(true); } catch {} return; }
+    try { Presence.send(true); } catch {}
     try {
       fetch(GH + '/gists/' + S.gist, { method: 'PATCH', keepalive: true,
         headers: { 'Authorization': 'Bearer ' + S.tok, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' },
@@ -619,18 +619,17 @@ S.name = "FRIDAY";
         } catch {}
       };
     },
-    send(bye = false, keepalive = false) {
+    send(bye = false) {
       if (!this.topic) return;
       this.lastSend = Date.now();
       const b = myBeat();
       const m = { v: 1, id: S.id, name: b.name, kind: b.kind, seen: new Date().toISOString(), active: bye ? false : b.active, claim: bye ? '' : b.claim, bye };
-      try { fetch('https://ntfy.sh/' + this.topic, { method: 'POST', body: JSON.stringify(m), keepalive, headers: { 'Content-Type': 'text/plain' } }).catch(() => {}); } catch {}
+      window.FridayLine?.say?.('here', m);                    // ntfy.sh takes nothing from a web page; without a line the shared memory tells it a little later
     },
-    // "there is something in your box": the computer looks at once instead of at its next round
+    /** "there is something in your box": the computer looks at once instead of at its next round. */
     poke(id) {
-      if (!this.topic) return;
       const b = myBeat();
-      try { fetch('https://ntfy.sh/' + this.topic, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 1, id: S.id, name: b.name, kind: b.kind, seen: new Date().toISOString(), active: b.active, claim: b.claim, poke: id }) }).catch(() => {}); } catch {}
+      window.FridayLine?.say?.('here', { v: 1, id: S.id, name: b.name, kind: b.kind, seen: new Date().toISOString(), active: b.active, claim: b.claim, poke: id });
     },
     overlay(list) {
       const by = new Map(list.map(d => [d.id, { ...d }]));
@@ -678,7 +677,7 @@ S.name = "FRIDAY";
   document.addEventListener('visibilitychange', () => {
     beatDirty = true;
     if (document.visibilityState === 'visible') Presence.init().catch(() => {});
-    Presence.send(false, true);
+    Presence.send();
     if (Cloud.ok()) syncNow(); else updateOwner();
   });
   ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { lastInteract = Date.now(); }, { passive: true }));
@@ -1096,7 +1095,7 @@ S.name = "FRIDAY";
       parameters: { type: 'OBJECT', properties: { base: { type: 'STRING' }, targets: { type: 'STRING' }, amount: { type: 'NUMBER' }, since: { type: 'STRING', description: 'ne kadar değişti: hafta | ay | 3 ay | yıl | bir tarih' } }, required: ['base'] } },
     { name: 'coffee_fortune', description: 'Kahve falı (eğlence): fal ekranını açar; kullanıcı fincanın fotoğrafını çekince falı okur. "falıma bak", "kahve falı".',
       parameters: { type: 'OBJECT', properties: { question: { type: 'STRING', description: 'kullanıcının merak ettiği konu (aşk, iş …)' } } } },
-    { name: 'projector', description: 'HY320 veya Android TV projeksiyon kontrolü. Ana sohbetten açma/kapatma, uygulama, ses ve arama komutlarında projector aracını hemen çağır. Projeksiyonda Chrome aç → op=app arg=chrome; YouTube aç → op=app arg=youtube; sesi aç → op=key arg=volume_up; sesi kıs → op=key arg=volume_down; YouTube ara → op=search arg=aranacak metin where=youtube; Chrome\'da ara → op=search arg=aranacak metin where=chrome. Kayıtlı yerel bağlantı varsa GitHub kullanmadan, FRIDAY arayüzünde kalıp şifreli HTTPS köprüsünden gönderilir; işlem sonucunu kontrol et. Desteklenen: app, key, search, url, type. "YouTube\'da X aç / çal / oynat" gibi istekler TEK adımdır: op=search arg=X where=youtube (do kullanma). Gerçekten çok adımlı iş ("Netflix\'te X dizisinin 3. bölümünü aç", "ayarlardan parlaklığı düşür") için op=do; do başarısız olursa search/app/key ile basit yoldan dene, arg=kullanıcının sözleri — laptoptaki FRIDAY projeksiyonun ekranına bakıp kumandayı kendisi kullanır. Projeksiyonu ağda bulmak için op=find; eşleştirme kodu için op=pair arg=6 haneli kod; çok adımlı işi durdurmak için op=stop. "Kumanda/projeksiyon çalışmıyor, bağlanmıyor, düzelt" → op=repair: FRIDAY sorunu kendisi bulup giderir; kullanıcıya adım saydırma. Desteklenmeyen look/wifi için yapılmış gibi söyleme. Kumanda ekranı için open: true.',
+    { name: 'projector', description: 'HY320 veya Android TV projeksiyon kontrolü. Ana sohbetten açma/kapatma, uygulama, ses ve arama komutlarında projector aracını hemen çağır. Projeksiyonda Chrome aç → op=app arg=chrome; YouTube aç → op=app arg=youtube; sesi aç → op=key arg=volume_up; sesi kıs → op=key arg=volume_down; YouTube ara → op=search arg=aranacak metin where=youtube; Chrome\'da ara → op=search arg=aranacak metin where=chrome. Komutun yolunu FRIDAY kendisi seçer (bilgisayar ya da projeksiyondaki Alıcı); işlem sonucunu kontrol et. Desteklenen: app, key, search, url, type. "YouTube\'da X aç / çal / oynat" gibi istekler TEK adımdır: op=search arg=X where=youtube (do kullanma). Gerçekten çok adımlı iş ("Netflix\'te X dizisinin 3. bölümünü aç", "ayarlardan parlaklığı düşür") için op=do; do başarısız olursa search/app/key ile basit yoldan dene, arg=kullanıcının sözleri — laptoptaki FRIDAY projeksiyonun ekranına bakıp kumandayı kendisi kullanır. Projeksiyonu ağda bulmak için op=find; eşleştirme kodu için op=pair arg=6 haneli kod; çok adımlı işi durdurmak için op=stop. "Kumanda/projeksiyon çalışmıyor, bağlanmıyor, düzelt" → op=repair: FRIDAY sorunu kendisi bulup giderir; kullanıcıya adım saydırma. Desteklenmeyen look/wifi için yapılmış gibi söyleme. Kumanda ekranı için open: true.',
       parameters: { type: 'OBJECT', properties: { op: { type: 'STRING' }, arg: { type: 'STRING' }, where: { type: 'STRING' }, password: { type: 'STRING' }, question: { type: 'STRING' }, open: { type: 'BOOLEAN' } } } },
     { name: 'todo', description: 'Ortak yapılacaklar listesi (tüm cihazlar ve bilgisayar aynı listeyi görür): "listeye süt ekle", "yapılacaklarım ne", "faturayı ödedim, sil", "alışveriş listesine ekmek yaz" (list_name alışveriş), "cuma\'ya kadar raporu bitir" (by), "bunu önemli yap" (mark, important). action: add | list | mark | done | clear_done | clear (adı söylenen listeyi boşaltır; ad yoksa yapılacakları, "bütün listeler" denirse hepsini).',
       parameters: { type: 'OBJECT', properties: { action: { type: 'STRING' }, item: { type: 'STRING' }, by: { type: 'STRING', description: 'ne zamana kadar: YYYY-AA-GG ya da söylendiği gibi; mark: "yok" kaldırır' }, important: { type: 'BOOLEAN' }, list_name: { type: 'STRING', description: 'hangi liste: alışveriş, okul malzemeleri …; boş = yapılacaklar (list: hepsi)' } }, required: ['action'] } },
@@ -1253,19 +1252,13 @@ S.name = "FRIDAY";
           else if (/(aç|artır|yükselt|up|raise)/.test(phrase)) { op = 'key'; arg = 'volume_up'; }
           else if (/(sustur|sessiz|mute)/.test(phrase)) { op = 'key'; arg = 'mute'; }
         }
-        if (op === 'repair') return (await repairProjector(true)) || 'Projeksiyon onarıldı ve telefona bağlı. Kullanıcıya bir cümleyle söyle.';
+        if (op === 'repair') return (await repairProjector()) || 'Projeksiyon onarıldı ve telefona bağlı. Kullanıcıya bir cümleyle söyle.';
         if (['volume_up', 'volume_down', 'mute'].includes(op)) { arg = op; op = 'key'; }
         if (!op) return 'Ne yapayım? (op gerekli)';
         // Multi-step jobs: the FRIDAY Alıcı app ON THE PROJECTOR does them itself
         // (screenshot → Gemini → remote keys), so the laptop can be off. The phone's own
         // Gemini key goes with the command for that run only. No receiver → the laptop.
         if (op === 'do' || op === 'stop') {
-          // Encrypted HTTPS relay first: no GitHub involved, so its hourly limit can't block it.
-          if (S.lanRemote) {
-            if (op === 'do' && !S.key) return 'Projeksiyonun kendi başına çalışması için telefonda Gemini anahtarı gerekli (⚙ Ayarlar).';
-            const viaRelay = await sendLanCommand(op, arg, { key: S.key });
-            if (!/(?:yanıt vermedi|başarısız|kurulamadı|desteklenmiyor)/i.test(viaRelay)) return viaRelay;
-          }
           if (Cloud.ok()) {
             await syncNow();
             const rxDo = receiver();
@@ -1286,7 +1279,7 @@ S.name = "FRIDAY";
                          stop: 'Projeksiyondaki işi durdur (android_device action=stop).' }[op];
           return await sendToPc('', what);
         }
-        if (S.lanRemote) return await remote(op, arg, { where: a.where || 'youtube' });
+        if (PC_CAN.includes(op)) return await remote(op, arg, { where: a.where || 'youtube' });
         await syncNow();
         const rx = receiver();
         if (rx) {
@@ -1697,10 +1690,8 @@ S.name = "FRIDAY";
   // The FRIDAY Alıcı app on the projector (android-receiver/) works even when
   // the laptop is off; without it, the laptop drives the projector over ADB.
   const receiver = () => devices.filter(d => d.kind === 'receiver').sort((a, b) => online(b) - online(a) || Date.parse(b.seen || 0) - Date.parse(a.seen || 0))[0] || null;
-  // Adopt the receiver's encrypted-relay link automatically: on iPhone the QR opens Safari,
-  // whose storage the home-screen app cannot see, so the link arrives through the device list.
-  // Keep the encrypted relay open so a command doesn't wait for it to connect, and hear
-  // the projector's own "done" the moment it is said.
+  // The receiver's own address comes through the device list. With it this page hears the projector's "done" the moment it is said, and the
+  // spare remote of the home network knows where to go.
   function warmRelay() {
     const link = parseLanUrl(S.lanRemote);
     if (!link || !window.FridayRelay) return;
@@ -1715,65 +1706,43 @@ S.name = "FRIDAY";
     if (mine && devices.some(d => d.kind === 'receiver' && parseLanUrl(d.lan) === mine && online(d))) return;
     const rx = receiver();
     const link = rx && rx.lan && (!mine || online(rx)) ? parseLanUrl(rx.lan) : '';
-    if (link && link !== mine) { S.lanRemote = link; save(); toast('Projeksiyon kumandası bağlandı (GitHub gerekmez)'); warmRelay(); }
+    if (link && link !== mine) { S.lanRemote = link; save(); toast('Projeksiyon bulundu'); warmRelay(); }
   }
-  let lanPopup = null;
-  window.addEventListener('message', e => {
-    // Only accept results from the actual window we opened, on our HTTPS origin.
-    if (e.origin !== location.origin || !lanPopup || e.source !== lanPopup) return;
-    if (!e.data || e.data.type !== 'friday-lan-result') return;
-    const message = String(e.data.text || 'Komutun sonucu gelmedi').slice(0, 500);
-    lanPopup = null;
-    const result = $('rm-lan-result');
-    if (result) { result.textContent = '📽️ ' + message; result.hidden = false; }
-    toast('📽️ ' + message);
-    try { e.source.close(); } catch {}
-  });
-  /** Has the receiver another key in the device list than the one that did not answer? */
-  async function foundAnew(link) {
-    try { await syncNow(); adoptReceiverLan(); } catch {}
-    return (parseLanUrl(S.lanRemote) || link) !== link;
-  }
-  // The computer's FRIDAY puts the projector right over ADB (core/projector_link.py). Once for a fault, not at every key.
-  let repairedAt = 0, repairing = null;
-  /** '' when it works again, else what to tell the user. */
-  function repairProjector(asked = false) {
-    if (repairing) return repairing;
-    if (!asked && Date.now() - repairedAt < 5 * 60e3) return Promise.resolve('Projeksiyon yanıt vermedi.');
-    return repairing = (async () => {
-      const pc = findPc(''), before = parseLanUrl(S.lanRemote);
-      if (!pc || !online(pc)) return 'Projeksiyon yanıt vermedi. Açık olduğundan emin ol; bilgisayarı da açarsan FRIDAY bağlantıyı kendisi onarır.';
-      toast('🔧 Projeksiyon yanıt vermiyor; bilgisayardaki FRIDAY onarıyor…');
-      const said = (await sendToPc('', 'adb:repair:')).replace(/^[^:]+: /, '');
-      if (!/Projeksiyon hazır/.test(said)) return 'Projeksiyon onarımı başarısız: ' + said;
-      repairedAt = Date.now();
-      for (let i = 0; i < 12 && !await foundAnew(before); i++) {          // it tells its new address within a minute
-        if (i === 1 && before && devices.some(d => d.kind === 'receiver' && online(d) && parseLanUrl(d.lan) === before)) break;      // the same one, awake again
-        await new Promise(r => setTimeout(r, 7000));
-      }
-      return '';
+  /** The computer's FRIDAY puts the projector right over ADB (core/projector_link.py). '' when it works again, else what to tell the user. */
+  let repairing = null;
+  function repairProjector() {
+    return repairing = repairing || (async () => {
+      const pc = findPc('');
+      if (!pc || !online(pc)) return 'Projeksiyonu bilgisayardaki FRIDAY onarır; bilgisayar şu an kapalı. Açınca yeniden söyle.';
+      toast('🔧 Bilgisayardaki FRIDAY projeksiyonu onarıyor…');
+      const said = bare(await sendToPc('', 'adb:repair:'));
+      return /Projeksiyon hazır/.test(said) ? '' : 'Projeksiyon onarımı başarısız: ' + said;
     })().finally(() => { repairing = null; });
   }
-  async function sendLanCommand(kind, arg, extra = {}) {
-    const link = parseLanUrl(S.lanRemote);
-    if (!link) return 'Yerel projeksiyon bağlantısı kaydedilmemiş.';
-    if (!window.FridayRelay) return 'Şifreli HTTPS kumanda modülü yüklenemedi. FRIDAY sayfasını güncelle.';
-    // Unlike a local http:// fetch or a popup, this uses an encrypted HTTPS
-    // channel and preserves the exact existing FRIDAY UI and voice session.
-    const result = $('rm-lan-result');
-    if (result) { result.textContent = '📡 Komut şifreli HTTPS üzerinden gönderiliyor…'; result.hidden = false; }
-    const go = to => window.FridayRelay.send(to, kind, arg, { where: extra.where || 'youtube', key: extra.key || '', model: S.textModel || '' });
-    let reply = await go(link);
-    if (/yanıt vermedi/.test(reply)) {                 // perhaps it goes by a new key by now: the device list knows
-      const wrong = await foundAnew(link) ? '' : await repairProjector();
-      reply = wrong || await go(parseLanUrl(S.lanRemote) || link);
+  const PC_CAN = ['key', 'app', 'url', 'search', 'type'];
+  const bare = said => String(said).replace(/^[^:]{1,40}: /, '');           // without the computer's name before it
+  const NOT_DONE = /bağlanamadı|Kayıtlı projeksiyon|^Kumanda:|denedi ama|henüz almadı|gönderilemedi|çevrimdışı|Bağlı bir bilgisayar yok|hâlâ üzerinde|açılamadı|bilinmeyen/;
+  /** One order to the projector, by the quickest way there is: straight to the computer, through the shared memory to the computer, or to the
+   * Alıcı on the projector itself, which works with the computer off but looks into its box only every few seconds. */
+  async function carry(kind, arg, extra = {}) {
+    if (kind === 'search' && /chrome|google/.test(extra.where || '')) return carry('url', 'https://www.google.com/search?q=' + encodeURIComponent(arg));
+    const line = window.FridayLine;
+    let why = '';
+    if (PC_CAN.includes(kind) && line?.up) {
+      try { return (await line.ask('tv.do', { kind, arg }, { seconds: 20, slow: false })).got.said; } catch (e) { why = e.message || String(e); }
     }
-    if (result) { result.textContent = '📽️ ' + reply; result.hidden = false; }
-    const failed = /(?:yanıt vermedi|başarısız|kurulamadı|desteklenmiyor|geçersiz)/i.test(reply);
-    $('rm-lan-state').textContent = failed
-      ? '⚠️ HTTPS köprüsü cevap vermedi; yedek yerel kumanda kullanılabilir.'
-      : '🟢 HTTPS köprüsü çalışıyor · ' + new URL(link).hostname + ' · GitHub gerekmez';
-    return reply;
+    if (!Cloud.ok()) return why || 'Ortak hafıza kurulu değil.';
+    await syncNow();
+    const pc = findPc(''), rx = receiver();
+    if (PC_CAN.includes(kind) && pc && online(pc) && (!why || /bilmiyor|hat |cevap vermedi/i.test(why))) {
+      line?.open?.();                                  // so that the next key goes at once
+      const said = await sendToPc('', `adb:${kind}:${arg}`);
+      if (!NOT_DONE.test(bare(said))) return bare(said);
+      why = bare(said);
+    }
+    if (rx && (online(rx) || !why)) return sendToReceiver(rx, { op: kind, arg, ...extra });
+    return why ? 'Projeksiyon komutu başarısız: ' + why
+      : 'Projeksiyona ulaşan bir yol yok: bilgisayar kapalı, projeksiyondaki FRIDAY Alıcı da çevrimdışı. Projeksiyonu ya da bilgisayarı aç.';
   }
   async function sendToReceiver(d, cmd) {
     const id = newId('r');
@@ -1785,47 +1754,46 @@ S.name = "FRIDAY";
     return `${d.controls || 'Projeksiyon'} yanıt vermedi. Hedef alıcı kimliği: ${d.id}. Alıcı uygulamasındaki cihaz kimliğiyle karşılaştır; farklıysa eski eşleştirme kaydı seçilmiş olabilir.`;
   }
   async function remote(kind, arg, extra = {}) {
-    if (S.lanRemote) return sendLanCommand(kind, arg, extra);
-    if (!Cloud.ok()) return 'Ortak hafıza kurulu değil.';
-    await syncNow();
-    const rx = receiver();
-    if (rx) return await sendToReceiver(rx, { op: kind, arg, ...extra });
-    const pc = findPc('');
-    if (pc && online(pc)) { const r = await sendToPc('', `adb:${kind}:${arg}`); return r.replace(/^[^:]+: /, ''); }
-    return rx ? 'Projeksiyon yanıt vermedi; FRIDAY Alıcı uygulamasının bağlantısını kontrol et.'
-              : 'Projeksiyonu kontrol edecek bir şey açık değil: projeksiyona FRIDAY Alıcı uygulamasını kur ya da laptopu aç.';
+    const result = $('rm-lan-result');
+    if (result && !window.FridayLine?.up) { result.textContent = '📡 Komut yolda…'; result.hidden = false; }
+    const reply = await carry(kind, arg, extra);
+    if (result) { result.textContent = '📽️ ' + reply; result.hidden = false; }
+    $('rm-lan-state').textContent = wayToProjector();
+    return reply;
+  }
+  /** How a key gets there just now, in words. */
+  function wayToProjector() {
+    const pc = findPc(''), rx = receiver();
+    return window.FridayLine?.up ? '🟢 Bilgisayar üzerinden, anında'
+      : pc && online(pc) ? '🟡 Bilgisayar üzerinden; doğrudan hat kurulana kadar birkaç saniye sürer'
+      : rx && online(rx) ? '🟡 Bilgisayar kapalı: projeksiyondaki FRIDAY Alıcı yapar, 15-20 saniye sürer'
+      : '⚪ Bilgisayar da projeksiyondaki FRIDAY Alıcı da çevrimdışı';
   }
   function renderLanSettings() {
     const link = parseLanUrl(S.lanRemote);
     $('rm-lan-url').value = link;
-    $('rm-lan-state').textContent = link
-      ? '🔒 Eşleştirme kayıtlı: ' + new URL(link).hostname + ' · HTTPS köprüsü ilk komutta doğrulanacak.'
-      : 'Bağlantı henüz kayıtlı değil. FRIDAY Alıcı adresini bir kez ekle.';
-    $('rm-lan-config').open = !link;
+    $('rm-lan-state').textContent = wayToProjector();
     $('rm-lan-open').disabled = !link;
     $('s-remote').classList.remove('lan-ios-native');
     $('rm-lan-open').textContent = '📱 Yedek yerel kumandayı aç';
     const note = $('rm-lan-guide');
     if (note) { note.hidden = !link; note.textContent =
-      'FRIDAY içindeki tuşlar ve sesli komutlar şifreli HTTPS üzerinden çalışır; sayfa değişmez. İnternet kesilirse yedek yerel Wi-Fi kumandasını kullan.'; }
+      'İnternet yoksa: telefon projeksiyonla aynı ağdayken yedek yerel kumanda doğrudan projeksiyona gider.'; }
   }
   $('rm-lan-save').onclick = () => {
     const raw = $('rm-lan-url').value.trim();
     if (!raw) { delete S.lanRemote; save(); renderLanSettings(); toast('Yerel bağlantı kaldırıldı'); return; }
     const link = parseLanUrl(raw);
     if (!link) { toast('Tam adresi yapıştır: http://192.168...:18765/uzun-kod'); return; }
-    S.lanRemote = link; save(); renderLanSettings(); toast('Wi-Fi kumandası zaten bağlı; tekrar kaydetmeye gerek yok');
+    S.lanRemote = link; save(); renderLanSettings(); toast('Yedek yerel kumandanın adresi kaydedildi');
   };
   $('rm-lan-open').onclick = () => {
     const link = parseLanUrl(S.lanRemote);
     if (link) window.open(link, '_blank', 'noopener');
   };
   $('t-remote').onclick = () => {
-    const rx = receiver(), pc = findPc('');
-    $('rm-note').textContent = S.lanRemote
-      ? '📽️ FRIDAY kumandası hazır · Tuşlar ve sesli komutlar bu ekrandan, sayfa değiştirmeden gönderilir.'
-      : rx ? 'FRIDAY Alıcı: ' + rx.name + (online(rx) ? ' · çevrimiçi' : ' · son durum eski')
-      : pc ? pc.name + ' üzerinden kumanda' : 'Projeksiyonun yerel Wi-Fi kumanda adresini aşağıya kaydet.';
+    $('rm-note').textContent = '📽️ Tuşlar ve sesli komutlar bu ekrandan gider; yolunu FRIDAY kendisi seçer.';
+    window.FridayLine?.open?.().then(() => { $('rm-lan-state').textContent = wayToProjector(); });
     renderLanSettings(); openSheet('s-remote');
   };
   document.querySelectorAll('#s-remote [data-k]').forEach(b => b.onclick = async () => { if (navigator.vibrate) navigator.vibrate(15); toast(await remote('key', b.dataset.k, { popup: true })); });
@@ -2749,7 +2717,7 @@ S.name = "FRIDAY";
     startMic() { if (!micOn) { claimHere(); return startMic(); } }, stopMic() { if (micOn) { resumeMic = false; stopMic(); } },
     hush() { stopPlayback(); if (state === 'speaking') setState(micOn ? 'listening' : 'idle'); },
     core, beep, ringHere, remote, sendToDevice, runTool, reminderTool, todoTool, pendingRem, remTime, online, findDevice, syncNow,
-    get lanRemote() { return parseLanUrl(S.lanRemote); },
+    get lanRemote() { return parseLanUrl(S.lanRemote); }, wayToProjector,
     get devices() { return devices.slice(); }, get recent() { return recent.slice(); }, get memory() { return memory; }, get gallery() { return gallery.slice(); },
     get battery() { return { ...battery }; }, get weather() { return hudWeather; }, get owner() { return amOwner(); },
     get transcript() { return transcript.slice(); }, get receiver() { return receiver(); }, findPc, renderHud, refreshHudWeather,
