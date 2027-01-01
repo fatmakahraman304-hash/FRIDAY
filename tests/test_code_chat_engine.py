@@ -273,7 +273,7 @@ class Used(Desk):
 
     def test_a_form_is_filled_and_a_broken_button_is_found(self):
         (self.dir / "index.html").write_text(self.PAGE, encoding="utf-8")
-        good = [{"do": "fill", "on": "Adın", "value": "Murat"}, {"do": "click", "on": "Gönder"}, {"do": "see", "value": "Merhaba Murat"}]
+        good = [{"do": "fill", "on": "Adın", "value": "Deniz"}, {"do": "click", "on": "Gönder"}, {"do": "see", "value": "Merhaba Deniz"}]
         s = self.session(("", [call("try_page", path="index.html", steps=[]), call("try_page", path="index.html", steps=good), call("try_page", path="index.html", steps=[{"do": "click", "on": "Bozuk"}]),
                                call("try_page", path="index.html", steps=[{"do": "see", "value": "hiç yok"}, {"do": "click", "on": "Gönder"}])], None), ("Baktım.", [], None))
         self.talk(s, "dene")

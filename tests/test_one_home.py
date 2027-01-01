@@ -32,20 +32,20 @@ class OneHome(unittest.TestCase):
         """What stands in the user folder and is no link."""
         return sorted(p.relative_to(self.home).as_posix() for p in self.home.rglob("*") if p.is_file() and not any(identity.linked(q) for q in p.parents))
 
-    OLD = {"veri": "{base}/AetherMurat/hafiza.db", "hatirlaticilar": ".aether/reminders/a.py", "eklentiler": ".friday/user_plugins/x.py", "gelistirme": "AetherDevelopment/Murat/main.py",
-           "imza": "FRIDAY-imza/anahtar.p12", "kod-ajani": "{base}/FRIDAY-KodAjani/sohbetler/1.json", "kayitlar": "{base}/Aether/logs/restart.log"}
+    OLD = {"veri": "{base}/FridayAssistant/hafiza.db", "hatirlaticilar": ".friday/reminders/a.py", "eklentiler": ".friday/user_plugins/x.py", "gelistirme": "FridayDevelopment/FRIDAY/main.py",
+           "imza": "FRIDAY-imza/anahtar.p12", "kod-ajani": "{base}/FRIDAY-KodAjani/sohbetler/1.json", "kayitlar": "{base}/Friday/logs/restart.log"}
 
     def old(self, name):
         return self.OLD[name].format(base=self.base.relative_to(self.home).as_posix())
 
     def test_ten_places_become_one(self):
         self.put(*(self.old(n) for n in self.OLD), "Documents/FRIDAY/Oyunlar/yilan/index.html", "Documents/FRIDAY/YouTube/film.mp4", "Pictures/FRIDAY/kedi.png",
-                 "Desktop/AetherProjects/site/a.txt", "FRIDAY/Blender/ev.blend", "Documents/tez.docx")
+                 "Desktop/FridayProjects/site/a.txt", "FRIDAY/Blender/ev.blend", "Documents/tez.docx")
         self.assertEqual(len(one_home.gather()), 10)
         self.assertEqual(self.shown(), sorted([
             "Documents/tez.docx", "FRIDAY/.sistem/tasindi.json", "FRIDAY/NE NEREDE.txt", "FRIDAY/Blender/ev.blend", "FRIDAY/Oyunlar/yilan/index.html", "FRIDAY/YouTube/film.mp4",
             "FRIDAY/Resimler/kedi.png", "FRIDAY/Projeler/site/a.txt", "FRIDAY/.sistem/veri/hafiza.db", "FRIDAY/.sistem/hatirlaticilar/a.py", "FRIDAY/.sistem/eklentiler/x.py",
-            "FRIDAY/.sistem/gelistirme/Murat/main.py", "FRIDAY/.sistem/imza/anahtar.p12", "FRIDAY/.sistem/kod-ajani/sohbetler/1.json", "FRIDAY/.sistem/kayitlar/restart.log"]))
+            "FRIDAY/.sistem/gelistirme/FRIDAY/main.py", "FRIDAY/.sistem/imza/anahtar.p12", "FRIDAY/.sistem/kod-ajani/sohbetler/1.json", "FRIDAY/.sistem/kayitlar/restart.log"]))
         for name in (*(self.old(n) for n in self.OLD), "Documents/FRIDAY/YouTube/film.mp4", "Pictures/FRIDAY/kedi.png"):
             self.assertEqual((self.home / name).read_text(encoding="utf-8"), name)               # a path written down earlier, a reminder set in Windows
         system = self.home / "FRIDAY/.sistem"
@@ -88,7 +88,7 @@ class OneHome(unittest.TestCase):
         self.put(self.old("veri"), "Documents/FRIDAY/a.txt")
         with open(self.home / self.old("veri"), "rb"):
             self.assertEqual(one_home.gather(), [])
-            self.assertEqual(identity.data_home(), self.base / "AetherMurat")
+            self.assertEqual(identity.data_home(), self.base / "FridayAssistant")
         self.assertEqual(len(one_home.gather()), 2)
 
     def test_the_cloud_and_a_program_in_that_folder_are_left_alone(self):
@@ -134,8 +134,8 @@ class OneHome(unittest.TestCase):
 
     def test_the_programs_folder(self):
         from core import move_program as mp
-        self.put("Murat-MAYK/main.py", "Murat-MAYK/browser_bridge/manifest.json")
-        old, new, note = self.home / "Murat-MAYK", self.home / "FRIDAY/.sistem/program", self.home / "FRIDAY/.sistem/program-tasima.json"
+        self.put("Kurulum/main.py", "Kurulum/browser_bridge/manifest.json")
+        old, new, note = self.home / "Kurulum", self.home / "FRIDAY/.sistem/program", self.home / "FRIDAY/.sistem/program-tasima.json"
         with mock.patch.object(mp, "link", side_effect=OSError(1, "bağ yok")):
             self.assertEqual(mp.move(old, new, 0), "bağ yok")
         self.assertTrue((old / "main.py").is_file() and not new.exists())      # whole at its old place
@@ -149,7 +149,7 @@ class OneHome(unittest.TestCase):
         import subprocess
         import time
         from core import move_program as mp
-        old, new, note = self.home / "Murat-MAYK", self.home / "FRIDAY/.sistem/program", self.home / "FRIDAY/.sistem/program-tasima.json"
+        old, new, note = self.home / "Kurulum", self.home / "FRIDAY/.sistem/program", self.home / "FRIDAY/.sistem/program-tasima.json"
         subprocess.run([sys._base_executable, "-m", "venv", "--without-pip", str(old / ".venv")], check=True, timeout=120)
         (old / "main.py").write_text("import os, sys, pathlib, time\nhere = pathlib.Path(__file__).resolve().parent\n"
                                      "(here / f'acildi-{os.environ.get(\"FRIDAY_PROGRAM_STAYS\", \"0\")}.txt').write_text(str(here), 'utf-8')\ntime.sleep(float(sys.argv[1]) if len(sys.argv) > 1 else 0)\n", encoding="utf-8")
@@ -171,8 +171,8 @@ class OneHome(unittest.TestCase):
         time.sleep(1)
 
     def test_when_the_program_is_not_moved(self):
-        root = self.home / "Murat-MAYK"
-        self.put("Murat-MAYK/.venv/Scripts/pythonw.exe", "Murat-MAYK/core/move_program.py", "FRIDAY/.sistem/veri/a", "py/pythonw.exe")
+        root = self.home / "Kurulum"
+        self.put("Kurulum/.venv/Scripts/pythonw.exe", "Kurulum/core/move_program.py", "FRIDAY/.sistem/veri/a", "py/pythonw.exe")
         started = []
         with mock.patch.object(sys, "platform", "win32"), mock.patch.object(sys, "_base_executable", str(self.home / "py/pythonw.exe")), \
                 mock.patch.object(one_home.subprocess, "Popen", lambda a, **_k: started.append(a)), mock.patch.object(one_home.tempfile, "gettempdir", lambda: str(self.home / "gecici")), \

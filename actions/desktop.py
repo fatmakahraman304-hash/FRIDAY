@@ -322,9 +322,7 @@ def _bytes(size: int) -> str:
 
 def list_desktop() -> str:
     lines = []
-    for item in sorted(_get_desktop().iterdir()):
-        if item.name.startswith("."):
-            continue
+    for item in sorted(item for item in _get_desktop().iterdir() if item.name[0] != "."):
         try:
             lines.append(f"📁 {item.name}/ ({len(list(item.iterdir()))} items)" if item.is_dir() else f"📄 {item.name} ({_bytes(item.stat().st_size)})")
         except OSError:

@@ -63,7 +63,7 @@ def _repo(root: Path):
     git("config", "user.email", "t@t")
     git("config", "user.name", "t")
     git("config", "core.autocrlf", "false")
-    (root / ".gitignore").write_text(".aether-update*\n", encoding="utf-8")
+    (root / ".gitignore").write_text(".friday-update*\n", encoding="utf-8")
     (root / "requirements.txt").write_text("a==1\n", encoding="utf-8")
     shas = []
     for text in ("eski", "bozuk"):
@@ -93,8 +93,8 @@ def _version(tmp):
         need(bw.opening(root), "iki çöküşten sonra geri dönmedi")
         need(git("rev-parse", "HEAD") == old and (root / "main.py").read_text("utf-8") == "eski", "önceki sürüm yerinde değil")
         need((root / "not.txt").read_text("utf-8") == "benim notum", "kullanıcının dosyasını ezdi")
-        need(new in git("branch", "--format=%(objectname)", "--list", "aether-backup/*"), "bırakılan sürüm yedeklenmedi")
-        need(bw.went_back(root, new) and not (root / ".aether-update.lock").exists(), "bozuk sürüm yeniden önerilebilir")
+        need(new in git("branch", "--format=%(objectname)", "--list", "friday-backup/*"), "bırakılan sürüm yedeklenmedi")
+        need(bw.went_back(root, new) and not (root / ".friday-update.lock").exists(), "bozuk sürüm yeniden önerilebilir")
         need("kendim döndüm" in bw.take_note(root) and not bw.take_note(root), "ne yaptığını bir kez söylemedi")
         need("geri alındı" in use("self_update", {"action": "history"}) and "önceki sürüm yok" in use("self_update", {"action": "back"}, Mock()), "iki kez geri dönüyor")
         # nothing to go back to: a safe opening, and a normal one after she has stayed

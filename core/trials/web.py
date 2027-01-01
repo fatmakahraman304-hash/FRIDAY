@@ -52,7 +52,7 @@ def _browser(_tmp):
         use("browser_control", {"action": "new_tab", "url": "https://ikinci.test"})
         use("browser_control", {"action": "close_tab"})
         with approve() as asked:
-            use("browser_control", {"action": "fill_form", "fields": {"#ad": "Murat"}})
+            use("browser_control", {"action": "fill_form", "fields": {"#ad": "Deniz"}})
             use("browser_control", {"action": "click", "text": "Gönder"})
         need(len(asked) == 2, "form ve tıklama için onay istenmedi")
         page.url, page.text = "https://ornek.test/odeme", "Sepet toplamı 1.250 TL  Kart numarası  Öde"

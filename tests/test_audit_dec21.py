@@ -9,7 +9,7 @@ class Fixes(unittest.TestCase):
         from core import testing
         self.assertTrue(testing.running_tests())                     # pytest / unittest runs this file
         fake_main = type(sys)("__main__")
-        fake_main.__file__ = r"C:\\Murat-MAYK\\main.py"
+        fake_main.__file__ = r"C:\\Kurulum\\main.py"
         with mock.patch.dict(sys.modules, {"__main__": fake_main}):
             saved = {k: sys.modules.pop(k) for k in ("pytest", "_pytest") if k in sys.modules}
             try:

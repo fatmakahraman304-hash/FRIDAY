@@ -179,7 +179,7 @@ class SleepTests(unittest.TestCase):
         from core.snap_wake import is_sleep_command
         for text in ['uyu', 'FRIDAY uyu', 'FRIDAY uyu', 'FRIDAY uyku moduna geç']:
             self.assertTrue(is_sleep_command(text), text)
-        for text in ['uyuma', 'aether uyu deme', 'bilgisayarı uyut', 'uyu dedim ama şimdi konuş']:
+        for text in ['uyuma', 'friday uyu deme', 'bilgisayarı uyut', 'uyu dedim ama şimdi konuş']:
             self.assertFalse(is_sleep_command(text), text)
 
 

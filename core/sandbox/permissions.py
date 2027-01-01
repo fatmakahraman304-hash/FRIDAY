@@ -65,12 +65,11 @@ def secret_places() -> list[Path]:
     root = Path(__file__).resolve().parents[2]
     from core import identity
     places = [root, identity.system_home(), identity.data_home(), home / "FRIDAY-imza", home / ".ssh", home / ".gnupg", home / ".aws", home / ".config" / "gcloud",
-              home / ".friday", home / ".friday_profiles", home / identity.LEGACY_HOME_DIR,
-              home / identity.LEGACY_PROFILES_DIR, home / ".git-credentials", home / ".netrc"]
+              home / ".friday", *home.glob(".*_profiles"), home / ".git-credentials", home / ".netrc"]
     for var in ("LOCALAPPDATA", "APPDATA"):
         base = os.environ.get(var)
         if base:
-            places += [Path(base) / "FridayAssistant", Path(base) / identity.LEGACY_DATA_DIR, Path(base) / "FRIDAY",
+            places += [Path(base) / "FridayAssistant", Path(base) / "FRIDAY",
                        Path(base) / "Google" / "Chrome", Path(base) / "Microsoft" / "Credentials",
                        Path(base) / "Microsoft" / "Protect"]
     out = []

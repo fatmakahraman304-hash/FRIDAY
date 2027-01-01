@@ -17,9 +17,10 @@ import importlib.util
 def installed(name: str) -> bool:
     """Whether a package is there, without loading it. One left half installed counts as not there."""
     try:
-        return importlib.util.find_spec(name) is not None
-    except (ImportError, ValueError):
-        return False
+        found = importlib.util.find_spec(name)
+    except (ValueError, ImportError):
+        found = None
+    return found is not None
 
 
 class LazyModule:

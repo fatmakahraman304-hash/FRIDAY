@@ -1421,7 +1421,7 @@ def _outdoor_plan(plan, root, samples):
     time = str(r.get("time") or "day")
     bbox = list(root["friday_bbox"]) if root is not None and root.get("friday_bbox") else None
     holes = [tuple(h) for h in (root.get("friday_holes") or [])] if root is not None else []
-    objs = [o for o in scene.objects if o.type in ("MESH", "CURVE", "FONT") and not (o.get("friday_floor") or o.get("aether_floor"))]
+    objs = [o for o in scene.objects if o.type in ("MESH", "CURVE", "FONT") and not o.get("friday_floor")]
     span = max((size(o).length for o in objs), default=10.0)
     _ground(scene, max(span, 40.0), holes)
     azimuth = float(r.get("sun", -35.0))
@@ -1478,7 +1478,7 @@ def _outdoor_plan(plan, root, samples):
 def _outdoor_classic(target=None, samples=128, yaw=-32.0, pitch=10.0):
     """Grass site, sun and sky for buildings, and an architectural camera (35 mm)."""
     scene = bpy.context.scene
-    objs = [o for o in scene.objects if o.type in ("MESH", "CURVE", "FONT") and not (o.get("friday_floor") or o.get("aether_floor"))]
+    objs = [o for o in scene.objects if o.type in ("MESH", "CURVE", "FONT") and not o.get("friday_floor")]
     span = max((size(o).length for o in objs), default=10.0)
     bm = bmesh.new()
     bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=span * 6)

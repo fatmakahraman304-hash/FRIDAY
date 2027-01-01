@@ -349,11 +349,11 @@ def _cut_update(tmp):
     (root / "ek.py").write_bytes(b"ek\n" * 40)
     after = commit()
     git("reset", "-q", "--hard", before)
-    git("branch", "aether-backup/1", before)
-    lock = root / ".aether-update.lock"
+    git("branch", "friday-backup/1", before)
+    lock = root / ".friday-update.lock"
 
     def cut(main=b"yeni\n" * 9):
-        lock.write_bytes(u._GIT_MARKER + json.dumps({"branch": "main", "before": before, "after": after, "backup": "aether-backup/1"}).encode())
+        lock.write_bytes(u._GIT_MARKER + json.dumps({"branch": "main", "before": before, "after": after, "backup": "friday-backup/1"}).encode())
         (root / "main.py").write_bytes(main)
         (root / "ek.py").write_bytes(b"ek\n" * 5)
         (root / ".git" / "index.lock").write_bytes(b"")

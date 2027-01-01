@@ -146,7 +146,8 @@ def format_page(doc: dict, max_chars: int = 15_000) -> str:
 
 
 def fetch_page(url: str, max_chars: int = 15_000) -> str:
+    """Read and laid out for a model, or why not."""
     try:
         return format_page(fetch_document(url), max_chars)
-    except (Refused, FetchError) as why:
+    except (FetchError, Refused) as why:
         return outcome.failed("fetch_page", str(why), url=url)

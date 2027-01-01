@@ -67,7 +67,7 @@ class UpdaterTests(unittest.TestCase):
         with patch.object(u, '_get', return_value=json.dumps({'sha': self.sha}).encode()) as get:
             self.assertFalse(u.update(self.root)[0])
             self.assertEqual(get.call_count, 1)
-        self.assertFalse((self.root / '.aether-update.lock').exists())
+        self.assertFalse((self.root / '.friday-update.lock').exists())
 
     def test_zip_check_accepts_empty_commit_message(self):
         with patch.object(u, '_get', return_value=json.dumps({'sha': self.sha, 'commit': {'message': ''}}).encode()):
@@ -102,7 +102,7 @@ class UpdaterTests(unittest.TestCase):
                 u, '_get', side_effect=AssertionError('Git update must not use the HTTP API')):
             self.assertTrue(u.update(self.root)[0])
         self.assertEqual(git('rev-parse', 'HEAD'), new)
-        self.assertIn('aether-backup/', git('branch', '--list'))
+        self.assertIn('friday-backup/', git('branch', '--list'))
         self.assertEqual((self.root / 'main.py').read_bytes(), b'new')
 
     def test_killed_clean_git_update_recovered_offline_without_reset(self):
@@ -141,7 +141,7 @@ u.update(Path(sys.argv[1]))
                                  cwd=u.ROOT, capture_output=True, timeout=30)
         self.assertEqual(process.returncode, 79, process.stderr)
         self.assertEqual(git('rev-parse', 'HEAD'), after)
-        marker = self.root / '.aether-update.lock'
+        marker = self.root / '.friday-update.lock'
         raw = marker.read_bytes()
         (self.root / 'main.py').write_bytes(b'local edit')
         with self.assertRaises(RuntimeError):
@@ -175,7 +175,7 @@ u.update(Path(sys.argv[1]))
         files = u._archive(self.archive({name: b'untrusted key' for name in names}))
         self.assertTrue(set(names).isdisjoint(files))
         # Old update manifests must not turn previously copied keys into deletions.
-        (self.root / '.aether-update.json').write_text(json.dumps({
+        (self.root / '.friday-update.json').write_text(json.dumps({
             'sha': 'b' * 40, 'branch': 'main',
             'files': {**{name: u._hash(b'private local sentinel') for name in names},
                       'requirements.txt': u._hash((self.root / 'requirements.txt').read_bytes())}}))
@@ -220,7 +220,7 @@ u.update(Path(sys.argv[1]))
                 **{name: u._hash(data) for name, data in original.items()},
                 "requirements.txt": u._hash((self.root / "requirements.txt").read_bytes()),
             }}
-            (self.root / ".aether-update.json").write_text(json.dumps(manifest))
+            (self.root / ".friday-update.json").write_text(json.dumps(manifest))
             # The incoming ZIP collides with one sidecar and omits the other.
             # Neither an overwrite nor an obsolete-file deletion is appropriate.
             archive = self.archive({"history.db-wal": b"foreign content"})
@@ -240,12 +240,12 @@ u.update(Path(sys.argv[1]))
 
     def test_invalid_previous_manifest_cannot_modify_installation(self):
         (self.root / "main.py").write_bytes(b"old")
-        state = self.root / ".aether-update.json"
+        state = self.root / ".friday-update.json"
         state.write_text(json.dumps({"files": {"../outside": "bad"}}))
         with self.assertRaises(RuntimeError):
             u._apply_zip(self.root, self.files, self.sha, "main")
         self.assertEqual((self.root / "main.py").read_bytes(), b"old")
-        self.assertFalse((self.root / ".aether-backups").exists())
+        self.assertFalse((self.root / ".friday-backups").exists())
 
     def test_local_edit_blocks_second_update(self):
         u._apply_zip(self.root, self.files, self.sha, 'main')
@@ -261,7 +261,7 @@ u.update(Path(sys.argv[1]))
         with self.assertRaisesRegex(RuntimeError, 'custom.py'):
             u._apply_zip(self.root, {**self.files, 'custom.py': b'upstream'}, 'b' * 40, 'main')
         self.assertEqual(local.read_bytes(), b'personal')
-        self.assertEqual(json.loads((self.root / '.aether-update.json').read_text())['sha'], self.sha)
+        self.assertEqual(json.loads((self.root / '.friday-update.json').read_text())['sha'], self.sha)
 
     def test_removed_tracked_file_deleted_custom_file_kept(self):
         u._apply_zip(self.root, {**self.files, 'obsolete.py': b'old'}, self.sha, 'main')
@@ -271,10 +271,10 @@ u.update(Path(sys.argv[1]))
         self.assertTrue((self.root / 'custom.py').exists())
 
     def test_zip_preserves_existing_temporary_names(self):
-        for name in ("main.py.aether-new", ".aether-update.tmp"):
+        for name in ("main.py.friday-new", ".friday-update.tmp"):
             (self.root / name).write_bytes(b"local")
         u._apply_zip(self.root, self.files, self.sha, "main")
-        for name in ("main.py.aether-new", ".aether-update.tmp"):
+        for name in ("main.py.friday-new", ".friday-update.tmp"):
             self.assertEqual((self.root / name).read_bytes(), b"local")
 
     def test_same_second_same_size_python_update_runs_new_code(self):
@@ -324,13 +324,13 @@ u.update(Path(sys.argv[1]))
                 u._apply_zip(self.root, self.files, self.sha, 'main')
         self.assertEqual((self.root / 'main.py').read_bytes(), b'original')
         self.assertFalse((self.root / 'gui/window.py').exists())
-        self.assertFalse((self.root / '.aether-update.json').exists())
+        self.assertFalse((self.root / '.friday-update.json').exists())
 
     def test_network_failure_unlocks(self):
         with patch.object(u, '_get', side_effect=TimeoutError('offline')):
             with self.assertRaises(TimeoutError):
                 u.update(self.root)
-        self.assertFalse((self.root / '.aether-update.lock').exists())
+        self.assertFalse((self.root / '.friday-update.lock').exists())
 
     def test_dependency_removal_does_not_block_zip_update(self):
         (self.root / 'requirements.txt').write_text('test==1\nold-package>=1\n')
@@ -355,10 +355,10 @@ u.update(Path(sys.argv[1]))
         self.assertFalse((self.root / 'main.py').exists())
 
     def test_interrupted_read_only_phase_retries(self):
-        (self.root / '.aether-update.lock').write_bytes(b'AETHER/1 checking')
+        (self.root / '.friday-update.lock').write_bytes(b'FRIDAY/1 checking')
         with patch.object(u, '_get', side_effect=[json.dumps({'sha': self.sha}).encode(), self.archive()]):
             self.assertTrue(u.update(self.root)[0])
-        self.assertFalse((self.root / '.aether-update.lock').exists())
+        self.assertFalse((self.root / '.friday-update.lock').exists())
 
     def test_guard_blocks_a_second_process_and_releases_after_abrupt_exit(self):
         import subprocess
@@ -378,10 +378,10 @@ u.update(Path(sys.argv[1]))
             pass
 
     def test_lock_prevents_concurrent_update(self):
-        (self.root / '.aether-update.lock').touch()
+        (self.root / '.friday-update.lock').touch()
         with self.assertRaisesRegex(RuntimeError, 'Başka bir güncelleme'):
             u.update(self.root)
-        self.assertTrue((self.root / '.aether-update.lock').exists())
+        self.assertTrue((self.root / '.friday-update.lock').exists())
 
     def test_symlink_escape_rejected(self):
         with tempfile.TemporaryDirectory() as outside:
@@ -489,7 +489,7 @@ class GitLocalChangesTests(unittest.TestCase):
             u.update(self.root)
         self.assertEqual((self.root / 'main.py').read_bytes(), b'new concurrent edit\n')
         self.assertIn('my original edit', self.git('stash', 'show', '-p', 'stash@{0}'))
-        self.assertTrue((self.root / '.aether-update.lock').exists())
+        self.assertTrue((self.root / '.friday-update.lock').exists())
 
     def test_concurrent_edit_during_stash_trial_keeps_both_changes(self):
         (self.root / 'notes.py').write_bytes(b'my original edit\n')
@@ -561,7 +561,7 @@ with patch.object(u.os,'replace',side_effect=stop), patch.object(u,'_get',side_e
         child = subprocess.run([sys.executable, "-c", script, str(self.root), stop_at],
                                capture_output=True, timeout=20)
         self.assertEqual(child.returncode, 79, child.stderr)
-        self.assertTrue((self.root / ".aether-update.lock").exists())
+        self.assertTrue((self.root / ".friday-update.lock").exists())
 
     def recover(self):
         with patch.object(u, "_get", side_effect=AssertionError("recovery must be offline")):
@@ -574,14 +574,14 @@ with patch.object(u.os,'replace',side_effect=stop), patch.object(u,'_get',side_e
         for rel, data in self.old.items():
             self.assertEqual((self.root / rel).read_bytes(), data)
         self.assertEqual(self.private.read_bytes(), b"local settings")
-        self.assertFalse((self.root / ".aether-update.lock").exists())
+        self.assertFalse((self.root / ".friday-update.lock").exists())
 
     def test_committed_update_survives_process_exit_before_unlock(self):
-        self.interrupt(".aether-update.json")
+        self.interrupt(".friday-update.json")
         self.assertTrue(self.recover()[0])
         self.assertEqual((self.root / "main.py").read_bytes(), b"new main")
         self.assertFalse((self.root / "a-removed.py").exists())
-        state = json.loads((self.root / ".aether-update.json").read_text())
+        state = json.loads((self.root / ".friday-update.json").read_text())
         self.assertEqual(state["sha"], "b" * 40)
 
     def test_personal_edit_stops_recovery_before_any_files_are_changed(self):
@@ -591,7 +591,7 @@ with patch.object(u.os,'replace',side_effect=stop), patch.object(u,'_get',side_e
             self.recover()
         self.assertEqual((self.root / "main.py").read_bytes(), b"personal edit")
         self.assertTrue((self.root / "a-added.py").exists())
-        self.assertTrue((self.root / ".aether-update.lock").exists())
+        self.assertTrue((self.root / ".friday-update.lock").exists())
 
     def test_offline_command_can_be_run_twice_without_starting_the_hud(self):
         import subprocess
@@ -610,9 +610,9 @@ with patch.object(u.os,'replace',side_effect=stop), patch.object(u,'_get',side_e
 
     def test_corrupt_backup_blocks_changes_and_keeps_marker(self):
         self.interrupt("main.py")
-        marker = self.root / ".aether-update.lock"
+        marker = self.root / ".friday-update.lock"
         journal = json.loads(marker.read_bytes()[len(u._ZIP_MARKER):])
-        (self.root / ".aether-backups" / journal["backup"] / "main.py").write_bytes(b"broken")
+        (self.root / ".friday-backups" / journal["backup"] / "main.py").write_bytes(b"broken")
         with self.assertRaisesRegex(RuntimeError, "Yedek doğrulanamadı"):
             self.recover()
         self.assertTrue(marker.exists())
@@ -620,7 +620,7 @@ with patch.object(u.os,'replace',side_effect=stop), patch.object(u,'_get',side_e
         self.assertTrue((self.root / "a-added.py").is_file())
 
     def test_committed_rollback_preserves_personal_edits_and_is_resumable(self):
-        self.interrupt(".aether-update.json")
+        self.interrupt(".friday-update.json")
         self.recover()
         edited = self.root / "main.py"
         edited.write_bytes(b"my edit")
@@ -649,13 +649,13 @@ with patch.object(u.os, 'replace', side_effect=stop):
         self.assertTrue(self.recover()[0])
         for rel, content in self.old.items():
             self.assertEqual((self.root / rel).read_bytes(), content)
-        self.assertEqual(json.loads((self.root / ".aether-update.json").read_bytes())["sha"], "a" * 40)
+        self.assertEqual(json.loads((self.root / ".friday-update.json").read_bytes())["sha"], "a" * 40)
         self.assertFalse((self.root / "a-added.py").exists())
         self.assertEqual(self.private.read_bytes(), b"local settings")
 
     def test_exception_after_replace_recovers_from_durable_journal(self):
-        marker = self.root / ".aether-update.lock"
-        marker.write_bytes(b"AETHER/1 checking")
+        marker = self.root / ".friday-update.lock"
+        marker.write_bytes(b"FRIDAY/1 checking")
         new = dict(self.old, **{"main.py": b"new main"})
         replace = u._replace_bytes
         failed = False
@@ -675,7 +675,7 @@ with patch.object(u.os, 'replace', side_effect=stop):
 
     def test_recovery_rejects_case_collision_before_writes(self):
         self.interrupt("main.py")
-        marker = self.root / ".aether-update.lock"
+        marker = self.root / ".friday-update.lock"
         journal = json.loads(marker.read_bytes()[len(u._ZIP_MARKER):])
         journal["after"]["MAIN.PY"] = journal["after"]["main.py"]
         marker.write_bytes(u._ZIP_MARKER + json.dumps(journal).encode())

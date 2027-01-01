@@ -46,7 +46,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("komutu henüz almadı", body)
 
     def test_receiver_app_keeps_and_deletes_by_name(self):
-        java = (ROOT / "android-receiver/app/src/main/java/com/aether/alici/ReceiverService.java").read_text(encoding="utf-8")
+        java = (ROOT / "android-receiver/app/src/main/java/com/friday/alici/ReceiverService.java").read_text(encoding="utf-8")
         self.assertNotIn('writes.put("inbox-" + me + ".json", "[]")', java)
         self.assertIn('writes.put(name, null)', java)
         self.assertIn('"done_ids"', java)

@@ -19,10 +19,10 @@ from collections import Counter
 from fnmatch import fnmatch
 from pathlib import Path
 
-from core.identity import BACKUP_DIRS
+from core.identity import BACKUP_DIR
 from core.swallowed import note as _swallowed
 
-_SKIP_DIRS = {*".git .hg .svn node_modules venv .venv env __pycache__ .mypy_cache .pytest_cache dist build .idea .vscode .next target".split(), *BACKUP_DIRS}
+_SKIP_DIRS = {*".git .hg .svn node_modules venv .venv env __pycache__ .mypy_cache .pytest_cache dist build .idea .vscode .next target".split(), BACKUP_DIR}
 
 
 def _read(path: Path) -> str:
@@ -52,18 +52,21 @@ def _ignored(rel: str, patterns: list[str]) -> bool:
         most = len(parts) - folder_only
         tried = ("/".join(parts[:i + 1]) for i in range(most)) if "/" in pattern.strip("/") else parts[:most]
         if any(fnmatch(this, name) for this in tried):
-            return True
-    return False
+            break
+    else:
+        return False
+    return True
 
 
 class Protection:
     """What must stay out of a project's files, and why."""
 
     def __init__(self, folder: Path):
-        self.patterns = _ignore_patterns(folder)
+        self.patterns = _ignore_patterns(folder)          # as they are now: the agent may change the file itself later
 
     def reason(self, rel: str) -> str:
-        rel = rel.replace("\\", "/").lstrip("/")
+        """Why this file is left alone, or ""."""
+        rel = "/".join(filter(None, re.split(r"[\\/]+", rel)))
         if _SECRET_RE.search(rel):
             return "keys or passwords seem to be in it"
         if rel != ".gitignore" and _ignored(rel, self.patterns):
@@ -253,6 +256,7 @@ class _FridayProfile:
 
     @staticmethod
     def _player_api(ui_file: Path) -> str:
+        """The methods of the window that may be called from any thread, as they stand in its file."""
         try:
             ui = next((node for node in ast.parse(_read(ui_file)).body if isinstance(node, ast.ClassDef) and node.name == "FridayUI"), None)
         except SyntaxError:

@@ -38,7 +38,7 @@ class EveryCategoryTravels(unittest.TestCase):
 
     def test_standing_instructions_are_shared(self):
         from memory import memory_manager as mm
-        store = {"instructions": {"hitap": {"value": "Call me Murat", "updated": "2026-12-01T00:00:00Z"}}, "notes": {}}
+        store = {"instructions": {"hitap": {"value": "Call me Deniz", "updated": "2026-12-01T00:00:00Z"}}, "notes": {}}
         with mock.patch.object(mm, "load_memory", return_value=store):
             self.assertIn("hitap", sync_hub._local_memory_categories()["instructions"])
 

@@ -1201,7 +1201,7 @@ def presence_topic(gist_id: str, token: str) -> str:
     import hashlib
     if not gist_id or not token:
         return ""
-    return "aether-p-" + hashlib.sha256(f"aether-presence:{gist_id}:{token}".encode()).hexdigest()[:40]
+    return "friday-p-" + hashlib.sha256(f"friday-presence:{gist_id}:{token}".encode()).hexdigest()[:40]
 
 
 def _presence_msg(active: bool | None = None, bye: bool = False) -> dict:

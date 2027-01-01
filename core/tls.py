@@ -12,9 +12,10 @@ import urllib.request
 
 
 def add_bundled_roots(ctx: ssl.SSLContext) -> bool:
+    """certifi's list beside what the context already trusts. False: it has to do without."""
     try:
-        import certifi
-        ctx.load_verify_locations(cafile=certifi.where())
+        from certifi import where
+        ctx.load_verify_locations(where())
     except (ImportError, OSError) as exc:        # ssl's own errors are OSErrors
         print(f"[tls] certifi listesi eklenemedi: {type(exc).__name__}")
         return False

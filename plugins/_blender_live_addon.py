@@ -161,7 +161,7 @@ def _issues():
         pts = [o.matrix_world @ Vector(c) for c in o.bound_box]
         lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
         hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
-        if o.get("friday_floor") or o.get("aether_floor"):
+        if o.get("friday_floor"):
             terrain.append(hi.z)                        # parts standing on the ground are supported
             continue
         boxes.append((o.name, lo, hi))
@@ -315,7 +315,7 @@ def begin_show(names, seconds, whole):
         _paint(objects)
     except Exception:                                      # grey is no reason not to show it
         print(f"[yutulan hata] _blender_live_addon.py: {traceback.format_exc()}")
-    solid = [o for o in objects if o.type == "MESH" and not (o.get("friday_floor") or o.get("aether_floor")) and order_of(o.name)[0][0] not in (0, 12)] or objects
+    solid = [o for o in objects if o.type == "MESH" and not o.get("friday_floor") and order_of(o.name)[0][0] not in (0, 12)] or objects
     corners = [o.matrix_world @ Vector(c) for o in solid for c in o.bound_box]
     low = Vector(min(c[i] for c in corners) for i in range(3))
     high = Vector(max(c[i] for c in corners) for i in range(3))

@@ -28,8 +28,8 @@ class Boot(unittest.TestCase):
         old = {"main.py": b"raise SystemExit(0)", "requirements.txt": b"a==1\n", "eski.py": b"1"}
         new = {"main.py": b"raise SystemExit(12)", "requirements.txt": b"a==1\n", "yeni.py": b"2"}
         for sha, files in (("a" * 40, old), ("b" * 40, new)):
-            u._apply_zip(self.root, files, sha, "main", marker=self.root / ".aether-update.lock")
-            (self.root / ".aether-update.lock").unlink()
+            u._apply_zip(self.root, files, sha, "main", marker=self.root / ".friday-update.lock")
+            (self.root / ".friday-update.lock").unlink()
         return "a" * 40, "b" * 40
 
     def test_zip_version_goes_back_and_is_known_as_the_old_one(self):
@@ -132,7 +132,7 @@ class Boot(unittest.TestCase):
             return out
         with patch.object(u, "_git", side_effect=cut), self.assertRaises(KeyboardInterrupt):
             u.roll_back(root)
-        self.assertTrue((root / ".aether-update.lock").exists())
+        self.assertTrue((root / ".friday-update.lock").exists())
         from core.startup_guard import ensure_safe_startup
         self.assertTrue(ensure_safe_startup(root))
         self.assertEqual(git("rev-parse", "HEAD"), old)

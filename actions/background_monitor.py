@@ -52,8 +52,8 @@ def _find(monitors: dict, topic: str, *, part: bool = False) -> str:
 
 
 def add_monitor(topic: str) -> str:
-    topic = topic.strip()
-    if not topic:
+    """One more topic whose news is looked at from time to time."""
+    if not (topic := " ".join(topic.split())):
         return "Which topic?"
     if _NOT_FOLLOWED.search(topic):
         return "Crypto and finance are not followed."

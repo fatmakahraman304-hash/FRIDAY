@@ -1,16 +1,11 @@
-"""FRIDAY display identity and narrowly scoped, read-only legacy compatibility.
+"""FRIDAY's name, and where everything of hers stands on this computer.
 
-Legacy names here are identifiers, never UI labels. Do not delete or rename
-existing user stores, Android identities, updater journals or third-party APIs.
+Standard library only: it is read before her other modules may load.
 """
 import os
 from pathlib import Path
 
 NAME = 'FRIDAY'
-LEGACY_DATA_DIR = 'AetherMurat'
-LEGACY_WORKSPACE = 'Murat'
-LEGACY_RESULTS = 'AETHER'
-LEGACY_LOGS = 'Aether'
 
 
 def linked(path):
@@ -47,25 +42,35 @@ def usual_base():
     return os.path.normcase(local_base()) == os.path.normcase(_default_base())
 
 
-# where older versions kept each of them, the one they used first standing first
+def _memory_elsewhere():
+    """A folder beside the usual ones that holds her memory: known by what is in it, whatever it is called."""
+    base = local_base()
+    try:
+        found = sorted(f.parent for f in base.glob('*/long_term.json') if not linked(f.parent))
+    except OSError:
+        return ()
+    return tuple(p for p in found if p != base / 'FridayAssistant')
+
+
+# where else each of them may stand, the one to be used first standing first
 def OLD_DATA():
-    return local_base() / LEGACY_DATA_DIR, local_base() / 'FridayAssistant'
+    return (*_memory_elsewhere(), local_base() / 'FridayAssistant')
 
 
 def OLD_LOGS():
-    return local_base() / LEGACY_LOGS / 'logs', local_base() / 'Friday' / 'logs'
+    return (local_base() / 'Friday' / 'logs',)
 
 
 def OLD_WORKSPACES():
-    return Path.home() / 'AetherDevelopment', Path.home() / 'FridayDevelopment'
+    return (Path.home() / 'FridayDevelopment',)
 
 
 def OLD_PROJECTS():
-    return Path.home() / 'Desktop' / 'AetherProjects', Path.home() / 'Desktop' / 'FridayProjects'
+    return (Path.home() / 'Desktop' / 'FridayProjects',)
 
 
 def OLD_REMINDERS():
-    return Path.home() / LEGACY_HOME_DIR / 'reminders', Path.home() / '.friday' / 'reminders'
+    return (Path.home() / '.friday' / 'reminders',)
 
 
 def OLD_PLUGINS():
@@ -79,17 +84,21 @@ def OLD_TRUST():
 
 
 def OLD_PICTURES():
-    return tuple(Path.home() / folder / name for folder in ('Pictures', 'Resimler') for name in (LEGACY_RESULTS, 'FRIDAY'))
+    return tuple(Path.home() / folder / 'FRIDAY' for folder in ('Pictures', 'Resimler'))
 
 
 def data_home():
-    olds = OLD_DATA()
-    return _in_use(system_home() / 'veri' if usual_base() else olds[1], olds)
+    new, usual = system_home() / 'veri', local_base() / 'FridayAssistant'
+    if not usual_base():
+        new = usual
+    if new.is_dir() and not (new != usual and usual.is_dir() and not linked(usual)):      # asked many times a second: no search when it stands there
+        return new
+    return _in_use(new, OLD_DATA())
 
 
 def logs_home():
     olds = OLD_LOGS()
-    return _in_use(system_home() / 'kayitlar' if usual_base() else olds[1], olds)
+    return _in_use(system_home() / 'kayitlar' if usual_base() else olds[0], olds)
 
 
 def coder_home():
@@ -130,29 +139,19 @@ def works_home():
 
 def artifact_home(base):
     base = Path(base)
-    return _in_use(base / 'FRIDAY', (base / LEGACY_RESULTS,))
+    return base / 'FRIDAY'
 
 
 DEV_BRANCH_PREFIX = 'friday-dev/'
-LEGACY_DEV_BRANCH_PREFIX = 'aether-dev/'
 
 
 def is_development_branch(name):
-    return name.startswith((DEV_BRANCH_PREFIX, LEGACY_DEV_BRANCH_PREFIX))
-
-
-LEGACY_PROFILES_DIR = '.aether_profiles'
-LEGACY_HOME_DIR = '.aether'
-LEGACY_BACKUP_DIR = '.aether_backup'
+    return name.startswith(DEV_BRANCH_PREFIX)
 
 
 def reminders_home():
     return _in_use(system_home() / 'hatirlaticilar', OLD_REMINDERS())
 
 
-
-BACKUP_DIR = '.friday_backup'
-# a project's backups written before the rename are still skipped and still restorable
-BACKUP_DIRS = (BACKUP_DIR, LEGACY_BACKUP_DIR)
-# hidden working files of the coding agents, today's and those left by older versions
-HIDDEN_PREFIXES = ('.friday', '.aether')
+BACKUP_DIR = '.friday_backup'          # a project's own backups
+HIDDEN_PREFIX = '.friday'              # working files of the coding agents

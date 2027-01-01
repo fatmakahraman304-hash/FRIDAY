@@ -29,7 +29,7 @@ REQUIRED = {'main.py', 'ui.py', 'setup.py', 'requirements.txt', 'LICENSE',
             'update_channel.json', 'core/face_model.obj'}
 PRIVATE_SUFFIXES = {'.jks', '.keystore', '.p12', '.pfx', '.key', '.pem', '.db', '.sqlite', '.sqlite3'}
 PRIVATE_DIRS = {'.git', '.venv', 'venv', '__pycache__', 'uploads', 'screenshots',
-                'logs', 'reports', 'downloads', '.aether-backups'}
+                'logs', 'reports', 'downloads', '.friday-backups'}
 SECRET_PATTERNS = {
     'google_api_key': re.compile(rb'AIza[0-9A-Za-z_-]{35}'),
     'github_token': re.compile(rb'gh[pousr]_[A-Za-z0-9]{30,}'),
@@ -63,7 +63,7 @@ def private_path(name):
         return True
     if path.parts[0] == 'config' and name not in ('config/__init__.py', 'config/friday.ico'):
         return True
-    if path.name.startswith('.aether-update') or path.name.endswith('.aether-new'):
+    if path.name.startswith('.friday-update') or path.name.endswith('.friday-new'):
         return True
     return False
 

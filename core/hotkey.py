@@ -32,9 +32,7 @@ class PushToTalk:
         self.held, self.scope = False, "window"
         self._end: threading.Event | None = None
 
-    @property
-    def label(self) -> str:
-        return chord_label(self._chord)
+    label = property(lambda keys: chord_label(keys._chord), doc="The keys, as they are written for people.")
 
     def start(self) -> str:
         """Begin; gives back where the keys are heard, "global" or "window"."""

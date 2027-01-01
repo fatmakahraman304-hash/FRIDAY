@@ -64,7 +64,7 @@ class PackageFirstUpdate(unittest.TestCase):
             self.assertFalse(updater.check(self.root)["newer"])
             self.assertFalse(updater.update(self.root)[0])
             self.assertEqual(get.call_count, 2)
-        self.assertFalse((self.root / ".aether-update.json").exists())
+        self.assertFalse((self.root / ".friday-update.json").exists())
 
     def test_first_update_rejects_edited_source_and_untracked_collision(self):
         main = self.root / "main.py"
@@ -78,8 +78,8 @@ class PackageFirstUpdate(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "çakışıyor"):
             self.update()
         self.assertEqual(collision.read_bytes(), b"personal module")
-        self.assertFalse((self.root / ".aether-update.json").exists())
-        self.assertFalse((self.root / ".aether-backups").exists())
+        self.assertFalse((self.root / ".friday-update.json").exists())
+        self.assertFalse((self.root / ".friday-backups").exists())
 
     def test_first_update_and_rollback_preserve_database_and_config(self):
         config = self.root / "config" / "api_keys.json"
@@ -116,4 +116,4 @@ class PackageFirstUpdate(unittest.TestCase):
                 updater.update(self.root)
             get.assert_not_called()
         self.assertEqual((self.root / "main.py").read_bytes(), self.files["main.py"])
-        self.assertFalse((self.root / ".aether-backups").exists())
+        self.assertFalse((self.root / ".friday-backups").exists())

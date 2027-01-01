@@ -52,7 +52,7 @@ def apply(target, progress=_say):
             raise RuntimeError("Mevcut ortamın bağımlılıkları hazır değil.")
         subprocess.run([*command, 'check'], check=True, timeout=120)
     with app_updater._update_guard(target):
-        if (target / '.aether-update.lock').exists():
+        if (target / '.friday-update.lock').exists():
             raise RuntimeError("Hedefte bekleyen güncelleme var. Önce kurtarma işlemini tamamlayın.")
         return app_updater._update_locked(target, progress, prepared_manifest=manifest)
 
