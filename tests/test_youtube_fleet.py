@@ -318,6 +318,14 @@ class Fleet(Kept):
         self.assertIn(B, [c["id"] for c in yc.channels()])
         self.assertEqual(([c["name"] for r in ys._table() if r["account"] == "iki@gmail.com" for c in r["channels"]], A in ys._book()["plans"]), (["Eski"], False))
 
+    def test_only_that_channel_loses_its_connection(self):
+        """The job works for the chosen channel (A); deleting B once took A's key instead."""
+        with yc.on(A):
+            yc.drop(B)
+        self.assertEqual(([c["id"] for c in yc.channels()], yc.channel_id()), ([A], A))
+        yc.drop(A)
+        self.assertEqual((yc.channels(), yc.connected()), ([], False))
+
     def test_not_deleted_leaves_all_as_it_was(self):
         self.two()
         with mock.patch.object(yo, "leave", side_effect=yo.PageError("sayfa açılmadı")):

@@ -264,14 +264,17 @@ def gone(cid: str) -> bool:
 
 
 def drop(cid: str) -> None:
-    """Forget one connected channel, whichever is chosen; its key goes back to Google."""
-    if cid not in {c["id"] for c in channels()}:
+    """A channel that is no more is no longer connected, whichever one is chosen and whichever this thread works for. Its key is not given
+    back to Google: that could take the leave of another channel in the same account with it."""
+    from memory.config_manager import get_plugin_config
+    cfg = get_plugin_config(NS)
+    rows = _vault(cfg)
+    if rows.pop(cid, None) is None:
         return
-    before = channel_id()
-    use(cid)
-    forget()
-    if before != cid and before in {c["id"] for c in channels()}:
-        use(before)
+    chosen = cfg.get("channel_id") if cfg.get("channel_id") in rows else next(iter(rows), "")
+    _keep(channels=rows, **(dict.fromkeys(_OWN, "") | {k: rows.get(chosen, {}).get(k, "") for k in _OWN}))
+    with _lock:
+        _token.update(value="", until=0.0, **{"for": ""})
 
 
 def _post_token(fields: dict) -> dict:

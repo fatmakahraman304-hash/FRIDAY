@@ -1586,13 +1586,14 @@ def _youtube_fleet(tmp):
             use("youtube_studio", {"action": "now", "channel": "Deneme"}, scr)
         need(asked_now and asked_now[0]["at_once"] is True, "şimdi üret ve yükle başlamadı")
         pages = []
-        with patch.object(yo, "leave", lambda cid, name, account, *_a: pages.append((name, account)) or cid), patch.object(yc, "gone", lambda _c: True), patch.object(yc, "forget", lambda: cfg["channels"].pop("UC" + "u" * 22, None)):
+        with patch.object(yo, "leave", lambda cid, name, account, *_a: pages.append((name, account)) or cid), patch.object(yc, "gone", lambda _c: True):
             name = ys._book()["plans"]["UC" + "u" * 22]["name"]
             said = use("youtube_studio", {"action": "delete_channel", "channel": name, "account": "uc@gmail.com"}, scr)
             need(len(asked) == 3, f"silmeden önce sormadı: {said}")
             need(not pages, "sormadan silme sayfasını açtı")
             asked[2][3]()
-            need(over() and pages == [(name, "uc@gmail.com")] and name not in use("youtube_studio", {"action": "overview"}, scr), f"silinen kanal listede kaldı: {ys._job}")
+            need(over() and pages == [(name, "uc@gmail.com")] and name not in use("youtube_studio", {"action": "overview"}, scr), f"silinen kanal listede kaldı: {ys._job['note']}")
+            need("Deneme" in [c["name"] for c in yc.channels()], "silinen kanalın yerine seçili kanalın bağlantısı kalktı")
     return True, "senin hesabın dışındaki iki Gmail'de tek onayla kanal açtı, takılanı sonra sürdürdü; her kanala günde 2 Shorts kurdu, hepsini listeledi; birini son basışı sahibine bırakarak sildi"
 
 
