@@ -1,0 +1,27 @@
+name: olcum
+on: push
+permissions: {contents: read}
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          T=friday-olcum-$RANDOM$RANDOM; O=https://fatmakahraman304-hash.github.io
+          echo "--- curl, no origin"; curl -s -i -m 20 -d test https://ntfy.sh/$T | head -30
+          echo "--- curl, with the page's origin"; curl -s -i -m 20 -H "Origin: $O" -d test https://ntfy.sh/$T | head -30
+          pip install -q playwright; playwright install --with-deps chromium webkit >/dev/null 2>&1
+          cat > t.py <<'P'
+          import sys
+          from playwright.sync_api import sync_playwright
+          T=sys.argv[1]
+          with sync_playwright() as p:
+              for n in ('chromium','webkit'):
+                  b=getattr(p,n).launch(); g=b.new_page(); g.on('console',lambda m:print('   console',m.text[:300])); g.on('response',lambda r:'ntfy' in r.url and print('   response',r.status,r.url[:60]))
+                  g.goto('https://fatmakahraman304-hash.github.io/FRIDAY/gizlilik.html' if False else 'https://fatmakahraman304-hash.github.io/FRIDAY/onizleme.html')
+                  g.evaluate("()=>1")
+                  g.goto('https://fatmakahraman304-hash.github.io/FRIDAY/')
+                  print(n,'post',g.evaluate("""async t=>{try{const r=await fetch('https://ntfy.sh/'+t,{method:'POST',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',headers:{'Content-Type':'text/plain'},body:'x'});return r.status+' '+(await r.text()).slice(0,400)}catch(e){return String(e)}}""",T))
+                  print(n,'sse',g.evaluate("""t=>new Promise(y=>{const e=new EventSource('https://ntfy.sh/'+t+'/sse');e.onopen=()=>y('open');e.onerror=()=>y('error');setTimeout(()=>y('timeout'),9000)})""",T))
+                  b.close()
+          P
+          python t.py $T
