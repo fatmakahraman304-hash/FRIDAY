@@ -21,7 +21,7 @@ class NoModel(RuntimeError):
 
     def __init__(self, message: str, transient: bool):
         super().__init__(message)
-        self.transient = transient
+        self.transient = bool(transient)
 
 
 def _is_network(message: str) -> bool:

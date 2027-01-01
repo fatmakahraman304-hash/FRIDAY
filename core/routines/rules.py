@@ -28,12 +28,13 @@ def parse_hhmm(value) -> tuple[int, int]:
     """(hour, minute) of "08:30", "8.30", "8" or "akşam yedi buçuk"."""
     said = re.fullmatch(r"(\d{1,2})(?:[:.](\d{1,2}))?", (turkish.clock(value) or str(value if value is not None else "")).strip())
     hour, minute = (int(said[1]), int(said[2] or 0)) if said else (24, 0)
-    if hour > 23 or minute > 59:
-        raise ValueError(f"'{value}' is not a time of day (HH:MM)")
-    return hour, minute
+    if hour <= 23 and minute <= 59:
+        return hour, minute
+    raise ValueError(f"'{value}' is not a time of day (HH:MM)")
 
 
 def hhmm(value) -> str:
+    """The same as it is written in a rule: "19:30"."""
     return "{:02d}:{:02d}".format(*parse_hhmm(value))
 
 
@@ -89,8 +90,8 @@ def next_fire(rule: dict, after: datetime) -> Optional[datetime]:
     """The first moment after `after`, or None when there is none any more."""
     kind = rule.get("type")
     if kind == "once":
-        at = datetime.fromtimestamp(float(rule["at_ts"]), after.tzinfo)
-        return at if at > after else None
+        moment = datetime.fromtimestamp(float(rule["at_ts"]), after.tzinfo)
+        return None if moment <= after else moment
     if kind == "interval":
         return _next_interval(rule, after)
     if kind not in ("weekly", *SELDOM):
@@ -154,8 +155,7 @@ def rule_from_args(a: dict, tz) -> dict:
             raise ValueError("between must be 'HH:MM-HH:MM'")
         return {"type": "interval", "minutes": minutes, "start": span[0], "end": span[1], "days": parse_days(a.get("days"))}
     if a.get("monthly_day"):
-        day = int(a["monthly_day"])
-        if not 1 <= day <= 31:
+        if (day := int(a["monthly_day"])) not in range(1, 32):
             raise ValueError("monthly_day is 1-31")
         if not at:
             raise ValueError("a monthly routine needs its hour (HH:MM)")

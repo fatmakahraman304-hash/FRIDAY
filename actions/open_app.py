@@ -69,12 +69,12 @@ def _desktop_search(app_name: str) -> bool:
             pyperclip.copy(app_name)
             time.sleep(0.1)
             pyautogui.hotkey("command" if mac else "ctrl", "v")
-        time.sleep(_SEARCH_SETTLE)
+        time.sleep(_SEARCH_SETTLE)               # the list under the field catches up
         pyautogui.press("enter")
-        return True
     except Exception as exc:                                   # noqa: BLE001 - no desktop, or the mouse in the corner
         print(f"[open_app] masaüstü araması olmadı: {exc}")
         return False
+    return True
 
 
 def _launch_windows(app_name: str) -> bool:

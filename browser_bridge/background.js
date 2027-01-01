@@ -1317,6 +1317,14 @@ function opYoutube(kind, a) {
       denied: /izniniz yok|don.t have permission|do not have permission/i.test(document.title + ' ' + text.slice(0, 1500)), text: google ? text.slice(0, 3000) : ''};
   }
   if (kind === 'has') return !!(a.what in NAMES ? button(a.what) : a.what in LABELS && field(a.what));
+  if (kind === 'leaving') {                                                                    // one step nearer to Studio's own link "YouTube içeriğini kaldır"; it is only read, never pressed
+    const box = deep('ytcp-settings-dialog').find(seen), link = box && deep('a[href]', box).find(e => /\/youtubeoptions/.test(e.href));
+    if (link) return {href: link.href};
+    const next = !box ? deep('#settings-item').find(seen)
+      : deep('[role="tab"]', box).filter(seen).find(e => /gelişmiş|advanced/i.test(e.innerText || '')) || deep('li#channel', box).find(seen);
+    if (next) next.click();
+    return {href: ''};
+  }
   if (kind === 'channel') {                                                                    // on the list of an account's channels: the only one of this name
     const same = t => String(t || '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('tr'), all = deep('ytd-account-item-renderer')
       .filter(e => seen(e) && same(String(e.innerText || '').trim().split('\n')[0]) === same(a.text));

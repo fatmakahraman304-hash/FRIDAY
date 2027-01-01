@@ -165,5 +165,5 @@ class UpdatedHudTests(unittest.TestCase):
             self.assertEqual(rollback.returncode, 0, rollback.stderr)
             self.assertIn("doğrulandı", rollback.stdout.decode("utf-8"))
             launch(1)
-            self.assertEqual(json.loads((root / ".aether-update.json").read_text())["sha"], "1" * 40)
+            self.assertEqual(json.loads((root / ".friday-update.json").read_text())["sha"], "1" * 40)
             self.assertEqual(json.loads(cfg.read_text())["assistant_name"], "FRIDAY test")

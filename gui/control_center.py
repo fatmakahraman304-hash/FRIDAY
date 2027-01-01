@@ -25,7 +25,7 @@ from PyQt6.QtGui import (QBrush, QFont, QLinearGradient, QPainter, QPen,
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from core import activity
-from gui.style import at_least, btn_css, chamfer, px_font, with_alpha
+from gui.style import at_least, btn_css, chamfer, px_font, smooth, with_alpha
 from gui.theme import C, qcol
 from gui.widgets import paint_icon
 
@@ -470,11 +470,10 @@ class ActivityFeed(QWidget):
         self.update()
 
     def paintEvent(self, _):
-        p = QPainter(self)
-        if not p.isActive():
+        if (p := smooth(self)) is None:
             return
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        W, H = self.width(), self.height()
+        size = self.size()
+        W, H = size.width(), size.height()
         p.setPen(QPen(with_alpha(C.PRI, 0.18), 1))
         p.setBrush(QBrush(with_alpha(C.DARK, 0.92)))
         p.drawPolygon(chamfer(QRectF(0.5, 0.5, W - 1, H - 1), 16))

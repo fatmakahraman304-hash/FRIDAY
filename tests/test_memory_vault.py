@@ -55,13 +55,13 @@ class Format(unittest.TestCase):
     @unittest.skipUnless(JAVAC and JAVA, "JDK not installed")
     def test_receiver_and_desktop_open_each_other(self):
         with tempfile.TemporaryDirectory() as tmp:
-            src = [ROOT / "android-receiver/app/src/main/java/com/aether/alici/Vault.java",
-                   ROOT / "tests/java/android/util/Base64.java", ROOT / "tests/java/com/aether/alici/VaultCli.java"]
+            src = [ROOT / "android-receiver/app/src/main/java/com/friday/alici/Vault.java",
+                   ROOT / "tests/java/android/util/Base64.java", ROOT / "tests/java/com/friday/alici/VaultCli.java"]
             r = subprocess.run([JAVAC, "-encoding", "UTF-8", "-d", tmp, *map(str, src)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
             self.assertEqual(r.returncode, 0, r.stderr)
 
             def run(op, text):
-                r = subprocess.run([JAVA, "-cp", tmp, "com.aether.alici.VaultCli", op, KEY, "a.json",
+                r = subprocess.run([JAVA, "-cp", tmp, "com.friday.alici.VaultCli", op, KEY, "a.json",
                                     base64.b64encode(text.encode()).decode()], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 return base64.b64decode(r.stdout).decode()

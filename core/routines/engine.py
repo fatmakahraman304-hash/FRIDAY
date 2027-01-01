@@ -18,11 +18,11 @@ import copy
 import secrets
 import threading
 import time
-import traceback
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+from core.clockwork import Clockwork
 from core.routines import rules as R
 
 KINDS = ("say", "prompt", "task", "builtin")
@@ -35,15 +35,15 @@ CALM_SECONDS = 10                                              # no routine cuts
 
 
 def local_dt(ts: float) -> datetime:
+    """A moment by this computer's clock, with its zone."""
     return datetime.fromtimestamp(ts).astimezone()
 
 
 class RoutineEngine:
     def __init__(self, path, host, clock=time.time, mono=time.monotonic, tick: float = 5.0, log=print, autostart: bool = True):
         self.path, self.host = Path(path), host
-        self._clock, self._mono, self._tick, self._log = clock, mono, tick, log
-        self._lock, self._stop, self._wake = threading.RLock(), threading.Event(), threading.Event()
-        self._thread: Optional[threading.Thread] = None
+        self._clock, self._mono, self._log = clock, mono, log
+        self._lock, self._clockwork = threading.RLock(), Clockwork("routines", lambda: self.tick(), tick)
         self._doc = self._load()
         self._began: Optional[float] = None                    # when the assistant first connected in this run
         self._began_awake = False
@@ -79,41 +79,31 @@ class RoutineEngine:
 
     @property
     def seeded(self) -> bool:
-        return bool(self._doc.get("seeded"))
+        """Were FRIDAY's own routines put in once? One the user has thrown out does not come back then."""
+        return self._doc.get("seeded") is True
 
     def mark_seeded(self) -> None:
         with self._lock:
-            self._doc["seeded"] = True
+            self._doc.update(seeded=True)
             self._save()
 
     # ── running ──────────────────────────────────────────────────────────────
     def start(self) -> None:
-        if self._thread is None:
-            self._thread = threading.Thread(target=self._loop, name="routines", daemon=True)
-            self._thread.start()
+        self._clockwork.begin()
 
     def shutdown(self) -> None:
-        self._stop.set()
-        self._wake.set()
+        """Nothing comes up by itself any more."""
+        self._clockwork.end()
 
     def poke(self) -> None:
         """Look again at once: she can speak now."""
-        self._wake.set()
+        self._clockwork.ring()
 
     def session_started(self, awake: bool) -> None:
         """She has connected. Only the first time of a run is a beginning; connected asleep, she does not begin with a briefing."""
         if self._began is None:
             self._began, self._began_awake = self._mono(), bool(awake)
-        self._wake.set()
-
-    def _loop(self) -> None:
-        while not self._stop.is_set():
-            try:
-                self.tick()
-            except Exception:                                  # noqa: BLE001 - it looks again in a few seconds
-                traceback.print_exc()
-            self._wake.wait(self._tick)
-            self._wake.clear()
+        self._clockwork.ring()
 
     # ── which there are ──────────────────────────────────────────────────────
     def list(self) -> list[dict]:
@@ -194,7 +184,7 @@ class RoutineEngine:
         with self._lock:
             self._doc["routines"].append(routine)
             self._save()
-        self._wake.set()
+        self._clockwork.ring()
         return copy.deepcopy(routine)
 
     def update(self, rid: str, **fields) -> dict:
@@ -209,7 +199,7 @@ class RoutineEngine:
                 routine["next_ts"] = self._next_ts(routine["trigger"])
             self._must_find(rid).update(routine)
             self._save()
-        self._wake.set()
+        self._clockwork.ring()
         return routine
 
     def remove(self, rid: str) -> bool:
@@ -224,8 +214,9 @@ class RoutineEngine:
             return True
 
     def run_now(self, rid: str) -> str:
-        with self._lock:
-            routine = copy.deepcopy(self._must_find(rid))
+        """Because the user asked for it, whatever its time is."""
+        if (routine := self.get(rid)) is None:
+            self._must_find(rid)
         return self._fire(routine, manual=True)
 
     def describe(self, r: dict) -> str:
@@ -235,7 +226,8 @@ class RoutineEngine:
 
     # ── quiet hours ──────────────────────────────────────────────────────────
     def quiet_hours(self) -> str:
-        return self._doc.get("quiet_hours") or ""
+        """"23:00-07:00", or "" without any."""
+        return str(self._doc.get("quiet_hours") or "")
 
     def set_quiet_hours(self, between: str) -> str:
         """"23:00-07:00" or "gece 11'den sabah 7'ye"; '' for none."""
@@ -359,7 +351,8 @@ class RoutineEngine:
         except Exception as exc:                               # noqa: BLE001 - kept with the routine and told when it was asked for
             result = f"failed: {type(exc).__name__}: {exc}"
             self._log(f"[Routines] '{r['name']}' {result}")
-        if manual or not r.get("system"):
+        seldom = r["trigger"].get("rule", {}).get("type") != "interval" or r.get("builtin") not in UNHEARD      # built-in work looked at all day long tells by itself what it does
+        if manual or seldom and not r.get("system"):
             self._host("log", f"SYS: Routine — {r['name']}")
         with self._lock:
             kept = self._find(r["id"])

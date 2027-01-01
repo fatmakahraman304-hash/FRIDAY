@@ -399,7 +399,7 @@ def group(name, objs):
 # ── studio ───────────────────────────────────────────────────────────────────
 
 def _meshes():
-    return [o for o in bpy.context.scene.objects if o.type in ("MESH", "CURVE", "FONT") and not (o.get("friday_floor") or o.get("aether_floor"))]
+    return [o for o in bpy.context.scene.objects if o.type in ("MESH", "CURVE", "FONT") and not o.get("friday_floor")]
 
 
 def frame_camera(objs=None, yaw=-35.0, pitch=18.0, lens=60.0, margin=1.08, tight=False):

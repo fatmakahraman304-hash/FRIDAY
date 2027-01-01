@@ -25,8 +25,8 @@ def get_base_dir() -> Path:
 
 
 BASE_DIR = get_base_dir()
-CONFIG_DIR = BASE_DIR / "config"
-CONFIG_FILE = CONFIG_DIR / "api_keys.json"
+CONFIG_FILE = BASE_DIR / "config" / "api_keys.json"          # every setting, not only the keys
+CONFIG_DIR = CONFIG_FILE.parent
 _lock = FileRLock(lambda: CONFIG_FILE.with_name(CONFIG_FILE.name + ".lock"))
 TRIES = 3                                        # a file that is being replaced at this moment is readable a moment later
 
@@ -276,10 +276,12 @@ def is_configured() -> bool:
 
 
 def get_user_name() -> str:
-    return load_api_keys().get("user_name", "")
+    """How the user wants to be called; "" when he has not said."""
+    return str(load_api_keys().get("user_name") or "")
 
 
 def get_assistant_name() -> str:
+    """Always FRIDAY."""
     return normalized_assistant_name(None)
 
 
@@ -544,9 +546,12 @@ def get_providers() -> dict:
 
 def get_provider_config(provider_id: str) -> dict:
     """Stored settings of one service — key, account address, model, switched off."""
-    creds = get_providers().get("creds")
-    val = creds.get(provider_id) if isinstance(creds, dict) else None
-    return dict(val) if isinstance(val, dict) else {}
+    found = get_providers()
+    for key in ("creds", provider_id):
+        found = found.get(key)
+        if not isinstance(found, dict):
+            return {}
+    return {**found}
 
 
 def get_provider_order() -> list:

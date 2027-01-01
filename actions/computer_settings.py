@@ -53,10 +53,10 @@ def _percent(value: float) -> int:
 
 def _number(value) -> Optional[int]:
     """The number in 40, "40%", "%40", "yüzde kırk", "sonuna kadar"; None without one."""
-    if value is None or isinstance(value, bool):
-        return None
     if isinstance(value, (int, float)):
-        return round(value)
+        return None if isinstance(value, bool) else round(value)
+    if value is None:
+        return None
     if digits := re.search(r"-?\d+(?:[.,]\d+)?", str(value)):
         return round(float(digits[0].replace(",", ".")))
     from core import turkish
@@ -137,9 +137,10 @@ def volume_down(step: int = 10) -> None:
 
 
 def mute_get() -> Optional[bool]:
+    """Is the sound off? None when it cannot be known."""
     try:
         if _OS == "Windows":
-            return bool(_win_endpoint_volume().GetMute())
+            return _win_endpoint_volume().GetMute() == 1
         said = (_apple("output muted of (get volume settings)") if _OS == "Darwin" else _sink("mute")).lower().split()[-1:]
         return {"true": True, "yes": True, "false": False, "no": False}.get(*said) if said else None
     except Exception as exc:                                   # noqa: BLE001
@@ -173,10 +174,10 @@ def volume_toggle_mute() -> None:
     now = mute_get()
     if now is not None or _OS == "Darwin":
         mute_set(not now)
-    elif _OS == "Windows":
-        pyautogui.press("volumemute")
-    else:
+    elif _OS != "Windows":
         _sink("mute", "toggle")
+    else:
+        pyautogui.press("volumemute")
 
 
 # ── brightness ───────────────────────────────────────────────────────────────

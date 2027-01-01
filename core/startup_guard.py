@@ -4,11 +4,22 @@ import os
 import sys
 
 
+def _take_over(root):
+    """Records the version before this one left under another name. A folder that cannot be written to has none to move."""
+    from core import adopt_records
+    try:
+        adopt_records.records(root)
+    except OSError as exc:
+        if sys.stderr is not None:
+            print(f"adopt records: {type(exc).__name__}", file=sys.stderr)
+
+
 def ensure_safe_startup(root):
     root = Path(root)
-    marker = root / ".aether-update.lock"
+    _take_over(root)
+    marker = root / ".friday-update.lock"
     # A pristine or read-only installation needs no new files at startup.
-    if not marker.exists() and not (root / ".aether-update.guard").exists():
+    if not marker.exists() and not (root / ".friday-update.guard").exists():
         return
     from core.app_updater import _update_guard, _recover_transaction, _APPLYING, _GIT_MARKER
     with _update_guard(root):
@@ -16,9 +27,9 @@ def ensure_safe_startup(root):
             return
         with marker.open("rb") as handle:
             raw = handle.read(64)
-        if raw == b"AETHER/1 checking":
+        if raw == b"FRIDAY/1 checking":
             return  # No application files were written during this phase.
-        if (raw == _APPLYING and (root / ".git").exists()) or raw.startswith((_GIT_MARKER, b"AETHER/2 zip\n", b"AETHER/2 rollback\n")):
+        if (raw == _APPLYING and (root / ".git").exists()) or raw.startswith((_GIT_MARKER, b"FRIDAY/2 zip\n", b"FRIDAY/2 rollback\n")):
             # Reuse the offline, hash-checked transaction recovery. It validates
             # all files/backups before restoring and refuses unexpected edits.
             try:

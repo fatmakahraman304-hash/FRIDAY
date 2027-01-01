@@ -66,7 +66,7 @@ if __name__ == "__main__":
 
 class PresenceTest(unittest.TestCase):
     def person(self, state):
-        return {"entity_id": "person.murat", "state": state, "attributes": {"friendly_name": "Deniz"}}
+        return {"entity_id": "person.deniz", "state": state, "attributes": {"friendly_name": "Deniz"}}
 
     def test_arrive_and_leave(self):
         w = hw.HomeWatch()

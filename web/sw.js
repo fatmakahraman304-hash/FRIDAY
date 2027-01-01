@@ -2,7 +2,6 @@
  * device on its next open; the cache answers when the network does not, or not in time. */
 const BUILD = new URL(self.location.href).searchParams.get('v') || 'development';
 const PREFIX = 'friday-web:' + self.registration.scope + ':';
-const OLD_PREFIX = 'aether-web:' + self.registration.scope + ':';   // caches of the build before the rename
 const CACHE = PREFIX + BUILD;
 const SCRIPTS = ['stark', 'reactor', 'devkit', 'relay', 'setup_link', 'steady', 'pace', 'vault', 'source', 'turkish', 'facts', 'mic-worklet', 'app', 'dev-common', 'smart', 'site', 'plan', 'dev-phone', 'line', 'laptop', 'roomplan', 'workshop', 'eye', 'jobs', 'panels', 'attach',
                  'dev-tablet', 'dev-tv', 'dev-projector', 'dev-watch'];
@@ -15,7 +14,7 @@ self.addEventListener('install', event => {
 });
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(
-    keys.filter(key => (key.startsWith(PREFIX) && key !== CACHE) || key.startsWith(OLD_PREFIX)).map(key => caches.delete(key))
+    keys.filter(key => !key.startsWith(PREFIX) || key !== CACHE).map(key => caches.delete(key))
   )).then(() => self.clients.claim()));
 });
 /* One bar of signal is worse than none: a server that takes the call and never answers kept the page white for minutes.

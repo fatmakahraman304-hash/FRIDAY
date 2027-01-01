@@ -70,10 +70,10 @@ def _meant(eng, tid: str, action: str):
 
 
 def background_tasks(parameters: dict, player=None) -> str:
-    from core.tasks import desktop
-    a = dict(parameters or {})
-    action = str(a.get("action") or "list").strip().lower()
-    eng = desktop.ensure(player)
+    """What the model may do with them: see TOOL."""
+    from core.tasks.desktop import ensure
+    eng, a = ensure(player), {**(parameters or {})}
+    action = str(a.get("action") or "").strip().lower() or "list"
 
     if action in ("agenda_add", "agenda_complete", "agenda_reschedule", "agenda_week_review", "agenda_week", "agenda_day"):
         try:

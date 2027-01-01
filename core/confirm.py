@@ -59,11 +59,11 @@ class Decision:
 class _Pending:
     """The question on the screen and what a yes will run."""
     token: str
-    key: str
+    key: str                      # of two with the same key the later one takes the earlier one's place
     title: str
     detail: str
     run: Callable[[], str]
-    at: float
+    at: float                     # when it was asked
     decision: Optional[Decision] = None
     waited: bool = False          # an agent in the middle of its work asked: its own report comes later
     spoken: bool = True           # may a spoken "evet" answer it? never for money or secrets (core/action_risk.py)

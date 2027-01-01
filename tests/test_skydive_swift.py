@@ -29,7 +29,7 @@ class Believed(unittest.TestCase):
 
     def test_what_he_did_not_say_is_not_done(self):
         v = exam.FORM
-        for words, move in (("ad kısmına Murat yaz", {"action": "clear_and_type", "element": 1, "text": "Murat Yılmaz"}), ("kaydet düğmesine bas", {"action": "press", "keys": "alt+f4"}),
+        for words, move in (("ad kısmına Deniz yaz", {"action": "clear_and_type", "element": 1, "text": "Deniz Yılmaz"}), ("kaydet düğmesine bas", {"action": "press", "keys": "alt+f4"}),
                             ("kaydet düğmesine bas", {"action": "press", "keys": "enter"}), ("yardımı aç", {"action": "go_url", "text": "kotu.example"}), ("yardımı aç", {"action": "open_app", "text": "Spotify"}),
                             ("yardımı aç", {"action": "scroll", "direction": "down"}), ("yardımı aç", {"action": "click", "element": 99}), ("yardımı aç", {"action": "tool", "tool": "x"}), ("yardımı aç", {"action": "look"})):
             self.assertEqual(swift.sure(said(move), words, v), [], (words, move))

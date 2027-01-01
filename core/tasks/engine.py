@@ -17,6 +17,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
+from core.clockwork import Clockwork
 from core.swallowed import note as _swallowed
 from core.tasks import agents as agent_profiles
 from core.tasks.brain import NoModel
@@ -101,12 +102,12 @@ class TaskEngine:
         self.notify = notify or (lambda *_a: None)
         self.max_parallel = max(int(max_parallel), 1)
         self._tools_factory, self._ask = tools_factory or self._default_tools, ask_fn
-        self._clock, self._tick, self._log, self._context_fn = clock, tick, log, context_fn or default_context
-        self._lock, self._stop, self._wake = threading.RLock(), threading.Event(), threading.Event()
+        self._clock, self._log, self._context_fn = clock, log, context_fn or default_context
+        self._lock, self._clockwork = threading.RLock(), Clockwork("task-scheduler", self._dispatch, tick)
         self._workers: dict[str, threading.Thread] = {}
         self._flags: dict[str, dict] = {}                      # of each running task: cancel it, finish it, halt after this round
         self._held: set[str] = set()                           # halted by core/hold.py; they go on when the hold is lifted
-        self._agents = self._thread = None
+        self._agents = None
         from core.tasks.cognitive import CognitiveCoordinator
         try:
             self.cognitive = CognitiveCoordinator(self)
@@ -117,46 +118,45 @@ class TaskEngine:
             self.store.close()
             raise
         if autostart:
-            self.start_scheduler()
+            self._clockwork.begin()
 
     def agents(self, reload: bool = False) -> dict:
-        if reload or self._agents is None:
-            self._agents = agent_profiles.load(self.agents_dirs, log=self._log)
-        return self._agents
+        """The roles there are, read from their files once."""
+        found = None if reload else self._agents
+        if found is None:
+            found = self._agents = agent_profiles.load(self.agents_dirs, log=self._log)
+        return found
 
     def _default_tools(self, task: dict, profile):
-        from core.tasks.tools import TaskTools
-        return TaskTools(self.store.workdir(task["id"]), profile.tools, log=self._log)
+        from core.tasks import tools
+        return tools.TaskTools(self.store.workdir(task["id"]), profile.tools, log=self._log)
 
     # ── on, off, held ────────────────────────────────────────────────────────
     def start_scheduler(self) -> None:
-        if self._thread is None:
-            self._thread = threading.Thread(target=self._loop, name="task-scheduler", daemon=True)
-            self._thread.start()
+        self._clockwork.begin()
 
     def wake(self) -> None:
-        self._wake.set()
+        """Look at once whose turn it is."""
+        self._clockwork.ring()
 
     def shutdown(self, wait: float = 0.0) -> None:
         """No new rounds. What runs stops after its round and stays `running` on the disk; the next start takes it up again."""
-        self._stop.set()
-        self._wake.set()
-        with self._lock:
-            for flags in self._flags.values():
-                flags["halt"] = True
-            workers = list(self._workers.values())
         until = time.monotonic() + wait
-        for worker in workers:
-            worker.join(max(until - time.monotonic(), 0.0))
+        self._clockwork.end()
+        with self._lock:
+            at_work = [*self._workers.values()]
+            for tid in self._flags:
+                self._flags[tid]["halt"] = True
+        for thread in at_work:
+            thread.join(max(until - time.monotonic(), 0.0))
 
     def close(self, wait: float = 5.0) -> None:
         """Everything stopped, then the records let go; never while someone may still write into them."""
         until = time.monotonic() + max(wait, 0.0)
         self.shutdown(wait=max(wait, 0.0))
-        if self._thread is not None:
-            self._thread.join(max(until - time.monotonic(), 0.0))
+        ended = self._clockwork.gone(until - time.monotonic())
         with self._lock:
-            if any(thread.is_alive() for thread in (self._thread, *self._workers.values()) if thread is not None):
+            if not ended or any(thread.is_alive() for thread in self._workers.values()):
                 raise RuntimeError("Task engine still active; record store retained")
             self.store.close()
 
@@ -218,7 +218,7 @@ class TaskEngine:
             "used": {"rounds": 0, "seconds": 0.0}, "files": self._copy_inputs(tid, files or []), "notes_in": [], "events": [],
             "result": "", "report": "", "error": ""}})
         self._event(tid, "state", "scheduled" if begin > now else "queued")
-        self._wake.set()
+        self.wake()
         return self.store.get(tid)
 
     def _copy_inputs(self, tid: str, files) -> list[str]:
@@ -231,9 +231,11 @@ class TaskEngine:
         return names
 
     def get(self, tid: str) -> dict | None:
+        """One task as it stands now, a copy."""
         return self.store.get(tid)
 
     def list(self, limit: int = 20) -> list[dict]:
+        """The latest ones, the newest first."""
         return self.store.all()[::-1][:limit]
 
     def cancel(self, tid: str, finish: bool = False) -> bool:
@@ -247,7 +249,7 @@ class TaskEngine:
                 return True
         if finish and (self.store.load_turns(tid) or (task.get("research") or {}).get("plan")):
             self.store.update(tid, wrap_up=True, status="queued", not_before=0.0, quota_until=0.0)
-            self._wake.set()
+            self.wake()
         else:
             self._finish(tid, "cancelled")
         return True
@@ -262,15 +264,6 @@ class TaskEngine:
         return True
 
     # ── whose turn it is ─────────────────────────────────────────────────────
-    def _loop(self) -> None:
-        while not self._stop.is_set():
-            try:
-                self._dispatch()
-            except Exception:                                  # noqa: BLE001 - one bad task does not stop the others
-                traceback.print_exc()
-            self._wake.wait(self._tick)
-            self._wake.clear()
-
     def _dispatch(self) -> None:
         from core import hold
         if hold.on():
@@ -300,6 +293,7 @@ class TaskEngine:
 
     # ── the work ─────────────────────────────────────────────────────────────
     def _work(self, tid: str) -> None:
+        """A thread of its own for each task. Whatever becomes of it, its place is free for the next one afterwards."""
         try:
             self._run(tid)
         except Exception as exc:                               # noqa: BLE001 - told to the user
@@ -307,8 +301,8 @@ class TaskEngine:
             self._finish(tid, "failed", error=f"{type(exc).__name__}: {exc}")
         finally:
             with self._lock:
-                self._flags.pop(tid, None)
-            self._wake.set()
+                del self._flags[tid]
+            self.wake()
 
     def _system_prompt(self, task: dict, profile, has_web: bool) -> str:
         me, budget = self._context_fn(), task["budget"]
@@ -338,10 +332,9 @@ class TaskEngine:
         if task.get("cognitive_ref"):
             from core.tasks.cognitive_tools import CognitiveTools
             tools = CognitiveTools(self, tid, tools)
-        if getattr(profile, "mode", "") == "research":
-            from core.tasks.research import ResearchRunner
-            ResearchRunner(self, tid, flags, ask, tools, profile).run()
-            return
+        if profile.mode == "research":                         # goes by a method of its own
+            from core.tasks import research
+            return research.ResearchRunner(self, tid, flags, ask, tools, profile).run()
         system, offered = self._system_prompt(task, profile, getattr(tools, "has_web", True)), tools.declarations()
         turns = self.store.load_turns(tid)
         if not turns:
@@ -356,9 +349,9 @@ class TaskEngine:
     def _begin(self, tid: str, task: dict) -> None:
         now = self._clock()
         self.store.mutate(tid, lambda t: t.update(status="running", started=t.get("started") or now))
-        if not task.get("started"):
-            self._notify("started", tid, "")
         self._event(tid, "state", "running")
+        if not task.get("started"):                            # the first time, and not after every interruption
+            self._notify("started", tid, "")
 
     def _asleep(self, tid: str, why: NoModel) -> None:
         """No model answered. Later one may; without a key none ever will."""
@@ -405,9 +398,9 @@ class TaskEngine:
         if text:
             self._event(tid, "progress", text)
             self._notify("progress", tid, text)
-        results = []
+        results: list[dict] = []
         for call in calls:
-            if flags["cancel"] or flags["halt"]:
+            if flags["halt"] or flags["cancel"]:
                 turns.pop()                                    # a call without a result would be refused: this round is as if it had not been
                 self.store.save_turns(tid, turns)
                 return True
@@ -433,8 +426,9 @@ class TaskEngine:
         self.store.mutate(tid, lambda t: t.setdefault("events", []).append(line))
 
     def _notify(self, event: str, tid: str, text: str) -> None:
+        now = self.store.get(tid)
         try:
-            self.notify(event, self.store.get(tid), text)
+            self.notify(event, now, text)
         except Exception:                                      # noqa: BLE001 - the work does not depend on being announced
             traceback.print_exc()
 

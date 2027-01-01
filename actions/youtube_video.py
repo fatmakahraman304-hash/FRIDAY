@@ -14,9 +14,9 @@ from core.swallowed import note as _swallowed
 
 try:
     from youtube_transcript_api import YouTubeTranscriptApi
-    _TRANSCRIPT_OK = True
 except ImportError:
-    _TRANSCRIPT_OK = False
+    YouTubeTranscriptApi = None
+_TRANSCRIPT_OK = YouTubeTranscriptApi is not None
 
 _AS_A_BROWSER = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36", "Accept-Language": "en-US,en;q=0.9"}
 _ONLY_VIDEOS = "EgIQAQ%3D%3D"                    # YouTube's own mark for "videos, no channels or lists" on its search page

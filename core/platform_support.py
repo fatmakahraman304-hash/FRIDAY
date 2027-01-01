@@ -6,13 +6,14 @@ So it is told beforehand, to the user when the app starts and to the model with 
 from __future__ import annotations
 
 import os
-import platform
 import shutil
 from dataclasses import dataclass, field
+from platform import system
 
 
 @dataclass
 class Support:
+    """What is possible here; without a word to the contrary, everything."""
     os_name: str
     can_control_input: bool = True
     can_capture_screen: bool = True
@@ -45,11 +46,11 @@ def _linux() -> Support:
 
 def detect() -> Support:
     """Cheap and never fails: it only reads what the system says about itself."""
-    system = platform.system()
-    if system == "Darwin":                       # whether the permissions were given cannot be read, so they are only named
+    name = system()
+    if name == "Darwin":                       # whether the permissions were given cannot be read, so they are only named
         return Support("macOS", notes=["macOS'ta yazıp tıklamak için Erişilebilirlik, ekranı görmek için Ekran Kaydı izni gerekir (Sistem Ayarları > Gizlilik ve Güvenlik). "
                                        "İzin verilene kadar bu işler yapılmış görünür ama hiçbir şey olmaz."])
-    return Support("Windows") if system == "Windows" else _linux()
+    return Support("Windows") if name == "Windows" else _linux()
 
 
 def describe_for_model(support: Support) -> list[str]:

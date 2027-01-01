@@ -48,7 +48,7 @@ def places() -> list[tuple[Path, tuple[Path, ...]]]:
         (system / "hatirlaticilar", identity.OLD_REMINDERS()), (system / "eklentiler", identity.OLD_PLUGINS()),
         (system / "gelistirme", identity.OLD_WORKSPACES()), (system / "imza", (home / "FRIDAY-imza",)),
         (identity.home() / "Projeler", identity.OLD_PROJECTS()), (identity.home() / "Resimler", identity.OLD_PICTURES()),
-        (identity.home(), (home / "Documents" / identity.LEGACY_RESULTS,)), (identity.home(), (home / "Documents" / "FRIDAY",)), (identity.home(), (home / identity.LEGACY_RESULTS,)),
+        (identity.home(), (home / "Documents" / "FRIDAY",)),
     ]
     if identity.usual_trust():
         found.append((system / "guncelleme-guven", identity.OLD_TRUST()))
@@ -115,7 +115,7 @@ def move(old: Path, new: Path) -> str:
 def _hide_empty_parent(old: Path) -> None:
     """The old hidden folders held only these: with nothing but links left in them they need not be seen."""
     folder = old.parent
-    if sys.platform == "win32" and folder.name in (identity.LEGACY_HOME_DIR, ".friday") and all(identity.linked(p) for p in folder.iterdir()):
+    if sys.platform == "win32" and folder.name == ".friday" and all(identity.linked(p) for p in folder.iterdir()):
         import ctypes
         ctypes.windll.kernel32.SetFileAttributesW(str(folder), 0x2)
 
@@ -276,7 +276,7 @@ def settle(root: Path) -> bool:
         return False
     if any(root.is_relative_to(p) for p in identity.OLD_WORKSPACES()) or _in_onedrive(root) or not (root / ".venv" / "Scripts" / "pythonw.exe").is_file():
         return False
-    if (root / ".aether-update.lock").exists() or boot_watch.unproven(root) or int(_tried().get("tries") or 0) >= 5:
+    if (root / ".friday-update.lock").exists() or boot_watch.unproven(root) or int(_tried().get("tries") or 0) >= 5:
         return False
     python = Path(getattr(sys, "_base_executable", "") or "")
     if not python.is_file() or python.resolve().is_relative_to(root):

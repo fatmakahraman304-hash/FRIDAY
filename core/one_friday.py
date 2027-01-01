@@ -99,7 +99,7 @@ def enter(root) -> bool:
                 return False                                   # its window is on its way
             if time.monotonic() - began >= ANSWER:
                 break
-        if (Path(root) / ".aether-update.lock").exists():
+        if (Path(root) / ".friday-update.lock").exists():
             return False                                       # it is replacing its own files: never cut short
         print("[FRIDAY] Açık görünen FRIDAY cevap vermiyor; kapatılıp yenisi açılıyor.")
         _end(int(it.get("pid") or 0))

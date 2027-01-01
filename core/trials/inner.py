@@ -83,7 +83,7 @@ def _only_when_asked(_tmp):
     from memory import continuity, memory_manager as mm
     for said in ("bunu hatırla", "Kahveyi şekersiz içtiğimi unutma", "ofisim ikinci katta, kaydet", "bundan sonra kısa konuş", "not al: çatı eğimi yüzde 33", "remember that I like oak"):
         need(mm.asked_to_keep(said), f"istediği halde kaydetmeyecekti: {said}")
-    for said in ("kahveyi şekersiz içerim", "annemin doğum günü yarın", "bugün çok yoruldum", "villa projesine başladım", "adım Murat"):
+    for said in ("kahveyi şekersiz içerim", "annemin doğum günü yarın", "bugün çok yoruldum", "villa projesine başladım", "adım Deniz"):
         need(not mm.asked_to_keep(said), f"istemeden kaydedecekti: {said}")
     need(mm.asked_to_keep("evet", "Lefkoşa'da yaşıyorum", "Bu şehri hatırlayayım mı?") and not mm.asked_to_keep("evet", "Lefkoşa'da yaşıyorum", "Orası güzel mi?"), "'hatırlayayım mı' sorusuna evet yanlış anlaşıldı")
     continuity.record("Kullanıcı", "gizli sözüm kırmızı kapı")

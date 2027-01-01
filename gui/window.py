@@ -11,7 +11,7 @@ import time
 from functools import partial
 from pathlib import Path
 
-from PyQt6.QtCore import QEvent, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, QMargins, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QKeySequence, QPalette, QShortcut
 from PyQt6.QtWidgets import QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QSizePolicy, QSplitter, QStackedWidget, QTextEdit, QVBoxLayout, QWidget
 
@@ -148,9 +148,8 @@ class MainWindow(QMainWindow):
         central.setObjectName("central")
         central.setStyleSheet(f"QWidget#central {{ background: {C.BG}; }}")
         self.setCentralWidget(central)
-        root = QVBoxLayout(central)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(0)
+        root = QVBoxLayout(central, spacing=0)
+        root.setContentsMargins(QMargins())
         root.addWidget(self._build_header())
         _ready_for_web_pages(central)
 
@@ -197,8 +196,8 @@ class MainWindow(QMainWindow):
         self._warm_wake_state()
         QTimer.singleShot(4000, desktop_entry.renew_shortcut)
         QTimer.singleShot(20_000, self._planned_code)
-        self._ready = self._check_config()
-        if not self._ready:
+        self._ready = bool(self._check_config())
+        if not self._ready:                      # without a key there is nobody to talk to: asked for before anything else
             self._show_setup()
 
     def _open_at_a_size_that_fits(self) -> None:
@@ -543,10 +542,11 @@ class MainWindow(QMainWindow):
             self._set_muted(False, "Videonun sesi artık kapalı.")
 
     def stop_video(self) -> None:
+        """From any thread: what stands in the middle is closed."""
         self._video_close_sig.emit()
 
     def video_is_playing(self) -> bool:
-        return bool(self._film.kind)
+        return self._film.kind != ""
 
     def video_state(self) -> dict:
         return self._film.state()
@@ -613,6 +613,7 @@ class MainWindow(QMainWindow):
                 self._play_opening()
 
     def resizeEvent(self, event):
+        """Everything that floats takes its new place."""
         super().resizeEvent(event)
         self._fit_side_columns()
         self._place_setup_overlay()
@@ -1351,10 +1352,10 @@ class MainWindow(QMainWindow):
         away.clicked.connect(lambda: self._set_card_open(card, False))
         card.add_header_widget(away)
         self._log, self._drop_zone, self._file_hint = LogWidget(), FileDropZone(), QLabel("Dosya yüklenmedi")
-        self._drop_zone.file_selected.connect(self._on_file_selected)
-        self._file_hint.setWordWrap(True)
-        self._file_hint.setFont(px_font(10))
         self._file_hint.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
+        self._file_hint.setFont(px_font(10))
+        self._file_hint.setWordWrap(True)
+        self._drop_zone.file_selected.connect(self._on_file_selected)
         for part, share in ((self._log, 1), (self._drop_zone, 0), (self._file_hint, 0), (self._build_input_row(), 0)):
             card.body.addWidget(part, share)
         return card
@@ -2128,8 +2129,9 @@ class MainWindow(QMainWindow):
         self._refresh_wake_btns()
 
     def _tap_wake_manual(self) -> None:
-        if self.on_wake_manual:
-            self.on_wake_manual()
+        """The button that wakes her, or sends her to sleep."""
+        if (tapped := self.on_wake_manual) is not None:
+            tapped()
         self._refresh_wake_btns()
 
     def _save_user_name(self, name: str) -> None:
@@ -2258,10 +2260,12 @@ class MainWindow(QMainWindow):
         self._mute_btn.setToolTip(hint)
 
     def _send(self):
+        """What was written goes its way: into the log, and to her unless it is an order for the window itself."""
         txt = self._input.text().strip()
-        self._input.clear()
         if not txt:
+            self._input.clear()
             return
+        self._input.clear()
         from core.camera_scan import is_scan_command
         from plugins.normal_map import map_command_for_text
 

@@ -67,7 +67,8 @@ class TaskTools:
 
     @property
     def has_web(self) -> bool:
-        return bool(_WEB & set(self.names))
+        """May it reach the web? Then it is told nothing private."""
+        return not _WEB.isdisjoint(self.names)
 
     def _tool(self, name: str) -> dict:
         if name not in self._tools:
@@ -111,14 +112,14 @@ class TaskTools:
 
     def _fetch(self, args: dict) -> str:
         from core.tasks import web
-        url = str(args.get("url") or "").strip()
+        address = str(args.get("url") or "").strip()
         try:
-            doc = web.fetch_document(url)
-        except (web.Refused, web.FetchError) as why:
-            return outcome.failed("fetch_page", str(why), url=url)
-        if self.on_page is not None:
-            self.on_page(url, doc)
-        return web.format_page(doc, args.get("max_chars") or 15_000)
+            page = web.fetch_document(address)
+        except (web.FetchError, web.Refused) as why:
+            return outcome.failed("fetch_page", str(why), url=address)
+        if seen := self.on_page:
+            seen(address, page)
+        return web.format_page(page, args.get("max_chars") or 15_000)
 
     def _search(self, args: dict) -> str:
         from actions import web_search
@@ -145,7 +146,7 @@ class TaskTools:
 
     def _write(self, args: dict) -> str:
         content = str(args.get("content") or "")
-        if len(content.encode("utf-8")) > _MAX_WRITE:
+        if len(content.encode()) > _MAX_WRITE:
             return outcome.failed("write_file", "more than 2 MB is not written")
         file = _inside(self.workdir / "files", str(args.get("path") or "").strip() or "output.txt")
         file.parent.mkdir(parents=True, exist_ok=True)
