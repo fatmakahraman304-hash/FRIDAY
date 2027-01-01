@@ -3,7 +3,7 @@
     bring(said, english, how)  -> Thing        the first way that works, best first:
         ready     a model that is already here: FRIDAY's own drawings, or one that was brought before
         library   a real model people made and share freely: Sketchfab, Objaverse (Sketchfab's open copy), Poly Haven
-        generate  a picture of it, then a 3D model of the picture (the user's Hugging Face key)
+        generate  a picture of it, then a 3D model of the picture (Hugging Face; a key only gives more time)
         parts     a language model draws it as separate, named parts: for what must be taken apart and understood
     change(ref, said), undo(ref)               a drawing on the table is changed in words, and put back
     another(n)                 -> Thing        the nth of the other models found for the last wish
@@ -432,8 +432,6 @@ def _made(images, title: str, asked: str, log, engine: str = "", quality: str = 
 def generate(said: str, wish: str, log=print, engine: str = "", quality: str = "") -> dict:
     """Words → a clean studio picture → a textured 3D model of it."""
     from core import holo_model, image_studio
-    if not holo_model.token():
-        raise Nothing("Sıfırdan gerçekçi model üretmek için ücretsiz Hugging Face anahtarı gerekli; masanın üstündeki Anahtarlar menüsünden ekleyebilirsin.")
     holo_model.spaces(engine)                               # an engine that may not be used is said before a picture is made
     log("Önce resmini hazırlıyorum…")
     picture, why = image_studio.make(f"A single {wish}, the whole object in view, centred, three-quarter view from slightly above, plain white background, soft even studio light, no shadow, no text, photorealistic, highly detailed", aspect="1:1", say=log)
@@ -475,8 +473,6 @@ def dress(path: str, title: str, said: str, photo: bytes, key: str = "", log=pri
     from core import holo_glb, holo_model, image_studio
     if not said.strip():
         raise ValueError("Nasıl görünsün? Örneğin: ceviz ağacı, kırmızı deri, paslı demir.")
-    if not holo_model.token():
-        raise Nothing("Yüzeyi yenilemek için ücretsiz Hugging Face anahtarı gerekli; masanın üstündeki Anahtarlar menüsünden ekleyebilirsin.")
     row = next((r for r in _rows() if r["key"] == key), {})
     seen = Image.open(io.BytesIO(photo)).convert("RGB")
     before = folder() / "giydirilecek.png"
@@ -495,27 +491,35 @@ def dress(path: str, title: str, said: str, photo: bytes, key: str = "", log=pri
 
 def craft(said: str, wish: str, log=print, picture: str = "", n: int = 8) -> dict:
     """A picture → a model made of whole, separate parts; the picture is made first when there is none."""
-    from core import holo_model, holo_parts, image_studio
-    if not holo_model.token():
-        raise Nothing("Parçalı model üretmek için ücretsiz Hugging Face anahtarı gerekli; masanın üstündeki Anahtarlar menüsünden ekleyebilirsin.")
+    from core import holo_parts, image_studio
     if not picture:
         log("Önce resmini hazırlıyorum…")
         made, why = image_studio.make(f"A single {wish or said}, the whole object in view, centred, three-quarter view from slightly above, its separate parts clearly visible, plain white background, soft even studio light, no text, photorealistic", aspect="1:1", say=log)
         if made is None:
             raise RuntimeError(f"Resmi hazırlayamadım: {why}")
         picture = str(made)
-    out, count, who = holo_parts.craft(picture, folder() / f"parcali-{time.strftime('%Y%m%d-%H%M%S')}.glb", n, log)
     title = said or "Resimdeki nesne"
+    try:
+        out, count, who = holo_parts.craft(picture, folder() / f"parcali-{time.strftime('%Y%m%d-%H%M%S')}.glb", n, log)
+    except (RuntimeError, ValueError) as exc:                                   # its page is away: made whole, then taken apart here
+        _swallowed(exc)
+        log("PartCrafter kapalı; modeli bütün üretip parçalarına ben ayırıyorum…")
+        whole = _made([picture], title, title, log)
+        try:
+            return find_parts(whole["file"], title, whole["key"], log, n)
+        except (RuntimeError, ValueError) as no:
+            _swallowed(no)
+            return {**whole, "did": "Model hazır ama şeklinden ayrı parça çıkmadı; tek parça olarak masada."}
     return {**_keep(_thing(out, title, credit=f"{who} {count} parça halinde üretti; ölçüleri gerçek değildir", bare=True), out, title), "name_parts": True}
 
 
-def find_parts(path: str, title: str, key: str = "", log=print) -> dict:
+def find_parts(path: str, title: str, key: str = "", log=print, n: int = 0) -> dict:
     """The model on the table, divided into its real parts; the undivided one stays on the shelf."""
     from core import holo_parts
     row = next((r for r in _rows() if r["key"] == key), {})
-    out, count, who = holo_parts.find(path, folder() / f"parcali-{time.strftime('%Y%m%d-%H%M%S')}.glb", log)
+    out, count, who = holo_parts.find(path, folder() / f"parcali-{time.strftime('%Y%m%d-%H%M%S')}.glb", log, n)
     credit = " · ".join(x for x in (row.get("credit"), f"parçalarını {who} buldu") if x)
-    return {**_keep(_thing(out, title, credit=credit, size_m=row.get("size_m", 0)), out, f"{title} parçalı"), "name_parts": True, "did": f"{count} gerçek parça bulundu."}
+    return {**_keep(_thing(out, title, credit=credit, size_m=row.get("size_m", 0)), out, f"{title} parçalı"), "name_parts": True, "did": f"{count} parça bulundu" + ("; şekline bakarak ayırdım." if who == "FRIDAY" else ".")}
 
 
 def name_parts(key: str, title: str, picture: bytes, count: int, bare: bool = False) -> list[dict]:

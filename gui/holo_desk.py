@@ -56,7 +56,7 @@ class HoloDesk(QWidget):
         self.photo3d=QPushButton("Fotoğraftan 3D");self.photo3d.clicked.connect(self.model_from_photo);row.addWidget(self.photo3d)
         self.keys=QPushButton("Anahtarlar");row.addWidget(self.keys)
         menu=QMenu(self.keys)
-        menu.addAction("Hugging Face anahtarı (gerçekçi model üretir)",self.ask_hf_token)
+        menu.addAction("Hugging Face anahtarı (isteğe bağlı: günlük süreyi artırır)",self.ask_hf_token)
         menu.addAction("Sketchfab anahtarı (daha çok hazır model)",self.ask_sketchfab_token)
         self.tencent=menu.addAction("Hunyuan3D'yi de kullan (Tencent koşulları)");self.tencent.setCheckable(True)
         from core import holo_model
@@ -144,7 +144,7 @@ class HoloDesk(QWidget):
                     from core import holo_shop
                     thing=holo_shop.back(ref,int(params.get("n") or 0))
                 elif mode=="adjust":thing=engine.adjust(ref,picked,**{k:params[k] for k in ("scale","shift","mat","color") if params.get(k)})
-                elif mode=="find_parts":thing=engine.find_parts(params["path"],params["title"],params.get("key",""),self._status.emit)
+                elif mode=="find_parts":thing=engine.find_parts(params["path"],params["title"],params.get("key",""),self._status.emit,int(params.get("n") or 0))
                 elif mode=="show" and params.get("how")=="pieces" and seen:thing=engine.craft(said,"",self._status.emit,seen,params.get("count") or 8)
                 elif mode=="photos":thing=engine.photos(params["paths"],said,self._status.emit,**made)
                 elif mode=="again":thing=engine.again(params["key"],log=self._status.emit,**made)
@@ -827,10 +827,6 @@ class HoloDesk(QWidget):
         if paths:self._photos(paths)
 
     def _photos(self,paths,title=""):
-        from core import holo_model
-        if not holo_model.token():
-            self.ask_hf_token()
-            if not holo_model.token():return
         self._start({"mode":"photos","paths":[str(p) for p in paths],"query":title})
 
     def showEvent(self,event):

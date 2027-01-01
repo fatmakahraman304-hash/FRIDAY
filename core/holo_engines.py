@@ -1,6 +1,6 @@
 """The free 3D makers the Holo Masa knows: what each is good at, whose it is, what it costs and how it is asked.
 
-All of them are open models that run on Hugging Face with the user's own free key. The table's "Motorlar" sheet shows
+All of them are open models that run on Hugging Face, without a key too (a free one gives more time a day). The table's "Motorlar" sheet shows
 this list; core/holo_model.py asks them in its order. A Space is driven by the steps it really has (its published API),
 not by its name, so a copy of the same model under another name works too.
 """
@@ -30,6 +30,7 @@ DRESSER = {"id": "yuzey", "space": "Upsampler/trellis-2", "title": "TRELLIS.2 y�
            "good": "Masadaki modelin şekline dokunmadan yüzeyini yeniler: “bunu ceviz ağacı yap”."}
 OTHERS = (
     ("Parçalarına ayıranlar", (
+        {"id": "friday", "title": "FRIDAY", "by": "Kendi bilgisayarında", "licence": "", "seconds": 0, "good": "Modeli şekline bakarak ayırır. Anahtar ve süre istemez, saniyeler sürer; önce o denenir."},
         {"id": "segvigen", "space": "fenghora/SegviGen", "title": "SegviGen", "by": "", "licence": "", "seconds": 0, "good": "Tek parça modelin gerçek parçalarını bulur."},
         {"id": "partcrafter", "space": "alexnasa/PartCrafter", "title": "PartCrafter", "by": "", "licence": "", "seconds": 0, "good": "Modeli baştan 2-16 ayrı parça halinde üretir."})),
     ("Hazır model kütüphaneleri", (

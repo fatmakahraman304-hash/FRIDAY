@@ -10,7 +10,7 @@ makinesinin içini parça parça getir”. FRIDAY sırayla şunları dener; hang
 2. **Açık kütüphaneler**: Sketchfab araması, Objaverse (Sketchfab'ın açık kopyası, anahtar istemez) ve Poly Haven.
    Bulunanların resmine bakılır, isteğe en uygun olanı iner; ötekiler sağ altta küçük resim olarak durur
    (“başkasını getir”). Ücretsiz **Sketchfab anahtarı** (Anahtarlar menüsü) eklenirse çok daha fazla model açılır.
-3. **Sıfırdan üretme**: önce resmi, sonra resimden 3D modeli yapılır (Hugging Face anahtarı ister, birkaç dakika sürer).
+3. **Sıfırdan üretme**: önce resmi, sonra resimden 3D modeli yapılır (birkaç dakika sürer).
    Dışı gerçekçidir; içi ve ölçüsü gerçek değildir.
 4. **Parça parça çizim**: yapay zekâ nesneyi adlı parçalardan kurar. İç yapı, mekanizma, “nasıl çalışır” gibi
    isteklerde ilk bu yol denenir. Ölçüler yaklaşıktır.
@@ -22,20 +22,23 @@ doğrudan açılmaz; ne olarak kaydetmen gerektiğini söyler. “Blender'daki p
 ## Gerçek parçaları bulma
 
 İnternetten ya da yapay zekâdan gelen birçok model tek bir kabuktur. **Gerçek parçalarını bul** düğmesi (ya da
-“parçalarını bul”) modeli Hugging Face'teki SegviGen'e gönderir; nerede hangi parça olduğunu öğrenip **senin** modelini
-o yerlerden böler. Dokular, renkler ve ölçü aynen kalır, bölünmemiş hali rafta durur. Ardından parçalara bakılıp
+“parçalarını bul”, “6 parçaya ayır”) modeli **kendi bilgisayarında**, şekline bakarak böler: ayrı gövdeler (plaka, vida, tekerlek)
+olduğu gibi ayrılır, tek gövde inceldiği ve içe katlandığı yerden kesilir (omuz, boyun, sandalye ayağı). Anahtar, internet ve süre
+istemez; saniyeler sürer. Yüzeyde yalnız renk değişiyorsa orada sınır göremez. Şekilden hiç parça çıkmazsa Hugging Face'teki
+SegviGen'e sorulur (01.01.2027'de sahibi kapatmıştı). Dokular, renkler ve ölçü aynen kalır, bölünmemiş hali rafta durur. Ardından parçalara bakılıp
 adları ve ne işe yaradıkları yazılır; tanınmayan parça “Parça 7” olarak kalır, ad uydurulmaz.
 
 “Parçalı bir masa lambası üret” dersen PartCrafter modeli baştan ayrı ve bütün parçalar halinde (2-16) üretir. Dokusu
-yoktur; malzemeyi FRIDAY parçayı tanıyınca seçer.
+yoktur; malzemeyi FRIDAY parçayı tanıyınca seçer. PartCrafter kapalıysa model bütün üretilir, parçalarına FRIDAY ayırır.
 
-**Anahtar:** huggingface.co/settings/tokens → Create new token → tür **Read**. FRIDAY kaydetmeden önce Hugging Face'e
+**Anahtar isteğe bağlıdır.** Anahtarsız günde 2 dakika, ücretsiz anahtarla 5 dakika ekran kartı süresi vardır. Anahtar bozulursa
+FRIDAY anahtarsız devam eder. Almak için: huggingface.co/settings/tokens → Create new token → tür **Read**. FRIDAY kaydetmeden önce Hugging Face'e
 sorar: “Anahtar çalışıyor (hesap: …)” ya da neden çalışmadığını yazar. Üretim olmazsa da nedeni ayrı söylenir: anahtar
 mı, dolan günlük süre mi, kapalı Space mi.
 
-Üçü de ücretsiz Hugging Face anahtarı ister ve günlük ücretsiz ekran kartı süresini harcar; süre dolunca söylenir.
+Hugging Face motorları günlük ücretsiz ekran kartı süresini harcar; süre dolunca söylenir.
 Tencent'in **Hunyuan3D** motorları yalnız Anahtarlar menüsünden izin verirsen kullanılır: lisansı AB, Birleşik Krallık
-ve Güney Kore'de geçerli değildir. Kemikli (yürüyen, dans eden) karakterler bölünmez.
+ve Güney Kore'de geçerli değildir. Kemikli (yürüyen, dans eden) karakter bölününce durduğu hâliyle kalır, hareketi olmaz.
 
 ## Yol haritası: bunu nasıl yaparım?
 

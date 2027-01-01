@@ -211,7 +211,7 @@ class RealParts(unittest.TestCase):
         fake = type("gradio_client", (), {"handle_file": staticmethod(lambda p: p)})
         with patch.dict("sys.modules", {"gradio_client": fake}), patch.object(holo_model, "token", lambda: "hf_x"), patch.object(holo_model, "ask_owner", lambda *_: (True, "x")), patch.object(holo_model, "_client", client), patch.object(holo_model, "tencent_allowed", lambda: allowed):
             try:
-                return holo_parts.find(self.model, self.tmp / "out.glb", lambda *_: None), spaces, asked
+                return holo_parts.find(self.model, self.tmp / "out.glb", lambda *_: None, ask=True), spaces, asked
             except RuntimeError as exc:
                 return str(exc), spaces, asked
 
@@ -231,6 +231,15 @@ class RealParts(unittest.TestCase):
                 self.assertEqual({tuple(x) for x in uv.tolist()}, {tuple(x) for x in self.uv.tolist()})
                 view = doc["bufferViews"][doc["images"][0]["bufferView"]]
                 self.assertEqual(binary[view["byteOffset"]:view["byteOffset"] + view["byteLength"]], b"\x89PNG-picture")
+
+    def test_it_is_divided_here_without_asking_anyone(self):
+        from core import holo_model, holo_parts
+        with patch.object(holo_model, "_client", side_effect=AssertionError("asked")), patch.object(holo_model, "token", side_effect=AssertionError("key")):
+            out, count, who = holo_parts.find(self.model, self.tmp / "own.glb", lambda *_: None)
+            self.assertEqual((count, who), (3, "FRIDAY"))
+            self.assertEqual(holo_parts.find(self.model, self.tmp / "two.glb", lambda *_: None, 2)[1], 2)
+        doc, binary = holo_glb._chunks(out.read_bytes())
+        self.assertEqual([len(p["faces"]) for p in holo_parts._pieces(doc, binary)], [12, 12, 12])
 
     def test_another_thing_is_not_taken_for_ours(self):
         said, _s, _a = self.find(self.answer(parts=[_box((0, y, 0), (.2, 1, .2)) for y in (0, 9, 18)]))
@@ -303,7 +312,7 @@ class Engines(unittest.TestCase):
                 self.assertEqual((got[0], len(got)), (first, len(set(got))))
                 self.assertNotIn("TencentARC/Pixal3D", got)
                 self.assertEqual(hm.spaces("pixal3d"), ["TencentARC/Pixal3D"])
-        self.assertTrue(all(hs.page(e["id"]).startswith("https://") for g in hs.sheet()["groups"] for e in g["list"]))
+        self.assertTrue(all(hs.page(e["id"]).startswith("https://") for g in hs.sheet()["groups"] for e in g["list"] if e["id"] != "friday"))
         self.assertEqual(hs.page("https://kotu.example"), "")
 
     def test_no_time_is_wasted_when_the_day_is_used_up(self):
@@ -439,14 +448,16 @@ class Key(unittest.TestCase):
         with patch("requests.get", side_effect=requests.ConnectionError("x")):
             self.assertIsNone(holo_model.ask_owner(self.KEY)[0])
 
-    def test_a_refused_key_starts_nothing_and_is_not_called_working(self):
+    def test_a_refused_key_is_left_out_and_not_called_working(self):
         from core import holo_model
         with patch.object(holo_model, "token", lambda: self.KEY), patch.object(holo_model, "ask_owner", lambda *_: (False, "kabul etmiyor")), patch.object(holo_model, "_client") as client:
-            with self.assertRaisesRegex(RuntimeError, "kabul etmiyor"):
-                holo_model.build(["a.png"], log=lambda *_: None)
+            client.return_value.view_api.return_value = {"named_endpoints": {"/x": {}}}
             with patch.dict("sys.modules", {"gradio_client": Mock()}):
-                self.assertEqual(holo_model.check()[0], "fail")
-            client.assert_not_called()
+                status, said = holo_model.check()
+            self.assertEqual(status, "ok")
+            self.assertIn("Anahtarsız", said)
+            self.assertNotIn("Anahtar çalışıyor", said)
+            self.assertEqual({c.args[1] for c in client.call_args_list}, {""})
 
     def test_the_reason_says_whose_fault_it_is(self):
         from core import holo_model

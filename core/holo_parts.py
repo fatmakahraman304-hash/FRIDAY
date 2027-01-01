@@ -1,9 +1,10 @@
-"""The real parts of a 3D model that is one single skin, found by open 3D models on Hugging Face.
+"""The real parts of a 3D model that is one single skin.
 
-    find(path, out, log)            -> (out, how many, who)    the same model, its textures kept, divided into the parts that were found
+    find(path, out, log, n)         -> (out, how many, who)    the same model, its textures kept, divided into the parts that were found
     craft(picture, out, n, log)     -> (out, how many, who)    a picture → a model that is made of whole, separate parts from the start
 
-Who does it: SegviGen (MIT) finds parts anywhere; Tencent's Hunyuan3D-Part only when the user has accepted its terms, because its
+Who does it: FRIDAY herself, on this computer, from the shape (core/holo_split.py): no key, no quota, a few seconds. Only where the shape
+shows no parts the open Spaces are asked (01.01.2027 both SegviGen and PartCrafter were switched off by their owners): SegviGen (MIT) finds parts anywhere; Tencent's Hunyuan3D-Part only when the user has accepted its terms, because its
 licence does not hold in the EU, the UK and South Korea. PartCrafter (MIT) makes a model in parts.
 
 What a Space returns is only read for WHERE the parts are. The user's own triangles, textures and names are divided by it, so a Space
@@ -55,17 +56,18 @@ def _matrix(node: dict) -> np.ndarray:
 
 def _pieces(doc: dict, binary: bytes) -> list[dict]:
     """Every drawn primitive, where it stands: {"prim", "world", "points" (in the room), "faces", "mesh" (which one of the scene)}."""
-    out, nodes, seen = [], doc.get("nodes") or [], 0
+    out, nodes, seen, stand = [], doc.get("nodes") or [], 0, {}
     scene = (doc.get("scenes") or [{"nodes": range(len(nodes))}])[doc.get("scene", 0)]
     todo = [(int(i), np.eye(4), 0) for i in reversed(list(scene.get("nodes") or []))]
     while todo:
         i, above, deep = todo.pop()
         node = nodes[i]
-        world = above @ _matrix(node)
+        world = stand[i] = above @ _matrix(node)
         if deep < 64:
             todo += [(int(c), world, deep + 1) for c in reversed(node.get("children") or [])]
         if "mesh" not in node:
             continue
+        bones = node.get("skin")
         for prim in doc["meshes"][node["mesh"]]["primitives"]:
             if prim.get("mode", 4) != 4 or "POSITION" not in prim.get("attributes", {}):
                 continue
@@ -73,11 +75,40 @@ def _pieces(doc: dict, binary: bytes) -> list[dict]:
             faces = (_numbers(doc, binary, prim["indices"]).ravel() if "indices" in prim else np.arange(len(pos))).astype(np.int64)
             faces = faces[:len(faces) // 3 * 3].reshape(-1, 3)
             if len(faces) and faces.max() < len(pos):
-                out.append({"prim": prim, "world": world, "points": pos @ world[:3, :3].T + world[:3, 3], "faces": faces, "mesh": seen})
+                out.append({"prim": prim, "world": world, "points": pos @ world[:3, :3].T + world[:3, 3], "faces": faces, "mesh": seen, "skin": bones})
         seen += 1
     if not out:
         raise ValueError("Modelde bölünecek bir yüzey yok.")
+    for p in out:
+        if p["skin"] is not None:
+            _posed(doc, binary, p, stand)
     return out
+
+
+def _posed(doc: dict, binary: bytes, p: dict, stand: dict) -> None:
+    """A surface that hangs on bones, as it stands at rest: from here on it is an ordinary one."""
+    at, skin = p["prim"]["attributes"], doc["skins"][p["skin"]]
+    if "JOINTS_0" not in at or "WEIGHTS_0" not in at:
+        return
+    joints = np.array([stand.get(int(j), np.eye(4)) for j in skin["joints"]])
+    if "inverseBindMatrices" in skin:
+        joints = joints @ _numbers(doc, binary, skin["inverseBindMatrices"]).astype(float).reshape(-1, 4, 4).transpose(0, 2, 1)
+    pos = _numbers(doc, binary, at["POSITION"]).astype(float)
+    blend = np.zeros((len(pos), 4, 4))
+    for k in range(8):
+        if f"JOINTS_{k}" not in at or f"WEIGHTS_{k}" not in at:
+            break
+        w = _numbers(doc, binary, at[f"WEIGHTS_{k}"]).astype(float)
+        if doc["accessors"][at[f"WEIGHTS_{k}"]]["componentType"] != 5126:
+            w /= 255 if doc["accessors"][at[f"WEIGHTS_{k}"]]["componentType"] == 5121 else 65535
+        which = np.clip(_numbers(doc, binary, at[f"JOINTS_{k}"]).astype(np.int64), 0, len(joints) - 1)
+        for c in range(4):
+            blend += joints[which[:, c]] * w[:, c, None, None]
+    total = blend[:, 3, 3]
+    blend[total < 1e-6] = np.eye(4)
+    blend /= np.where(total < 1e-6, 1, total)[:, None, None]
+    p["points"] = (blend[:, :3, :3] @ pos[:, :, None])[:, :, 0] + blend[:, :3, 3]
+    p["world"], p["blend"] = np.eye(4), blend[:, :3, :3]
 
 
 def _labels(path: Path) -> tuple[np.ndarray, np.ndarray]:
@@ -243,9 +274,13 @@ def divide(doc: dict, binary: bytes, pieces: list[dict], part: np.ndarray, out: 
             used, idx = np.unique(faces, return_inverse=True)
             prim = {**{x: y for x, y in p["prim"].items() if x in ("material", "extensions")}, "attributes": {}}
             for name, at in p["prim"]["attributes"].items():
-                if name.startswith(("JOINTS", "WEIGHTS")):
+                if name.startswith(("JOINTS", "WEIGHTS")) or name == "TANGENT" and "blend" in p:
                     continue
                 a, v = doc["accessors"][at], _numbers(doc, binary, at)[used]
+                if "blend" in p and name in ("POSITION", "NORMAL"):
+                    v = p["points"][used] if name == "POSITION" else (p["blend"][used] @ v.astype(float)[:, :, None])[:, :, 0]
+                    v = (v if name == "POSITION" else v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-12)).astype("<f4")
+                    a = {"componentType": 5126, "type": "VEC3"}
                 pad = -v.dtype.itemsize * v.shape[1] % 4                 # glTF wants every vertex on a boundary of four bytes
                 raw = np.ascontiguousarray(v).view(np.uint8).reshape(len(v), -1)
                 raw = np.pad(raw, ((0, 0), (0, pad))) if pad else raw
@@ -309,29 +344,29 @@ def _hunyuan(client, path: Path, log):
 
 def _token() -> str:
     from core import holo_model
-    if not holo_model.token():
-        raise ValueError("Parçaları bulmak için ücretsiz Hugging Face anahtarı gerekli; masanın üstündeki Anahtarlar menüsünden ekleyebilirsin.")
-    good, said = holo_model.ask_owner(holo_model.token())
-    if good is False:
-        raise ValueError(f"{said}. Anahtarlar menüsünden yenisini ekle.")
-    return holo_model.token()
+    return holo_model.working_token()
 
 
-def find(path, out, log=print) -> tuple[Path, int, str]:
-    from core import holo_model
-    path, out, key = Path(path), Path(out), _token()
+def find(path, out, log=print, n: int = 0, ask: bool = False) -> tuple[Path, int, str]:
+    """n: how many parts are wanted (0: as many as there are). ask: straight to the Spaces, without looking at the shape first."""
+    from core import holo_model, holo_split
+    path, out = Path(path), Path(out)
     doc, binary = holo_glb._chunks(path.read_bytes())
-    if doc.get("skins"):
-        raise ValueError("Bu model kemikli bir karakter; parçalara ayrılınca hareketi bozulur, o yüzden ayırmıyorum.")
     pieces = _pieces(doc, binary)
     ours = np.concatenate([p["points"][p["faces"]] for p in pieces])
-    reasons = []
-    for space, ask in zip(FINDERS, (_segvigen, _hunyuan)):
+    if not ask:
+        log("Parçalarını bilgisayarında arıyorum…")
+        mine = holo_split.parts(ours, max(0, min(MOST, int(n or 0))))
+        if len(np.unique(mine)) > 1:
+            return out, divide(doc, binary, pieces, mine, out), "FRIDAY"
+        log("Şeklinden ayrı parça çıkmadı; yapay zekâya soruyorum…")
+    reasons, key = [], _token()
+    for space, way in zip(FINDERS, (_segvigen, _hunyuan)):
         if space.startswith("tencent/") and not hunyuan_allowed():
             continue
         try:
             log("Model Hugging Face'e gönderiliyor…")
-            theirs, part = _labels(ask(holo_model._client(space, key), path, log))
+            theirs, part = _labels(way(holo_model._client(space, key), path, log))
             log("Bulunan parçalar modeline işleniyor…")
             mine = settled(ours, carry(ours, theirs, part))
             if len(np.unique(mine)) < 2:

@@ -29,7 +29,7 @@ jobs:
       - name: Workspace regression
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m unittest -v tests.test_holo_desk tests.test_holo_table tests.test_holo_shop
+        run: python -m unittest -v tests.test_holo_desk tests.test_holo_table tests.test_holo_shop tests.test_holo_split
       - name: Real hand inference
         env:
           PYTHONUTF8: "1"
