@@ -123,7 +123,7 @@
   }
 
   async function send(url, op, arg, options = {}) {
-    if (!['key', 'app', 'search', 'url', 'type', 'do', 'stop'].includes(op)) {
+    if (!['key', 'app', 'search', 'url', 'type', 'do', 'stop', 'home'].includes(op)) {
       return 'Bu işlem için yerel HTTPS komut köprüsü desteklenmiyor.';
     }
     if (!navigator.onLine) return 'İnternet yok. Wi-Fi kumandasını doğrudan açıp kullanabilirsin.';

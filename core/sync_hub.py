@@ -801,6 +801,12 @@ def send_to_device(name: str, cmd: dict) -> tuple[bool, str]:
     return True, f"{d.get('name')} cihazına gönderiyorum{tail}."
 
 
+def send_home(dev_id: str, arg: str) -> None:
+    """An order about the home's devices for the projector's Alıcı (core/home_devices.py), in its own sealed file."""
+    with _state["lock"]:
+        _enqueue_locked("out_cmds", (dev_id, {"op": "home", "arg": arg, "id": f"{device_id()}-{uuid.uuid4().hex}", "from": device_name(), "ts": _now()}))
+
+
 # One file per command (2026-12-22): cmd-<target device>-<command id>.json. A sender only ever creates its
 # own file and the receiver deletes only the files it handled, so two devices writing at the same time
 # can no longer erase each other's command (the old inbox-<id>.json was read and rewritten whole).

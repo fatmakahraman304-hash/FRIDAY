@@ -165,7 +165,7 @@ final class RelayRemote {
         String arg = message.optString("arg", "");
         if (arg.length() > 1000 || !("key".equals(op) || "app".equals(op)
                 || "search".equals(op) || "url".equals(op) || "type".equals(op)
-                || "do".equals(op) || "stop".equals(op))) return;
+                || "do".equals(op) || "stop".equals(op) || "home".equals(op))) return;
         // Only commands authenticated and decrypted with the private local key
         // reach the existing receiver action handler.
         String reply = handler.command(message);

@@ -3082,11 +3082,11 @@ class FridayLive:
         def _projector_alici_upkeep():
             # A while after the start and then every ten minutes: is the projector's Alıcı heard of? One that is not is put right;
             # every six hours also brought up to date. Nothing without a projector, or while it is off.
-            from core import adb_control, projector_link
+            from core import adb_control, home_devices, projector_link
             time.sleep(90)
             turn = 0
             while True:
-                for look in (adb_control.auto_update_receiver,) * (turn % 36 == 0) + (projector_link.tend,):
+                for look in (adb_control.auto_update_receiver,) * (turn % 36 == 0) + (projector_link.tend, home_devices.catch_up):
                     try:
                         if not hold.on() and (note := look()):
                             self.ui.write_log("SYS: " + note)

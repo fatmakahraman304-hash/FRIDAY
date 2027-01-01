@@ -243,7 +243,7 @@ public class ReceiverService extends Service {
 
     /** What this projector can do through the Alıcı (shown in "sistemi denetle" and Cihazlar). */
     private JSONArray caps() {
-        JSONArray c = new JSONArray().put("screen").put("speaker").put("relay").put("store").put("home");
+        JSONArray c = new JSONArray().put("screen").put("speaker").put("relay").put("store").put("home").put("devices");
         if (RemoteAccessibility.instance != null) c.put("keys").put("touch_agent");
         return c;
     }
@@ -283,6 +283,7 @@ public class ReceiverService extends Service {
                 .put("model", Build.MANUFACTURER + " " + Build.MODEL).put("android", Build.VERSION.RELEASE)
                 .put("a11y", RemoteAccessibility.instance != null).put("apps", apps)
                 .put("caps", caps())
+                .put("home", home().list())
                 // The phone's home-screen app picks this up by itself (Safari and the home-screen
                 // app keep separate storage on iOS, so a QR scan alone cannot reach it).
                 .put("lan", lanAddress != null && lanAddress.startsWith("http") ? lanAddress : "");
@@ -312,6 +313,7 @@ public class ReceiverService extends Service {
                     ag.stop();
                     return "Durduruyorum.";
                 }
+                case "home": return homeOrder(arg, c.optString("reply_to"));
                 default: return "Bilinmeyen komut: " + op;
             }
         } catch (Exception e) {
@@ -334,6 +336,57 @@ public class ReceiverService extends Service {
         });
         new Thread(agent, "friday-projector-agent").start();
         return "Projeksiyonda başladım: ekrana bakıp kumandayı kendim kullanıyorum. Bitince telefona haber vereceğim.";
+    }
+
+    /** The televisions, the other projectors and the modem of the house (HomeDevices.java). */
+    private HomeDevices home;
+
+    private synchronized HomeDevices home() {
+        if (home == null) home = new HomeDevices(new HomeDevices.Store() {
+            @Override public String load() { return ReceiverTokenStore.getHome(ReceiverService.this); }
+            @Override public void save(String text) throws Exception { ReceiverTokenStore.saveHome(ReceiverService.this, text); }
+        }, new HomeDevices.Net() {
+            @Override public String gateway() { return address(true); }
+            @Override public String own() { return address(false); }
+        });
+        return home;
+    }
+
+    /** This projector's own IPv4 address, or the modem's. */
+    private String address(boolean gateway) {
+        android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+        android.net.LinkProperties lp = cm == null || cm.getActiveNetwork() == null ? null : cm.getLinkProperties(cm.getActiveNetwork());
+        if (lp == null) return "";
+        if (gateway) {
+            for (android.net.RouteInfo r : lp.getRoutes()) if (r.isDefaultRoute() && r.getGateway() instanceof java.net.Inet4Address) return r.getGateway().getHostAddress();
+        } else for (android.net.LinkAddress a : lp.getLinkAddresses()) if (a.getAddress() instanceof java.net.Inet4Address) return a.getAddress().getHostAddress();
+        return "";
+    }
+
+    private void tellPhone(String replyTo, String text) {
+        RelayRemote relay = relayRemote;
+        if (relay == null || !relay.notifyPhone(text)) results.add(new String[]{replyTo, text});
+    }
+
+    /** Most orders take a second and are answered at once; one that waits for the owner (a question on the television) or for a device
+     *  to wake up goes on by itself, and its end is told to the phone. */
+    private String homeOrder(String order, String replyTo) throws Exception {
+        final Object lock = new Object();
+        final String[] said = {null};
+        final boolean[] late = {false};
+        new Thread(() -> {
+            String text = home().run(order, step -> tellPhone(replyTo, step));
+            boolean tell;
+            synchronized (lock) { said[0] = text; tell = late[0]; lock.notifyAll(); }
+            if (tell) tellPhone(replyTo, text);
+        }, "friday-home").start();
+        long until = SystemClock.elapsedRealtime() + 9000;
+        synchronized (lock) {
+            for (long left; said[0] == null && (left = until - SystemClock.elapsedRealtime()) > 0; ) lock.wait(left);
+            if (said[0] != null) return said[0];
+            late[0] = true;
+        }
+        return "SÜRÜYOR — daha bitmedi; sonucu ayrıca haber vereceğim.";
     }
 
     private String needA11y() { return ops.needA11y(); }

@@ -27,6 +27,7 @@ final class ReceiverTokenStore {
     private static final String ENCRYPTED_KEY = "tok.enc";
     private static final String LEGACY_KEY = "tok";
     private static final String MEMORY_KEY = "mk_enc";
+    private static final String HOME_KEY = "home_enc";
     private static final int IV_BYTES = 12;
     private static final int TAG_BITS = 128;
 
@@ -83,6 +84,20 @@ final class ReceiverTokenStore {
             else edit.putString(MEMORY_KEY, encrypt(memoryKey));
             if (name != null && !name.trim().isEmpty()) edit.putString("name", name.trim());
             if (!edit.commit()) throw new IllegalStateException("Şifreli bağlantı kaydedilemedi.");
+        }
+    }
+
+    /** The devices of the house with the keys they gave (HomeDevices.java), sealed like the token. */
+    static String getHome(Context context) {
+        synchronized (LOCK) {
+            String encrypted = ReceiverService.prefs(context).getString(HOME_KEY, "");
+            try { return encrypted.isEmpty() ? "" : decrypt(encrypted); } catch (Exception e) { return ""; }
+        }
+    }
+
+    static void saveHome(Context context, String text) throws Exception {
+        synchronized (LOCK) {
+            if (!ReceiverService.prefs(context).edit().putString(HOME_KEY, encrypt(text)).commit()) throw new IllegalStateException("Cihazlar kaydedilemedi.");
         }
     }
 

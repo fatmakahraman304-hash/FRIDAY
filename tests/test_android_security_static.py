@@ -30,6 +30,12 @@ class AndroidCredentialSecurity(unittest.TestCase):
         for word in ("RECORD_AUDIO", "CAMERA", "CALL_PHONE", "READ_CONTACTS", "READ_CALL_LOG", "SEND_SMS", "NOTIFICATION_LISTENER"):
             self.assertNotIn(word, manifest)
 
+    def test_the_keys_of_the_houses_devices_are_sealed_too(self):
+        store = source("android-receiver/app/src/main/java/com/friday/alici/ReceiverTokenStore.java")
+        lan = source("android-receiver/app/src/main/java/com/friday/alici/LanRemote.java")
+        self.assertIn("putString(HOME_KEY, encrypt(text))", store)
+        self.assertNotIn('"home"', lan.replace('"home"}', ""))                 # only over the encrypted ways, never the clear-text local page
+
 
 if __name__ == "__main__":
     unittest.main()

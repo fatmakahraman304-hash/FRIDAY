@@ -80,6 +80,35 @@ globalThis.window = { FridayRelay: { send: async to => { lanAsked.push(to); retu
         self.assertEqual(out[1], "Projeksiyon yanıt vermedi. 1")
         self.assertIn("bilgisayarı da açarsan", out[2])
 
+    def test_a_television_is_driven_through_the_projector_while_the_computer_is_off(self):
+        app = (ROOT / "web/app.js").read_text(encoding="utf-8")
+        part = app[app.index("  const homeHub = () =>"):app.index("  function renderLanSettings() {")]
+        out = self.js("""
+const online = d => d.on, parseLanUrl = v => v || '', Cloud = { ok: () => true }, syncNow = async () => {}, S = {}, went = [], opened = [];
+let devices = [], answer = 'Salon TV: ses 20 (cihazdan okundu).', pcOn = false;
+const findPc = () => ({ on: pcOn }), sendToPc = async (_n, t) => { went.push('pc ' + t); return 'PC: yapıldı'; }, sendToReceiver = async (_d, c) => { went.push('gist ' + c.op); return answer; }, openAway = u => opened.push(u);
+globalThis.window = { FridayRelay: { send: async (to, op, arg) => { went.push(op + ' ' + to + ' ' + arg); return answer; } } };
+%s
+(async () => {
+  const hub = { kind: 'receiver', on: true, caps: ['devices'], lan: 'http://hub', home: [{ name: 'Salon TV', type: 'tv' }] };
+  devices = [hub];
+  console.log(await homeDevices({ action: 'volume', value: 20 }), '|', went.pop());
+  console.log(await homeDevices({ action: 'youtube', value: 'boğaz' }), '|', went.length);
+  answer = 'Modem yönetim sayfası: http://192.168.1.1/'; await homeDevices({ action: 'page' }); console.log(opened.join()); went.length = 0;
+  answer = 'KURULAMADI — cevap vermiyor'; console.log(await homeDevices({ action: 'add', ip: '192.168.1.20' })); went.length = 0;
+  answer = 'Projeksiyon HTTPS komutuna yanıt vermedi.'; pcOn = true; console.log(await homeDevices({ action: 'off', device: 'tv' }), '|', went.pop());
+  pcOn = false; hub.caps = []; console.log(await homeDevices({ action: 'off' }));
+  hub.on = false; console.log(await homeDevices({ action: 'off' }));
+})();
+""" % part)
+        self.assertEqual(out[0], 'Salon TV: ses 20 (cihazdan okundu). | home http://hub {"action":"volume","value":20}')
+        self.assertIn("kullanıcıya sorma. | 0", out[1])
+        self.assertEqual(out[2], "http://192.168.1.1/")
+        self.assertIn("marka ya da model sorma", out[3])
+        self.assertEqual(out[4], "PC: yapıldı | pc Evdeki cihaz (home_devices aracı): action=off, device=tv")
+        self.assertIn("kendiliğinden güncellenir", out[5])
+        self.assertIn("bilgisayar da projeksiyon da kapalı", out[6])
+
 
 if __name__ == "__main__":
     unittest.main()
