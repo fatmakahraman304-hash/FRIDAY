@@ -472,12 +472,13 @@ def save_globe_way(way: int) -> None:
 
 
 def get_holo_way() -> int:
-    """The Holo Masa's; where the card has let the globe down, it is not asked for the table either."""
-    return max(_way("holo_way"), _way("globe_way"))
+    """The Holo Masa's own: what the globe went through says nothing of the table, and without the card it is many times slower. A new name
+    since the table draws only what moves (01.01.2027): what fell before that is tried with the card once more."""
+    return _way("holo_way_calm")
 
 
 def save_holo_way(way: int) -> None:
-    _patch_config(holo_way={"way": int(way), "at": time.time()})
+    _patch_config(holo_way_calm={"way": int(way), "at": time.time()})
 
 
 def get_hardware_model_sharing() -> bool:

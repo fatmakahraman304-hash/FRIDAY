@@ -2948,7 +2948,7 @@ def _list(view) -> str:
 # people or on the machine itself is done on the screen, where its own rules hold.
 TOOLS = ("web_search", "weather_report", "currency", "normal_map", "file_processor", "file_controller", "my_documents", "doc_compare", "pdf_tools", "presentation", "calendar_days",
          "reminder", "timers", "todo_list", "deadlines", "expenses", "special_days", "computer_settings", "youtube_video", "video_player", "architect", "blender_studio",
-         "autocad_live", "photoshop", "ifc_model", "survey", "web_studio", "send_to_device", "wiz_light", "smart_home")
+         "autocad_live", "photoshop", "ifc_model", "survey", "web_studio", "send_to_device", "wiz_light", "smart_home", "home_devices")
 
 
 def _tool_lines(declared) -> tuple[tuple[str, ...], str]:

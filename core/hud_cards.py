@@ -34,6 +34,7 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "image_search": ("FOTOĞRAF ARAMASI", "▦", ("query",)),
     "normal_map": ("HARİTA", "⌖", ("place", "action")),
     "smart_home": ("AKILLI EV", "⌂", ("target", "action")),
+    "home_devices": ("EV CİHAZLARI", "▭", ("device", "value", "action")),
     "wiz_light": ("IŞIK", "☀", ("action",)),
     "send_to_device": ("CİHAZA GÖNDERİLİYOR", "⇄", ("device", "what")),
     "currency": ("DÖVİZ", "₺", ("base", "targets")),
