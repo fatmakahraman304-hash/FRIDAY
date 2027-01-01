@@ -201,6 +201,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             name = next((dict(urllib.parse.parse_qsl(p.split("?")[1]))["n"] for p in self.server.seen if p.startswith("/made")), "")
             face = "yeni" if "/saved" in self.server.seen and "/round" in self.server.seen else "hesap"
             body = PAGE % (path[9:33], HEAD + f'<meta property="og:image" content="https://yt3/{face}=s900"><meta property="og:title" content="{self.server.shows or name}">Yeni kanal')
+        elif path.startswith("/youtubeoptions"):
+            body = PAGE % (A, "<h1>Kanalı sil</h1><button onclick=\"fetch('/deleted')\">İçeriğimi sil</button>")
+        elif path.startswith("/studio/channel/") and path.count("/") == 3:     # Studio's settings as seen there on 1.1.2027
+            body = PAGE % (A, """<div id=settings-item onclick="document.querySelector('ytcp-settings-dialog').hidden=false">Ayarlar</div>
+<ytcp-settings-dialog hidden style="display:block"><ul><li id=studio>Genel</li><li id=channel onclick="tabs.hidden=false">Kanal</li></ul>
+<div id=tabs hidden><div role=tab>Temel bilgiler</div><div role=tab onclick="adv.hidden=false">Gelişmiş ayarlar</div></div><div id=adv hidden><a target=_blank href="/youtubeoptions">YouTube içeriğini kaldır</a></div></ytcp-settings-dialog>
+<style>[hidden]{display:none!important}</style>""")
         elif "/editing/profile" in path:
             if self.server.locked and not any(p.startswith("/as") for p in self.server.seen):
                 body = PAGE % (A, "<title>Hata</title><h1>Bu sayfayı görüntüleme izniniz yok</h1>")
@@ -321,6 +328,23 @@ class Opening(unittest.TestCase):
             with self.assertRaisesRegex(yo.PageError, "Çok fazla kanal"):
                 await o.open("oteki@gmail.com", {"name": "Yeni", "handle": "yeni"}, None)
         self.go(work, full)
+
+    def test_the_page_that_deletes_a_channel(self):
+        """As far as Google's page and no further; the channel is the one that was asked for."""
+        async def work(o):
+            return await o.leave(A, "Kaşe ve Kupa", "oteki@gmail.com")
+        got, seen = self.go(work, shows="Kaşe ve Kupa")
+        self.assertEqual(got, A)
+        self.assertLess(seen.index("/as"), seen.index("/youtubeoptions"))
+        self.assertNotIn("/deleted", seen)
+
+        async def other(o):
+            with self.assertRaisesRegex(yo.PageError, "hiçbir şey silinmedi"):
+                await o.leave(A, "Kaşe ve Kupa", "oteki@gmail.com")
+            with self.assertRaisesRegex(yo.PageError, "göremedim"):
+                await o.leave(A, "Başka", "oteki@gmail.com")
+        _none, seen = self.go(other, shows="Bambaşka Kanal")
+        self.assertNotIn("/youtubeoptions", seen)
 
     def test_a_page_that_never_opens(self):
         async def work(o):

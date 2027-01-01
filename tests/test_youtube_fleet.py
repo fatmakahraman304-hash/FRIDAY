@@ -77,11 +77,12 @@ class Fleet(Kept):
             return account
         rows = [{"n": i, "email": m, "name": "", "inside": ["Eski"] if i == 2 else []} for i, m in enumerate(MAILS)]
         for p in (mock.patch.object(ys, "_engine_first", lambda *_a: ""), mock.patch.object(vs, "engine_ready", lambda: True), mock.patch.object(desktop, "_engine", self.eng), mock.patch.object(confirm, "request", request),
-                  mock.patch.multiple(yo, look_in=lambda *_a: rows, open_channel=open_channel, was_pressed=lambda: self.pressed, put_away=lambda: None), mock.patch.multiple(yb, design=design, draw=draw), mock.patch.object(yc, "sign_in", sign_in),
+                  mock.patch.multiple(yo, look_in=lambda *_a: rows, open_channel=open_channel, was_pressed=lambda: self.pressed, put_away=lambda: None), mock.patch.multiple(yb, design=design, draw=draw), mock.patch.object(yc, "sign_in", sign_in), mock.patch.object(yc, "_http", mock.MagicMock()),
                   mock.patch.object(yc, "dress", lambda **_k: ["hakkında yazısı", "banner"])):
             p.start()
             self.addCleanup(p.stop)
         ys._tries.clear()
+        ys._wait.clear()
 
     def wait(self, what):
         end = time.monotonic() + 15
@@ -179,7 +180,7 @@ class Fleet(Kept):
         self.assertEqual(len(self.asked), 1)
 
     # ── the day ──
-    def day(self, sends, proof="yes", **more):
+    def day(self, sends, proof="yes", due=None, **more):
         """One moment of the routine; `sends`: what each upload does."""
         made, sent = [], []
 
@@ -201,7 +202,7 @@ class Fleet(Kept):
             return film["title"]
         opts = {"topic": "ülkeler", "format": "ulkeler", "kids": True, "shorts": True, "privacy": "public", "agreed": True, "channel_id": A, "per_day": 2, "slots": ["12:00", "19:00"], **more}
         with mock.patch.multiple(ys, _make=make, _send=send, _follow=lambda: None, _proof=lambda: proof, _learn=mock.Mock(side_effect=yc.ChannelError("yok"))), mock.patch.object(yf, "ideas", lambda *_a, **_k: ["bir", "iki", "üç"]), \
-                mock.patch.object(fl, "opens_at", lambda _t, i, now=None: time.time() + 9000 if i else 0.0):
+                mock.patch.object(fl, "opens_at", lambda _t, i, now=None: time.time() + 9000 if i else 0.0), mock.patch.object(fl, "due", due or (lambda *_a: True)):
             said = ys.daily(opts)
             self.over()
         return said, made, sent
@@ -210,27 +211,31 @@ class Fleet(Kept):
         _s, made, sent = self.day([])
         self.assertEqual((len(made), sent), (2, [("Film 0", "public", False), ("Film 1", "private", True)]))
         self.assertEqual(ys._book()["counts"][A][1], 2)
-        self.assertIn("zaten", self.day([])[0])
+        self.assertEqual(self.day([])[0], "")                          # asked every ten minutes, it says nothing when all is done
+        self.assertIn("zaten", self.day([], at_once=True)[0])
 
     def test_what_was_made_is_not_made_again(self):
         """The net went away while the second film was on its way: the next try sends that very film."""
         _s, made, sent = self.day([None, yc.ChannelError("YouTube'a ulaşılamadı")])
         self.assertEqual((len(made), len(sent), ys._book()["counts"][A][1]), (2, 1, 1))
         self.assertIn("ulaşılamadı", ys._book()["notes"][A])
+        self.assertEqual(self.day([]), ("", [], []))                   # not again at once, but in half an hour
+        ys._wait.clear()
         _s, made, sent = self.day([])
         self.assertEqual((made, [x[0] for x in sent]), ([], ["Film 1"]))
         self.assertNotIn(A, ys._book()["notes"])
 
     def test_a_film_youtube_refuses_is_not_sent_for_ever(self):
         self.day([yc.ChannelError(yc._said("YouTube başlığı kabul etmedi", "invalidTitle"))])
+        ys._wait.clear()
         _s, made, sent = self.day([])
         self.assertEqual((len(made), len(sent)), (2, 2))
 
     def test_the_project_is_used_up_so_all_channels_wait(self):
         self.day([yc.ChannelError(yc._said("Kullanım hakkı doldu", "quotaExceeded"))])
         said, made, _sent = self.day([], channel_id=B)
-        self.assertIn("bekliyor", said)
-        self.assertEqual(made, [])
+        self.assertEqual((said, made), ("", []))
+        self.assertIn("bekliyor", self.day([], channel_id=B, at_once=True)[0])
 
     def test_only_asked_for_films_are_never_sent_by_themselves(self):
         self.day([], ask=True)
@@ -247,12 +252,103 @@ class Fleet(Kept):
         self.assertEqual(sent[0][1:], ("public", False))
         said, made, sent = self.day([], proof="wait", channel_id=B)
         self.assertEqual((made, sent), ([], []))
-        self.assertIn("bekliyor", self.day([], channel_id=B)[0])       # nobody asks again before the hour is over
+        self.assertEqual(self.day([], channel_id=B)[0], "")            # nobody asks again before the hour is over
         ys._change(lambda b: b.update(halt={}))
+        ys._wait.clear()
         _s, made, sent = self.day([], proof="no", channel_id=B)
         self.assertEqual((made, sent), ([], []))
         self.assertIn("denetim", ys._book()["notes"][B])
-        self.assertIn("bekliyor", self.day([])[0] + self.day([], channel_id=B)[0])
+        self.assertIn("bekliyor", self.day([], channel_id=B, at_once=True)[0])
+
+    def test_each_film_is_made_for_its_hour(self):
+        """The first is due, the second not: one is made now, the other when its time comes, whoever asks in between."""
+        first = lambda _t, i, *_a: i == 0                                                                              # noqa: E731
+        self.assertEqual(len(self.day([], due=first)[1]), 1)
+        self.assertEqual(self.day([], due=first), ("", [], []))
+        self.assertEqual(len(self.day([])[1]), 1)
+        self.assertEqual(ys._book()["counts"][A][1], 2)
+
+    def test_due(self):
+        day = lambda h, m=0: time.mktime((2027, 1, 5, h, m, 0, 0, 0, -1))                                             # noqa: E731
+        times = ["13:00", "14:00"]
+        self.assertEqual([fl.due(times, i, 3600, day(12, 30)) for i in (0, 1)], [True, False])
+        self.assertEqual([fl.due(times, i, 3600, day(13, 7)) for i in (0, 1)], [True, True])
+        self.assertEqual((fl.lead(1, 600), fl.lead(6, 1200), fl.lead(30, 1200)), (45 * 60, 15 * 60 + 7200, 4 * 3600))
+
+    def test_set_up_after_the_hour_it_begins_the_same_day(self):
+        """1.1.2027, 13:07, hours 13:00 and 14:00: nothing was made, the routine waited for the next morning."""
+        from datetime import datetime
+        from core.routines import rules
+        plan = {"theme": "ülkeler", "format": "ulkeler", "kids": True}
+        ys._shorts_every_day(self.eng, A, "Bir", plan, 0, 2, ("13:00", "14:00"))
+        now = datetime(2027, 1, 1, 13, 7)
+        self.assertEqual(rules.next_fire(self.daily_of(A)["trigger"]["rule"], now), datetime(2027, 1, 1, 13, 10))
+        old = {"type": "time", "rule": {"type": "weekly", "time": "08:00", "days": [1, 2, 3, 4, 5, 6, 7]}}
+        self.eng.update(self.daily_of(A)["id"], trigger=old)
+        ys._table()                                                    # one from the version before is renewed by itself
+        self.assertEqual(self.daily_of(A)["trigger"]["rule"]["type"], "interval")
+
+    def test_now(self):
+        self.assertIn("kurulu değil", ys.run({"action": "now"}))
+        ys._shorts_every_day(self.eng, A, "Bir", {"theme": "ülkeler", "format": "ulkeler", "kids": True}, 0, 2)
+        got = []
+        with mock.patch.object(ys, "daily", lambda o, *_a: got.append(o) or "Bugünün YouTube videosu yapılıyor."):
+            self.assertIn("doğrudan yüklenecek", ys.run({"action": "now"}))
+        self.assertEqual((got[0]["at_once"], got[0]["channel_id"]), (True, A))
+
+    # ── a channel deleted ──
+    def two(self):
+        ys._plan(A, {"name": "Bir", "theme": "ülkeler", "format": "ulkeler", "kids": True, "slogan": "", "about": "", "keywords": [], "country": "TR"}, "iki@gmail.com")
+        self.cfg["channels"][A]["channel"] = self.cfg["channel"] = "Bir"
+        ys._seen([{"n": 0, "email": "ben@gmail.com", "name": "", "inside": ["Benimki"]}, {"n": 1, "email": "iki@gmail.com", "name": "", "inside": ["Bir", "Eski"]}])
+        ys._shorts_every_day(self.eng, A, "Bir", {"theme": "ülkeler", "format": "ulkeler", "kids": True}, 0, 2)
+
+    def test_a_channel_is_deleted_by_the_owners_own_press(self):
+        self.two()
+        seen = []
+        with mock.patch.object(yo, "leave", lambda cid, name, account, *_a: seen.append((cid, name, account, self.daily_of(A)["enabled"])) or cid), mock.patch.object(yc, "gone", lambda _c: True):
+            ys.run({"action": "delete_channel", "channel": "bir", "account": "iki@gmail.com"})
+            self.assertEqual(seen, [])                                 # nothing before the yes
+            self.assertIn("geri getirilemez", self.asked[0][2])
+            self.asked[0][3]()
+            self.over()
+        self.assertEqual(seen, [(A, "Bir", "iki@gmail.com", False)])   # its films were stopped first
+        self.assertIsNone(self.daily_of(A))
+        self.assertNotIn(A, [c["id"] for c in yc.channels()])
+        self.assertIn(B, [c["id"] for c in yc.channels()])
+        self.assertEqual(([c["name"] for r in ys._table() if r["account"] == "iki@gmail.com" for c in r["channels"]], A in ys._book()["plans"]), (["Eski"], False))
+
+    def test_only_that_channel_loses_its_connection(self):
+        """The job works for the chosen channel (A); deleting B once took A's key instead."""
+        with yc.on(A):
+            yc.drop(B)
+        self.assertEqual(([c["id"] for c in yc.channels()], yc.channel_id()), ([A], A))
+        yc.drop(A)
+        self.assertEqual((yc.channels(), yc.connected()), ([], False))
+
+    def test_not_deleted_leaves_all_as_it_was(self):
+        self.two()
+        with mock.patch.object(yo, "leave", side_effect=yo.PageError("sayfa açılmadı")):
+            ys.run({"action": "delete_channel", "channel": "Bir"})
+            self.asked[0][3]()
+            self.over()
+        self.assertTrue(self.daily_of(A)["enabled"])
+        self.assertIn(A, [c["id"] for c in yc.channels()])
+
+    def test_his_own_channel_is_not_deleted(self):
+        self.two()
+        self.assertIn("dokunmuyorum", ys.run({"action": "delete_channel", "channel": "Benimki"}))
+        self.assertIn("kanal yok", ys.run({"action": "delete_channel", "channel": "Hiç"}))
+        self.assertEqual(self.asked, [])
+
+    def test_one_he_deleted_himself_leaves_the_list(self):
+        self.two()
+        rows = [{"n": 1, "email": "iki@gmail.com", "inside": ["Eski"]}]
+        with mock.patch.object(yc, "gone", lambda _c: False):
+            self.assertEqual(ys._prune(rows), [])                      # its page is still there: not sure, not touched
+        with mock.patch.object(yc, "gone", lambda _c: True):
+            self.assertEqual(ys._prune(rows), ["Bir"])
+        self.assertIsNone(self.daily_of(A))
 
     def test_proof(self):
         def film(ago, privacy, at=None):
