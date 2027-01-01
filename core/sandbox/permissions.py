@@ -48,7 +48,7 @@ NEVER_TOOLS = {
     "plugin_review", "send_message", "browser_control", "web_agent", "screen_agent",
     "windows_power", "disk_cleanup", "phone_control", "android_device",
     "send_to_device", "background_tasks", "routines",
-    "job_control", "apps", "smart_home", "wiz_light", "camera_scan", "holo_desk",
+    "job_control", "apps", "smart_home", "wiz_light", "home_devices", "camera_scan", "holo_desk",
 }
 
 _HOST = re.compile(r"^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
