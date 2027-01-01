@@ -250,7 +250,7 @@ def _receiver_age():
     """Seconds since the projector's Alıcı was last heard (Gist or live presence), None if never."""
     try:
         from core import sync_hub
-        ages = [_age(d) for d in sync_hub.devices() if d.get("kind") == "receiver"]
+        ages = [_age(d) for d in sync_hub.devices() if d.get("kind") == "receiver" and not d.get("carried")]
         return min(ages) if ages else None
     except Exception:
         return None

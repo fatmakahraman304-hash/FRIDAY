@@ -86,6 +86,7 @@ public class MainActivity extends Activity {
         Button a11y = button("1) Erişilebilirlik iznini aç (kumanda tuşları, yazı, ekran görüntüsü)");
         a11y.setOnClickListener(v -> openAccessibility());
         root.addView(a11y);
+        boolean phone = DeviceOps.isPhone(this);
 
         Button appSettings = button("İzin tekrar kapanıyorsa: FRIDAY uygulama kısıtlamaları");
         appSettings.setOnClickListener(v -> startActivity(
@@ -196,8 +197,20 @@ public class MainActivity extends Activity {
         scroll.setFillViewport(true);
         scroll.addView(root);
         setContentView(scroll);
+        if (phone) {                                 // taken along to another house: only what that needs
+            for (android.view.View v : new android.view.View[]{a11y, appSettings, dev, lan, home, web}) v.setVisibility(android.view.View.GONE);
+            subtitle.setText("TAŞINAN TELEFON  /  GİTTİĞİN EVİN CİHAZLARI");
+            qrButton.setText("1) iPhone'daki FRIDAY'e bağla (QR, aynı Wi-Fi)");
+            link.setHint("ya da kurulum bağlantısını buraya yapıştır (…#s=…)");
+            Button battery = button("2) Pil kısıtlamasını kaldır (ekran kapalıyken de çalışsın)");
+            battery.setOnClickListener(v -> {
+                for (String where : new String[]{Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS, Settings.ACTION_SETTINGS})
+                    try { startActivity(new Intent(where)); return; } catch (Exception ignored) { /* the next */ }
+            });
+            root.addView(battery);
+        }
         handle(getIntent());
-        a11y.requestFocus();
+        if (!phone) a11y.requestFocus();
     }
 
     @Override protected void onDestroy() {
@@ -415,6 +428,14 @@ public class MainActivity extends Activity {
     private void refresh() {
         SharedPreferences p = ReceiverService.prefs(this);
         boolean linked = !p.getString("gist", "").isEmpty();
+        if (DeviceOps.isPhone(this)) {
+            String broke = p.getString(CrashGuard.KEY, "");
+            status.setText("Bağlantı: " + (linked ? "kurulu" : "kurulmadı — 1. adım") + "\nDinleme: " + ReceiverService.status + (broke.isEmpty() ? "" : "\nSon hata: " + broke)
+                    + "\n\nBu telefon gittiğin evin Wi-Fi'sinde açık dursun. iPhone'daki FRIDAY'e: \"arkadaşımdayım, televizyonun IP'si 192.168.1.20, bağlan\"");
+            ui.removeCallbacks(refreshTask);
+            ui.postDelayed(refreshTask, 3000);
+            return;
+        }
         boolean a11yPermission = accessibilityEnabled();
         boolean a11yRunning = RemoteAccessibility.instance != null;
         String a11yStatus = a11yRunning ? "hizmet çalışıyor ✓"

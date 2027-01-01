@@ -289,7 +289,7 @@ def _gone() -> list:
 
 def _receivers() -> list:
     from core import sync_hub
-    return [d for d in sync_hub.devices() if d.get("kind") == "receiver" and "devices" in (d.get("caps") or [])]
+    return [d for d in sync_hub.devices() if d.get("kind") == "receiver" and not d.get("carried") and "devices" in (d.get("caps") or [])]
 
 
 def share(what: dict) -> int:

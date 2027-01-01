@@ -78,6 +78,17 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: bash android-receiver/ci/smoke.sh out/friday-receiver-debug.apk shots && python3 -m pip install -q pillow && python3 android-receiver/ci/laptop_smoke.py out/friday-receiver-run.apk
+      - name: The Alıcı on an ordinary phone (API 30)
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86
+          profile: pixel_4
+          avd-name: phone
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash android-receiver/ci/phone.sh out/friday-receiver-debug.apk shots
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

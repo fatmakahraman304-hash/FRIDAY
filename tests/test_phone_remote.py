@@ -73,7 +73,7 @@ const go = async (name, kind, arg, extra) => { went = []; console.log(name + '|'
 
     def test_a_television_is_driven_by_the_computer_and_by_the_projector_while_that_is_off(self):
         app = (ROOT / "web/app.js").read_text(encoding="utf-8")
-        part = app[app.index("  const homeHub = () =>"):app.index("  function renderLanSettings() {")]
+        part = app[app.index("  const awayHub = () =>"):app.index("  function renderLanSettings() {")]
         out = self.js("""
 const online = d => d.on, Cloud = { ok: () => true }, syncNow = async () => {}, went = [], opened = [], bare = t => t.replace(/^PC: /, '');
 let devices = [], answer = 'Salon TV: ses 20.', mail = 'PC: yapıldı', pcOn = false, line;
@@ -93,6 +93,17 @@ const go = async (name, a) => { went.length = 0; console.log(name + '|' + await 
   answer = 'KURULAMADI — cevap vermiyor'; await go('kur', { action: 'add', ip: '192.168.1.20' });
   line = undefined; pcOn = false; hub.caps = []; await go('eski', { action: 'off' });
   hub.on = false; await go('yok', { action: 'off' });
+  // another house: the old phone that was taken along
+  const bag = { kind: 'receiver', carried: true, on: true, caps: ['devices'], home: [] }; hub.caps = ['devices']; hub.on = true; devices = [hub, bag]; answer = 'yaptı';
+  const to = []; const real = sendToReceiver; line = { up: true, ask: async () => { to.push('ev'); return { got: { said: 'evde' } }; } };
+  await go('misafir kur', { action: 'add', ip: '192.168.1.20' });
+  await go('misafir boş', { action: 'off' });
+  bag.home = [{ name: 'Televizyon', type: 'tv' }];
+  await go('misafir kapat', { action: 'off', device: 'televizyonu' });
+  await go('evdeki', { action: 'off', device: 'salon tv' });
+  await go('ev dendi', { action: 'off', place: 'ev' });
+  answer = 'Taşınan telefon yanıt vermedi.'; await go('misafir sustu', { action: 'off' }); console.log('sızdı|' + to.length);
+  bag.on = false; await go('misafir kapalı', { action: 'off', place: 'misafir' });
 })();
 """ % part)
         rows = {r.split("|")[0]: r.split("|")[1:] for r in out if r}
@@ -106,6 +117,13 @@ const go = async (name, a) => { went.length = 0; console.log(name + '|' + await 
         self.assertTrue(rows["kur"][1].startswith("alici home"))
         self.assertIn("kendiliğinden güncellenir", rows["eski"][0])
         self.assertIn("bilgisayar da projeksiyon da kapalı", rows["yok"][0])
+        for asked in ("misafir kur", "misafir kapat"):
+            self.assertEqual(rows[asked][0], "Misafir evinde (taşınan telefon): yaptı")
+        for asked in ("misafir boş", "evdeki", "ev dendi"):
+            self.assertEqual(rows[asked][0], "evde")
+        self.assertIn("yanıt vermedi", rows["misafir sustu"][0])
+        self.assertEqual(rows["sızdı"], ["3"])                                # a silent guest phone never turns into an order at home
+        self.assertIn("Hiçbir cihaza komut göndermedim", rows["misafir kapalı"][0])
 
 
 class OnTheComputer(unittest.TestCase):
