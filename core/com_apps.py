@@ -12,6 +12,8 @@ from __future__ import annotations
 import os
 import queue
 import threading
+import traceback
+from typing import Any
 
 WINDOWS = os.name == "nt"
 
@@ -33,6 +35,15 @@ def _dispatch(progid: str, launch: bool):
         raise AppUnavailable(f"{progid} başlatılamadı (kurulu değil olabilir): {exc}") from None
 
 
+def _ask(progid: str, launch: bool, fn) -> tuple[bool, Any]:
+    """In a function of its own: the program's object must be gone BEFORE COM is closed for the thread. Released later, it takes FRIDAY down."""
+    try:
+        return True, fn(_dispatch(progid, launch))
+    except BaseException as exc:              # handed back to the caller's thread, without what the calls still held
+        traceback.clear_frames(exc.__traceback__)
+        return False, exc
+
+
 def with_app(progid: str, fn, launch: bool = True, timeout: float = 120.0):
     if not WINDOWS:
         raise AppUnavailable("Bu program yalnız Windows'ta denetlenebilir")
@@ -46,10 +57,7 @@ def with_app(progid: str, fn, launch: bool = True, timeout: float = 120.0):
             return
         pythoncom.CoInitialize()
         try:
-            app = _dispatch(progid, launch)
-            out.put((True, fn(app)))
-        except BaseException as exc:          # handed back to the caller's thread
-            out.put((False, exc))
+            out.put(_ask(progid, launch, fn))
         finally:
             pythoncom.CoUninitialize()
     threading.Thread(target=work, daemon=True, name=f"com-{progid}").start()

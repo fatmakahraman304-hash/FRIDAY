@@ -42,7 +42,7 @@ KEYS = {*"abcdefghijklmnopqrstuvwxyz0123456789", "left", "right", "up", "down", 
 _KEY_NAMES = {"arrowleft": "left", "arrowright": "right", "arrowup": "up", "arrowdown": "down", " ": "space", "spacebar": "space", "sol": "left", "sağ": "right",
               "yukarı": "up", "aşağı": "down", "boşluk": "space"}
 # Matches against other people, watched over by software that takes such hands for cheating: the user's account would pay for it.
-GUARDED = re.compile(r"^(?:valorant|cs2|csgo|fortnite|leagueclient|league of legends|r5apex|apex|overwatch|pubg|tslgame|rainbowsix|cod|modernwarfare|rocketleague|dota2|destiny2|escapefromtarkov|"
+GUARDED = re.compile(r"^(?:valorant|cs2|csgo|fortnite|leagueclient|league of legends|r5apex|apex|overwatch|pubg|tslgame|rainbowsix|cod(?![a-z])|codhq|modernwarfare|rocketleague|dota2|destiny2|escapefromtarkov|"
                      r"battlefield|bf\d|faceit|vgc|marvel|thefinals|halo|robloxplayer|fifa|fc2\d|easfc)", re.I)
 
 
@@ -70,7 +70,7 @@ def key(name) -> str:
 
 def keys_of(names) -> list[str]:
     """The keys that are to go down together; "all": every one that writes or moves."""
-    rows = names if isinstance(names, list) else re.split(r"[+\s]+", str(names or ""))
+    rows = names if isinstance(names, list) else ["+"] if str(names or "").strip() == "+" else re.split(r"[+\s]+", str(names or ""))
     out: list[str] = []
     for n in rows:
         out += sorted(KEYS) if str(n).strip().lower() in ("all", "hepsi") else [key(n)] if str(n).strip() or n == " " else []

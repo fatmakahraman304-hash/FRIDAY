@@ -263,7 +263,9 @@ def _endpoint_for(name: str):
         return None
     alike = None
     try:
+        from core import com_home
         from core.appidentity import fold
+        com_home.ready()
         from pycaw.pycaw import AudioUtilities
         wanted = fold(name)
         for device in AudioUtilities.GetAllDevices():

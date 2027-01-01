@@ -1511,6 +1511,22 @@ def _arch_critic(tmp):
     return True, "karanlık ve küçük odayı söyledi; 'bilerek yaptım' denince yalnız o projede sustu"
 
 
+@trial("arch_simple")
+def _arch_simple(_tmp):
+    """A room larger by the measure said, the pool put elsewhere, a part taken away: exact, and no model is asked."""
+    from core import verify
+    from plugins import _arch_templates as ready
+    from plugins import _blender_brain as brain
+    from plugins import architect as ar
+    plan = dict(ready.fallback_plan("3+1 iki katlı villa çiz, 12x10 metre, arkada havuz"), window_rule=3)
+    with patch("core.gemini.as_json", side_effect=AssertionError("model çağrıldı")):
+        for said in ("mutfağı 3 m² küçült", "yatak odası 1'i 50 cm sağa doğru büyüt", "havuzu sağa al", "havuzu kaldır"):
+            wrong = verify.edit_problems(said, plan, brain.edit_plan(plan, said))
+            need(not wrong, f"{said}: {'; '.join(wrong)}")
+    need(not [n for n in ar.check(plan) if "%0'i" in n], "penceresiz oda kaldı")
+    return True, "dört değişiklik modele sorulmadan, tam ölçüsüyle yapıldı; penceresiz oda yok"
+
+
 @trial("mcp_servers", "sahte sunucu")
 def _mcp_servers(tmp):
     """An outside program's tools: nothing starts before the yes, no key reaches it, a tool that changed is not used, its words stay data."""
@@ -2227,3 +2243,36 @@ def _blender_modern(tmp):
     need(-7 < x < 0 and -4 < y < 4 and 0.5 < z < 2.5, f"iç mekân kamerası salonda değil: {dusk['cam']}")
     need(dusk["lamps"] >= 4 and day["lamps"] == 0, f"akşam oda ışıkları yanmadı: {dusk['lamps']}")
     return True, f"gerçek Blender'da {len(day['names'])} parça; gündüz bahçeden, akşam salondan; istenen her parça yerinde"
+
+
+@trial("crash_record")
+def _crash_record(tmp):
+    """A program below Python is really brought down: its place must be in the record. On Windows the screen is then read from a thread that ends and from this one."""
+    import os
+    import subprocess
+    import sys
+    import threading
+    from core import com_home, screenview
+    code = ("import faulthandler, sys\nfrom pathlib import Path\nfrom core import logbook\nlogbook._watch_hard_crashes(Path(sys.argv[1]))\n"
+            "def burada_dustu(): faulthandler._sigsegv()\nburada_dustu()\n")
+    done = subprocess.run([sys.executable, "-c", code, str(tmp)], cwd=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), capture_output=True, timeout=60)
+    log = (tmp / "cokme.log").read_text(encoding="utf-8", errors="replace")
+    need(done.returncode != 0 and "burada_dustu" in log, f"çökmenin yeri kaydolmadı: {log[-200:]}")
+    com_home.ready()
+    if os.name != "nt":
+        return True, "düşen programın yeri kaydoldu; Windows'un pencere okuması yalnız Windows'ta denenir"
+    import ctypes
+    import time
+    rows, wrong = [], []
+
+    def look():
+        try:
+            rows.append(len(screenview._scan_at_once(ctypes.windll.user32.GetDesktopWindow(), 1.0, time.monotonic() + 5)))
+        except Exception as exc:
+            wrong.append(repr(exc))
+    first = threading.Thread(target=look)
+    first.start()
+    first.join(30)
+    look()
+    need(len(rows) == 2 and not wrong, f"ilk okuyan bitince pencere okunamadı: {wrong}")
+    return True, "düşen programın yeri kaydoldu; pencere, ilk okuyan iş bittikten sonra da okundu"

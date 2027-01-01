@@ -14,7 +14,7 @@
   const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
   const ears = {}, asked = new Map(), blobs = new Map(), mail = new Map();
   let pc = null, ch = null, trying = null, next = 1, failedAt = 0, usedAt = 0, heardAt = 0, missed = 0, again = 0, tries = 0;
-  const SAFE = /^(hello|ping|code\.(list|open|shot|file|page)|yt\.(state|film|cover|video)|job\.(list|pic|file|page)|file\.put)$/;      // asking twice does nothing twice
+  const SAFE = /^(hello|ping|hold|code\.(list|open|shot|file|page)|yt\.(state|film|cover|video)|job\.(list|pic|file|page)|file\.put)$/;      // asking twice does nothing twice
   const LOST = 'Laptopla hat koptu.', MUTE = 'Laptop cevap vermedi.';
   const up = () => !!ch && ch.readyState === 'open';
   const tell = (push, m, blob) => (ears[push] || []).forEach(fn => { try { fn(m, blob); } catch (e) { console.warn('line', e); } });

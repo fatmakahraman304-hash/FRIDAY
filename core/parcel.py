@@ -83,6 +83,10 @@ def _size(t: str) -> dict:
         for m in re.finditer(rf"\b(?:{b}){side}[^.;\n]{{0,25}}?\b(?:{a}){side}", t):
             if re.search(rf"\b(?:{_LAND})", t[max(0, m.start() - 60):m.end() + 30]):
                 return {"width": _metres(m[3], m[4], m[2]), "depth": _metres(m[1], m[2], m[4])}
+    # the figure first: "18 metre cepheli, 30 metre derinliğinde arsa"
+    if (m := re.search(rf"(?<![\d.,]){_N}{_U}\s*(?:cephe\w*|genis\w*|en(?:i|li|inde)?\b)[^.;\n]{{0,25}}?(?<![\d.,]){_N}{_U}\s*(?:derin\w*|boy\w*|uzun\w*)", t)) and \
+            re.search(rf"\b(?:{_LAND})", t[max(0, m.start() - 60):m.end() + 40]) and not re.search(r"\b(?:salon|oda|bina|ev\b)", t[max(0, m.start() - 25):m.end()]):
+        return {"width": _metres(m[1], m[2], m[4]), "depth": _metres(m[3], m[4], m[2])}
     if (m := re.search(rf"\bkare\b(?! ?metre)[^.;\n]{{0,40}}?\bkenar\w*\W{{0,3}}{_N}{_U}|\bkenar\w*\W{{0,3}}{_N}{_U}[^.;\n]{{0,30}}?\bkare\b", t)) and re.search(rf"\b(?:{_LAND})", t[max(0, m.start() - 40):m.end() + 40]):
         v = _metres(m[1] or m[3], m[2] or m[4])
         return {"width": v, "depth": v}

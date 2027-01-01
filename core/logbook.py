@@ -153,7 +153,11 @@ _crash_file = None
 def _watch_hard_crashes(d: Path) -> None:
     """A crash below Python (a graphics driver, Qt) ends FRIDAY without a line in any log. The place in the code goes to its own
     file at that moment; the next start moves it into the logbook. Windows also reports errors there that some program part
-    handled itself, so it is only called a crash when that run did not end properly."""
+    handled itself, so it is only called a crash when that run did not end properly.
+
+    Only the thread it happened in is written down (all_threads=False). Those handled errors come by the hundred while Skydive reads
+    windows; with all threads, each of them made the recorder walk through the others' calls while they were running, and it read
+    memory that was already freed: the recorder itself was the crash. tests/test_crash_record.py shows it on Windows."""
     global _crash_file
     import faulthandler
     file = d / "cokme.log"
@@ -165,7 +169,7 @@ def _watch_hard_crashes(d: Path) -> None:
             if rows and not session_record.closed_properly(rows):
                 write("ÇÖKME (önceki açılış, Python'un altında):\n" + old[-6000:])
         _crash_file = open(file, "w", encoding="utf-8")
-        faulthandler.enable(file=_crash_file, all_threads=True)
+        faulthandler.enable(file=_crash_file, all_threads=False)
     except (OSError, ValueError, RuntimeError) as _swallowed_exc:
         _swallowed(_swallowed_exc)
 

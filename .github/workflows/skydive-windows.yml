@@ -2,7 +2,7 @@ name: Skydive gerçek Windows masaüstünde
 
 on:
   pull_request:
-    paths: ["core/skydive*.py", "gui/skydive.py", "core/screenview.py", "core/trials/sky.py", "core/screenact.py", "core/screen_agent.py", "core/screen_stream.py", "core/screen_watch.py", "core/screen_secrets.py", "core/pdf_ocr.py", "tools/skydive_bench.py", "tools/skydive_programs.py", "tests/test_skydive.py", "tests/test_skydive_live.py", "tests/test_skydive_text.py", "core/skydive_text.py", "core/reflex.py", "tests/test_reflex.py", "tools/skydive_games.py", "tools/skydive_cad.py", "tools/skydive_chess.py", "core/chess_*.py", "tests/test_chess.py", "tests/test_skydive_more.py", "tests/test_skydive_hear.py", ".github/workflows/skydive-windows.yml"]
+    paths: ["core/skydive*.py", "gui/skydive.py", "core/screenview.py", "core/trials/sky.py", "core/screenact.py", "core/screen_agent.py", "core/screen_stream.py", "core/com_home.py", "core/screen_watch.py", "core/screen_secrets.py", "core/pdf_ocr.py", "tools/skydive_bench.py", "tools/skydive_programs.py", "tests/test_skydive.py", "tests/test_skydive_live.py", "tests/test_skydive_text.py", "core/skydive_text.py", "core/reflex.py", "tests/test_reflex.py", "tools/skydive_games.py", "tools/skydive_cad.py", "tools/skydive_chess.py", "core/chess_*.py", "tests/test_chess.py", "tests/test_skydive_more.py", "tests/test_skydive_hear.py", ".github/workflows/skydive-windows.yml"]
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,6 @@ jobs:
     env:
       PYTHONUTF8: "1"
       PYTHONUNBUFFERED: "1"
-      PYTHONFAULTHANDLER: "1"
       QT_QPA_PLATFORM: offscreen
       QT_QPA_FONTDIR: C:\Windows\Fonts
     steps:

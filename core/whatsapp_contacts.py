@@ -226,7 +226,7 @@ _CALLED = {"bey", "hanim", "abi", "abim", "abla", "ablam", "hoca", "hocam", "ust
 
 def _spoken(name: str) -> list[str]:
     """The words of a name; what stands behind an apostrophe is an ending and not part of it."""
-    return fold(re.sub(r"['’][^\W\d]+", "", str(name or ""))).split()
+    return fold(re.sub(r"[^\w\s.()+&/-]", " ", re.sub(r"['’][^\W\d]+", "", str(name or "")))).split()          # "Kerem❤️" is Kerem
 
 
 def _is_it(said: str, name: str) -> bool:

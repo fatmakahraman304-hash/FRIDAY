@@ -57,6 +57,10 @@ class Applied(unittest.TestCase):
             parcel.apply(plan, "Parsel 24 x 30 m")
             self.assertEqual(plan["site"]["boundary"], boundary)
 
+    def test_the_figure_before_its_word(self):
+        self.assertEqual(parcel.read("18 metre cepheli, 30 metre derinliğinde arsa"), {"width": 18.0, "depth": 30.0})
+        self.assertEqual(parcel.read("8 m genişliğinde 12 m uzunluğunda bir ev"), {})
+
     def test_no_sides_are_invented(self):
         plan = {}
         self.assertIn("eni ve boyu yazmıyor", parcel.apply(plan, "600 m² arsa, TAKS 0,30")[-1])

@@ -807,7 +807,11 @@ _READERS = {
 def _which_file(said: str) -> tuple[Path | None, str]:
     """(the file, "") or (None, what to say): by its path, or by its name in the user's folders ("satış.csv", "masaüstü/plan.pdf", "kat planı")."""
     path, more = Path(said), []
-    if not path.exists():
+    try:
+        there = path.exists()
+    except OSError:                                            # a name longer than a disk allows
+        there = False
+    if not there:
         from core import places
         path, more = places.file(said)
         if path is None:
@@ -817,9 +821,11 @@ def _which_file(said: str) -> tuple[Path | None, str]:
 
 def file_processor(parameters: dict, player=None, speak=None) -> str:
     from core.file_health import problem
-    said = str(parameters.get("file_path") or "").strip()
+    said = str(parameters.get("file_path") or "").strip().strip("\"'“”").strip()          # Explorer's "copy as path" puts it in quotes
     if not said:
         return "Which file? None was named."
+    if len(said) > 1000 or "\n" in said:
+        return "failed: file_path holds a text, not the name of a file. Give the file's path, or its name."
     path, why = _which_file(said)
     if path is None:
         return why

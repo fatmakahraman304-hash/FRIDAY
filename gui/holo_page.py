@@ -17,7 +17,7 @@ from PyQt6.QtCore import QUrl
 from PyQt6.QtGui import QColor
 
 HOLO_ROOT = Path(__file__).resolve().parent.parent / "web" / "holo"
-PAGE = frozenset(HOLO_ROOT / n for n in ("index.html", "holo.css", "three.bundle.js", "build.js", "holo.js"))
+PAGE = frozenset(HOLO_ROOT / n for n in ("index.html", "holo.css", "three.bundle.js", "build.js", "strength.js", "forge.js", "holo.js"))
 
 
 def allowed(url: QUrl, files) -> bool:

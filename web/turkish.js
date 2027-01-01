@@ -45,6 +45,12 @@
     const t = fold(text).replace(/^(?:%\s*|yuzde\s+)|\s*%$/g, '').trim();
     if (t === 'yarim' && !text.trim().startsWith('%')) return 0.5;
     if (['yarim', 'yari', 'yarisi'].includes(t)) return null;
+    let m;
+    if ((m = /^eksi (.+)$/.exec(t))) { const n = number(m[1]); return n !== null ? -n : null; }
+    if ((m = /^(.+) (?:virgul|nokta) ((?:sifir )*)(.+)$/.exec(t))) {      // "uc virgul bes" 3.5, "bir nokta sifir bes" 1.05
+      const whole = number(m[1]), rest = number(m[3]);
+      return Number.isInteger(whole) && Number.isInteger(rest) && whole >= 0 && rest >= 0 && rest < 1000 ? parseFloat(`${whole}.${'0'.repeat((m[2].match(/sifir/g) || []).length)}${rest}`) : null;
+    }
     const d = digits(t); return d !== null ? d : words(t);
   }
   const TOP = /\b(?:sonuna(?: kadar)?|maksimum\w*|max|full?\w*|tam gu[cç]\w*|en (?:yukse[kg]|ust|son|fazla|cok)\w*)\b/, NO_AMOUNT = ['parca', 'tik', 'kademe', 'seviye', 'kat', 'sey', 'miktar', 'az', 'iki', 'nebze'];
@@ -141,7 +147,8 @@
   function saidDay(was, today, past) {
     let t = was.replace(/\b(ocag|aralig)(?=(?:a|i|in)\b)/g, w => w.slice(0, -1) + 'k').replace(new RegExp(`\\b(${MN}) ayi(?:nin|nda|na|n)?\\b`, 'g'), '$1')
       .replace(/\byil ?basi(?:nda|na|ni)?\b/g, 'yilbasi').replace(/\bsonu(?:nda|na|ni|nu)\b/g, 'sonu'), m;
-    const fixed = { 'yarindan sonra': 'obur gun', 'yarindan sonraki gun': 'obur gun', 'yarindan sonraki': 'obur gun', 'seneye bugun': '1 yil sonra', 'yil sonu': '31 aralik', 'bu yil sonu': '31 aralik', yilbasi: '1 ocak' };
+    const fixed = { 'yarindan sonra': 'obur gun', 'yarindan sonraki gun': 'obur gun', 'yarindan sonraki': 'obur gun', 'seneye bugun': '1 yil sonra', 'yil sonu': '31 aralik', 'bu yil sonu': '31 aralik', 'yilin son': '31 aralik', yilbasi: '1 ocak',
+      sevgililer: '14 subat', kadinlar: '8 mart', 'dunya kadinlar': '8 mart', anneler: 'mayisin ikinci pazari', babalar: 'haziranin ucuncu pazari', ogretmenler: '24 kasim' };
     if (has(fixed, t)) return fixed[t];
     if (t !== was) return t;
     if ((m = /^(.+) (gun|hafta|ay)(?:e|ya|a)$/.exec(t))) return number(m[1]) !== null ? `${m[1]} ${m[2]} sonra` : null;
@@ -150,7 +157,8 @@
     }
     if ((m = new RegExp(`^ilk (${DN})(?:ye|ya|a|e|yi|i|si)?$`).exec(t))) return m[1];
     const [y0, m0] = parts(today), month = i => (past ? [-1, 0] : [0, 1]).map(k => [y0 + k, i]);
-    if ((m = new RegExp(`^(${MN})(?:in|un)? sonu$`).exec(t))) { const i = MONTHS.indexOf(m[1]) + 1; return pickDay(month(i).map(([y]) => utc(y + Math.floor(i / 12), i % 12 + 1, 1) - DAY), today, past); }
+    if ((m = new RegExp(`^(${MN})(?:in|un)? ilk$`).exec(t))) return `1 ${m[1]}`;                    // "martin ilk gunu"
+    if ((m = new RegExp(`^(${MN})(?:in|un)? sonu?$`).exec(t))) { const i = MONTHS.indexOf(m[1]) + 1; return pickDay(month(i).map(([y]) => utc(y + Math.floor(i / 12), i % 12 + 1, 1) - DAY), today, past); }
     if ((m = new RegExp(`^(?:(${MN})(?:in|un)?|(bu |gelecek |onumuzdeki )?ayin) (ilk|birinci|ikinci|ucuncu|dorduncu|besinci|son) (${DN})(?:si|i)?(?:nde|nda|ne|na|ni)?$`).exec(t))) {
       const k = y0 * 12 + m0 - 1 + (m[2] && m[2] !== 'bu ' ? 1 : 0), where = m[1] ? month(MONTHS.indexOf(m[1]) + 1) : (m[2] || past ? [k] : [k, k + 1]).map(j => [Math.floor(j / 12), j % 12 + 1]);
       return pickDay(where.map(([y, mo]) => {
@@ -258,8 +266,9 @@
       if (t.startsWith(w + ' ')) { part = PARTS[w]; t = t.slice(w.length).trim(); break; }
       if (w !== 'gece' && t.endsWith(' ' + w)) { part = PARTS[w]; t = t.slice(0, -w.length).trim(); break; }      // "saat 8 akşam"
     }
-    t = t.replace(/^saat\s+/, '');
+    t = t.replace(/^saat\s+/, '').replace(/ nokta /g, ' ');          // "on dört nokta otuz"
     t = apart(t);
+    if (/^(?:.+ )?besinde(?:ki)?$/.test(t)) t = t.replace(/inde(?:ki)?$/, '');      // "sabahın beşinde": the s is its own, not the ending's
     if (number(t) === null && (m = /(?:s?[iu]n(?:d[ae](?:ki)?|[ae])|s[iu]|y?[aeiu]|[dt][ae]n)$/.exec(t))) {            // "altıya", "dokuzu", "dört buçuğa", "on iki otuza"
       const bare = t.slice(0, m.index).replace(/bucug$/, 'bucuk').replace(/dord$/, 'dort'); if (number(bare) !== null || number(bare.split(' ').pop()) !== null) t = bare;
     }
@@ -284,6 +293,9 @@
   }
   /** "gece 12", "gece yarısı", "gece ikide", "akşam on iki": after midnight, and yet said of the evening before it. */
   const atNight = (said, at) => /^(?:saat )?(?:gece\b|aksam(?:in|i)? (?:saat )?(?:on ?iki|12(?!\d)))/.test(tidy(fold(said))) && (at || clock(said) || '9') < '06:00';
+  /** "3'te", "beş buçukta": nothing says which half of the day. "03:00", "sabah 3" and "akşam 5" say it. The same as _half_said in core/turkish.py. */
+  const halfSaid = (said, at) => { const t = tidy(fold(said)); return at >= '01:00' && at < '12:00' && !/\d[:.]\d|\b0\d/.test(t) && !/^(?:saat )?gece\b/.test(t) && !Object.keys(PARTS).some(w => w !== 'gece' && new RegExp(`\\b${w}\\b`).test(t)); };
+  const afternoon = at => `${+at.slice(0, 2) + 12}${at.slice(2)}`;
   /** late: the clock at this moment, for "bu gece 2" (at one in the morning it is an hour away). */
   function moment(text, today = here(), late = '12:00') {
     const t = tidy(fold(text)).replace(/['’](?:da|de|ta|te|a|e|ya|ye)\b/g, ''); let m;
@@ -292,6 +304,7 @@
     for (let cut = 1; cut < w.length; cut++) {             // the shortest day first: in "yarın akşam 8" the evening belongs to the clock
       const d = day(w.slice(0, cut).join(' '), today); if (d === null) continue;
       const rest = w.slice(cut).join(' '), c = clock(rest), after = c && atNight(rest, c) && (d !== today || late >= '06:00' || c <= late);
+      if (c && !after && d === today && c <= late && late < afternoon(c) && halfSaid(rest, c)) return `${iso(d)} ${afternoon(c)}`;      // "bugün 3'te", said at noon
       if (c) return `${iso(after ? d + DAY : d)} ${c}`;
     }
     return null;
@@ -326,7 +339,7 @@
   function when(text, now = new Date()) {
     const s = String(text ?? '').trim().replace(/(?:bu|aynı|ayni) saat(?:te|lerde|ler)(?=\s|$)/g, `${p2(now.getHours())}:${p2(now.getMinutes())}`), base = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()), local = m => new Date(m.replace(' ', 'T') + ':00').getTime();
     const m = moment(s, base, `${p2(now.getHours())}:${p2(now.getMinutes())}`); if (m) return local(m);
-    const c = clock(s); if (c) { const t = local(`${iso(base)} ${c}`); return t > now.getTime() ? t : local(`${iso(base + DAY)} ${c}`); }
+    const c = clock(s); if (c) { const t = local(`${iso(base)} ${c}`), noon = t + 432e5; if (t <= now.getTime() && noon > now.getTime() && halfSaid(s, c)) return local(`${iso(base)} ${afternoon(c)}`); return t > now.getTime() ? t : local(`${iso(base + DAY)} ${c}`); }
     const d = duration(fold(s).replace(/^(?:bundan|su andan|simdiden)(?: itibaren)? /, '').replace(/\s+(?:sonra(?:ya|sina|si)?|icinde|kadar|daha)$/, '')); return d ? now.getTime() + d * 1000 : null;
   }
 

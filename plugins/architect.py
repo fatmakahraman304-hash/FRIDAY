@@ -489,7 +489,7 @@ def _own_plan(request: str, why: Exception) -> dict:
     from plugins import _arch_templates as ready
     from plugins import _arch_modern as modern
     w = modern.wishes(request)
-    if not (ready.size_in(request) or ready.beds_in(request) or re.search(r"apartman", request, re.I) or w["form"] or w["garage"] or w["style"]):
+    if not (ready.size_in(request) or ready.beds_in(request) or ready.floors_in(request) or re.search(r"apartman", request, re.I) or w["form"] or w["garage"] or w["style"]):
         raise why
     plan = office_defaults(ready.fallback_plan(request), request)
     plan.setdefault("notes", []).append("Şu an hiçbir model plan veremedi; ölçü, kat ve oda sayısını sözünden alıp planı kendim kurdum: "
@@ -535,7 +535,7 @@ def _one_plan(request: str) -> dict:
     if request:
         plan.setdefault("brief", request)
     if plan.get("door_rule") == 2:
-        plan.setdefault("window_rule", 2)
+        plan.setdefault("window_rule", 3)
         plan.setdefault("furnish", 2)
     plan.setdefault("module", 0.05)                                     # windows on whole 5 cm steps, in the drawings and in 3D
     return plan

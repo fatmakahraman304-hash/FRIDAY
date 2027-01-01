@@ -641,6 +641,8 @@ def _scan_at_once(hwnd: Any, scale: float, deadline: float) -> list[Element]:
     a few hundred controls ran out of its time and was then read as a picture only. UI Automation can hand over the subtree with
     these properties filled in (a cache request); what follows is reading our own memory.
     """
+    from core import com_home
+    com_home.ready()
     from comtypes import COMError
     from pywinauto.uia_defines import IUIA
     ids = {"rect": 30001, "type": 30003, "name": 30005, "focus": 30008, "enabled": 30010, "secret": 30019, "off": 30022, "value": 30045,
@@ -755,6 +757,8 @@ def _uia_told(info: Any) -> _Told:
 
 
 def _walk_windows(hwnd: Any, scale: float, deadline: float) -> list[Element]:
+    from core import com_home
+    com_home.ready()
     from pywinauto.uia_element_info import UIAElementInfo
     return _walk(UIAElementInfo(hwnd), deadline, _uia_told, lambda info: info.children(), scale)
 

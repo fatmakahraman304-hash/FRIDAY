@@ -2970,6 +2970,7 @@ class FridayLive:
     # ── one conversation after the other ─────────────────────────────────────
     async def run(self):
         self._loop, self._reconnect_event, self._remote_commands = asyncio.get_running_loop(), asyncio.Event(), asyncio.Queue()
+        hold.bind(lambda line: self.ui.write_log("SYS: " + line))          # "acil dur", said to the phone
         confirm_gate.bind(show=self.ui.show_confirm, hide=self.ui.hide_confirm, log=self.ui.write_log,
                           done=lambda _key, title, result: self.plugin_say(confirm_gate.told(title, result)))
         set_trim_notifier(self.ui.write_log)
