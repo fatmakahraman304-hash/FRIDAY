@@ -54,6 +54,10 @@ class Trouble(Exception):
     """What went wrong, as a sentence for the owner."""
 
 
+class Denied(Trouble):
+    """The device asks for a leave it has not given."""
+
+
 # ── addresses ────────────────────────────────────────────────────────────────
 
 def private(ip: str) -> str:
@@ -269,8 +273,64 @@ def keep(name: str, rec: dict | None) -> None:
             all_.pop(name, None)
         else:
             all_[name] = rec
-        save_plugin_config(NS, {"devices": all_})
+        gone = [n for n in _gone() if n != name] + [name] * (rec is None)
+        save_plugin_config(NS, {"devices": all_, "gone": gone[-40:]})
+    share({name: rec})
 
+
+def _gone() -> list:
+    """Names the owner had forgotten: a projector that still knows one does not bring it back."""
+    from memory.config_manager import get_plugin_config
+    kept = get_plugin_config(NS).get("gone")
+    return [str(n) for n in kept] if isinstance(kept, list) else []
+
+
+# ── the projector's Alıcı knows the same devices, so the phone drives them while this computer is off ──
+
+def _receivers() -> list:
+    from core import sync_hub
+    return [d for d in sync_hub.devices() if d.get("kind") == "receiver" and "devices" in (d.get("caps") or [])]
+
+
+def share(what: dict) -> int:
+    """Tells every Alıcı about these devices ({name: record, or None to forget it}). How many were told. A device's key goes along only
+    where the shared memory is sealed; else the Alıcı gets its own from the television."""
+    from core import sync_hub
+    try:
+        sealed = bool(sync_hub.memory_key())
+        out = {n: None if r is None else {k: v for k, v in r.items() if k in ("kind", "ip", "type", "model", "mac", "tls", "likely") or k == "token" and sealed}
+               for n, r in what.items() if r is None or r.get("kind") != "android"}
+        told = _receivers() if out else []
+        for d in told:
+            sync_hub.send_home(d["id"], json.dumps({"action": "share", "devices": out}, ensure_ascii=False))
+        return len(told)
+    except Exception as exc:                                 # noqa: BLE001 - the devices work from here all the same
+        _swallowed(exc)
+        return 0
+
+
+def catch_up() -> str:
+    """Now and then: what was set up from the phone is known here too, and a projector that was put on anew learns what this computer knows."""
+    from memory.config_manager import save_plugin_config
+    new, mine = [], _kept()
+    for d in _receivers():
+        theirs = [r for r in d.get("home") or [] if isinstance(r, dict) and r.get("kind") in KINDS and r.get("name")]
+        for r in theirs:
+            name = _clean(r["name"], 40)
+            if name in mine or name in _gone() or any(m.get("ip") == r.get("ip") for m in mine.values()):
+                continue
+            try:
+                mine[name] = {"kind": r["kind"], "ip": private(r.get("ip")), "type": "projector" if r.get("type") == "projector" else "tv", "model": _clean(r.get("model")),
+                              **{k: str(r[k])[:600] for k in ("mac", "token") if r.get(k)}, **({"tls": False} if r.get("tls") is False else {})}
+            except Trouble:
+                continue
+            new.append(name)
+        if not theirs and mine:
+            share(mine)
+    if new:
+        with _lock:
+            save_plugin_config(NS, {"devices": {**_kept(), **{n: mine[n] for n in new}}})
+    return f"Telefondan kurulan cihazlar burada da hazır: {', '.join(new)}." if new else ""
 
 # ── the ways ─────────────────────────────────────────────────────────────────
 
@@ -317,7 +377,7 @@ class Way:
         """Nobody answers while it is off, so it is woken by its network card's address."""
         if self.alive():
             return f"{self.name} zaten açık."
-        mac = self.rec.get("mac")
+        mac = self.rec.get("mac") or _mac(self.ip)
         if not mac:
             raise Trouble(f"{self.name} kapalı ve ağ kartı adresini bilmiyorum; bir kez kumandayla aç, sonra hep ben açarım.")
         from plugins import wake_lan
@@ -460,6 +520,9 @@ class Samsung(Way):
                     return
 
     def setup(self, _code, tell):
+        if not self.alive():                                 # asleep it listens, but shows no question
+            tell("Televizyon uykuda; önce onu açıyorum.")
+            self.on()
         tell("Televizyonun ekranında izin sorusu çıkacak: kumandayla “İzin ver”e bas.")
         with self._remote(PAIR_S):
             return ""
@@ -635,17 +698,41 @@ class Sony(Way):
              "channel_up": "ChannelUp", "channel_down": "ChannelDown", "menu": "ActionMenu", "settings": "ActionMenu", "source": "Input", **{str(n): f"Num{n}" for n in range(10)}}
     APPS = {"youtube": ["youtube"], "netflix": ["netflix"], "prime": ["prime video"], "disney": ["disney"], "spotify": ["spotify"]}
 
-    def _ask(self, service: str, method: str, *params, version: str = "1.0"):
+    def _proof(self) -> dict:
+        """What shows the television who asks: the leave it gave after the code on its screen, or the owner's pre-shared key."""
+        token = str(self.rec.get("token") or "")
+        return {"Cookie": token} if token.startswith("auth=") else {"X-Auth-PSK": token} if token else {}
+
+    def _register(self, pin: str = "") -> str:
+        """Asks for leave. '' when it was given, else what is missing; without a pin the television puts a code on its screen."""
+        body = json.dumps({"method": "actRegister", "id": 8, "version": "1.0",
+                           "params": [{"clientid": "FRIDAY:1", "nickname": "FRIDAY", "level": "private"}, [{"value": "yes", "function": "WOL"}]]}).encode()
+        proof = {"Authorization": "Basic " + base64.b64encode(f":{pin}".encode()).decode()} if pin else self._proof()
+        try:
+            _raw, heads = _http(f"http://{self.ip}:{PORTS['sony']}/sony/accessControl", body, {"Content-Type": "application/json", **proof})
+        except urllib.error.HTTPError as exc:
+            if exc.code == 401:
+                return "Kod tutmadı; ekrandaki yeni 4 haneli kodu söyle." if pin else "Televizyonun ekranında 4 haneli bir kod çıktı; o kodu söyle."
+            raise Trouble(f"{self.name} eşleşmeyi kabul etmedi ({exc.code}).") from None
+        m = re.search(r"auth=[^;\s]+", heads.get("set-cookie", ""))
+        if not m:
+            return "Televizyon izin vermedi; ekranındaki soruyu onayla."
+        self.rec["token"], self.rec["_changed"] = m.group(0), True
+        return ""
+
+    def _ask(self, service: str, method: str, *params, version: str = "1.0", again: bool = False):
         body = json.dumps({"method": method, "id": 1, "params": list(params), "version": version}).encode()
         try:
-            r = _json(_http(f"http://{self.ip}:{PORTS['sony']}/sony/{service}", body, {"Content-Type": "application/json", "X-Auth-PSK": str(self.rec.get("token") or "")})[0])
+            r = _json(_http(f"http://{self.ip}:{PORTS['sony']}/sony/{service}", body, {"Content-Type": "application/json", **self._proof()})[0])
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):
-                raise Trouble(f"{self.name} anahtarı kabul etmedi. Televizyonun ayarlarında Ağ → IP denetimi → Önceden paylaşılan anahtar'a yazdığın anahtarı söyle.") from None
+                if not again and str(self.rec.get("token") or "").startswith("auth=") and self._register() == "":      # the television's leave ends after some weeks
+                    return self._ask(service, method, *params, version=version, again=True)
+                raise Denied(f"{self.name} beni tanımıyor; adresini yeniden söyle, ekranına bir kod çıkaracağım.") from None
             raise
         if "error" in r:
             code = (r["error"] or [0])[0]
-            raise Trouble(f"{self.name} anahtarı kabul etmedi." if code in (401, 403) else f"{self.name} komutu kabul etmedi ({code}).")
+            raise Denied(f"{self.name} izin vermedi.") if code in (401, 403) else Trouble(f"{self.name} komutu kabul etmedi ({code}).")
         return (r.get("result") or r.get("results") or [None])
 
     @classmethod
@@ -662,13 +749,22 @@ class Sony(Way):
             return False
 
     def setup(self, code, _tell):
-        if code:
+        if re.fullmatch(r"\d{4}", code) and (missing := self._register(code)):
+            self.rec["token"] = code                         # a pre-shared key may be four digits as well
+            try:
+                self._ask("system", "getSystemInformation")
+                return ""
+            except Denied:
+                self.rec.pop("token")
+                return missing
+        if code and not self.rec.get("token"):
             self.rec["token"] = code
-        if not self.rec.get("token"):
-            return ("Televizyonun ayarlarında Ağ → Ev ağı → IP denetimi: “Kimlik doğrulama”yı “Normal ve önceden paylaşılan anahtar” yap, kısa bir anahtar yaz "
-                    "(başka yerde kullandığın bir şifre olmasın) ve o anahtarı bana söyle.")
-        self._ask("system", "getSystemInformation")          # refused without the right key
-        return ""
+        try:
+            self._ask("system", "getSystemInformation")
+            return ""
+        except Denied:
+            self.rec.pop("token", None)
+            return self._register()
 
     def press(self, key, times):
         name = self.NAMES.get(key)
@@ -678,7 +774,7 @@ class Sony(Way):
         for _ in range(max(1, min(30, times))):
             body = ('<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>'
                     f'<u:X_SendIRCC xmlns:u="urn:schemas-sony-com:service:IRCC:1"><IRCCCode>{escape(codes[name])}</IRCCCode></u:X_SendIRCC></s:Body></s:Envelope>')
-            _http(f"http://{self.ip}:{PORTS['sony']}/sony/ircc", body.encode(), {"Content-Type": "text/xml; charset=UTF-8", "X-Auth-PSK": str(self.rec.get("token") or ""),
+            _http(f"http://{self.ip}:{PORTS['sony']}/sony/ircc", body.encode(), {"Content-Type": "text/xml; charset=UTF-8", **self._proof(),
                                                                                "SOAPACTION": '"urn:schemas-sony-com:service:IRCC:1#X_SendIRCC"'})
         return f"{self.name}: tuşa basıldı."
 
@@ -1057,8 +1153,8 @@ _ORDER = ("modem", "samsung", "lg", "roku", "pjlink", "sony", "android", "dlna")
 
 # ── from an address to a device ──────────────────────────────────────────────
 
-def identify(ip: str) -> tuple[str, dict]:
-    """(kind, what it said about itself); ("", {"open": ports}) for one that answers in no known way."""
+def candidates(ip: str) -> list[tuple[str, dict]]:
+    """[(kind, what it said about itself)] of every way the device at `ip` answers in, the best first."""
     ip = private(ip)
 
     def ask(kind):
@@ -1067,13 +1163,28 @@ def identify(ip: str) -> tuple[str, dict]:
         except (Trouble, *_LOST):
             return None
     with ThreadPoolExecutor(len(_ORDER)) as pool:
-        got = dict(zip(_ORDER, pool.map(ask, _ORDER)))
-    for kind in _ORDER:
-        if got[kind] is not None:
-            return kind, got[kind]
+        return [(kind, about) for kind, about in zip(_ORDER, pool.map(ask, _ORDER)) if about is not None]
+
+
+def identify(ip: str) -> tuple[str, dict]:
+    return (candidates(ip) or [("", {})])[0]
+
+
+def _looks_like(ip: str) -> dict:
+    """What a device that answers in no known way shows of itself: its open doors, its page's title, its name."""
+    ports = (22, 80, 443, 554, 1400, 1925, 1926, 5000, 7000, 8008, 8009, 8080, 8443, 9100, 55000, 55443)
     with ThreadPoolExecutor(16) as pool:
-        ports = (22, 80, 443, 554, 1400, 1925, 1926, 5000, 7000, 8008, 8009, 8080, 8443, 9100, 55443)
-        return "", {"open": [p for p, up in zip(ports, pool.map(lambda p: is_open(ip, p), ports)) if up]}
+        doors = [p for p, up in zip(ports, pool.map(lambda p: is_open(ip, p), ports)) if up]
+    words = []
+    for port in (p for p in doors if p in (80, 8080, 5000)):
+        try:
+            raw, heads = _http(f"http://{ip}:{port}/")
+            m = re.search(r"(?is)<title[^>]*>(.*?)</title>", raw.decode("utf-8", "replace"))
+            words += [_clean(m.group(1)) if m else "", _clean(heads.get("server"), 40)]
+        except _LOST as exc:
+            _swallowed(exc)
+    d = upnp(ip)
+    return {"open": doors, "said": " ".join(dict.fromkeys(w for w in [d["maker"], d["model"], d["name"], *words] if w))}
 
 
 def _free_name(want: str, ip: str) -> str:
@@ -1084,34 +1195,75 @@ def _free_name(want: str, ip: str) -> str:
     return name
 
 
+waiting: dict = {}                                           # {address: name} of those whose one missing step the owner was told
+
+
 def install(ip: str, name: str = "", code: str = "", tell=lambda _t: None) -> tuple[str, str]:
-    """("ready" | "needs" | "unknown", a sentence). Takes up to a minute while the owner presses "allow"; `tell` is called in the middle."""
-    ip = private(ip)
-    kind, about = identify(ip)
-    if not kind:
-        if not about["open"] and ip not in neighbours():
-            raise Trouble(f"{ip} cevap vermiyor. Cihaz açık ve bu bilgisayarla aynı ağda mı?")
-        if re.search(r"(?i)proje|android|hy ?320", name) or re.fullmatch(r"\d{6}", str(code or "").strip()):
-            kind, about = "android", {}                      # with its debugging switched off a projector like the HY320 tells nobody what it is
-    if not kind:
-        return "unknown", (f"{ip} ağda ama bildiğim hiçbir yolla komut almıyor" + (f" (açık kapıları: {', '.join(map(str, about['open']))})" if about["open"] else "") + ".")
-    known = next((n for n, r in devices().items() if r.get("ip") == ip and r.get("kind") == kind), "")
-    usual = {"modem": "Modem", "pjlink": "Projeksiyon"}.get(kind, "Televizyon")
-    name = _clean(name, 40)
-    final = _free_name(name or known or usual, ip)
-    rec = {**(devices().get(known) or {}), **{k: v for k, v in about.items() if v not in ("", None)}, "kind": kind, "ip": ip, "type": "projector" if re.search(r"(?i)proje", final) else "tv"}
-    rec["mac"] = rec.get("mac") or _mac(ip)
+    """("ready" | "needs" | "unknown", a sentence). Takes up to a minute while the owner presses "allow"; `tell` is called in the middle.
+
+    The owner is asked for nothing that can be found out: the device is looked at, looked up, and every way it answers in is tried, the
+    next one when one fails. What is left is the one thing only a hand at the device can do."""
+    from core import device_research
+    ip, code = private(ip), str(code or "").strip()
+    name = _clean(name, 40) or waiting.get(ip, "")
+    ways = candidates(ip)
+    if not ways and not is_open(ip, 80):                     # one that was just switched on, or is asleep
+        time.sleep(2)
+        ways = candidates(ip)
+    seen = {} if ways else _looks_like(ip)
+    if not ways:
+        if not seen["open"] and ip not in neighbours():
+            raise Trouble(f"{ip} cevap vermiyor. Cihaz kapalı ya da başka bir ağda; açılınca adresini yeniden söylemen yeter.")
+        if re.search(r"(?i)proje|android|hy ?320", name) or re.fullmatch(r"\d{6}", code):
+            ways = [("android", {})]                         # with its debugging switched off a projector like the HY320 tells nobody what it is
+    about = f"{(ways[0][1].get('model') or KINDS[ways[0][0]]) if ways else seen['said']} {name}".strip()
+    looked_up = device_research.ask(about, "" if ways else f"open ports {seen['open']}", tuple(WAYS))
+    if not ways:
+        if looked_up.get("way") in WAYS and looked_up["way"] != "modem":
+            ways = [(looked_up["way"], {"model": seen["said"][:50], "_guess": True})]
+        else:
+            return "unknown", (f"{ip} ağda" + (f", kendini “{seen['said'][:80]}” diye tanıtıyor" if seen["said"] else "") + ", ama bildiğim hiçbir yolla komut almıyor"
+                               + (f" (açık kapıları: {', '.join(map(str, seen['open']))})" if seen["open"] else "") + ".")
+    needs, why = "", ""
+    for kind, said in ways:
+        try:
+            done, text = _try(ip, kind, said, name, code, tell, looked_up.get("likely") or [], needs or why)
+        except Trouble as exc:
+            why = why or str(exc)
+            continue
+        except _LOST as exc:
+            why = why or f"{ip} cevabı yarım bıraktı ({type(exc).__name__})."
+            continue
+        if done:
+            waiting.pop(ip, None)
+            return "ready", text
+        needs = needs or text
+    if needs:
+        waiting[ip] = name
+        return "needs", needs
+    more = device_research.ask(about, why, tuple(WAYS)).get("step")
+    raise Trouble(why + (f" Araştırdım: {more}" if more else ""))
+
+
+def _try(ip: str, kind: str, about: dict, name: str, code: str, tell, likely: list, before: str) -> tuple[bool, str]:
+    """One way: (True, what it can do now) or (False, the one step that is missing)."""
+    known = next((n for n, r in devices().items() if r.get("ip") == ip), "")
+    old = devices().get(known) or {}
+    final = _free_name(name or known or {"modem": "Modem", "pjlink": "Projeksiyon"}.get(kind, "Televizyon"), ip)
+    rec = {**(old if old.get("kind") == kind else {}), **{k: v for k, v in about.items() if v not in ("", None)}, "kind": kind, "ip": ip, "likely": likely,
+           "type": "projector" if kind == "pjlink" or re.search(r"(?i)proje", final) else "tv"}
+    rec["mac"] = rec.get("mac") or old.get("mac") or _mac(ip)
     way = WAYS[kind](final, rec)
-    missing = way.setup(str(code or "").strip(), tell)
+    missing = way.setup(code, tell)
     if missing:
-        return "needs", f"{ip}: {KINDS[kind]} ({rec.get('model') or 'modeli okunamadı'}). {missing}"
+        return False, f"{final} ({rec.get('model') or KINDS[kind]}): {missing}"
+    if about.get("_guess") and not way.alive():
+        raise Trouble(f"{ip} için bulduğum yol ({KINDS[kind]}) çalışmadı.")
     if known and known != final:
         keep(known, None)
     keep(final, {k: v for k, v in rec.items() if not k.startswith("_") and k != "note"})
-    note = rec.get("note")
-    if kind == "dlna" and rec["type"] == "projector":
-        note = "şimdilik yalnız sesi ve oynatmayı yönetiyorum; cihaz Android ise Geliştirici seçenekleri'nden kablosuz hata ayıklamayı açıp adresini yeniden söyle, tam kumandası olurum"
-    return "ready", f"{final}: {rec.get('model') or KINDS[kind]} kuruldu ve cevap veriyor; yapabildiklerim: {abilities(kind)}." + (f" ({note})" if note else "")
+    note = rec.get("note") or (f"tam kumandası için bir şey eksik: {before}" if before else "")
+    return True, f"{final}: {rec.get('model') or KINDS[kind]} kuruldu ve cevap veriyor; yapabildiklerim: {abilities(kind)}." + (f" ({note})" if note else "")
 
 
 def abilities(kind: str) -> str:
@@ -1169,7 +1321,7 @@ def act(name: str, order) -> str:
             if isinstance(exc, urllib.error.HTTPError):
                 raise Trouble(f"{name} komutu kabul etmedi ({exc.code}).") from None
             if not _again(way):
-                raise Trouble(f"{name} ({way.ip}) cevap vermiyor; kapalı olabilir ya da ağdan düşmüş.") from None
+                raise Trouble(f"{name} ({way.ip}) cevap vermiyor; kapalı ya da ağdan düşmüş. Ev ağının tamamına baktım, başka adreste de yok.") from None
             try:
                 return order(way)
             except _LOST:

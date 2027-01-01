@@ -259,6 +259,8 @@ ASKS = [
     ("make_site_or_game", {"action": "status"}, "stone house"), ("make_site_or_game", {"action": "make", "kind": "game", "text": "yılan"}, "telefonda yapılmaya başladı"), ("phone_camera", {"action": "close"}, "kapandı"),
     ("open_panel", {"panel": "kod"}, "Kod Ajanı"), ("open_panel", {"panel": "mutfak"}, "Hangisi"), ("take_file", {"ask": "özetle"}, "Dosya ekranı"),
     ("background_task", {"task": "yalıtımı araştır", "kind": "research"}, "yapıldı"), ("projector", {"op": "key", "arg": "home"}, "yapıldı"),
+    # no projector in this house: the computer takes it; a film is looked for by herself, never asked of the user
+    ("home_devices", {"action": "volume", "device": "salon tv", "value": "20"}, "yapıldı"), ("home_devices", {"action": "youtube", "value": "boğaz"}, "kullanıcıya sorma"),
 ]
 
 

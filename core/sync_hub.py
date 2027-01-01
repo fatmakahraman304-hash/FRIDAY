@@ -802,6 +802,12 @@ def send_to_device(name: str, cmd: dict) -> tuple[bool, str]:
     return True, f"{d.get('name')} cihazına gönderiyorum{tail}."
 
 
+def send_home(dev_id: str, arg: str) -> None:
+    """An order about the home's devices for the projector's Alıcı (core/home_devices.py), in its own sealed file."""
+    with _state["lock"]:
+        _enqueue_locked("out_cmds", (dev_id, {"op": "home", "arg": arg, "id": f"{device_id()}-{uuid.uuid4().hex}", "from": device_name(), "ts": _now()}))
+
+
 # One file per command (2026-12-22): cmd-<target device>-<command id>.json. A sender only ever creates its
 # own file and the receiver deletes only the files it handled, so two devices writing at the same time
 # can no longer erase each other's command (the old inbox-<id>.json was read and rewritten whole).
@@ -2254,6 +2260,18 @@ def _run_command(cid: str, text: str, sender: str, own: bool = False) -> None:
             with _state["lock"]:
                 _reply_locked(cid, msg)
         threading.Thread(target=go, daemon=True, name="sync-adb").start()
+        return
+    if text.startswith("home:"):                       # the phone's order for a television or the modem: 'home:{"action": "off", …}'
+        def at_home():
+            from core import phone_panel
+            try:
+                said = phone_panel.handle("home.do", json.loads(text[5:]))
+                msg = (said.get("got") or {}).get("said") or str(said.get("why") or "Cihaz kontrolü başarısız.")
+            except Exception as exc:                   # noqa: BLE001 - told on the phone
+                msg = f"Cihaz kontrolü başarısız: {str(exc)[:160]}"
+            with _state["lock"]:
+                _reply_locked(cid, msg)
+        threading.Thread(target=at_home, daemon=True, name="sync-home").start()
         return
     if text.startswith("quick:"):
         from core import remote_control

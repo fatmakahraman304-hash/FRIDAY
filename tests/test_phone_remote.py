@@ -71,6 +71,42 @@ const go = async (name, kind, arg, extra) => { went = []; console.log(name + '|'
         self.assertIn("başarısız: Projeksiyon bağlanamadı", rows["olmadı"][0])
         self.assertEqual(rows["onarım"], ["", "adb:repair:"])
 
+    def test_a_television_is_driven_by_the_computer_and_by_the_projector_while_that_is_off(self):
+        app = (ROOT / "web/app.js").read_text(encoding="utf-8")
+        part = app[app.index("  const homeHub = () =>"):app.index("  function renderLanSettings() {")]
+        out = self.js("""
+const online = d => d.on, Cloud = { ok: () => true }, syncNow = async () => {}, went = [], opened = [], bare = t => t.replace(/^PC: /, '');
+let devices = [], answer = 'Salon TV: ses 20.', mail = 'PC: yapıldı', pcOn = false, line;
+const findPc = () => ({ on: pcOn }), sendToPc = async (_n, t) => { went.push('pc ' + t); return mail; }, sendToReceiver = async (_d, c) => { went.push('alici ' + c.op + c.arg); return answer; }, openAway = u => opened.push(u);
+globalThis.window = { get FridayLine() { return line; } };
+%s
+const go = async (name, a) => { went.length = 0; console.log(name + '|' + await homeDevices(a) + '|' + went.join(' ')); };
+(async () => {
+  const hub = { kind: 'receiver', on: true, caps: ['devices'], home: [{ name: 'Salon TV', type: 'tv' }] };
+  devices = [hub];
+  await go('kapalı', { action: 'volume', value: 20 });
+  await go('video', { action: 'youtube', value: 'boğaz' });
+  answer = 'Modem yönetim sayfası: http://192.168.1.1/'; await homeDevices({ action: 'page' }); console.log('sayfa|' + opened.join());
+  pcOn = true; await go('posta', { action: 'off' });
+  line = { up: true, ask: async (op, a) => { went.push(op + ' ' + a.action); return { got: { said: 'Tamam.' } }; } }; await go('hat', { action: 'off' });
+  line = { up: true, ask: async () => ({ got: { said: 'TV izin vermedi' } }) }; answer = 'Alıcı yaptı'; await go('öteki', { action: 'off' });
+  answer = 'KURULAMADI — cevap vermiyor'; await go('kur', { action: 'add', ip: '192.168.1.20' });
+  line = undefined; pcOn = false; hub.caps = []; await go('eski', { action: 'off' });
+  hub.on = false; await go('yok', { action: 'off' });
+})();
+""" % part)
+        rows = {r.split("|")[0]: r.split("|")[1:] for r in out if r}
+        self.assertEqual(rows["kapalı"], ["Salon TV: ses 20.", 'alici home{"action":"volume","value":20}'])
+        self.assertIn("kullanıcıya sorma", rows["video"][0])
+        self.assertEqual(rows["sayfa"], ["http://192.168.1.1/"])
+        self.assertEqual(rows["posta"], ["yapıldı", 'pc home:{"action":"off"}'])
+        self.assertEqual(rows["hat"], ["Tamam.", "home.do off"])
+        self.assertEqual(rows["öteki"][0], "Alıcı yaptı")
+        self.assertIn("marka ya da model sorma", rows["kur"][0])
+        self.assertTrue(rows["kur"][1].startswith("alici home"))
+        self.assertIn("kendiliğinden güncellenir", rows["eski"][0])
+        self.assertIn("bilgisayar da projeksiyon da kapalı", rows["yok"][0])
+
 
 class OnTheComputer(unittest.TestCase):
     def test_the_line_presses_the_key(self):
@@ -82,6 +118,10 @@ class OnTheComputer(unittest.TestCase):
         with mock.patch.object(adb_control, "press", return_value=(False, "Projeksiyon bağlanamadı")):
             self.assertEqual(phone_panel.handle("tv.do", {"kind": "key", "arg": "up"}), {"ok": False, "why": "Projeksiyon bağlanamadı"})
         self.assertFalse(phone_panel.handle("tv.do", {"kind": "shell", "arg": "rm"})["ok"])
+        with mock.patch("plugins.home_devices.run", return_value="Salon TV kapandı.") as run, mock.patch("core.hold.on", return_value=False):
+            self.assertEqual(phone_panel.handle("home.do", {"action": "off", "device": "tv", "code": "1"}), {"ok": True, "got": {"said": "Salon TV kapandı."}})
+            run.assert_called_once_with({"action": "off", "device": "tv"})
+            self.assertFalse(phone_panel.handle("home.do", {"action": "add", "ip": "192.168.1.5"})["ok"])
         with mock.patch.object(sync_hub, "_presence_seen") as seen:
             phone_panel.handle("here", {"v": 1, "id": "tel"})
         seen.assert_called_once_with({"v": 1, "id": "tel"})

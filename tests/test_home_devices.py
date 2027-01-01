@@ -45,37 +45,19 @@ class Trials(unittest.TestCase):
 
 class Ways(unittest.TestCase):
     def test_sony(self):
-        tv = {"volume": 10, "power": "active", "app": "", "ircc": []}
-
-        def answer(_m, path, body, h):
-            if path.endswith("/ircc"):
-                tv["ircc"].append(body.decode().split("<IRCCCode>")[1].split("<")[0])
-                return 200, "<ok/>", "text/xml"
-            q = json.loads(body)
-            if q["method"] == "getInterfaceInformation":
-                return 200, {"result": [{"modelName": "KD-55", "productName": "BRAVIA"}]}
-            if h.get("X-Auth-Psk", h.get("X-Auth-PSK")) != "1234":
-                return 403, {"error": [403, "Forbidden"]}
-            p = (q["params"] or [{}])[0]
-            if q["method"] == "setAudioVolume":
-                tv["volume"] = int(p["volume"])
-            if q["method"] == "setPowerStatus":
-                tv["power"] = "active" if p["status"] else "standby"
-            if q["method"] == "setActiveApp":
-                tv["app"] = p["uri"]
-            return 200, {"result": {"getVolumeInformation": [[{"target": "speaker", "volume": tv["volume"]}]], "getPowerStatus": [{"status": tv["power"]}],
-                                    "getRemoteControllerInfo": [{}, [{"name": "Home", "value": "KOD=="}]], "getApplicationList": [[{"title": "YouTube", "uri": "yt://1"}]]}.get(q["method"], [])}
-        with server(answer) as (url, _s), net.house({"sony": int(url.rsplit(":", 1)[1])}) as saved, mock.patch.object(H.time, "sleep", lambda _s: None):
+        tv = net.Sony()
+        with server(tv.http) as (url, _s), net.house({"sony": int(url.rsplit(":", 1)[1])}) as saved, mock.patch.object(H.time, "sleep", lambda _s: None):
             first = use("home_devices", {"action": "add", "ip": HOME, "device": "Sony"})
             self.assertIn("EKSİK", first)
+            self.assertIn("4 haneli", first)
             self.assertFalse(saved)
-            self.assertIn("KURULAMADI", use("home_devices", {"action": "add", "ip": HOME, "device": "Sony", "code": "yanlis"}))
-            self.assertIn("HAZIR", use("home_devices", {"action": "add", "ip": HOME, "device": "Sony", "code": "1234"}))
+            self.assertIn("tutmadı", use("home_devices", {"action": "add", "code": "1111"}))
+            self.assertIn("HAZIR — Sony", use("home_devices", {"action": "add", "code": "4821"}))          # which one is known: one was waiting
             self.assertIn("ses 25", use("home_devices", {"action": "volume", "value": "25"}))
             use("home_devices", {"action": "app", "value": "YouTube'u"})
             use("home_devices", {"action": "key", "key": "home", "times": 2})
             self.assertIn("kapandı", use("home_devices", {"action": "off"}))
-        self.assertEqual((tv["volume"], tv["app"], tv["ircc"], tv["power"]), (25, "yt://1", ["KOD=="] * 2, "standby"))
+        self.assertEqual((tv.volume, tv.app, tv.ircc, tv.power), (25, "yt://1", ["KOD=="] * 2, "standby"))
 
     def test_roku(self):
         did = []
@@ -123,13 +105,39 @@ class Ways(unittest.TestCase):
         self.assertFalse(saved)
 
     def test_unknown_and_silent(self):
-        with net.house({}):
-            with mock.patch.object(H, "identify", lambda _ip: ("", {"open": []})):
-                self.assertIn("cevap vermiyor", use("home_devices", {"action": "add", "ip": HOME}))
-            with mock.patch.object(H, "identify", lambda _ip: ("", {"open": [80]})):
-                said = use("home_devices", {"action": "add", "ip": HOME})
-            self.assertIn("TANINMADI", said)
-            self.assertNotIn("HAZIR", said)
+        with net.house({}), mock.patch.object(H.time, "sleep", lambda _s: None):
+            self.assertIn("cevap vermiyor", use("home_devices", {"action": "add", "ip": HOME}))
+        with net.house({}, looks={"open": [80], "said": "Garip Kutu"}), mock.patch.object(H.time, "sleep", lambda _s: None):
+            said = use("home_devices", {"action": "add", "ip": HOME})
+        self.assertIn("TANINMADI", said)
+        self.assertIn("Garip Kutu", said)
+        self.assertIn("marka ya da model sorma", said)
+        self.assertNotIn("HAZIR", said)
+
+    def test_when_one_way_fails_the_next_is_taken(self):
+        """A television that refuses to pair still has its sound over UPnP, and nobody is asked anything."""
+        lg = net.Lg()
+        lg.allow = False
+        asked = []
+        with net.sockets(lg.talk) as port, net.house({"lg": port}, research=lambda *a: asked.append(a) or {"likely": ["Uykudayken duymaz: açık bırak"]}) as saved, \
+                mock.patch.object(H, "upnp", lambda _i: {"name": "LG TV", "maker": "LG", "model": "OLED", "services": {"RenderingControl": ["x", "http://127.0.0.1:1/"]}}):
+            said = use("home_devices", {"action": "add", "ip": HOME})
+            self.assertIn("HAZIR", said)
+            self.assertIn("reddetti", said)
+            self.assertEqual(saved["devices"]["Televizyon"]["kind"], "dlna")
+            self.assertIn("LG OLED", asked[0][0])
+            self.assertIn("Uykudayken duymaz", use("home_devices", {"action": "volume", "value": "20"}))         # what was looked up comes with the fault
+
+    def test_research_gives_back_little_and_never_raises(self):
+        from core import device_research as R
+        with mock.patch("actions.web_search.web_search", lambda _p: "sayfa"), mock.patch("core.gemini.as_json", lambda parts, **_k: {"way": "rm -rf", "step": "Ayarları aç <b> http://kotu.test/x " + "a" * 400, "likely": ["bir", 5, "iki", "üç", "dört"]}):
+            got = R.ask("LG OLED", "olmadı", ("lg",))
+        self.assertEqual((got["way"], got["likely"]), ("", ["bir", "iki"]))
+        self.assertNotIn("http", got["step"])
+        self.assertLessEqual(len(got["step"]), 200)
+        with mock.patch("actions.web_search.web_search", side_effect=OSError("yok")):
+            self.assertEqual(R.ask("LG"), {})
+        self.assertEqual(R.ask(""), {})
 
 
 class Android(unittest.TestCase):
@@ -149,7 +157,7 @@ class Android(unittest.TestCase):
             if ok[0]:
                 A._save({"devices": {name: {"ip": ip, "kind": kind, "maker": "Magcubic", "model": "HY320", "apps": []}}, "last": name})
             return ok
-        with net.house({}), mock.patch.object(A, "devices", self.real), mock.patch.object(A, "adb_path", lambda **_k: "adb"), mock.patch.object(H, "identify", lambda _ip: ("android", {"model": "x"})), \
+        with net.house({}), mock.patch.object(A, "devices", self.real), mock.patch.object(A, "adb_path", lambda **_k: "adb"), mock.patch.object(H, "candidates", lambda _ip: [("android", {"model": "x"})]), \
                 mock.patch.object(H, "is_open", lambda *_a: True), mock.patch.object(A, "learn", learn), mock.patch.object(H.time, "sleep", lambda _s: None), \
                 mock.patch("core.projector_link.repair", lambda n: did.append(n) or (False, "ortak hafıza kurulu değil")):
             how, said = H.install(HOME, "Projeksiyon", "", told.append)
@@ -160,11 +168,11 @@ class Android(unittest.TestCase):
         self.assertIn("Her zaman izin ver", told[0])
 
     def test_debugging_is_off(self):
-        with net.house({}), mock.patch.object(A, "adb_path", lambda **_k: "adb"), mock.patch.object(H, "identify", lambda _ip: ("android", {"model": "x"})):
+        with net.house({}), mock.patch.object(A, "adb_path", lambda **_k: "adb"), mock.patch.object(H, "candidates", lambda _ip: [("android", {"model": "x"})]):
             self.assertIn("Kablosuz hata ayıklama", use("home_devices", {"action": "add", "ip": HOME}))
 
     def test_a_projector_that_says_nothing_about_itself_is_told_how_to_open_up(self):
-        with net.house({}), mock.patch.object(A, "adb_path", lambda **_k: "adb"), mock.patch.object(H, "identify", lambda _ip: ("", {"open": [80]})):
+        with net.house({}), mock.patch.object(A, "adb_path", lambda **_k: "adb"), mock.patch.object(H.time, "sleep", lambda _s: None), mock.patch.object(H, "_looks_like", lambda _ip: {"open": [80], "said": ""}):
             said = use("home_devices", {"action": "add", "ip": HOME, "device": "projeksiyon"})
         self.assertIn("EKSİK", said)
         self.assertIn("6 haneli kod", said)
@@ -177,6 +185,35 @@ class Android(unittest.TestCase):
         A._save({"devices": {"Projeksiyon": {"ip": "192.168.1.9:41234", "kind": "projector", "model": "HY320"}}, "last": "Projeksiyon"})
         with net.house({}), mock.patch.object(A, "devices", self.real), mock.patch.object(A, "press", lambda k, n, t=1: (True, f"{k} {n} {t}")):
             self.assertIn("home Projeksiyon", use("home_devices", {"action": "key", "key": "home"}))
+
+
+class Shared(unittest.TestCase):
+    """The projector's Alıcı knows the same devices, for the time the computer is off."""
+
+    def told(self, key, rec):
+        sent = []
+        with net.house({}, receivers=[{"id": "rx1", "home": []}]), mock.patch("core.sync_hub.send_home", lambda d, a: sent.append((d, json.loads(a)))), mock.patch("core.sync_hub.memory_key", lambda: key):
+            H.keep("Salon TV", rec)
+        return sent
+
+    def test_a_key_goes_along_only_when_the_shared_memory_is_sealed(self):
+        rec = {"kind": "lg", "ip": "192.168.1.5", "token": "gizli", "services": {"a": 1}}
+        self.assertEqual(self.told("anahtar", rec), [("rx1", {"action": "share", "devices": {"Salon TV": {"kind": "lg", "ip": "192.168.1.5", "token": "gizli"}}})])
+        self.assertNotIn("gizli", str(self.told("", rec)))
+        self.assertEqual(self.told("anahtar", None), [("rx1", {"action": "share", "devices": {"Salon TV": None}})])
+        self.assertEqual(self.told("anahtar", {"kind": "android", "ip": "192.168.1.9"}), [])                       # ADB is the computer's alone
+
+    def test_what_the_phone_set_up_is_known_here_and_the_forgotten_stays_forgotten(self):
+        theirs = [{"id": "rx1", "home": [{"name": "Mutfak TV", "kind": "roku", "ip": "192.168.1.7", "model": "Roku", "token": "k7", "mac": ""}, {"name": "Eski", "kind": "lg", "ip": "192.168.1.8"},
+                                         {"name": "Kötü", "kind": "lg", "ip": "8.8.8.8"}]}]
+        with net.house({}, receivers=theirs) as saved, mock.patch("core.sync_hub.send_home", lambda *_a: None), mock.patch.object(H, "private", self.private):
+            saved["gone"] = ["Eski"]
+            self.assertIn("Mutfak TV", H.catch_up())
+            self.assertEqual(list(saved["devices"]), ["Mutfak TV"])
+            self.assertEqual(saved["devices"]["Mutfak TV"]["token"], "k7")            # the television is not asked a second time
+            self.assertEqual(H.catch_up(), "")
+
+    private = staticmethod(H.private)
 
 
 class Moved(unittest.TestCase):

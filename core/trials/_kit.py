@@ -78,7 +78,7 @@ def approve(answer: bool = True):
 
 @contextlib.contextmanager
 def server(answer):
-    """A web server on this computer. answer(method, path, body, headers) -> (code, bytes | str | dict[, type]).
+    """A web server on this computer. answer(method, path, body, headers) -> (code, bytes | str | dict[, type[, more heads]]).
     Yields (address, requests)."""
     seen = []
 
@@ -88,6 +88,7 @@ def server(answer):
             body = self.rfile.read(n) if n else b""
             seen.append((self.command, self.path, body, dict(self.headers)))
             code, data, *kind = answer(self.command, self.path, body, dict(self.headers))
+            more = kind[1] if len(kind) > 1 else {}
             kind = kind[0] if kind else "application/json"
             if isinstance(data, (dict, list)):
                 data = json.dumps(data)
@@ -96,6 +97,8 @@ def server(answer):
             self.send_response(code)
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(data)))
+            for name, value in more.items():
+                self.send_header(name, value)
             self.end_headers()
             self.wfile.write(data)
         do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = _go

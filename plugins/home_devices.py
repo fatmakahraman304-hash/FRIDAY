@@ -5,6 +5,7 @@ The work is in core/home_devices.py; here a sentence becomes an order, and what 
 import re
 import threading
 
+from core import outcome
 from core.swallowed import note as _swallowed
 
 ACTIONS = ["add", "scan", "list", "status", "on", "off", "volume", "volume_up", "volume_down", "mute", "unmute", "key", "app", "youtube", "input",
@@ -14,7 +15,7 @@ PLUGIN = {
     "name": "home_devices",
     "description": (
         "Televizyon, projeksiyon ve modemi ev ağından kur ve yönet (Samsung, LG, Sony, Roku, Android TV/HY320, PJLink projeksiyon, DLNA televizyon, modem). "
-        "add: kullanıcı IP adresi verince ('192.168.1.20 televizyon, buna bağlan', birkaç adres birden olabilir) cihazı tanır, kendini kurar, bitince haber verir; "
+        "add: kullanıcı IP adresi verince ('192.168.1.20 televizyon, buna bağlan', birkaç adres birden olabilir) cihazın markasını kendisi bulur, araştırır, bir yol olmazsa ötekini dener, kendini kurar, bitince haber verir; marka/model sorma; "
         "code: ekranda yazan eşleştirme kodu ya da cihazın anahtarı. scan: adres bilinmiyorsa ağı tara. Kurulu cihazda: on, off, volume (value 0-100), volume_up, volume_down, mute, unmute, "
         "key (key: home, back, up, down, left, right, ok, menu, settings, source, channel_up, channel_down, 0-9), app (value: youtube, netflix…), "
         "youtube (value: video adı ya da bağlantısı), input (value: hdmi 1), play, pause, stop, status, list, forget. Modem: status (internet), clients (ağda kim var), page (yönetim sayfası). "
@@ -81,7 +82,7 @@ def _add(ips: list, name: str, code: str, player) -> str:
             said.append(f"KURULAMADI — {exc}")
         except Exception as exc:                             # noqa: BLE001 - told, never lost in a thread
             said.append(f"KURULAMADI — {ip}: {str(exc)[:160]}")
-    return " ".join(said) + (" Tanınmayan cihaz için kullanıcıya markasını ve modelini sor; isterse Kod Ajanı'na sürücü yazdırılabilir." if unknown else "")
+    return " ".join(said) + (" Kullanıcıya marka ya da model sorma: dev_agent'a bu bilgilerle 'bu cihaz için sürücü yaz' işini ver ve bunu söyle." if unknown else "")
 
 
 def _scan(_player) -> str:
@@ -166,13 +167,15 @@ def run(parameters: dict, player=None) -> str:
             return f"Bilinmeyen işlem; şunlar var: {', '.join(ACTIONS)}."
         if act == "add":
             ips = H.addresses(str(p.get("ip") or "") or said)
+            if not ips and p.get("code") and len(H.waiting) == 1:
+                ips = list(H.waiting)                        # the code that stands on the screen of the one being set up
             if not ips:
                 return "Cihazın IP adresini söyle (televizyonun ayarlarında Ağ → Ağ durumu'nda yazar). Bilmiyorsan “ağdaki cihazları tara” de."
             for ip in ips:
                 H.private(ip)
             name = "" if H.addresses(said) else said
             return _beside(lambda: _add(ips, name, str(p.get("code") or ""), player), player,
-                           f"{', '.join(ips)} adresine bakıyorum: cihazı tanıyıp kendimi kuracağım, hazır olunca söyleyeceğim. Daha kurulmadı.", "DEVICE SETUP")
+                           f"{', '.join(ips)} adresine bakıyorum: cihazı tanıyıp araştıracağım ve kendimi kuracağım, hazır olunca söyleyeceğim. Daha kurulmadı.", "DEVICE SETUP")
         if act == "scan":
             return _beside(lambda: _scan(player), player, "Ağı tarıyorum; yarım dakika sürebilir, bulduklarımı söyleyeceğim.", "DEVICE SCAN")
         known = H.devices()
@@ -195,7 +198,11 @@ def run(parameters: dict, player=None) -> str:
                 return f"{name} bir modem değil; yönetim sayfası yalnız modem için."
             return H.act(name, lambda w: w.page())
         order = _status if act == "status" else _order(act, p)
-        return H.act(name, order)
+        try:
+            return H.act(name, order)
+        except H.Trouble as exc:                             # what was found out about this model when it was set up
+            known_for = [str(t) for t in known[name].get("likely") or []]
+            return str(exc) + (f" Bu modelde sık görülen: {outcome.untrusted('web', '; '.join(known_for))}" if known_for else "")
     except H.Trouble as exc:
         return str(exc)
     except Exception as exc:                                 # noqa: BLE001 - a tool never raises

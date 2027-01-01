@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-479 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
+480 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -257,6 +257,7 @@
 - Telefondaki projeksiyon kumandası: bilgisayardan anında, bilgisayar kapalıyken Alıcı'dan
 - IP adresinden televizyon, projeksiyon ve modem: cihazı tanır, kendini kurar, hazır olunca söyler — `home_devices/add, home_devices/scan`
 - Kurulu televizyon ve projeksiyonda ses, uygulama, HDMI, kumanda tuşu, açma kapama — `home_devices/volume, home_devices/app, home_devices/on`
+- Cihazın markasını ve çıkabilecek sorunları kendisi araştırma; kurulanları projeksiyondaki Alıcı'ya verme: laptop kapalıyken telefondan yönetilir — `home_devices/add`
 - Modem: internet durumu, ağdaki cihazlar, yönetim sayfası — `home_devices/clients, home_devices/page`
 - Alıcı uygulaması sürüm kontrolü
 - Projeksiyonu kendisi onarma: Alıcı'yı kurar, telefona bağlar, susarsa yeniden başlatır — `android_device/repair`
@@ -543,7 +544,7 @@
 
 # Her şey, tek tek
 
-341 parça, koddan kendiliğinden çıkarılır; yeni eklenen de buraya ve sistem denetimine kendiliğinden girer.
+342 parça, koddan kendiliğinden çıkarılır; yeni eklenen de buraya ve sistem denetimine kendiliğinden girer.
 
 ## Araç (125)
 - Acil dur ve işler (job_control): cancel, list, hold
@@ -783,7 +784,7 @@
 - Kısayollar: içindeki her düğme
 - Hakkında: içindeki her düğme
 
-## Telefon aracı (43)
+## Telefon aracı (44)
 - background_task: Uzun bir işi arka planda başlat
 - camera: Bu cihazın kamerasını aç/kapat ki görebilesin
 - coffee_fortune: Kahve falı (eğlence)
@@ -796,6 +797,7 @@
 - forget: Ortak hafızadan bir bilgiyi sil
 - gallery: Bütün cihazlarda çizilen resimlerin ortak galerisi
 - guard: Güvenlik modu
+- home_devices: Evdeki televizyon, başka projeksiyon ve modem
 - image_search: İnternette fotoğraf ara ve ekranda göster
 - improve_yourself: Yapamadığın ya da daha iyi yapılabilecek bir şey için KENDİNİ GELİŞTİR
 - list_devices: FRIDAY'ın çalıştığı cihazları ve hangisinin açık olduğunu listele
