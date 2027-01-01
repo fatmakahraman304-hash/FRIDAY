@@ -804,6 +804,7 @@ TRIED_BY = {
     "Çok adımlı projeksiyon görevleri": ["try:projector_agent", "try:projector_rest"],
     "TV ekranında video / görsel / yazı": ["try:tv_screen"],
     "Alıcı uygulaması sürüm kontrolü": ["try:receiver_version", "try:receiver_update"],
+    "Projeksiyonu kendisi onarma: Alıcı'yı kurar, telefona bağlar, susarsa yeniden başlatır": ["try:projector_repair"],
     "Holo Masa aç / kapat / nesne / sıfırla": ["try:hologram", "try:holo_screen"],
     "Ne istenirse masaya: açık kütüphanelerden gerçek model, yapay zekâ üretimi, parça parça çizim": ["try:holo_bring"],
     "Olmayan bir şeyi sözle tasarlama: tarif et, çizilsin; konuşa konuşa değiştir, geri al": ["try:holo_change"],
