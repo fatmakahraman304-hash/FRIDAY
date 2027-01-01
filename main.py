@@ -3095,8 +3095,11 @@ class FridayLive:
                 turn += 1
                 time.sleep(600)
         threading.Thread(target=_projector_alici_upkeep, daemon=True, name="alici-upkeep").start()
-        if sync_hub.start(_inject_remote):
-            print("[Sync] Shared memory and device mailbox are on.")
+        def _on_line(text, ok):
+            self.ui.write_log("SYS: " + text)
+            if not ok and not getattr(self, "_yield_voice", False):
+                self.plugin_say(f"[Sistem notu, kullanıcı söylemedi] {text} Kullanıcıya tek kısa cümleyle söyle.")
+        sync_hub.keep(_inject_remote, _on_line)
 
     async def _one_line(self) -> float | None:
         """One line, from connecting to its end. Returns how long to rest before the next one; None: none at all."""

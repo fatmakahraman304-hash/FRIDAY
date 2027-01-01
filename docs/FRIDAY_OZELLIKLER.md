@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-479 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
+480 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -245,6 +245,7 @@
 - Web sayfası: yalnız kendi betikleri çalışır; dışarıdan gelen ad ve mesaj betik çalıştıramaz
 - Anahtar ve şifreler günlük, rapor, geçmiş ve alt programlara yazılmaz
 - FRIDAY Everywhere: QR ile cihaz bağlama, güncelleme — `friday_everywhere/setup, friday_everywhere/link`
+- Laptop telefonda hep görünür: bağlantı kopunca ya da kaydı açılmayınca kendini bağlar, olmazsa nedenini söyler — `friday_everywhere/repair`
 - Ortak beyin ve hafıza senkronu
 - Cihaza içerik / dosya gönderme — `send_to_device/file`
 - Panoyu cihazdan alma — `send_to_device/clipboard`
@@ -593,7 +594,7 @@
 - Harita (normal_map): open, close, place, route, quakes, planes, events, near, ground, clear
 - Hatırlatıcı (reminder): set, list, move, cancel
 - Hava durumu (weather_report)
-- Her cihazda FRIDAY (friday_everywhere): setup, link, status, update_all, remove_devices, encrypt, recovery, restore
+- Her cihazda FRIDAY (friday_everywhere): setup, link, status, repair, update_all, remove_devices, encrypt, recovery, restore
 - Hesaplar ve karşılaştırmalar (studio_utilities): savings_plan, convert, portions, split_cost, stats, compare, conflicts, text_diff, dice, check_total, formula, task_schedule, budget_summary, weighted_options, trend, data_quality, priority_matrix
 - Holo Masa (holo_desk): open, close, reset, object, status, scan3d, show, make, change, undo, next, file, blender, save, find_parts, name_parts, again, dress, inside, outside, howto, replan, detail, test, to_mark, produce, explode, assemble, part, isolate, pull, hide, show_all, section, look, dims, run, rotate, turn, scale, size, choose, remove, clear, engines, plan, step, print, fabricate, mark, explain
 - IFC modeli (ifc_model): report, excel, compare

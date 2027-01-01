@@ -215,7 +215,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 body = PAGE % (A, """<div id=masthead><input type=file onchange="fetch('/searched')"></div><section><ytcp-banner-upload><p>Banner resmi</p><p>Bu resim kanalınızın üst kısmında gösterilir</p><div><p>En iyi sonucu almak için en az 2048 x 1152 piksel bir resim kullanın.</p><input type=file onchange="fetch('/banner')"></div></ytcp-banner-upload></section>
 <section><ytcp-profile-image-upload><p>Resim</p><p>Profil resminiz videolarınızın yanında görünür</p><div><p>En az 98 x 98 piksel, PNG veya statik GIF kullanın.</p><input type=file onchange="fetch('/round');ROUND"></div></ytcp-profile-image-upload></section>
 <section><ytcp-video-watermark-upload><p>Video filigranı</p><div><p>150 x 150 piksel bir resim önerilir.</p><input type=file onchange="fetch('/watermark')"></div></ytcp-video-watermark-upload></section>
-<div id=bad role=dialog hidden><h1>Hata</h1><p>Resimler en az 98 x 98 piksel olmalıdır</p><button onclick="fetch('/cancelled');this.parentNode.hidden=true">İptal</button></div>
+<div id=bad role=dialog hidden><h1>Hata</h1><p>Resimler en az 98 x 98 piksel olmalıdır</p><button onclick="fetch('/cancelled',{keepalive:true});this.parentNode.hidden=true">İptal</button></div>
 <h2>Ad</h2><ytcp-channel-editing-channel-name><input></ytcp-channel-editing-channel-name><button onclick="fetch('/saved').then(()=>this.remove())">Yayınla</button>""")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")

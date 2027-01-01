@@ -206,6 +206,31 @@ def _everywhere(_tmp):
     return True, "durum ve cihaz bağlama karekodu hazır; anahtar konuşmaya geçmedi"
 
 
+@trial("stays_connected", "sahte GitHub")
+def _stays_connected(tmp):
+    """The laptop is on and the phone says "5 gün önce": a record that does not open, and one another FRIDAY still holds."""
+    from core import sync_hub
+    from core.neural_journal import NeuralJournal
+    from core.trials import _hub
+    NeuralJournal(tmp, "g").close()
+    (tmp / "neural_sync.key").write_bytes(b"bozuk")
+    with _hub.shared(tmp) as gist:
+        sync_hub.keep(lambda _t: None)
+        need(_hub.until(lambda: _hub.seen(gist).get("commands")), "açılmayan kayıttan sonra telefon bu bilgisayarı görmedi")
+        need("telefon bu bilgisayarı şimdi görüyor" in use("friday_everywhere", {"action": "repair"}, Screen()), "onarım söylenmedi")
+    need(list(tmp.glob("neural_sync-acilmayan-*")), "eski kayıt saklanmadı")
+    old = NeuralJournal(tmp, "g")
+    with _hub.shared(tmp) as gist:
+        sync_hub.keep(lambda _t: None)
+        need(not _hub.until(lambda: _hub.seen(gist), 0.5), "başkasının tuttuğu kayıt açıldı")
+        old.close()
+        need(_hub.until(lambda: _hub.seen(gist).get("commands")), "öteki kapanınca bağlanmadı")
+    with _hub.shared(tmp, said={"status": 401}):
+        sync_hub.keep(lambda _t: None)
+        need("süresi dolmuş" in sync_hub.reconnect(wait=1)[1], "neden söylenmedi")
+    return True, "kayıt bozuk ya da meşgulken kendisi bağlandı; anahtar geçersizse nedenini söyledi"
+
+
 @trial("adb", "sahte projeksiyon")
 def _adb(_tmp):
     from core import adb_control as a
