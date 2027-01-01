@@ -359,7 +359,8 @@ class RoutineEngine:
         except Exception as exc:                               # noqa: BLE001 - kept with the routine and told when it was asked for
             result = f"failed: {type(exc).__name__}: {exc}"
             self._log(f"[Routines] '{r['name']}' {result}")
-        if manual or not r.get("system"):
+        seldom = r["trigger"].get("rule", {}).get("type") != "interval" or r.get("builtin") not in UNHEARD      # built-in work looked at all day long tells by itself what it does
+        if manual or seldom and not r.get("system"):
             self._host("log", f"SYS: Routine — {r['name']}")
         with self._lock:
             kept = self._find(r["id"])

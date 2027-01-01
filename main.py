@@ -563,7 +563,9 @@ class FridayLive:
             if name == "night_review":
                 night_shift.build_report(options)
             else:
-                self.ui.write_log("SYS: " + (night_shift.show_report(self.ui) if name == "night_briefing" else youtube_studio.daily(options, self.ui, self.plugin_say)))
+                said = night_shift.show_report(self.ui) if name == "night_briefing" else youtube_studio.daily(options, self.ui, self.plugin_say)
+                if said:                                       # a channel is looked at every ten minutes, mostly for nothing
+                    self.ui.write_log("SYS: " + said)
             return
         work = {"briefing": self._send_startup_briefing, "checkin": self._routine_checkin, "news_watch": self._routine_news_watch}.get(name)
         if work is None:

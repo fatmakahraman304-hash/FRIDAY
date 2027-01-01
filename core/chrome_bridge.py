@@ -288,7 +288,7 @@ class Bridge:
         return await asyncio.wrap_future(fut)
 
 
-NEEDED = "1.18.0"
+NEEDED = "1.19.0"
 
 
 def shipped_version() -> str:

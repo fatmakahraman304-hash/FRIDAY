@@ -61,6 +61,20 @@ def hours(said, before=()) -> tuple[str, str]:
     return times[0], times[-1]
 
 
+def due(times: list[str], number: int, lead: float, now: float | None = None) -> bool:
+    """Is it time to begin film `number` (from 0)? `lead` seconds before its slot, so that it is ready and sent when the slot comes."""
+    now = time.time() if now is None else now
+    if number >= len(times):
+        return True
+    day = time.localtime(now)
+    return now >= time.mktime((day.tm_year, day.tm_mon, day.tm_mday, *map(int, times[number].split(":")), 0, 0, 0, -1)) - lead
+
+
+def lead(films: int, each: float) -> float:
+    """Seconds: how long before the hour the work begins, when `films` channels want theirs about the same time and one takes `each`."""
+    return max(45 * 60, min(4 * 3600, 15 * 60 + films * max(300.0, each)))
+
+
 def opens_at(times: list[str], number: int, now: float | None = None) -> float:
     """When today's film `number` (from 0) opens; 0 = at once. One whose slot has passed still keeps two hours from the one before it."""
     now = time.time() if now is None else now

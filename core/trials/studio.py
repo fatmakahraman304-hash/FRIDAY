@@ -1564,7 +1564,7 @@ def _youtube_fleet(tmp):
         return {"id": "UC" + account[0] * 22, "name": brand["name"], "picture": True, "right": True}
 
     def sign_in(_o, expect="", **_k):
-        cfg["channels"] = {**cfg["channels"], expect: {"refresh_token": "r", "channel": expect, "channel_id": expect, "uploads": "U"}}
+        cfg["channels"] = {**cfg["channels"], expect: {"refresh_token": "r", "channel": ys._book()["plans"][expect]["name"], "channel_id": expect, "uploads": "U"}}
     over = lambda: _until(lambda: ys._job["state"] != "running", 60) and ys._job["state"] == "done"                   # noqa: E731
     with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch("memory.config_manager.get_plugin_config", lambda _n: dict(cfg)), patch("memory.config_manager.save_plugin_config", lambda _n, v: cfg.update(v)), \
             patch.object(confirm, "request", lambda *a: asked.append(a) or "SORULDU"), patch.object(desktop, "_engine", eng), patch.multiple(yb, design=design, draw=draw), patch.multiple(yc, sign_in=sign_in, dress=lambda **_k: ["banner"], has_client=lambda: True), \
@@ -1581,7 +1581,19 @@ def _youtube_fleet(tmp):
         need(said.count("günde 2 Shorts") == 2 and "ben@gmail.com (senin" in said, f"liste yanlış: {said}")
         use("youtube_studio", {"action": "schedule", "channel": "Deneme", "topic": "uzay", "kids": False}, scr)
         need("haftada 14" in asked[1][3](), "günde iki video kurulmadı")
-    return True, "senin hesabın dışındaki iki Gmail'de tek onayla kanal açtı, takılanı sonra sürdürdü; her kanala günde 2 Shorts kurdu, hepsini listeledi"
+        asked_now = []
+        with patch.object(ys, "daily", lambda o, *_a: asked_now.append(o) or "Bugünün YouTube videosu yapılıyor."):
+            use("youtube_studio", {"action": "now", "channel": "Deneme"}, scr)
+        need(asked_now and asked_now[0]["at_once"] is True, "şimdi üret ve yükle başlamadı")
+        pages = []
+        with patch.object(yo, "leave", lambda cid, name, account, *_a: pages.append((name, account)) or cid), patch.object(yc, "gone", lambda _c: True), patch.object(yc, "forget", lambda: cfg["channels"].pop("UC" + "u" * 22, None)):
+            name = ys._book()["plans"]["UC" + "u" * 22]["name"]
+            said = use("youtube_studio", {"action": "delete_channel", "channel": name, "account": "uc@gmail.com"}, scr)
+            need(len(asked) == 3, f"silmeden önce sormadı: {said}")
+            need(not pages, "sormadan silme sayfasını açtı")
+            asked[2][3]()
+            need(over() and pages == [(name, "uc@gmail.com")] and name not in use("youtube_studio", {"action": "overview"}, scr), f"silinen kanal listede kaldı: {ys._job}")
+    return True, "senin hesabın dışındaki iki Gmail'de tek onayla kanal açtı, takılanı sonra sürdürdü; her kanala günde 2 Shorts kurdu, hepsini listeledi; birini son basışı sahibine bırakarak sildi"
 
 
 @trial("youtube_kids", "sahte model, ses ve video motoru")

@@ -253,6 +253,27 @@ def forget() -> None:
         _token.update(value="", until=0.0, **{"for": ""})
 
 
+def gone(cid: str) -> bool:
+    """Is this channel's public page no longer there? Not knowing is no."""
+    try:
+        r = _http().get(f"https://www.youtube.com/channel/{cid}", timeout=20, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "tr"})
+    except Exception as exc:
+        _swallowed(exc)
+        return False
+    return r.status_code == 404
+
+
+def drop(cid: str) -> None:
+    """Forget one connected channel, whichever is chosen; its key goes back to Google."""
+    if cid not in {c["id"] for c in channels()}:
+        return
+    before = channel_id()
+    use(cid)
+    forget()
+    if before != cid and before in {c["id"] for c in channels()}:
+        use(before)
+
+
 def _post_token(fields: dict) -> dict:
     cfg = _cfg()
     try:

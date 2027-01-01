@@ -430,6 +430,35 @@ class ChannelOpener(BgWindow):
         return took
 
     # ── the owner's leave for FRIDAY ────────────────────────────────────────
+    async def leave(self, cid: str, name: str, account: str, say=lambda t: None) -> str:
+        """Google's page that deletes exactly this channel, in front of the owner; its id. Nothing is pressed there: the password and the last click are his."""
+        await self.ensure()
+        await self._enter(account, say)
+        inside = [str(x).casefold() for x in (await self._look()).get("inside") or []]
+        if inside.count(name.casefold()) != 1:
+            raise PageError(f"{account} hesabında '{name}' adında {'birden çok kanal var' if name.casefold() in inside else 'bir kanal göremedim'}; yanlış kanal silinmesin diye durdum")
+        if not await self._step("channel", text=name):
+            raise PageError(f"'{name}' kanalını seçemedim; hiçbir şey silinmedi")
+        await self._rest(4)
+        if not cid:
+            cid = str((await self._go(self.switcher)).get("channel") or "")
+        if not _CID.fullmatch(cid) or (await self._shown(cid)).casefold() != name.casefold():
+            raise PageError(f"Seçilen kanalın '{name}' olduğundan emin olamadım; hiçbir şey silinmedi")
+        await self._go(f"{self.studio}/channel/{cid}")
+
+        async def right():
+            now = await self._look()
+            return f"/channel/{cid}" in str(now.get("url") or "") and not now.get("denied")
+
+        async def link():
+            to = str((await self._step("leaving") or {}).get("href") or "")
+            return to if urlsplit(to).netloc in ("myaccount.google.com", urlsplit(self.studio).netloc) else ""
+        await self._until(right, say, "Studio bu kanalı açmadı; açtığım pencerede 'Hesap değiştir'e basıp bu kanalı seç.")
+        say("Kanalın silme sayfası açılıyor")
+        await self._go(await self._until(link, say, "Silme bağlantısını bulamadım; açtığım pencerede Ayarlar → Kanal → Gelişmiş ayarlar'ın en altındaki 'YouTube içeriğini kaldır'ı görünür yap."))
+        await self.show()
+        return cid
+
     async def consent(self, url: str) -> None:
         """Google's permission page, where the new channel's account is signed in; the owner presses."""
         await self.ensure()
@@ -523,6 +552,10 @@ def open_channel(account: str, brand: dict, picture: Path | None, say=lambda t: 
 
 def dress(cid: str, *, name: str = "", picture: Path | None = None, account: str = "", say=lambda t: None) -> list[str]:
     return _do(lambda o, told: o.dress(cid, name=name, picture=picture, account=account, say=told), 5 * WAIT, "Studio'da görünümü değiştirme", say)
+
+
+def leave(cid: str, name: str, account: str, say=lambda t: None) -> str:
+    return _do(lambda o, told: o.leave(cid, name, account, told), 4 * WAIT, "Kanalın silme sayfasını açma", say)
 
 
 def consent(url: str) -> None:

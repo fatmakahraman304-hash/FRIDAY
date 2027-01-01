@@ -77,7 +77,7 @@ def _scroll(inner: QWidget) -> QScrollArea:
     return s
 
 
-_CHANNEL_JOBS = ("youtube-all", "youtube-design", "youtube-open", "youtube-brand", "youtube-connect", "youtube-accounts")      # told on the card "Yeni kanal aç"
+_CHANNEL_JOBS = ("youtube-delete", "youtube-all", "youtube-design", "youtube-open", "youtube-brand", "youtube-connect", "youtube-accounts")      # told on the card "Yeni kanal aç"
 
 
 class Tick(QCheckBox):
@@ -834,7 +834,7 @@ class YoutubePage(QWidget):
         rows = {r["key"]: r for r in now["steps"]}
         for key, row in self.steps.items():
             row.set_state(rows.get(key))
-            row.setVisible(key in rows if now["kind"] in ("youtube-upload", "youtube-connect", "youtube-engine", "youtube-watch", "youtube-learn", "youtube-voices", "youtube-design", "youtube-open", "youtube-brand", "youtube-cover", "youtube-accounts", "youtube-all") else key not in ("yukleme", "izleme", "kanal") or key in rows)
+            row.setVisible(key in rows if now["kind"] in ("youtube-upload", "youtube-connect", "youtube-engine", "youtube-watch", "youtube-learn", "youtube-voices", "youtube-design", "youtube-open", "youtube-brand", "youtube-cover", "youtube-accounts", "youtube-all", "youtube-delete") else key not in ("yukleme", "izleme", "kanal") or key in rows)
         self.steps_title.setVisible(any(not r.isHidden() for r in self.steps.values()))
         self.make_btn.setEnabled(not running)
         self.learn_btn.setEnabled(not running)
@@ -1221,8 +1221,21 @@ class YoutubePage(QWidget):
             col = QVBoxLayout()
             col.setSpacing(6)
             for c in r["channels"]:
-                col.addWidget(_label(c["name"], 13, C.WHITE, True))
-                col.addWidget(_label(fl.state(c), 12, C.TEXT_MED if c["connected"] and c["daily"] and not c["note"] else C.TEXT_DIM, wrap=True))
+                one, words = QHBoxLayout(), QVBoxLayout()
+                one.setSpacing(8)
+                words.setSpacing(4)
+                words.addWidget(_label(c["name"], 13, C.WHITE, True))
+                words.addWidget(_label(fl.state(c), 12, C.TEXT_MED if c["connected"] and c["daily"] and not c["note"] else C.TEXT_DIM, wrap=True))
+                one.addLayout(words, 1)
+                if c["connected"] and c["daily"] and c["today"] < c["daily"]:
+                    b = _button("Şimdi üret ve yükle", "choice", lambda name=c["name"]: self._channel_job({"action": "now", "channel": name}), 32)
+                    b.setToolTip("Bugünün sıradaki videosunu saatini beklemeden üretir ve herkese açık yükler.")
+                    one.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
+                if mail and not mine:
+                    b = _button("Kanalı sil", "dim", lambda name=c["name"], mail=mail: self._channel_job({"action": "delete_channel", "channel": name, "account": mail}), 32)
+                    b.setToolTip("Google'ın silme sayfasını açar; şifreyi ve son düğmeyi sen girersin. Geri getirilemez.")
+                    one.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
+                col.addLayout(one)
             if not r["channels"]:
                 col.addWidget(_label("kanal yok" if r["known"] else "kanallarına henüz bakılmadı", 13, C.TEXT_DIM), 0, Qt.AlignmentFlag.AlignTop)
             row.addLayout(col, 1)
