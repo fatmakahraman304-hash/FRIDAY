@@ -117,16 +117,12 @@
   // 10 ── status line ──────────────────────────────────────────────────────
   const st = document.createElement('div'); st.id = 'rm-status'; $('rm-note').after(st);
   function paintStatus() {
-    const rx = J.receiver, pc = J.findPc('');
-    const dot = on => `<span class="dot ${on ? 'on' : ''}"></span>`;
-    st.innerHTML = J.lanRemote ? `${dot(true)} Yerel Wi-Fi kumandası kayıtlı · GitHub gerekmez`
-      : rx && J.online(rx) ? `${dot(true)} FRIDAY Alıcı açık — laptop kapalıyken de çalışır`
-      : pc && J.online(pc) ? `${dot(true)} ${J.esc(pc.name)} üzerinden (ADB)${rx ? ' · Alıcı çevrimdışı' : ''}`
-      : `${dot(false)} Ulaşılamıyor: projeksiyon kapalı ya da Alıcı/laptop çevrimdışı`;
+    const way = J.wayToProjector();
+    st.innerHTML = `<span class="dot ${/^🟢|^🟡/u.test(way) ? 'on' : ''}"></span> ${J.esc(way.replace(/^\S+ /u, ''))}`;
   }
   $('t-remote').addEventListener('click', () => {
     paintStatus(); paintSleep();
-    if (!J.lanRemote) J.syncNow().then(paintStatus).catch(() => {});
+    J.syncNow().then(paintStatus).catch(() => {});
   });
 
   // ── on the projector's own page ──────────────────────────────────────────

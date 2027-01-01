@@ -675,6 +675,14 @@ def friday_home(on: bool = True, name: str = "") -> tuple[bool, str]:
     return True, "Projeksiyonun kendi ana ekranına döndüm."
 
 
+def order(kind: str, arg: str, name: str = "") -> tuple[bool, str]:
+    """One thing of the phone's remote, whichever way it came (core/phone_panel.py, core/sync_hub.py)."""
+    from core import projector_link
+    do = {"key": lambda: press(arg, name), "app": lambda: open_app(arg, name), "type": lambda: type_text(arg, name, True),
+          "url": lambda: open_url(arg, name), "search": lambda: search(arg, "youtube", name), "repair": lambda: projector_link.repair(name)}.get(kind)
+    return do() if do else (False, "bilinmeyen kumanda komutu")
+
+
 def store(query: str, name: str = "") -> tuple[bool, str]:
     """Play Store search for an app on the projector."""
     from urllib.parse import quote

@@ -130,6 +130,8 @@
     },
     /** Said without waiting for an answer: a moving finger. */
     send(op, args = {}) { usedAt = Date.now(); if (up()) try { ch.send(JSON.stringify({ op, args })); } catch {} },
+    /** Like send, for what this page says by itself: it does not count as somebody using the line. */
+    say(op, args = {}) { if (up()) try { ch.send(JSON.stringify({ op, args })); } catch {} },
     /** A picture from the camera; false when the last ones are still on their way, so nothing piles up. */
     picture(buf) { if (!up() || ch.bufferedAmount > 90000 || buf.byteLength > 230000) return false; try { ch.send(buf); return true; } catch { return false; } },
     shut,
