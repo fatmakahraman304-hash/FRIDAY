@@ -564,6 +564,38 @@ def _holo_hand(tmp):
     return True, "resme bakıp çizdi; kol uzadı ve kızardı, geri alındı; iki dosya ayrı ayrı kaydedildi, Blender'a gönderildi"
 
 
+@trial("holo_shop", "sahte pencere")
+def _holo_shop(tmp):
+    """The workshop: a drawing kept as Marks and brought back, its parts written as files to make it from, and the trials asked for by voice without a guess."""
+    import json
+    import struct
+
+    from core import holo_engine as he, holo_shop as shop
+    box = lambda n, y: {"name": n, "shapes": [{"type": "box", "size": [1, 1, 1], "at": [0, y, 0], "mat": "steel"}]}                               # noqa: E731
+    with patch.object(he, "folder", lambda: tmp), patch("core.gemini.as_json", lambda *_a, **_k: {"title": "Raf", "size_m": 1, "parts": [box("Alt", 0), box("Orta", 1), box("Üst", 2)]}):
+        ref = he.draw("raf", log=lambda *_: None)["ref"]
+        need(shop.mark(ref, "ilk")["n"] == 1 and shop.mark(ref)["n"] == 1, "aynı hal iki Mark oldu")
+        he.adjust(ref, "Üst", scale=[2, 1, 1])
+        need(shop.mark(ref, tested="80 kg taşıyor")["n"] == 2, "ikinci Mark saklanmadı")
+        need("fix" not in shop.back(ref, 1)["plan"]["parts"][2] and [m["now"] for m in shop.rows(ref)] == [True, False], "Mark 1 geri gelmedi")
+        need(he.undo(ref)["plan"]["parts"][2].get("fix"), "dönüş geri alınmadı")
+    stl = bytes(80) + struct.pack("<I", 1) + bytes(50)
+    head = json.dumps({"title": "Raf: 1/2", "kg": 3, "tests": ["80 kg taşıyor"], "parts": [{"name": "Alt", "mm": [300, 20, 10], "kg": 3, "mat": "çelik", "look": "steel", "at": 0, "size": len(stl)}]}).encode()
+    packed = struct.pack("<I", len(head)) + head + stl
+    one, two = shop.produce(packed, tmp), shop.produce(packed, tmp)
+    listed = next(f for f in Path(one["path"]).iterdir() if f.suffix == ".html").read_text(encoding="utf-8")
+    need(one["path"] != two["path"] and (Path(one["path"]) / "01 Alt.stl").read_bytes() == stl and "80 kg taşıyor" in listed and "300 × 20 × 10 mm" in listed, "üretim klasörü eksik")
+    got = []
+
+    class W(Screen):
+        def holo_desk_command(self, c):
+            got.append(c)
+            return {"status": "started" if c["mode"] in ("test", "to_mark", "produce") else "done", "parts": 3, "seconds": 9, "n": 2, "marks": 2}
+    need("do not guess" in use("holo_desk", {"mode": "test", "kind": "load", "kg": 80}, W()) and got[-1]["kg"] == 80, "sonucu bilmeden söyledi")
+    need("Not saved yet" in use("holo_desk", {"mode": "produce"}, W()) and "[failed]" in use("holo_desk", {"mode": "to_mark"}, W()) and "3 parçayı" in use("holo_desk", {"mode": "fabricate"}, W()) and "Mark 2" in use("holo_desk", {"mode": "mark"}, W()), "sesli atölye komutları")
+    return True, "iki Mark saklandı, ilkine dönüldü; üretim klasörü yazıldı; denemeler sesle istendi, sonuç uydurulmadı"
+
+
 @trial("holo_real_parts", "sahte Hugging Face")
 def _holo_real_parts(tmp):
     """One skin is divided where a parts finder says so; the user's own triangles stay, names come only for what was recognised."""
