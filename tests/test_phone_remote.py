@@ -55,6 +55,31 @@ see('old', [R('new', false)]); see('old', [R('old', true), R('other', true)]); s
 """ % adopt)
         self.assertEqual(out[:6], ["new", "new", "new", "old", "old", "old"])
 
+    def test_a_silent_projector_is_repaired_by_the_computer_and_the_key_goes_out_again(self):
+        app = (ROOT / "web/app.js").read_text(encoding="utf-8")
+        part = app[app.index("  function adoptReceiverLan() {"):app.index("  let lanPopup = null;")] + app[app.index("  /** Has the receiver another key"):app.index("  async function sendToReceiver(")]
+        out = self.js("""
+const real = setTimeout; globalThis.setTimeout = (f, ms, ...a) => real(f, ms / 1000, ...a);
+const boxes = {}; const $ = id => boxes[id] ||= {}; const toast = () => {}, save = () => {}, sys = () => {}, tellBrain = () => {}, warmRelay = () => {}, newId = () => '';
+const parseLanUrl = v => v || '', online = d => d.on, location = { origin: '' }, lanAsked = [], pcAsked = [];
+const S = {}; let devices = [], works = '', later = null, pcOn = true;
+const receiver = () => devices.filter(d => d.kind === 'receiver').sort((a, b) => b.on - a.on)[0] || null;
+const findPc = () => ({ name: 'PC', on: pcOn });
+const syncNow = async () => { if (later) { devices = later; later = null; } };
+const sendToPc = async (_n, t) => { pcAsked.push(t); works = 'http://new'; later = [{ kind: 'receiver', lan: 'http://new', on: true }]; return 'PC: Projeksiyon hazır; …'; };
+globalThis.window = { FridayRelay: { send: async to => { lanAsked.push(to); return to === works ? 'Tamam.' : 'Projeksiyon HTTPS komutuna yanıt vermedi.'; } } };
+%s
+(async () => {
+  S.lanRemote = 'http://old'; console.log(await sendLanCommand('key', 'up'), lanAsked.join(), pcAsked.join(), S.lanRemote);
+  works = ''; console.log(await sendLanCommand('key', 'up'), pcAsked.length);                 // straight after a repair: not again at every key
+  repairedAt = 0; pcOn = false; console.log(await sendLanCommand('key', 'up'));
+  process.exit(0);
+})();
+""" % part)
+        self.assertEqual(out[0], "Tamam. http://old,http://new adb:repair: http://new")
+        self.assertEqual(out[1], "Projeksiyon yanıt vermedi. 1")
+        self.assertIn("bilgisayarı da açarsan", out[2])
+
 
 if __name__ == "__main__":
     unittest.main()

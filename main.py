@@ -3039,18 +3039,20 @@ class FridayLive:
                 threading.Timer(12.0, _flush_remote_context).start()
         sync_hub.on_remote_turns(_on_remote_turns)
         def _projector_alici_upkeep():
-            # Once at start (after things settle) and then every six hours: keep the
-            # projector's Alıcı up to date over ADB, quietly. Nothing when no projector.
+            # A while after the start and then every ten minutes: is the projector's Alıcı heard of? One that is not is put right;
+            # every six hours also brought up to date. Nothing without a projector, or while it is off.
+            from core import adb_control, projector_link
             time.sleep(90)
+            turn = 0
             while True:
-                try:
-                    from core import adb_control
-                    note = "" if hold.on() else adb_control.auto_update_receiver()
-                    if note:
-                        self.ui.write_log("SYS: " + note)
-                except Exception as exc:
-                    print(f"[ADB] Alıcı güncelleme denetimi: {exc}")
-                time.sleep(6 * 3600)
+                for look in (adb_control.auto_update_receiver,) * (turn % 36 == 0) + (projector_link.tend,):
+                    try:
+                        if not hold.on() and (note := look()):
+                            self.ui.write_log("SYS: " + note)
+                    except Exception as exc:         # noqa: BLE001
+                        print(f"[ADB] projeksiyon bakımı: {exc}")
+                turn += 1
+                time.sleep(600)
         threading.Thread(target=_projector_alici_upkeep, daemon=True, name="alici-upkeep").start()
         if sync_hub.start(_inject_remote):
             print("[Sync] Shared memory and device mailbox are on.")

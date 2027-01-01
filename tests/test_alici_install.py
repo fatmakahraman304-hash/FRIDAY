@@ -58,10 +58,12 @@ class AliciInstall(unittest.TestCase):
         with mock.patch.object(A, "_target", return_value=("1.2.3.4:5555", "")), \
              mock.patch.object(A, "_fetch_alici", return_value=(str(ROOT / "nonexistent.apk"), "", verified)), \
              mock.patch.object(A, "_run", side_effect=run), \
+             mock.patch("core.projector_link.repair", return_value=(True, "Projeksiyon hazır.")) as tied, \
              mock.patch.object(A, "shell", side_effect=lambda c, n="", timeout=20: (shells.append(c), (
                  True, f"package:{A.ALICI_PKG}\r\npackage:com.onceki.alici\r\npackage:com.other.alicilar" if c.startswith("pm list") else "null"))[1]):
             ok, msg = A.install_receiver()
         self.assertTrue(ok, msg)
+        tied.assert_called_once()                                        # and tied to the phone without being asked
         gone = [c[3] for c in calls if c[2] == "uninstall" and c[3] != A.ALICI_PKG]
         self.assertEqual(gone, ["com.onceki.alici"])                     # one Alıcı on a device
         self.assertIn(["-s", "1.2.3.4:5555", "uninstall", A.ALICI_PKG], calls)
