@@ -65,7 +65,11 @@ class Desk(unittest.TestCase):
     def talk(self, s, text):
         self.idle.clear()
         s.send(text)
+<<<<<<< HEAD
         self.assertTrue(self.idle.wait(90), s.items[-3:])
+=======
+        self.assertTrue(self.idle.wait(90), s.items[-3:])          # the limit for a real Chrome on a slow machine; done sooner, it goes on at once
+>>>>>>> origin/main
 
     def last(self, s, kind):
         return [i for i in s.items if i["kind"] == kind][-1]
