@@ -539,6 +539,7 @@ def _code_editor(tmp):
     with closed_off(("git",), given), code_screen(tmp) as (view, proj, until):
         view.open_code("alan.py", 1)
         page = view.bench.editor
+        view.bench._look.stop()                              # its once-a-second look would take the other program's text in before the save is tried
         need(any(c == "ide.open" for c, _a in page.told), "dosya editöre gitmedi")
 
         def says(what, data, answer="", seconds=10):

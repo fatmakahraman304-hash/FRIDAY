@@ -138,6 +138,11 @@ class Files(Room):
         self.assertTrue(t.moved("w.txt"))
         self.assertEqual(t.write("w.txt", "ben"), "stale")
         self.assertEqual((self.dir / "w.txt").read_text(encoding="utf-8"), "başkası")
+        t.read("w.txt")
+        was = t.path("w.txt").stat()
+        t.path("w.txt").write_bytes(b"baska program")
+        os.utime(t.path("w.txt"), ns=(was.st_atime_ns, was.st_mtime_ns))         # changed within the same tick of the clock
+        self.assertEqual(t.write("w.txt", "ben"), "stale")
         self.assertEqual(t.write("w.txt", "ben", force=True), "")
         (self.dir / "eski.txt").write_bytes("şğı".encode("cp1254"))
         self.assertEqual(t.read("eski.txt"), ("şğı", False))
