@@ -885,7 +885,7 @@ def _debate_live(_tmp):
     import asyncio
     from types import SimpleNamespace as S
 
-    from core import debate as d, debate_live, gemini
+    from core import debate as d, debate_live, gemini, write_down
     open_now, heard = [], []
 
     class Line:
@@ -921,11 +921,32 @@ def _debate_live(_tmp):
     while open_now and time.monotonic() < end:
         time.sleep(0.02)
     need(not open_now, "oda kapanınca canlı hat açık kaldı")
-    ear = debate_live.Sentence()
+    ear = write_down.Sentence()
     ear.feed(b"\5\0" * 16000, True)
     with patch.object(gemini, "stream", lambda *_a, **_k: iter(["Saklıkent'te ", "ahşap ev."])):
-        need(debate_live.write_down(ear.take(), "Ahşap", "", "sıklıkente ahşap") == "Saklıkent'te ahşap ev.", "kayıttan yazıya dökülmedi")
+        need(write_down.write_down(ear.take(), "Ahşap", "", "sıklıkente ahşap") == "Saklıkent'te ahşap ev.", "kayıttan yazıya dökülmedi")
     return True, "ikisi canlı hattan konuştu, oda kapanınca hatlar kapandı, söz kaydından yazıya döküldü"
+
+
+@trial("write_down", "sahte model")
+def _write_down(_tmp):
+    """Words that came in pieces are whole again, and a sentence is written down from its recording; when that fails the rough words stand."""
+    from core import gemini, write_down
+    from core.live_transcript import combined_text, merge_input_chunk
+    got = []
+    for piece in (" Saklı", "kent", "'te", " ah", "şap", " ev", "."):
+        got = merge_input_chunk(got, piece)
+    need(combined_text(got) == "Saklıkent'te ahşap ev.", f"bölünen kelime birleşmedi: {combined_text(got)}")
+    writer = write_down.Writer()
+
+    def said(answer):
+        writer.ear.feed(b"\5\0" * 16000, True)
+        with patch.object(gemini, "stream", lambda *_a, **_k: iter(answer)):
+            need(writer.over("kaba"), "kayıt alınmadı")
+            return writer.take("kaba", 5.0)
+    need(said(["Salonun ", "ışığını kıs."]) == "Salonun ışığını kıs.", "kayıttan yazılmadı")
+    need(said([]) == "kaba", "olmayınca kaba döküm kullanılmadı")
+    return True, "bölünen kelimeler birleşti, cümle kaydından yazıldı, olmayınca kaba döküm kaldı"
 
 
 @trial("drawn_apart")
