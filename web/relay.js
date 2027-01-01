@@ -103,6 +103,25 @@
     return state.ready;
   }
 
+  /* A phone that changes its network loses what it is sending at that moment. The same message may go out again: the receiver
+   * does a message id once. */
+  async function post(body) {
+    for (const pause of [700, 2000, 0]) {
+      let why;
+      try {
+        const response = await fetch(ROOT + state.cmd, {
+          method: 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store',
+          referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'text/plain' }, body
+        });
+        if (response.ok) return;
+        why = new Error('ileti servisi HTTP ' + response.status);
+        if (response.status < 500) throw Object.assign(why, { final: true });
+      } catch (e) { if (e.final) throw e; why = why || e; }
+      if (!pause) throw why instanceof TypeError ? new Error('telefonun interneti koptu, üç kez denedim. Biraz sonra yeniden bas.') : why;
+      await new Promise(go => setTimeout(go, pause));
+    }
+  }
+
   async function send(url, op, arg, options = {}) {
     if (!['key', 'app', 'search', 'url', 'type', 'do', 'stop'].includes(op)) {
       return 'Bu işlem için yerel HTTPS komut köprüsü desteklenmiyor.';
@@ -124,16 +143,9 @@
         }, 16000);
         state.pending.set(id, { resolve, timer });
       });
-      let response;
-      try {
-        response = await fetch(ROOT + state.cmd, {
-          method: 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store',
-          referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'text/plain' }, body: payload
-        });
-        if (!response.ok) throw new Error('HTTPS ileti servisi HTTP ' + response.status);
-      } catch (e) {
+      try { await post(payload); } catch (e) {
         const item = state.pending.get(id);
-        if (item) { clearTimeout(item.timer); state.pending.delete(id); item.resolve('HTTPS gönderimi başarısız: ' + (e.message || e)); }
+        if (item) { clearTimeout(item.timer); state.pending.delete(id); item.resolve('Komut gönderimi başarısız: ' + (e.message || e)); }
       }
       return await result;
     } catch (e) {
