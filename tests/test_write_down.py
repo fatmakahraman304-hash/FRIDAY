@@ -54,7 +54,9 @@ class Sentences(unittest.TestCase):
     def say(self, w, rough="", blocks=20, **kw):
         for _ in range(blocks):
             w.ear.feed(b"\5\0" * 1024, True)
-        return w.over(rough, **kw)
+        began = w.over(rough, **kw)
+        w.words(2)                                                             # the answers below are given in the order of the questions
+        return began
 
     def test_two_sentences_of_one_turn_in_their_order(self):
         w = self.writer("Işığı aç.", "Müziği kapat.")
