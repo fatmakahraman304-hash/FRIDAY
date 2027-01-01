@@ -10,15 +10,15 @@ import time
 from collections import deque
 from pathlib import Path
 
-from PyQt6.QtCore import QLineF, QPointF, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, QLineF, QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QConicalGradient, QCursor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient, QTextBlockFormat, QTextCharFormat
 from PyQt6.QtWidgets import QApplication, QFileDialog, QFrame, QMenu, QPushButton, QSizePolicy, QTextEdit, QVBoxLayout, QWidget
 
 from core import turkish
-from core.identity import BACKUP_DIRS
+from core.identity import BACKUP_DIR
 from core.swallowed import note as _swallowed
 from gui.icons import paint_icon
-from gui.style import blend, chamfer, px_font, scroll_css, with_alpha
+from gui.style import blend, chamfer, px_font, scroll_css, smooth, with_alpha
 from gui.theme import _OS, C, qcol
 
 BOLD, MEDIUM = QFont.Weight.DemiBold, QFont.Weight.Medium
@@ -54,21 +54,14 @@ class Painted(QWidget):
         raise NotImplementedError
 
     def paintEvent(self, _):
-        p = QPainter(self)
-        if p.isActive():
-            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if (p := smooth(self)) is not None:
             self.draw(p, self.width(), self.height())
             p.end()
 
-    def enterEvent(self, e):
-        super().enterEvent(e)
-        if self.HAND:
+    def event(self, e):
+        if self.HAND and e.type() in (QEvent.Type.Enter, QEvent.Type.Leave):
             self.update()
-
-    def leaveEvent(self, e):
-        super().leaveEvent(e)
-        if self.HAND:
-            self.update()
+        return super().event(e)
 
 
 def _write(p: QPainter, box: QRectF, words: str, font: QFont, colour, align=LEFT, cut=Qt.TextElideMode.ElideRight) -> None:
@@ -101,9 +94,7 @@ class LogWidget(QTextEdit):
     _LOOKS = {"you": ("WHITE", "WHITE"), "ai": ("PRI", "TEXT"), "err": ("RED", "RED"), "file": ("GREEN", "TEXT"), "sys": ("TEXT_DIM", "TEXT_MED")}      # (name, words)
 
     def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setReadOnly(True)
-        self.setFrameShape(QFrame.Shape.NoFrame)
+        super().__init__(parent, readOnly=True, frameShape=QFrame.Shape.NoFrame)
         self.setFont(px_font(15))
         self.document().setMaximumBlockCount(self.LINES)
         self.document().setDocumentMargin(10)
@@ -215,7 +206,7 @@ _KIND_OF = {ending: kind for kind, endings in {
     "text": "txt md rst log", "data": "csv tsv json xml"}.items() for ending in endings.split()}
 # What nobody means by "this project": what it was built from and into, and its history. The same as the coding agent leaves out.
 _LEFT_OUT = frozenset((".git", ".hg", ".svn", "node_modules", "venv", ".venv", "env", "__pycache__", ".mypy_cache", ".pytest_cache", "dist", "build", ".idea", ".vscode", ".next",
-                       "target", *BACKUP_DIRS))
+                       "target", BACKUP_DIR))
 
 
 def _file_category(path: Path) -> str:
@@ -248,10 +239,9 @@ class FileDropZone(Painted):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setAcceptDrops(True)
+        self._current_file, self._folder_files = None, 0
         self.setFixedHeight(46)
-        self._current_file: str | None = None
-        self._folder_files = 0
+        self.setAcceptDrops(True)
         self._over, self._dash = False, 0.0
         self._march = QTimer(self)               # the dashes walk only while something is over the row
         self._march.setInterval(40)
@@ -270,10 +260,11 @@ class FileDropZone(Painted):
 
     # what is chosen
     def current_file(self) -> str | None:
+        """Its path, or None when nothing lies there."""
         return self._current_file
 
     def clear_file(self):
-        self._current_file = None
+        self._current_file, self._folder_files = None, 0
         self.update()
 
     def _set_file(self, path: str):
@@ -376,13 +367,16 @@ class HoloPanel(Painted):
         self.body.setContentsMargins(side, self.HEADER + 4 if title else side - 2, side, side)
         self.body.setSpacing(8)
 
-    def set_title(self, text: str) -> None:
-        self._title = str(text or "")
+    def write(self, which: str, words: str) -> None:
+        """`which`: "title", or "code" for the small mark at the right."""
+        setattr(self, "_" + which, str(words or ""))
         self.update()
 
+    def set_title(self, text: str) -> None:
+        self.write("title", text)
+
     def set_code(self, text: str) -> None:
-        self._code = str(text or "")
-        self.update()
+        self.write("code", text)
 
     def add_header_widget(self, widget: QWidget) -> None:
         widget.setParent(self)
@@ -436,10 +430,10 @@ class PanelText:
         self._panel, self._which = panel, which
 
     def setText(self, text) -> None:             # noqa: N802 - Qt's way of naming
-        (self._panel.set_title if self._which == "title" else self._panel.set_code)(text)
+        self._panel.write(self._which, text)
 
     def text(self) -> str:
-        return self._panel._title if self._which == "title" else self._panel._code
+        return getattr(self._panel, "_" + self._which)
 
 
 # ── figures ──────────────────────────────────────────────────────────────────
@@ -485,10 +479,11 @@ class Sparkline(Painted):
     def __init__(self, samples: int = 60, floor: float = 0.25, parent=None):
         super().__init__(parent)
         self._seen: deque = deque(maxlen=max(2, samples))
-        self._floor = floor
         self.setMinimumHeight(48)
+        self._floor = float(floor)
 
     def push(self, value: float) -> None:
+        """One more value; the oldest falls out at the left."""
         self._seen.append(max(0.0, float(value)))
         self.update()
 
@@ -517,8 +512,9 @@ class DataRow(Painted):
 
     def __init__(self, key: str, value: str = "--", colour: str | None = None, parent=None):
         super().__init__(parent)
-        self._key, self._value, self._colour = key, value, colour
         self.setFixedHeight(24)
+        self._key = key
+        self._value, self._colour = value, colour
 
     def set_value(self, value: str, colour: str | None = None) -> None:
         if (value, colour) != (self._value, self._colour):
@@ -542,9 +538,9 @@ class IconButton(QPushButton):
     def __init__(self, kind: str, size: int = 32, text: str = "", colour: str | None = None, parent=None):
         super().__init__(parent)
         self._kind, self._words, self._colour, self._small = kind, str(text or ""), colour, not text
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setStyleSheet("QPushButton { background: transparent; border: none; }")
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedHeight(size)
         if self._small:
             self.setFixedWidth(size)
@@ -615,9 +611,9 @@ class StateChip(Painted):
             self.update()
 
     def set_state(self, state: str) -> None:
-        state = str(state or "").upper()
-        if state != self._state:
-            self._state = state
+        """What she is doing, in the word for it ("LISTENING"); shown in the user's language."""
+        before, self._state = self._state, str(state or "").upper()
+        if before != self._state:
             self.update()
 
     def draw(self, p, W, H):
@@ -649,7 +645,8 @@ class CommandFrame(Painted):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFixedHeight(40)
+        self.setMinimumHeight(40)
+        self.setMaximumHeight(40)
         if (app := QApplication.instance()) is not None:
             app.focusChanged.connect(self._look_again)
 
@@ -700,8 +697,8 @@ class _Row(Painted):
 class RoutineRow(_Row):
     """A routine: its name, when it comes next, and a switch at the right that turns it on and off."""
 
-    toggled = pyqtSignal(str, bool)
     SWITCH_W = 30
+    toggled = pyqtSignal(str, bool)              # (which, on or off)
 
     def set_routine(self, routine: dict | None) -> None:
         self._set(routine)

@@ -3,6 +3,7 @@ every step is seen; without that, and for the other programs, the message is typ
 """
 from __future__ import annotations
 
+import functools
 import sys
 import threading
 import time
@@ -97,12 +98,7 @@ def _desktop_send(app: str, receiver: str, message: str) -> str:
     return _blind(app, receiver, _open_app(app), steps)
 
 
-def _send_signal(receiver: str, message: str) -> str:
-    return _desktop_send("Signal", receiver, message)
-
-
-def _send_discord(receiver: str, message: str) -> str:
-    return _desktop_send("Discord", receiver, message)
+_send_signal, _send_discord = (functools.partial(_desktop_send, program) for program in ("Signal", "Discord"))
 
 
 def _send_instagram(receiver: str, message: str) -> str:

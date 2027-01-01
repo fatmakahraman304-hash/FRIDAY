@@ -6,7 +6,7 @@ that is how a new core reaches it (gui/theme.py, retheme_all_widgets); whatever 
 from __future__ import annotations
 
 from PyQt6.QtCore import QPointF, QRectF
-from PyQt6.QtGui import QColor, QFont, QPolygonF
+from PyQt6.QtGui import QColor, QFont, QPainter, QPolygonF
 
 from gui.theme import C
 
@@ -41,6 +41,15 @@ def px_font(px: float, weight=QFont.Weight.Normal, mono: bool = False, spacing: 
     if spacing:
         font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, float(spacing))
     return font
+
+
+def smooth(widget) -> QPainter | None:
+    """What a widget paints itself with, without steps in its slanting lines; None when there is nothing to paint on."""
+    painter = QPainter(widget)
+    if not painter.isActive():
+        return None
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    return painter
 
 
 def at_least(button, width: int, height: int) -> None:

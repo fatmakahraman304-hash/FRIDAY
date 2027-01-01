@@ -3,47 +3,47 @@
 # An installed FRIDAY does not take an update that adds a package or renames one: she would need setup.py run by hand (tests/test_update_from_the_field.py).
 
 # ── window, voice, Gemini ──
-PyQt6>=6.6,<7
-PyQt6-WebEngine>=6.6,<7; sys_platform == "win32"      # the globe, her own pages and web previews; loaded when one is opened. Elsewhere the system's browser opens them
-sounddevice>=0.4,<1
-numpy>=1.24,<3
 google-genai>=2.8.0,<3
 httpx>=0.27,<1               # core/brains.py
+numpy>=1.24,<3
+PyQt6-WebEngine>=6.6,<7; sys_platform == "win32"      # the globe, her own pages and web previews; loaded when one is opened. Elsewhere the system's browser opens them
+PyQt6>=6.6,<7
+sounddevice>=0.4,<1
 websockets>=13,<18           # the line to the Chrome extension (core/chrome_bridge.py)
 
 # ── the web ──
-requests>=2.31,<3
-packaging>=24,<27            # may an update be taken without a new package? (core/app_updater.py)
-certifi>=2024.2.2            # certificates beside the system's own (core/tls.py)
 beautifulsoup4>=4.12,<5
-playwright>=1.40,<2
+certifi>=2024.2.2            # certificates beside the system's own (core/tls.py)
 ddgs>=9,<10                  # searching without a key
-yt-dlp                       # makes a film out of a YouTube page. No upper bound: YouTube changes without a word and only its newest version keeps up
+packaging>=24,<27            # may an update be taken without a new package? (core/app_updater.py)
+playwright>=1.40,<2
+requests>=2.31,<3
 youtube-transcript-api       # what is said in a video
+yt-dlp                       # makes a film out of a YouTube page. No upper bound: YouTube changes without a word and only its newest version keeps up
 
 # ── this computer ──
-pyautogui
-pyperclip
-pygetwindow                  # where a window stands (actions/game_updater.py)
-psutil>=5.9,<8
-pynvml                       # the graphics card's meter (NVIDIA); keep this name: a renamed package makes installed copies refuse the update
-send2trash                   # what is deleted goes to the recycle bin
 comtypes;   sys_platform == "win32"
+psutil>=5.9,<8
+pyautogui
 pycaw;      sys_platform == "win32"
+pygetwindow                  # where a window stands (actions/game_updater.py)
+pynvml                       # the graphics card's meter (NVIDIA); keep this name: a renamed package makes installed copies refuse the update
+pyperclip
 pywin32;    sys_platform == "win32"
-wmi;        sys_platform == "win32"
 pywinauto;  sys_platform == "win32"      # reads what stands in a window without a picture of it
+send2trash                   # what is deleted goes to the recycle bin
+wmi;        sys_platform == "win32"
 
 # ── pictures and documents ──
-pillow>=13,<14
-opencv-python>=4.8,<5
+gradio_client>=1.3           # Hologram table: real 3D models from a photo via open image-to-3D Spaces (TRELLIS.2, Hunyuan3D…)
 mss>=9,<11
+opencv-python>=4.8,<5
+openpyxl                     # Excel files: read, written, compared
 pdfplumber                   # PDF tables; brings pypdfium2 (core/pdf_text.py: the text, Chrome's own reader)
+pillow>=13,<14
 pypdf>=7.1.1,<8
 python-docx                  # Word files; brings lxml (core/office_read.py)
 python-pptx
-openpyxl                     # Excel files: read, written, compared
-gradio_client>=1.3           # Hologram table: real 3D models from a photo via open image-to-3D Spaces (TRELLIS.2, Hunyuan3D…)
 
 # ── the owner's other devices ──
 cryptography>=50,<51

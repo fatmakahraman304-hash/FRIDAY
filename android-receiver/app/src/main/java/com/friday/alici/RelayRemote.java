@@ -1,4 +1,4 @@
-package com.aether.alici;
+package com.friday.alici;
 
 import android.content.Context;
 import android.util.Base64;
@@ -58,7 +58,7 @@ final class RelayRemote {
 
     private SecretKeySpec key() throws Exception {
         byte[] digest = MessageDigest.getInstance("SHA-256")
-                .digest(("aether-v1-key:" + secret).getBytes(StandardCharsets.UTF_8));
+                .digest(("friday-v1-key:" + secret).getBytes(StandardCharsets.UTF_8));
         return new SecretKeySpec(digest, "AES");
     }
 
@@ -91,14 +91,14 @@ final class RelayRemote {
             return;
         }
         try {
-            inboundTopic = "aether-" + digestHex("aether-v1-cmd:" + secret).substring(0, 40);
-            outboundTopic = "aether-" + digestHex("aether-v1-res:" + secret).substring(0, 40);
+            inboundTopic = "friday-" + digestHex("friday-v1-cmd:" + secret).substring(0, 40);
+            outboundTopic = "friday-" + digestHex("friday-v1-res:" + secret).substring(0, 40);
         } catch (Exception e) {
             status = "kriptografi hatası";
             return;
         }
         running = true;
-        worker = new Thread(this::loop, "aether-https-relay");
+        worker = new Thread(this::loop, "friday-https-relay");
         worker.start();
     }
 

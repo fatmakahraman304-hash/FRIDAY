@@ -564,6 +564,38 @@ def _holo_hand(tmp):
     return True, "resme bakıp çizdi; kol uzadı ve kızardı, geri alındı; iki dosya ayrı ayrı kaydedildi, Blender'a gönderildi"
 
 
+@trial("holo_shop", "sahte pencere")
+def _holo_shop(tmp):
+    """The workshop: a drawing kept as Marks and brought back, its parts written as files to make it from, and the trials asked for by voice without a guess."""
+    import json
+    import struct
+
+    from core import holo_engine as he, holo_shop as shop
+    box = lambda n, y: {"name": n, "shapes": [{"type": "box", "size": [1, 1, 1], "at": [0, y, 0], "mat": "steel"}]}                               # noqa: E731
+    with patch.object(he, "folder", lambda: tmp), patch("core.gemini.as_json", lambda *_a, **_k: {"title": "Raf", "size_m": 1, "parts": [box("Alt", 0), box("Orta", 1), box("Üst", 2)]}):
+        ref = he.draw("raf", log=lambda *_: None)["ref"]
+        need(shop.mark(ref, "ilk")["n"] == 1 and shop.mark(ref)["n"] == 1, "aynı hal iki Mark oldu")
+        he.adjust(ref, "Üst", scale=[2, 1, 1])
+        need(shop.mark(ref, tested="80 kg taşıyor")["n"] == 2, "ikinci Mark saklanmadı")
+        need("fix" not in shop.back(ref, 1)["plan"]["parts"][2] and [m["now"] for m in shop.rows(ref)] == [True, False], "Mark 1 geri gelmedi")
+        need(he.undo(ref)["plan"]["parts"][2].get("fix"), "dönüş geri alınmadı")
+    stl = bytes(80) + struct.pack("<I", 1) + bytes(50)
+    head = json.dumps({"title": "Raf: 1/2", "kg": 3, "tests": ["80 kg taşıyor"], "parts": [{"name": "Alt", "mm": [300, 20, 10], "kg": 3, "mat": "çelik", "look": "steel", "at": 0, "size": len(stl)}]}).encode()
+    packed = struct.pack("<I", len(head)) + head + stl
+    one, two = shop.produce(packed, tmp), shop.produce(packed, tmp)
+    listed = next(f for f in Path(one["path"]).iterdir() if f.suffix == ".html").read_text(encoding="utf-8")
+    need(one["path"] != two["path"] and (Path(one["path"]) / "01 Alt.stl").read_bytes() == stl and "80 kg taşıyor" in listed and "300 × 20 × 10 mm" in listed, "üretim klasörü eksik")
+    got = []
+
+    class W(Screen):
+        def holo_desk_command(self, c):
+            got.append(c)
+            return {"status": "started" if c["mode"] in ("test", "to_mark", "produce") else "done", "parts": 3, "seconds": 9, "n": 2, "marks": 2}
+    need("do not guess" in use("holo_desk", {"mode": "test", "kind": "load", "kg": 80}, W()) and got[-1]["kg"] == 80, "sonucu bilmeden söyledi")
+    need("Not saved yet" in use("holo_desk", {"mode": "produce"}, W()) and "[failed]" in use("holo_desk", {"mode": "to_mark"}, W()) and "3 parçayı" in use("holo_desk", {"mode": "fabricate"}, W()) and "Mark 2" in use("holo_desk", {"mode": "mark"}, W()), "sesli atölye komutları")
+    return True, "iki Mark saklandı, ilkine dönüldü; üretim klasörü yazıldı; denemeler sesle istendi, sonuç uydurulmadı"
+
+
 @trial("holo_real_parts", "sahte Hugging Face")
 def _holo_real_parts(tmp):
     """One skin is divided where a parts finder says so; the user's own triangles stay, names come only for what was recognised."""
@@ -879,6 +911,76 @@ def _debate(_tmp):
     return True, "JARVIS ve ULTRON sırayla konuştu, söz kesilince sustu ve dinledi, özet çıktı"
 
 
+@trial("debate_live", "sahte canlı hat")
+def _debate_live(_tmp):
+    """The two speak over Live lines, and the user's sentence is written down from its recording."""
+    import asyncio
+    from types import SimpleNamespace as S
+
+    from core import debate as d, debate_live, gemini, write_down
+    open_now, heard = [], []
+
+    class Line:
+        async def __aenter__(self):
+            open_now.append(self)
+            return self
+
+        async def __aexit__(self, *_a):
+            open_now.remove(self)
+
+        async def send_client_content(self, turns, turn_complete):
+            need(turn_complete and "Odadaki konuşma" in turns["parts"][0]["text"], "konuşma canlı hatta gitmedi")
+
+        async def receive(self):
+            for word in ("Bence ", "ahşap."):
+                yield S(data=b"\1\0" * 2400, server_content=S(output_transcription=S(text=word)))
+                await asyncio.sleep(0.01)
+
+    def play_live(turn, stop, reached):
+        heard.append(turn.who)
+        reached(sum(len(b) for b in turn.blocks(1200) if not stop.is_set()))
+    lines = debate_live.Lines("k", d.VOICES, {d.JARVIS: "j", d.ULTRON: "u"}, lambda *_a: Line())
+    voice = S(lines=lines, works=lambda: True, muted=False, play_live=play_live, release=lambda: None, failed=lambda _w: None, duck_until=0.0)
+    silent = d.Brain("yazı", lambda *_a: need(False, "canlı hat varken yazı modeline sordu"))
+    room = d.DebateRoom(brains={d.JARVIS: silent, d.ULTRON: silent}, consensus_fn=lambda *_a: 50)
+    room.voice = voice
+    end = time.monotonic() + 8
+    room.say("Ahşap mı beton mu?")
+    while (room.stats()["turns"] < d.TURNS or room.busy) and time.monotonic() < end:
+        time.sleep(0.02)
+    need(heard == [d.JARVIS, d.ULTRON] * (d.TURNS // 2) and room.lines[-1]["text"] == "Bence ahşap.", f"canlı konuşmadılar: {heard}")
+    room.close()
+    while open_now and time.monotonic() < end:
+        time.sleep(0.02)
+    need(not open_now, "oda kapanınca canlı hat açık kaldı")
+    ear = write_down.Sentence()
+    ear.feed(b"\5\0" * 16000, True)
+    with patch.object(gemini, "stream", lambda *_a, **_k: iter(["Saklıkent'te ", "ahşap ev."])):
+        need(write_down.write_down(ear.take(), "Ahşap", "", "sıklıkente ahşap") == "Saklıkent'te ahşap ev.", "kayıttan yazıya dökülmedi")
+    return True, "ikisi canlı hattan konuştu, oda kapanınca hatlar kapandı, söz kaydından yazıya döküldü"
+
+
+@trial("write_down", "sahte model")
+def _write_down(_tmp):
+    """Words that came in pieces are whole again, and a sentence is written down from its recording; when that fails the rough words stand."""
+    from core import gemini, write_down
+    from core.live_transcript import combined_text, merge_input_chunk
+    got = []
+    for piece in (" Saklı", "kent", "'te", " ah", "şap", " ev", "."):
+        got = merge_input_chunk(got, piece)
+    need(combined_text(got) == "Saklıkent'te ahşap ev.", f"bölünen kelime birleşmedi: {combined_text(got)}")
+    writer = write_down.Writer()
+
+    def said(answer):
+        writer.ear.feed(b"\5\0" * 16000, True)
+        with patch.object(gemini, "stream", lambda *_a, **_k: iter(answer)):
+            need(writer.over("kaba"), "kayıt alınmadı")
+            return writer.take("kaba", 5.0)
+    need(said(["Salonun ", "ışığını kıs."]) == "Salonun ışığını kıs.", "kayıttan yazılmadı")
+    need(said([]) == "kaba", "olmayınca kaba döküm kullanılmadı")
+    return True, "bölünen kelimeler birleşti, cümle kaydından yazıldı, olmayınca kaba döküm kaldı"
+
+
 @trial("drawn_apart")
 def _drawn_apart(_tmp):
     """The core comes from the drawing process, looks like the one drawn here, and the process starts again when it ends."""
@@ -1106,7 +1208,7 @@ def _youtube_film(tmp):
         k["cover"].write_bytes(b"jpg")
         return True, ""
     say = lambda text, _who: (0.4 * np.sin(np.arange(12000 * len(text.split()) // 2) / 20)).astype(np.float32)          # noqa: E731
-    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", _film_script), patch.object(snd, "say_gemini", lambda t, w, *_a: say(t, w)), \
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.multiple(yf, _ask=_film_script, _ask_script=_film_script), patch.object(snd, "say_gemini", lambda t, w, *_a: say(t, w)), \
             patch.object(vs, "engine_dir", lambda *_a: engine), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), \
             patch.object(vs, "render", render), patch.object(ys, "_open", seen.append):
         need("çocuklar için mi" in use("youtube_studio", {"action": "create", "topic": "tilki"}, scr), "kitle sorulmadan başladı")
@@ -1154,7 +1256,7 @@ def _youtube_voices(tmp):
         out.write_bytes(b"x" * 4000)
         return True, ""
     over = lambda: _until(lambda: ys._job["state"] != "running", 60)                                                  # noqa: E731
-    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(snd, "say_gemini", say), \
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.multiple(yf, _ask=model, _ask_script=model), patch.object(snd, "say_gemini", say), \
             patch.object(yv, "Local", Engine), patch.object(yv, "local_ready", lambda: on[0]), patch.object(yv, "refresh", lambda *_a: 0), patch.object(yv, "install_local", lambda **_k: (on.__setitem__(0, True), (True, "hazır"))[1]), \
             patch.object(confirm, "request", lambda _k, _t, detail, run, **_o: need("OpenRAIL" in detail and "400 MB" in detail, "ne kurulacağı yazmıyor") or run()), \
             patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
@@ -1208,7 +1310,7 @@ def _youtube_watch(tmp):
     over = lambda: _until(lambda: ys._job["state"] != "running", 60) and ys._job["state"] == "done"                   # noqa: E731
     tone = (0.4 * np.sin(np.arange(24000 * 5) / 20)).astype(np.float32)
     with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yw, "shelf", lambda: tmp / "izlenen"), patch.object(yw, "_see", see), patch.object(yc, "_call", call), patch.object(yc, "connected", lambda: True), patch.object(yc, "channel_name", lambda: "Deneme"), \
-            patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(snd, "say_gemini", lambda *_a: tone), patch.object(yv, "local_ready", lambda: False), \
+            patch.object(yf, "HOME", tmp / "YouTube"), patch.multiple(yf, _ask=model, _ask_script=model), patch.object(snd, "say_gemini", lambda *_a: tone), patch.object(yv, "local_ready", lambda: False), \
             patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
         need("bağlantısını ver" in use("youtube_studio", {"action": "watch", "url": "https://example.com/x"}, scr), "YouTube olmayan adresi kabul etti")
         use("youtube_studio", {"action": "watch", "url": "https://youtube.com/shorts/bbbbbbbbbb1?x=1"}, scr)
@@ -1340,7 +1442,7 @@ def _youtube_new_channel(tmp):
     over = lambda: _until(lambda: ys._job["state"] != "running")                                                      # noqa: E731
     with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch("memory.config_manager.get_plugin_config", lambda _n: dict(cfg)), patch("memory.config_manager.save_plugin_config", lambda _n, v: cfg.update(v)), \
             patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "refresh_engine", lambda *_a: None), patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "node_exe", lambda: "node"), \
-            patch.object(vs, "render", render), patch.object(yf, "_ask", model), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yb, "_taken", lambda _n: False), patch.object(yo, "_one", window), patch.object(yo, "dress", lambda *_a, **_k: ["profil resmi"]), \
+            patch.object(vs, "render", render), patch.multiple(yf, _ask=model, _ask_script=model), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yb, "_taken", lambda _n: False), patch.object(yo, "_one", window), patch.object(yo, "dress", lambda *_a, **_k: ["profil resmi"]), \
             patch.object(yc, "branding", lambda: {"title": "Deneme", "handle": "@deneme", "channel": {}}), patch.object(yc, "films", lambda *_a: []), patch.object(yc, "dress", lambda **k: dressed.append(k) or ["hakkında", "banner"]), \
             patch.object(confirm, "request", lambda *a, **_k: asked.append(a) or "SORULDU"):
         use("youtube_studio", {"action": "new_channel", "topic": "tarih"}, scr)
@@ -1385,7 +1487,7 @@ def _youtube_manage(tmp):
     pic = tmp / "resim.png"
     Image.new("RGB", (900, 900), "red").save(pic)
     with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch("memory.config_manager.get_plugin_config", lambda _n: dict(cfg)), patch("memory.config_manager.save_plugin_config", lambda _n, v: cfg.update(v)), \
-            patch.object(confirm, "request", yes), patch.object(yf, "_ask", model), patch.object(yc, "_call", call), patch.object(yc, "films", lambda *_a: [film]), \
+            patch.object(confirm, "request", yes), patch.multiple(yf, _ask=model, _ask_script=model), patch.object(yc, "_call", call), patch.object(yc, "films", lambda *_a: [film]), \
             patch.object(yn, "ask", lambda metrics, **k: [{"views": 40, "estimatedMinutesWatched": 600, "country": "TR"}] if k.get("by", "") in ("", "country") and metrics != yn.MONEY else []), \
             patch.object(yc, "stats", lambda **_k: {"channel": yc.channel_name(), "subscribers": 12, "views": 400, "videos": []}), patch.object(yc, "goal", lambda *_a: {"subscribers": 1000, "hours": 4000, "shorts": 10_000_000, "watched": 1.0}), \
             patch.object(yc, "edit", lambda v, **k: did.append(("edit", v)) or {"title": k["title"], "description": k["description"], "tags": k["tags"]}), patch.object(yc, "delete", lambda v: did.append(("delete", v)) or True), \
@@ -1422,7 +1524,7 @@ def _youtube_fields(tmp):
         out.write_bytes(b"x" * 4000)
         return True, ""
     over = lambda: _until(lambda: ys._job["state"] != "running", 60)                                                  # noqa: E731
-    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(yf, "research", lambda *_a, **_k: found[0]), patch.object(yc, "connected", lambda: False), \
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.multiple(yf, _ask=model, _ask_script=model), patch.object(yf, "research", lambda *_a, **_k: found[0]), patch.object(yc, "connected", lambda: False), \
             patch.object(snd, "say_gemini", lambda *_a: (0.4 * np.sin(np.arange(24000 * 5) / 20)).astype(np.float32)), patch.object(yv, "local_ready", lambda: False), patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), \
             patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
         ask = {"action": "create", "topic": "kara delik", "format": "tarih", "kids": False, "drawn": False}
@@ -1496,7 +1598,7 @@ def _youtube_styles(tmp):
         out.write_bytes(b"x" * 4000)
         return True, ""
     over = lambda: _until(lambda: ys._job["state"] != "running", 60) and ys._job["state"] == "done"                   # noqa: E731
-    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(yf, "research", lambda *_a, **_k: {"text": "bilgi", "sources": []}), patch.object(yc, "connected", lambda: False), \
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.multiple(yf, _ask=model, _ask_script=model), patch.object(yf, "research", lambda *_a, **_k: {"text": "bilgi", "sources": []}), patch.object(yc, "connected", lambda: False), \
             patch.object(image_studio, "make", paint), patch.object(yp, "_see", lambda *_a: {"wrong": "", "places": [{"name": "slot", "box": [300, 600, 400, 700]}]}), patch.object(snd, "say_gemini", lambda *_a: (0.4 * np.sin(np.arange(24000 * 3) / 20)).astype(np.float32)), \
             patch.object(yv, "local_ready", lambda: False), patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
         use("youtube_studio", {"action": "create", "topic": "otomat sahte parayı nasıl anlar", "format": "çizgi adam", "kids": False, "shorts": True}, scr)
@@ -1564,7 +1666,7 @@ def _youtube_fleet(tmp):
         return {"id": "UC" + account[0] * 22, "name": brand["name"], "picture": True, "right": True}
 
     def sign_in(_o, expect="", **_k):
-        cfg["channels"] = {**cfg["channels"], expect: {"refresh_token": "r", "channel": expect, "channel_id": expect, "uploads": "U"}}
+        cfg["channels"] = {**cfg["channels"], expect: {"refresh_token": "r", "channel": ys._book()["plans"][expect]["name"], "channel_id": expect, "uploads": "U"}}
     over = lambda: _until(lambda: ys._job["state"] != "running", 60) and ys._job["state"] == "done"                   # noqa: E731
     with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch("memory.config_manager.get_plugin_config", lambda _n: dict(cfg)), patch("memory.config_manager.save_plugin_config", lambda _n, v: cfg.update(v)), \
             patch.object(confirm, "request", lambda *a: asked.append(a) or "SORULDU"), patch.object(desktop, "_engine", eng), patch.multiple(yb, design=design, draw=draw), patch.multiple(yc, sign_in=sign_in, dress=lambda **_k: ["banner"], has_client=lambda: True), \
@@ -1581,7 +1683,20 @@ def _youtube_fleet(tmp):
         need(said.count("günde 2 Shorts") == 2 and "ben@gmail.com (senin" in said, f"liste yanlış: {said}")
         use("youtube_studio", {"action": "schedule", "channel": "Deneme", "topic": "uzay", "kids": False}, scr)
         need("haftada 14" in asked[1][3](), "günde iki video kurulmadı")
-    return True, "senin hesabın dışındaki iki Gmail'de tek onayla kanal açtı, takılanı sonra sürdürdü; her kanala günde 2 Shorts kurdu, hepsini listeledi"
+        asked_now = []
+        with patch.object(ys, "daily", lambda o, *_a: asked_now.append(o) or "Bugünün YouTube videosu yapılıyor."):
+            use("youtube_studio", {"action": "now", "channel": "Deneme"}, scr)
+        need(asked_now and asked_now[0]["at_once"] is True, "şimdi üret ve yükle başlamadı")
+        pages = []
+        with patch.object(yo, "leave", lambda cid, name, account, *_a: pages.append((name, account)) or cid), patch.object(yc, "gone", lambda _c: True):
+            name = ys._book()["plans"]["UC" + "u" * 22]["name"]
+            said = use("youtube_studio", {"action": "delete_channel", "channel": name, "account": "uc@gmail.com"}, scr)
+            need(len(asked) == 3, f"silmeden önce sormadı: {said}")
+            need(not pages, "sormadan silme sayfasını açtı")
+            asked[2][3]()
+            need(over() and pages == [(name, "uc@gmail.com")] and name not in use("youtube_studio", {"action": "overview"}, scr), f"silinen kanal listede kaldı: {ys._job['note']}")
+            need("Deneme" in [c["name"] for c in yc.channels()], "silinen kanalın yerine seçili kanalın bağlantısı kalktı")
+    return True, "senin hesabın dışındaki iki Gmail'de tek onayla kanal açtı, takılanı sonra sürdürdü; her kanala günde 2 Shorts kurdu, hepsini listeledi; birini son basışı sahibine bırakarak sildi"
 
 
 @trial("youtube_kids", "sahte model, ses ve video motoru")
@@ -1617,7 +1732,7 @@ def _youtube_kids(tmp):
         out.write_bytes(b"x" * 4000)
         return True, ""
     over = lambda: _until(lambda: ys._job["state"] != "running", 60)                                                  # noqa: E731
-    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(snd, "say_gemini", say), \
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.multiple(yf, _ask=model, _ask_script=model), patch.object(snd, "say_gemini", say), \
             patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
         need("Fenerli Tepe" in use("youtube_studio", {"action": "series", "topic": "fener"}, Screen()), "dizi kurulmadı")
         use("youtube_studio", {"action": "create", "topic": "kayıp fener", "format": "cocuk_dizi", "seconds": 180}, Screen())
@@ -1676,7 +1791,7 @@ def _youtube_again(tmp):
         out.write_bytes(b"x" * 4000)
         return True, ""
     over = lambda: _until(lambda: ys._job["state"] != "running", 60)                                                  # noqa: E731
-    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), \
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.multiple(yf, _ask=model, _ask_script=model), \
             patch.object(snd, "say_gemini", lambda *_a: (0.4 * np.sin(np.arange(24000) / 20)).astype(np.float32)), patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), \
             patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render), patch.object(confirm, "request", lambda *_a, **_k: "SORULDU"), \
             patch.object(yc, "connected", lambda: True), patch.object(yc, "stats", lambda *_a: {"channel": "D", "subscribers": 1, "views": 5, "videos": []}):
@@ -1725,7 +1840,7 @@ def _youtube_footage(tmp):
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(b"v" * 3000)
         return out
-    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(snd, "say_gemini", lambda *_a: (0.4 * np.sin(np.arange(24000) / 20)).astype(np.float32)), \
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.multiple(yf, _ask=model, _ask_script=model), patch.object(snd, "say_gemini", lambda *_a: (0.4 * np.sin(np.arange(24000) / 20)).astype(np.float32)), \
             patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render), \
             patch.object(pdf_tools, "folder_named", lambda _s: own), patch.object(yk, "keys", lambda: {"pexels": "k"}), patch.object(yk, "_search", seen), patch.object(yk, "_fetch", fetch), \
             patch.object(yk, "_pick", lambda rows, *_a: {i: f[:1] for i, (_s, f) in enumerate(rows)}):

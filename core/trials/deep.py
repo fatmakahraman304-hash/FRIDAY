@@ -909,6 +909,39 @@ def _receiver_update(_tmp):
     return True, "üç yoldan bulunan cihazlar ayrıldı; eski alıcı güncellendi, günceline dokunulmadı"
 
 
+@trial("projector_repair", "sahte projeksiyon")
+def _projector_repair(_tmp):
+    """Put on, tied to the phone and woken, from one sentence and without a step for the user."""
+    from core import adb_control as a, projector_link as pl, sync_hub
+    it = {"installed": 0, "linked": False, "asked": False, "line": False, "hands": False}
+
+    def shell(cmd, _name="", timeout=20):
+        if "setup?s=" in cmd:
+            it["asked"] = True
+        elif "force-stop" in cmd:
+            it["line"] = True
+        elif "settings delete" in cmd:
+            it["hands"] = True
+        elif "dumpsys accessibility" in cmd:
+            return True, "Bound services:{" + ("FRIDAY Alıcı" if it["hands"] else "") + "}"
+        elif "uiautomator" in cmd:
+            words = "BAĞLAN" if it["asked"] else f"Bağlantı: {'kurulu' if it['linked'] else 'kurulmadı'}&#10;FRIDAY HTTPS köprüsü: {'HTTPS bağlı' if it['line'] else 'kapalı'}"
+            return True, f'<?xml version="1.0"?><hierarchy><node package="{a.ALICI_PKG}" text="{words}" bounds="[0,0][20,20]"/></hierarchy>'
+        return True, ""
+    clock = [0.0]
+    scr = Screen()
+    with patch.object(a, "shell", shell), patch.object(a, "_target", lambda _n="": ("1:5555", "Salon")), patch.object(a, "resolve", lambda _n="": ("Salon", {"ip": "1"})), \
+            patch.object(a, "receiver_versions", lambda _n="": (it["installed"], 52)), patch.object(a, "press", lambda *_a, **_k: (True, "")), \
+            patch.object(a, "install_receiver", lambda _n="", **_k: it.update(installed=52) or (True, "")), \
+            patch.object(a, "tap", lambda *_a, **_k: it.update(asked=False, linked=True) or (True, "")), patch.object(sync_hub, "setup_code", lambda *_a: "kod"), \
+            patch.object(pl, "time", types.SimpleNamespace(sleep=lambda s: clock.__setitem__(0, clock[0] + s), monotonic=lambda: clock[0])):
+        use("android_device", {"action": "repair"}, scr)
+        need(_until(lambda: scr.said), "onarımın sonucu söylenmedi")
+    said = " ".join(map(str, scr.said))
+    need(it["installed"] and it["linked"] and it["line"] and it["hands"] and "READY" in said and "NOT READY" not in said, f"projeksiyon onarılmadı: {it} {said[:200]}")
+    return True, "kurdu, telefona bağladı, yeniden başlattı, tuş hizmetini uyandırdı; kullanıcıya adım kalmadı"
+
+
 @trial("update_manifest")
 def _manifest(_tmp):
     """The release paper: right signer and newer version pass; an older version, another product or a wrong file do not."""

@@ -433,7 +433,7 @@ class Key(unittest.TestCase):
         import requests
 
         from core import holo_model
-        for code, body, good in ((200, {"name": "murat"}, True), (401, {}, False), (503, {}, None)):
+        for code, body, good in ((200, {"name": "deniz"}, True), (401, {}, False), (503, {}, None)):
             with patch("requests.get", return_value=Mock(status_code=code, json=lambda b=body: b)):
                 self.assertEqual(holo_model.ask_owner(self.KEY)[0], good)
         with patch("requests.get", side_effect=requests.ConnectionError("x")):

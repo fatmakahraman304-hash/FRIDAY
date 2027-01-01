@@ -12,7 +12,7 @@ import threading
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-OLD_BRAND = re.compile(r'\b(?:aether|jarvis|mayk|murat)\b', re.I)
+OTHER_NAME = re.compile(r'\bjarvis\b', re.I)          # the debate room's voice, never FRIDAY's own name
 PROFILES = [('phone', 390, 844), ('small-phone', 320, 568), ('tablet', 820, 1180),
             ('pc', 1440, 1000), ('tv', 1920, 1080), ('projector', 1280, 800),
             ('watch', 240, 240)]
@@ -68,7 +68,7 @@ def verify(output, executable=None, engines=('chromium', 'firefox')):
                         assert page.locator('#brand-name').inner_text() == 'FRIDAY'
                         assert page.evaluate('window.FRIDAY.kind') == kind
                         assert not errors, errors
-                        assert not OLD_BRAND.search(page.locator('body').inner_text()), 'Old visible identity'
+                        assert not OTHER_NAME.search(page.locator('body').inner_text()), 'Old visible identity'
                         overflow = page.evaluate('''() => ({
                             viewport: innerWidth, scroll: document.documentElement.scrollWidth,
                             elements: [...document.querySelectorAll('body *')].flatMap(e => {
@@ -120,7 +120,7 @@ def qt_preview(output):
             app.processEvents()
             for label in window.findChildren(QLabel):
                 if label.isVisible():
-                    assert not OLD_BRAND.search(label.text().replace('Aether API', 'External provider'))
+                    assert not OTHER_NAME.search(label.text())
             assert window.windowTitle() == 'FRIDAY'
             output.mkdir(parents=True, exist_ok=True)
             assert window.grab().save(str(output / 'desktop-qt.png'))

@@ -54,6 +54,6 @@ class FridayEarth(unittest.TestCase):
         from core.wake_word import KEYPHRASES
         from core.voice_commands import is_close_command
         self.assertIn("hey friday", KEYPHRASES)
-        self.assertFalse(any("aether" in k for k in KEYPHRASES))   # old names do not wake FRIDAY
+        self.assertTrue(all(k.lower().replace("fry day", "friday").endswith("friday") for k in KEYPHRASES), KEYPHRASES)      # only her name wakes her
         self.assertTrue(is_close_command("FRIDAY uygulamasını kapat"))
         self.assertFalse(is_close_command("FRIDAY bilgisayarı kapat"))

@@ -18,7 +18,7 @@ FOLDERS = {"actions": "Araçlar", "code_chat": "Kod Ajanı", "core": "Çekirdek"
 # {script: why it cannot be counted on a page of the trials}
 NOT_COUNTED = {"web/sw.js": "tarayıcının arka planında çalışır; phone_weak_signal denemesi onunla açılışı dener", "web/mic-worklet.js": "ses kanalında çalışır, sayılamaz",
                "web/holo/three.bundle.js": "hazır 3D kütüphanesi, FRIDAY'in kodu değil", "web/holo/build.js": "yalnız geliştirirken kullanılır",
-               "web/holo/holo.js": "Holo Masa'nın sayfası; tools/verify_holo_stage.py gerçek pencerede dener", "web/earth/earth.js": "dünya haritasının sayfası; tools/verify_earth.py dener",
+               "web/holo/holo.js": "Holo Masa'nın sayfası; tools/verify_holo_stage.py gerçek pencerede dener", "web/holo/forge.js": "Holo Masa'nın atölyesi; tools/verify_holo_stage.py gerçek pencerede dener", "web/holo/strength.js": "atölyenin dayanım hesabı; tests/holo_strength.test.js ders kitabı formülleriyle karşılaştırır", "web/earth/earth.js": "dünya haritasının sayfası; tools/verify_earth.py dener",
                "web/earth/layers.js": "dünya haritasının sayfası; tools/verify_earth.py dener"}
 
 

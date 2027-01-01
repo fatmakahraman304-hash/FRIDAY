@@ -139,23 +139,25 @@ def _is_steam_running() -> bool:
 
 
 def _ensure_steam_running(steam_path: Path) -> bool:
+    """Started when it is not open yet; twenty seconds are enough for it."""
     if _is_steam_running():
         return True
-    exe = _steam_exe(steam_path)
-    if not exe.exists():
-        print(f"[GameUpdater] Steam bulunamadı: {exe}")
+    program = _steam_exe(steam_path)
+    if not program.exists():
+        print(f"[GameUpdater] Steam bulunamadı: {program}")
         return False
     print("[GameUpdater] Steam başlatılıyor")
-    subprocess.Popen(["open", "-a", "Steam"] if is_mac() else [str(exe)])
-    for _ in range(20):
+    subprocess.Popen(["open", "-a", "Steam"] if is_mac() else [str(program)])
+    until = time.monotonic() + 20
+    while not _is_steam_running():
+        if time.monotonic() >= until:
+            print("[GameUpdater] Steam başlamadı")
+            return False
         time.sleep(1)
-        if _is_steam_running():
-            time.sleep(4)                                      # its window comes a little later
-            if is_windows() and _choose_first_player():
-                time.sleep(2)
-            return True
-    print("[GameUpdater] Steam başlamadı")
-    return False
+    time.sleep(4)                                              # its window comes a little later
+    if is_windows() and _choose_first_player():
+        time.sleep(2)
+    return True
 
 
 def _choose_first_player() -> bool:
@@ -303,14 +305,14 @@ def _select_drive_in_dialog(dialog, drive_letter: str) -> bool:
 
 def _click_button(window, keywords: list[str]) -> bool:
     for button in _controls(window, "Button"):
-        text = button.window_text().lower().strip()
-        if text and any(re.search(rf"\b{re.escape(word)}\b", text) for word in keywords):
+        if re.search(rf"\b(?:{'|'.join(map(re.escape, keywords))})\b", button.window_text().lower()):
             button.click_input()
             return True
     return False
 
 
 def _handle_install_dialog(game_name: str) -> str:
+    """Steam asks where a game is to go: the disk with the most room, and Install."""
     by_hand = f"Please choose the disk and click Install in Steam for '{game_name}'."
     try:
         from core import com_home
@@ -324,9 +326,8 @@ def _handle_install_dialog(game_name: str) -> str:
                 if window.rectangle().width() > 300 and re.search(r"\b[C-Z]:|INSTALL|YÜKLE", words):
                     dialog = window
                     break
-        if dialog is None:
-            said = by_hand
-        else:
+        said = by_hand
+        if dialog is not None:
             dialog.set_focus()
             time.sleep(0.4)
             disk = _roomiest_disk()
@@ -352,11 +353,11 @@ def _watch_and_shutdown(steam_path: Path, speak=None, check_interval: int = 30, 
 
     def loading() -> list[dict]:
         return [game for game in _get_steam_games(steam_path) if game["state"] in LOADING]
-    for _ in range(24):
+    now, patience = [], 24
+    while not now and patience:
         time.sleep(5)
-        if now := loading():
-            break
-    else:
+        now, patience = loading(), patience - 1
+    if not now:
         return
     say(f"Download started for {_names(now, 5)}. I'll shut down when done.")
     until = time.monotonic() + timeout_hours * 3600
@@ -429,8 +430,6 @@ def _update_epic_games(epic_exe: Path, game_name: str = None) -> str:
 
 # ── every night ──────────────────────────────────────────────────────────────
 TASK, LABEL = "FRIDAY_GameUpdater", "com.friday.gameupdater"
-TASKS = (TASK, "AETHER_GameUpdater")                           # the second: made by a version before the rename
-LABELS = (LABEL, "com.aether.gameupdater")
 _COMMAND = (sys.executable, str(Path(__file__).resolve()), "--scheduled")
 
 
@@ -445,33 +444,34 @@ def _schedule_windows(hour: int, minute: int) -> str:
 
 
 def _cancel_windows() -> bool:
-    return 0 in [_tell("schtasks", "/Delete", "/TN", task, "/F").returncode for task in TASKS]
+    return _tell("schtasks", "/Delete", "/TN", TASK, "/F").returncode == 0
 
 
-def _agent(label: str) -> Path:
-    return Path.home() / "Library" / "LaunchAgents" / f"{label}.plist"
+def _agent() -> Path:
+    return Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
 
 
 def _schedule_mac(hour: int, minute: int) -> str:
     import plistlib
     _cancel_mac()
-    _agent(LABEL).parent.mkdir(parents=True, exist_ok=True)
-    _agent(LABEL).write_bytes(plistlib.dumps({"Label": LABEL, "ProgramArguments": list(_COMMAND), "StartCalendarInterval": {"Hour": hour, "Minute": minute}, "RunAtLoad": False}))
-    return _set(f"{hour:02d}:{minute:02d}", _tell("launchctl", "load", _agent(LABEL)))
+    _agent().parent.mkdir(parents=True, exist_ok=True)
+    _agent().write_bytes(plistlib.dumps({"Label": LABEL, "ProgramArguments": list(_COMMAND), "StartCalendarInterval": {"Hour": hour, "Minute": minute}, "RunAtLoad": False}))
+    return _set(f"{hour:02d}:{minute:02d}", _tell("launchctl", "load", _agent()))
 
 
 def _cancel_mac() -> bool:
-    there = [_agent(label) for label in LABELS if _agent(label).exists()]
-    for file in there:
-        _tell("launchctl", "unload", file)
-        file.unlink()
-    return bool(there)
+    file = _agent()
+    if not file.exists():
+        return False
+    _tell("launchctl", "unload", file)
+    file.unlink()
+    return True
 
 
 def _cron() -> tuple[list[str], list[str]]:
     """(this program's lines, everybody else's)."""
     lines = _tell("crontab", "-l").stdout.splitlines()
-    ours = [line for line in lines if any(task in line for task in TASKS) or _COMMAND[1] in line]
+    ours = [line for line in lines if TASK in line or _COMMAND[1] in line]
     return ours, [line for line in lines if line not in ours]
 
 
@@ -499,17 +499,16 @@ def _cancel_scheduled_update() -> str:
 
 def _get_schedule_status() -> str:
     if is_mac():
-        there = any(_agent(label).exists() for label in LABELS)
+        there = _agent().exists()
         return "Game update is scheduled." if there else "No game update is planned."
     if is_linux():
         ours = _cron()[0]
         return f"Game update is scheduled: {ours[0].split('#')[0].strip()}" if ours else "No game update is planned."
-    for task in TASKS:
-        asked = _tell("schtasks", "/Query", "/TN", task, "/FO", "LIST")
-        if asked.returncode == 0:
-            when = next((line.strip() for line in asked.stdout.splitlines() if re.search(r"\d{1,2}[:.]\d{2}", line)), "")
-            return f"Game update scheduled. {when}".strip()
-    return "No game update is planned."
+    asked = _tell("schtasks", "/Query", "/TN", TASK, "/FO", "LIST")
+    if asked.returncode:
+        return "No game update is planned."
+    when = next((line.strip() for line in asked.stdout.splitlines() if re.search(r"\d{1,2}[:.]\d{2}", line)), "")
+    return f"Game update scheduled. {when}".strip()
 
 
 # ── the tool ─────────────────────────────────────────────────────────────────

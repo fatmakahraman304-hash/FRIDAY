@@ -11,9 +11,9 @@ def source(path):
 
 class AndroidCredentialSecurity(unittest.TestCase):
     def test_github_token_uses_android_keystore_and_migrates_plaintext(self):
-        store = source("android-receiver/app/src/main/java/com/aether/alici/ReceiverTokenStore.java")
-        main = source("android-receiver/app/src/main/java/com/aether/alici/MainActivity.java")
-        service = source("android-receiver/app/src/main/java/com/aether/alici/ReceiverService.java")
+        store = source("android-receiver/app/src/main/java/com/friday/alici/ReceiverTokenStore.java")
+        main = source("android-receiver/app/src/main/java/com/friday/alici/MainActivity.java")
+        service = source("android-receiver/app/src/main/java/com/friday/alici/ReceiverService.java")
 
         self.assertIn('"AndroidKeyStore"', store)
         self.assertIn('"AES/GCM/NoPadding"', store)

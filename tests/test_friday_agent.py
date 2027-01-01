@@ -104,7 +104,7 @@ class AdvancedAgentReliabilityTest(unittest.TestCase):
                     "path": "src.py", "content": "partial = 2\n"})
             self.assertIn("Hata", result)
             self.assertEqual(p.read_text(), "original = 1\n")
-            self.assertEqual(list(Path(temp).glob(".aether-write-*")), [])
+            self.assertEqual(list(Path(temp).glob(".friday-write-*")), [])
 
     def test_configuration_key_loss_is_blocked(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-473 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
+480 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -17,6 +17,7 @@
 - Ne yapabildiğini anlatma — `capabilities, assistant_help`
 
 ## B. Sesli asistan ve konuşma
+- Sohbette ve diktede söylediğin, sesinin kaydından doğru yazılır; parça parça gelen kelimeler bölünmez
 - Gerçek zamanlı sesli konuşma (Gemini Live)
 - 'Hey FRIDAY' uyandırma kelimesi
 - Bas-konuş kısayolu (Ctrl+Space)
@@ -253,7 +254,11 @@
 - Dokunma, kaydırma, yazı, ekran görüntüsü
 - Çok adımlı projeksiyon görevleri
 - TV ekranında video / görsel / yazı — `send_to_device/video, send_to_device/image, send_to_device/screen`
+- IP adresinden televizyon, projeksiyon ve modem: cihazı tanır, kendini kurar, hazır olunca söyler — `home_devices/add, home_devices/scan`
+- Kurulu televizyon ve projeksiyonda ses, uygulama, HDMI, kumanda tuşu, açma kapama — `home_devices/volume, home_devices/app, home_devices/on`
+- Modem: internet durumu, ağdaki cihazlar, yönetim sayfası — `home_devices/clients, home_devices/page`
 - Alıcı uygulaması sürüm kontrolü
+- Projeksiyonu kendisi onarma: Alıcı'yı kurar, telefona bağlar, susarsa yeniden başlatır — `android_device/repair`
 
 ## P. Hologram ve 3D masa
 - Holo Masa aç / kapat / nesne / sıfırla — `holo_desk/open, holo_desk/object, holo_desk/reset`
@@ -265,6 +270,7 @@
 - Yol haritası: masadakinin nasıl yapılacağı; parçalar, malzeme ve alet listesi, adım adım yapılış, her adım modelin üstünde — `holo_desk/howto, holo_desk/replan, holo_desk/detail, holo_desk/step, holo_desk/plan, holo_desk/print`
 - Bir parçanın içini ayrı model olarak en küçük parçalarına kadar açma ve bütününe dönme — `holo_desk/inside, holo_desk/outside`
 - Masadakini dosya olarak kaydetme (GLB, 3D yazıcı için STL) ve Blender'a gönderme — `holo_desk/save`
+- Atölye: robot kollarla montaj, yük, düşme ve devrilme denemesi, Mark sürümleri, üretim dosyaları — `holo_desk/fabricate, holo_desk/test, holo_desk/mark, holo_desk/to_mark, holo_desk/produce`
 - Masadakini inceleme: parçala / birleştir, parça seç, kesit, ölç, röntgen, çalıştır — `holo_desk/explode, holo_desk/section, holo_desk/isolate, holo_desk/explain`
 - Kendi dosyan masada: GLB, OBJ, STL, FBX, Blender, DXF plan, resim — `holo_desk/file, holo_desk/blender`
 - Kameradaki nesneden 3D model — `holo_desk/scan3d`
@@ -305,7 +311,7 @@
 - Uzun videodan Shorts: kaydını dinler, en iyi anları seçer, altyazılı dik videolara böler — `youtube_studio/clips`
 - Boyama ve 3B tarzında YouTube videosu: çizgi adam boyama dünyada, kesitli çizgi, 3B bilim kesiti, oyuncak dünya, kâğıt kesme — `youtube_studio/create`
 - Ülkeler haritada konuşuyor: gerçek harita, bayraklı ülke topları, şehir iğneleri, kendi dillerinde cümleler, ülke karşılaştırması — `youtube_studio/create`
-- Bütün Gmail hesaplarında YouTube kanalı: tek onayla sırayla açar, hesapları ve kanallarını listeler, her kanala günde 2 Shorts yükler — `youtube_studio/open_all, youtube_studio/overview, youtube_studio/schedule`
+- Bütün Gmail hesaplarında YouTube kanalı: tek onayla sırayla açar, hesapları ve kanallarını listeler, kanal siler, her kanala seçilen saatlerde günde 2 Shorts üretip yükler — `youtube_studio/open_all, youtube_studio/overview, youtube_studio/schedule, youtube_studio/now, youtube_studio/delete_channel`
 - Kanal yarışı: her kanalda başka konu dener, hangisinin tuttuğunu sayılarla söyler, onunla devam eder — `youtube_studio/race, youtube_studio/race_end`
 - Video oynatıcı: oynat, duraklat, sar, sessiz — `video_player/pause, video_player/seek_to`
 - Videonun hızını değiştirme — `video_player/speed`
@@ -476,6 +482,7 @@
 ## AA. Medya ve eğlence
 - Tartışma odası (JARVIS + ULTRON) — `debate_room/open, debate_room/summary`
 - Tartışma odası üç sütun: JARVIS, sen, ULTRON; söz söylendikçe aydınlanır, birine söz verme, birini haklı bulma
+- Tartışma odasında FRIDAY gibi canlı ve hızlı konuşma; söylediğin, sesinin kaydından doğru yazılır
 - Akıcı ekran: çekirdek ve yüz ayrı süreçte çizilir, sayfa açıkken durur, takılma olursa yeri yazılır
 - Tartışma masası: plan, resim, belge koyma; iddiayı kaynağıyla araştırma; eski tartışmaya dönme — `debate_room/show, debate_room/proof, debate_room/last`
 - Odak modu, gece vardiyası — `focus_mode/start, night_shift/schedule`
@@ -537,9 +544,9 @@
 
 # Her şey, tek tek
 
-338 parça, koddan kendiliğinden çıkarılır; yeni eklenen de buraya ve sistem denetimine kendiliğinden girer.
+341 parça, koddan kendiliğinden çıkarılır; yeni eklenen de buraya ve sistem denetimine kendiliğinden girer.
 
-## Araç (124)
+## Araç (125)
 - Acil dur ve işler (job_control): cancel, list, hold
 - Akıllı ev (smart_home): on, off, toggle, set, scene, state, list, check, setup, status, timers, cancel_timers
 - Alışkanlık (habits): add, done, undo, list, remove
@@ -567,6 +574,7 @@
 - Ekran ajanı (screen_agent): start, stop, resume, status
 - Ekran süresi (screen_time): start, report, stop, limit
 - Ekrana bakma (screen_process)
+- Ev cihazları (home_devices): add, scan, list, status, on, off, volume, volume_up, volume_down, mute, unmute, key, app, youtube, input, play, pause, stop, clients, page, forget
 - Ev uyarıları (home_alerts): on, off, status
 - FRIDAY'in ses düzeyi (voice_volume): set, louder, softer, night_on, night_off, status
 - Fotoğraf araması (image_search)
@@ -588,7 +596,7 @@
 - Hava durumu (weather_report)
 - Her cihazda FRIDAY (friday_everywhere): setup, link, status, update_all, remove_devices, encrypt, recovery, restore
 - Hesaplar ve karşılaştırmalar (studio_utilities): savings_plan, convert, portions, split_cost, stats, compare, conflicts, text_diff, dice, check_total, formula, task_schedule, budget_summary, weighted_options, trend, data_quality, priority_matrix
-- Holo Masa (holo_desk): open, close, reset, object, status, scan3d, show, make, change, undo, next, file, blender, save, find_parts, name_parts, again, dress, inside, outside, howto, replan, detail, explode, assemble, part, isolate, pull, hide, show_all, section, look, dims, run, rotate, turn, scale, size, choose, remove, clear, engines, plan, step, print, explain
+- Holo Masa (holo_desk): open, close, reset, object, status, scan3d, show, make, change, undo, next, file, blender, save, find_parts, name_parts, again, dress, inside, outside, howto, replan, detail, test, to_mark, produce, explode, assemble, part, isolate, pull, hide, show_all, section, look, dims, run, rotate, turn, scale, size, choose, remove, clear, engines, plan, step, print, fabricate, mark, explain
 - IFC modeli (ifc_model): report, excel, compare
 - Işık (wiz_light): discover, status, on, off, brightness, brighter, dimmer, color, rgb, white, scene, film, game, sleep, work, relax, name
 - Kamera taraması (camera_scan)
@@ -655,7 +663,7 @@
 - Yapılacaklar (todo_list): add, list, mark, done, clear_done, clear
 - Yeni araç öğrenme (learn_new_skill)
 - Yetenek listesi (capabilities)
-- YouTube stüdyosu (youtube_studio): accounts, overview, open_all, schedule, race, race_end, new_channel, brand, channels, use_channel, report, edit, delete, playlist, cover, research, clips, create, upload, daily, daily_off, series, resume, ideas, watch, learn, engine, voices, voice, local_voices, open, change, analyze, stats, comments, reply, privacy, templates, list, show, folder, status, stop, connect, disconnect
+- YouTube stüdyosu (youtube_studio): accounts, overview, open_all, schedule, now, delete_channel, race, race_end, new_channel, brand, channels, use_channel, report, edit, delete, playlist, cover, research, clips, create, upload, daily, daily_off, series, resume, ideas, watch, learn, engine, voices, voice, local_voices, open, change, analyze, stats, comments, reply, privacy, templates, list, show, folder, status, stop, connect, disconnect
 - YouTube videosu (youtube_video): play, summarize, find, get_info, trending
 - Çalışma düzeni (workspace_mode): place, design, save, restore, list, forget, game
 - Önemli gün (special_days): add, list, remove, calendar
@@ -847,7 +855,7 @@
 - weekly_planner
 - windows_power
 
-## Betik (39)
+## Betik (41)
 - browser_bridge/background.js
 - browser_bridge/wa_call.js
 - browser_bridge/wa_call_page.js
@@ -865,7 +873,9 @@
 - web/eye.js
 - web/facts.js
 - web/holo/build.js: yalnız geliştirirken kullanılır
+- web/holo/forge.js: Holo Masa'nın atölyesi; tools/verify_holo_stage.py gerçek pencerede dener
 - web/holo/holo.js: Holo Masa'nın sayfası; tools/verify_holo_stage.py gerçek pencerede dener
+- web/holo/strength.js: atölyenin dayanım hesabı; tests/holo_strength.test.js ders kitabı formülleriyle karşılaştırır
 - web/holo/three.bundle.js: hazır 3D kütüphanesi, FRIDAY'in kodu değil
 - web/jobs.js
 - web/laptop.js

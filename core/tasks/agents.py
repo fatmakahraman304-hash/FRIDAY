@@ -1,13 +1,12 @@
 """Who works on a background task: a role, its tools and its budget, each written in a Markdown file under agents/.
 
     ---
-    name: researcher
-    title: Araştırmacı
+    name: editor
     description: what it is for, in a line
-    mode: research
-    tools: search_web, fetch_page
-    minutes: 10
+    title: Düzeltmen
+    tools: notes, write_file
     rounds: 60
+    minutes: 10
     ---
     What it should do, in plain words.
 
@@ -17,22 +16,23 @@ and left out; the others still load.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
-MODES = ("", "agent", "research")
+MODES = ("", "agent", "research")          # what may stand behind "mode:"
 
 
 @dataclass
 class AgentProfile:
+    """A role as its file tells it. `minutes` and `rounds` are its budget when the one who starts it names none."""
     name: str
     title: str = ""
     description: str = ""
-    tools: list[str] = field(default_factory=list)
+    tools: "list[str] | tuple" = ()
     minutes: int = 10
     rounds: int = 40
     instructions: str = ""
-    file: str = ""
+    file: str = ""                             # where it was read, for the log
     mode: str = ""
 
 

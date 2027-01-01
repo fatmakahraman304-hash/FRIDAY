@@ -111,7 +111,7 @@ class Telegram(unittest.TestCase):
 
     def test_a_conversation(self):
         for page, wa, tmp in self.each():
-            said = iter(["Merhaba, ben FRIDAY, Murat'ın yapay zekâ asistanıyım. Kaçta?", "Harika, not aldım."])
+            said = iter(["Merhaba, ben FRIDAY, Deniz'in yapay zekâ asistanıyım. Kaçta?", "Harika, not aldım."])
             a = self.assistant(wa, tmp, lambda *_: {"reply": next(said)})
             job = a.take_over("Ahmet", "", "randevu")
             self.ticks(a)

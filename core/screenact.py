@@ -59,7 +59,7 @@ class Point:
         return cls(*el.center, origin="element", label=el.label)
 
 
-Target = Union[Element, Point]
+Target = Union[Point, Element]                                 # what every hand below takes
 
 
 @dataclass
@@ -74,8 +74,7 @@ class Act:
     point: tuple[int, int] = (0, 0)
     warnings: list[str] = field(default_factory=list)
 
-    def __bool__(self) -> bool:
-        return self.ok
+    __bool__ = lambda act: act.ok                              # noqa: E731 - `if act:` means it went out
 
     def __str__(self) -> str:
         said = (self.action + ("" if self.ok else " FAILED"), self.target and repr(self.target[:48]), self.detail, self.error and f"({self.error})",
@@ -120,15 +119,15 @@ def _hand(action: str, trouble: str = ""):
 
 # ── may the mouse be used here? ──────────────────────────────────────────────
 _support: Any = None                                           # what the system allows, once asked; False: it could not be known
-_support_lock = threading.Lock()
+_asking_support = threading.Lock()
 
 
 def _permitted() -> tuple[bool, str]:
     global _support
-    with _support_lock:
+    with _asking_support:
         if _support is None:
+            from core import platform_support
             try:
-                from core import platform_support
                 _support = platform_support.detect()
             except Exception as exc:                           # noqa: BLE001 - it will be seen at the first click
                 _swallowed(exc)
@@ -421,10 +420,10 @@ _KEY_ALIASES = {said: key for key, all_said in {
 
 def normalise_key(name: str) -> str:
     """A key by pyautogui's name. Ctrl and Cmd are both "the key for shortcuts" of this computer; "macctrl" is the Mac's real Control."""
-    key = str(name or "").strip().lower()
-    if key == "macctrl":
+    said = str(name or "").strip().lower()
+    if said == "macctrl":
         return "ctrl"
-    key = _KEY_ALIASES.get(key, key)
+    key = _KEY_ALIASES.get(said) or said
     if _OS == "mac":
         return "command" if key in ("ctrl", "winleft") else key
     return "ctrl" if key == "command" else key

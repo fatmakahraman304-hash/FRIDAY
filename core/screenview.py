@@ -18,6 +18,7 @@ import time
 from collections import Counter, deque
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from operator import attrgetter
 from typing import Any, Callable, Iterable, Optional
 
 from core.appidentity import fold
@@ -99,13 +100,27 @@ def _looks_like_browser(process_name: str) -> bool:
     return fold(str(process_name or "").rsplit(".", 1)[0]) in {fold(name) for name in _BROWSER_EXES}
 
 
-_slow_windows: set[str] = set()                                # windows that ran out of time once; they are not asked again in this run
-_slow_lock = threading.Lock()
+class _TooSlow:
+    """Windows that ran out of time once; they are not asked again in this run."""
+
+    def __init__(self):
+        self._known, self._guard = set(), threading.Lock()
+
+    def __contains__(self, window: str) -> bool:
+        with self._guard:
+            return window in self._known
+
+    def add(self, window: str) -> None:
+        with self._guard:
+            self._known.add(window)
+
+    def clear(self) -> None:
+        with self._guard:
+            self._known.clear()
 
 
-def forget_slow_windows() -> None:
-    with _slow_lock:
-        _slow_windows.clear()
+_too_slow = _TooSlow()
+forget_slow_windows = _too_slow.clear
 
 
 # ── one control ──────────────────────────────────────────────────────────────
@@ -126,17 +141,9 @@ class Element:
     depth: int = 0
     protected: bool = False
 
-    @property
-    def rect(self) -> tuple[int, int, int, int]:
-        return self.left, self.top, self.width, self.height
-
-    @property
-    def center(self) -> tuple[int, int]:
-        return self.left + self.width // 2, self.top + self.height // 2
-
-    @property
-    def area(self) -> int:
-        return max(self.width, 0) * max(self.height, 0)
+    rect = property(attrgetter("left", "top", "width", "height"), doc="(left, top, width, height)")
+    center = property(lambda el: (el.left + el.width // 2, el.top + el.height // 2), doc="Where a click goes.")
+    area = property(lambda el: max(el.width, 0) * max(el.height, 0))
 
     @property
     def interactable(self) -> bool:
@@ -144,7 +151,8 @@ class Element:
 
     @property
     def label(self) -> str:
-        return self.name or self.value
+        """What a person would call it."""
+        return self.name if self.name else self.value
 
     def to_dict(self, *, verbose: bool = False) -> dict:
         """What a model is told of it: only what is there, and never what stands in a secret field."""
@@ -166,6 +174,7 @@ def _how_well(want: str, el: Element) -> Optional[int]:
 # ── one reading of the screen ────────────────────────────────────────────────
 @dataclass
 class View:
+    """What stood on the screen at one moment, and how it was read."""
     os_name: str = _OS
     source: str = "none"                                       # uia | ax | atspi | ocr | self | none
     degraded: bool = True
@@ -247,13 +256,14 @@ def _box(rect: Any) -> dict:
 
 def monitors() -> list[dict]:
     """[the whole desktop, monitor 1, monitor 2 …] in the mouse's coordinates."""
-    if _HAS_MSS:
-        try:
-            with _mss() as sct:
-                return [_box(m) for m in sct.monitors]
-        except Exception as exc:                               # noqa: BLE001 - no screen, or a driver that is just restarting
-            _swallowed(exc)
-    return [{"left": 0, "top": 0, "width": 0, "height": 0}]
+    found: list[dict] = []
+    try:
+        if _HAS_MSS:
+            with _mss() as screens:
+                found = list(map(_box, screens.monitors))
+    except Exception as exc:                                   # noqa: BLE001 - no screen, or a driver that is just restarting
+        _swallowed(exc)
+    return found or [dict.fromkeys(("left", "top", "width", "height"), 0)]
 
 
 def virtual_rect() -> dict:
@@ -331,23 +341,26 @@ def _win_pid(user32: Any, hwnd: Any) -> int:
     return pid.value
 
 
+_NOTHING_IN_FRONT = ("", "", 0, None)                          # (program, window title, pid, what the tree is read from)
+
+
 def _foreground_windows() -> tuple[str, str, int, Any]:
     import ctypes
-    user32 = ctypes.windll.user32
-    hwnd = user32.GetForegroundWindow()
-    if not hwnd:
-        return "", "", 0, None
-    pid = _win_pid(user32, hwnd)
-    return _process_name(pid), _win_title(user32, hwnd), pid, int(hwnd)
+    windows = ctypes.windll.user32
+    if not (front := windows.GetForegroundWindow()):
+        return _NOTHING_IN_FRONT
+    pid = _win_pid(windows, front)
+    return _process_name(pid), _win_title(windows, front), pid, int(front)
 
 
 def _foreground_mac() -> tuple[str, str, int, Any]:
-    from AppKit import NSWorkspace
-    app = NSWorkspace.sharedWorkspace().frontmostApplication()
-    if app is None:
-        return "", "", 0, None
-    pid = int(app.processIdentifier())
-    return str(app.localizedName() or ""), "", pid, pid        # its title comes with the tree
+    """Without a title: that comes with the tree."""
+    import AppKit
+    front = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
+    if front is None:
+        return _NOTHING_IN_FRONT
+    pid = int(front.processIdentifier())
+    return str(front.localizedName() or ""), "", pid, pid
 
 
 def _atspi_windows():
@@ -526,9 +539,9 @@ def is_own_pid(pid: int) -> bool:
         return bool(pid)
     try:
         import psutil
-        from core.appidentity import self_exes
-        exe = psutil.Process(int(pid)).exe()
-        return bool(exe) and os.path.normcase(exe) in self_exes()
+        from core import appidentity
+        file = psutil.Process(int(pid)).exe() or ""
+        return file != "" and os.path.normcase(file) in appidentity.self_exes()
     except Exception:                                          # noqa: BLE001 - ended, or not ours to ask
         return False
 
@@ -781,9 +794,9 @@ def _uia_value(info: Any, role: str, name: str) -> str:
         except Exception as exc:                               # noqa: BLE001 - this control does not have that pattern
             _swallowed(exc)
             continue
-        if isinstance(text, str) and text.strip():
+        if isinstance(text, str) and not text.isspace() and text:
             return text[:_UIA_TEXT_LIMIT]
-    return ""
+    return ""                                                  # it says nothing of itself
 
 
 # ── macOS: Accessibility ─────────────────────────────────────────────────────
@@ -843,25 +856,27 @@ def _scan_linux(window: Any, deadline: float) -> list[Element]:
 
 
 # ── words out of the picture ─────────────────────────────────────────────────
-_ocr_engine: Any = None
-_ocr_lock = threading.Lock()
+_reader: dict[str, Any] = {}                                   # the engine, once it is there
+_making_reader = threading.Lock()
+
+
+def _new_reader() -> Callable[[Any], Any]:
+    if _HAS_RAPIDOCR:
+        import rapidocr_onnxruntime
+        return rapidocr_onnxruntime.RapidOCR()
+    import paddleocr
+    return paddleocr.PaddleOCR(show_log=False)
 
 
 def _ocr_reader() -> Optional[Callable[[Any], Any]]:
-    """The engine, made when it is first needed: it is slow to load and large."""
-    global _ocr_engine
-    with _ocr_lock:
-        if _ocr_engine is None and _HAS_OCR:
+    """Made when it is first needed: it is slow to load and large."""
+    with _making_reader:
+        if _HAS_OCR and not _reader:
             try:
-                if _HAS_RAPIDOCR:
-                    from rapidocr_onnxruntime import RapidOCR
-                    _ocr_engine = RapidOCR()
-                else:
-                    from paddleocr import PaddleOCR
-                    _ocr_engine = PaddleOCR(show_log=False)
+                _reader["it"] = _new_reader()
             except Exception as exc:                           # noqa: BLE001 - installed, but it does not start here
                 _swallowed(exc)
-        return _ocr_engine
+        return _reader.get("it")
 
 
 def _ocr_lines(result: Any) -> list[tuple[list, str]]:
@@ -877,8 +892,7 @@ def _ocr_lines(result: Any) -> list[tuple[list, str]]:
 
 
 def _scan_ocr(monitor: dict, deadline: float) -> list[Element]:
-    engine = _ocr_reader()
-    if engine is None:
+    if (read := _ocr_reader()) is None:
         raise RuntimeError("no OCR engine is installed; install rapidocr-onnxruntime to read surfaces that expose no accessibility information")
     if not (_HAS_MSS and _HAS_PIL):
         raise RuntimeError("a picture of the screen needs mss and pillow")
@@ -887,7 +901,7 @@ def _scan_ocr(monitor: dict, deadline: float) -> list[Element]:
     if time.monotonic() > deadline:
         raise TimeoutError("no time was left to read the picture")
     out: list[Element] = []
-    for box, words in _ocr_lines(engine(np.array(image))):
+    for box, words in _ocr_lines(read(np.array(image))):
         try:
             across, down = zip(*((float(x), float(y)) for x, y in box))
         except (TypeError, ValueError):
@@ -920,7 +934,7 @@ def _digest_stable(app: str, title: str, elements: list[Element]) -> str:
 
 def _digest_pixels() -> str:
     """Of the picture, made small and coarse, so that a blinking cursor is no change."""
-    if not (_HAS_MSS and _HAS_PIL):
+    if not _HAS_MSS or not _HAS_PIL:
         return ""
     try:
         from PIL import Image
@@ -995,8 +1009,7 @@ def look(*, budget_s: float = SCAN_BUDGET_S, allow_ocr: bool = True) -> View:
         return settled("self", "the assistant's own window is in front, so there is nothing here to work on; the task's own program has to be in front first")
 
     key, found = f"{fold(app)}|{fold(title)}", []
-    with _slow_lock:
-        slow = key in _slow_windows
+    slow = key in _too_slow
     try:
         found = [] if slow else _read_tree(view, handle, scale, began + budget)
         if slow:
@@ -1010,8 +1023,7 @@ def look(*, budget_s: float = SCAN_BUDGET_S, allow_ocr: bool = True) -> View:
             if not why:
                 return settled(_TREES[_OS][0], "", found)
     except TimeoutError:
-        with _slow_lock:
-            _slow_windows.add(key)
+        _too_slow.add(key)
         why = "this window's accessibility tree took longer than the budget allows, so it will be read visually from now on"
     except (PermissionError, LookupError) as exc:
         why = str(exc)

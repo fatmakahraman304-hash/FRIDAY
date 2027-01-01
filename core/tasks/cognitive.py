@@ -172,7 +172,7 @@ class CognitiveCoordinator:
         with self.engine._lock:
             self.engine.store.write_record(self._path(ident), doc)
             self._active.add(ident)
-            self.engine._wake.set()
+            self.engine.wake()
         return doc
 
     def revise(self, ident, node_id, task):
@@ -192,7 +192,7 @@ class CognitiveCoordinator:
             else:
                 node["task"] = task
             self.engine.store.write_record(self._path(ident), doc)
-            self.engine._wake.set()
+            self.engine.wake()
             return True
 
     def cancel(self, ident):
@@ -204,7 +204,7 @@ class CognitiveCoordinator:
             self.engine.store.write_record(self._path(ident), doc)
             self._active.add(ident)
             self._stop(doc)
-            self.engine._wake.set()
+            self.engine.wake()
             return True
 
     def _stop(self, doc):
@@ -423,4 +423,4 @@ class CognitiveCoordinator:
         finally:
             with self.engine._lock:
                 self._replanning.discard((ident, nid))
-                self.engine._wake.set()
+                self.engine.wake()

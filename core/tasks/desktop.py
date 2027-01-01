@@ -16,26 +16,28 @@ _engine = _player = None
 
 
 def tasks_dir() -> Path:
-    return _BASE / "memory" / "tasks"
+    """Their records; kept with the memory, as they tell as much of the user."""
+    return _BASE.joinpath("memory", "tasks")
 
 
 def reports_dir() -> Path:
-    return _BASE / "reports"
+    """What they have written, for the user to open."""
+    return _BASE.joinpath("reports")
 
 
 def agents_dir() -> Path:
-    return _BASE / "agents"
+    return _BASE.joinpath("agents")
 
 
 def _max_parallel() -> int:
-    from memory.config_manager import load_api_keys
-    try:
-        return min(max(int(load_api_keys().get("tasks_max_parallel") or 2), 1), 4)
-    except (TypeError, ValueError):
-        return 2
+    """How many at the same time, one to four; two unless the settings say otherwise."""
+    from memory import config_manager
+    said = str(config_manager.load_api_keys().get("tasks_max_parallel") or "")
+    return min(max(int(said), 1), 4) if said.isdecimal() else 2
 
 
 def ensure(player=None):
+    """The one engine, made when it is first wanted. `player`: the window to tell things to."""
     global _engine, _player
     with _lock:
         _player = player if player is not None else _player

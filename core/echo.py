@@ -334,10 +334,10 @@ class EchoGuard:
             if ((share > _SHARE) & (active.sum(1) >= 4)).sum() * 2 >= len(at):
                 # Learning from this block would teach the guard to ignore the person.
                 self._run += 1
-                if self._run > _RELEARN_RUN:
+                person = self._run <= _RELEARN_RUN
+                if not person:                   # nobody talks that long without a breath: the room has changed
                     self._forget_room()
-                    return False
-                return True
+                return person
         self._run = 0
         if ours.max() > 1e-7:
             # In our own pauses the microphone still hears the room, its fan and its lingering: that says nothing

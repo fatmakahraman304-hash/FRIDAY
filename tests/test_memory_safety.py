@@ -278,7 +278,7 @@ class MemorySafety(unittest.TestCase):
 
     def test_full_memory_archives_and_recall_still_finds_it(self):
         with patch.object(mm, "MEMORY_MAX_CHARS", 400):
-            mm.update_memory({"notes": {"old_car": {"value": "Deniz'ın eski arabası mavi bir Fiat Doblo", "updated": "2020-01-01"}}})
+            mm.update_memory({"notes": {"old_car": {"value": "Deniz'in eski arabası mavi bir Fiat Doblo", "updated": "2020-01-01"}}})
             for i in range(8):
                 mm.update_memory({"notes": {f"fact{i}": {"value": f"yeni bilgi numarası {i} " * 2, "updated": f"2026-01-0{i + 1}"}}})
         self.assertNotIn("old_car", mm.load_memory()["notes"])

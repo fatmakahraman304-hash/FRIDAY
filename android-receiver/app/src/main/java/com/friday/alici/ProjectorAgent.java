@@ -1,4 +1,4 @@
-package com.aether.alici;
+package com.friday.alici;
 
 import org.json.JSONArray;
 import org.json.JSONObject;

@@ -236,6 +236,23 @@ class Column(QWidget):
             self._lit = len(text)
         self._down(following)
 
+    def grow(self, text: str) -> None:
+        """The next words of a line that is spoken live, as they are heard; they carry their own spaces."""
+        following = self._following()
+        if self._live is None:
+            text = text.lstrip()
+            if not text:
+                return
+            cur = self._paragraph()
+            self._live, self._words = (self._mark(cur), self._mark(cur)), ""
+        else:
+            cur = QTextCursor(self.text.document())
+            cur.movePosition(QTextCursor.MoveOperation.End)
+        cur.insertText(" ".join(text.splitlines()), self._format(C.WHITE))
+        self._words += text
+        self._lit = len(self._words)
+        self._down(following)
+
     def light(self, share: float) -> None:
         """So much of the sentence was said by now. Only words that are new are touched."""
         if self._live is None:
@@ -424,13 +441,15 @@ class DebateRoomView(QWidget):
     def open(self, topic: str = "", voice: bool | None = None) -> None:
         if topic and topic != self.room.topic and self.room.lines:
             self._clear()
-        self.room.open(topic)
-        self.room.keeps = True
-        debate.show(self.room)
         if voice is None and not self._asked_voice:         # opened with a click: they talk, unless switched off before
             voice = True
         if voice is not None and voice != self.voice_on:
-            self.toggle_voice()
+            self.toggle_voice()                             # before the room is told: with voices it opens their Live lines
+        self.room.open(topic)
+        self.room.keeps = True
+        debate.show(self.room)
+        if self.voice_on:
+            self.room.warm()
         self._place()
         self.update()
 
@@ -567,6 +586,7 @@ class DebateRoomView(QWidget):
         self._asked_voice = True
         if self.voice_on:
             self._voice.muted = True
+            self.room.hang_up()
             self.voice_on, self.room.voice = False, None
         else:
             self._voice = self._voice or debate.make_speaker()
@@ -632,6 +652,9 @@ class DebateRoomView(QWidget):
         elif kind == "saying":
             self._now(who, "speaking")
             self._said(who, data.get("text"), float(data.get("seconds") or 0))
+        elif kind == "words":                      # spoken live: the words come with the voice
+            if who in self.columns:
+                self.columns[who].grow(str(data.get("text") or ""))
         elif kind == "hearing":
             self._now(debate.USER, "speaking")
             mine = self.columns[debate.USER]
@@ -765,7 +788,7 @@ class DebateRoomView(QWidget):
         self._reader.stop()
         if not e.spontaneous() and debate._on_screen[0] is self.room:        # a window put down into the taskbar goes on talking
             debate.show(None)
-            self.room.stop()
+            self.room.close()
         super().hideEvent(e)
 
     def _close_rect(self) -> QRectF:

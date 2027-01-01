@@ -265,8 +265,9 @@ def _now() -> str:
 
 
 def _format_ddg(query: str, results: list[dict]) -> str:
+    """Each result with what its page says, for the model."""
     if not results:
-        return f"No results found for: {query}"
+        return "No results found for: " + query
     out = [f"Live web search performed at {_now()}: {query}", "Found now does not mean written today: go by each source's own date, and make up nothing that is missing or contradicts itself.", ""]
     for n, row in enumerate(results, 1):
         said = "From the page itself:\n   " + row["said"].replace("\n", "\n   ") if row.get("said") else row.get("snippet")

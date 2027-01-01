@@ -8,6 +8,7 @@ from core.holo_engines import IDS, MAKERS, QUALITY
 
 SHAPES = ("Çekirdek", "Küp", "Küre", "Piramit")
 LOOKS = {"real": "gerçek", "holo": "hologram", "clay": "beyaz maket", "xray": "röntgen", "wire": "tel kafes"}
+KINDS = ("all", "load", "drop", "tip", "weight")
 WINDOW = ("open", "close", "reset", "object", "status", "scan3d")
 PLUGIN = {
     "name": "holo_desk",
@@ -23,6 +24,8 @@ PLUGIN = {
         "dress query='ceviz ağacı' — a new surface on a downloaded or AI-made model, shape unchanged ('bunu paslı demir yap'); on a drawing use change. again — the same picture made once more by another engine, to compare ('başka motorla dene'); engine=… names one. "
         "howto query='zırh' — 'bunu nasıl yaparız', 'X nasıl yapılır', 'yol haritası çiz': FRIDAY works out how the user can really build the thing: every part, material and tool, and the road step by step from start to finish, shown on the screen while the model is put together on the table. Leave query empty for what stands on the table; wish='3D yazıcım yok, bütçem az' for how they want to make it. It takes a few minutes. replan query='metal yerine ahşap olsun' — the road written again for what they say. detail n=5 — step 5 (or the present one) in much smaller moves ('bunu daha ayrıntılı anlat'). step to=next|back|done or n=5 — 'sonraki adım', 'bitti', '5. adımı anlat'; read the answer out. plan — what is still needed ('neler lazım'). print — the whole guide as a page to print. "
         "inside part='klavye' — opens ONE part down to its own smallest pieces, as a model of its own ('bunun içini aç', 'en ince detayına kadar ayır'); can be done again and again, deeper each time; outside — back to the whole thing. "
+        "THE WORKSHOP — to try a thing before making it for real: fabricate ('montajını göster', 'robotlar kursun', 'üret bakalım'; on=false stops) robot arms put it together part by part. test kind=load|drop|tip|weight|all — really worked out from its shape, size and materials: kg=80 ('80 kilo taşır mı', without kg: how much it bears), part='raf' loads that part, height=1.5 metres ('1,5 metreden düşse'), tip ('devrilir mi'), weight ('kaç kilo'), all ('dene', 'sağlam mı'). Tell its numbers as they are, never your own. "
+        "mark — 'bunu Mark olarak sakla' keeps this state as Mark 1, 2, 3… (query = their note); to_mark n=2 — 'Mark 2'ye dön'. produce — 'üretim dosyalarını hazırla', 'bunu gerçekten üreteceğim': a folder with every part as an STL in millimetres and the list of material, weight and how each is made. "
         "engines — shows the list of free 3D engines ('hangi motorlar var'). quality=fast|normal|best and engine=… also go with show how=generate ('en iyi kalitede üret'). "
         "next — 'başka modeli', 'öbürünü getir'. file path='…' — their own GLB, OBJ, STL, FBX, BLEND, DXF plan or picture on the table. blender — the building made last in Blender. "
         "On the table: explode ('parçala', 'parçalarına ayır'; amount 0-1), assemble ('birleştir', 'topla'), part part='piston' (points at a part and tells what it does), isolate part=… ('yalnız onu göster'), pull part=… ('şunu çıkar'), hide part=…, show_all, "
@@ -40,9 +43,9 @@ PLUGIN = {
         "amount": {"type": "NUMBER"}, "axis": {"type": "STRING", "enum": ["x", "y", "z"]}, "at": {"type": "NUMBER"}, "on": {"type": "BOOLEAN"},
         "look": {"type": "STRING", "enum": list(LOOKS)}, "degrees": {"type": "NUMBER"}, "factor": {"type": "NUMBER"}, "meters": {"type": "NUMBER"},
         "picture": {"type": "BOOLEAN", "description": "make: draw what the picture on the table shows"}, "format": {"type": "STRING", "enum": ["glb", "stl", "blender"], "description": "save"},
-        "engine": {"type": "STRING", "enum": list(IDS), "description": "only when the user names one"}, "quality": {"type": "STRING", "enum": list(QUALITY)}, "question": {"type": "STRING"}, "wish": {"type": "STRING", "description": "howto: their conditions, in their words"}, "n": {"type": "INTEGER", "description": "step/detail: number of the step"}, "to": {"type": "STRING", "enum": ["next", "back", "done"]}, "shape": {"type": "STRING", "enum": list(SHAPES)},
+        "engine": {"type": "STRING", "enum": list(IDS), "description": "only when the user names one"}, "quality": {"type": "STRING", "enum": list(QUALITY)}, "question": {"type": "STRING"}, "wish": {"type": "STRING", "description": "howto: their conditions, in their words"}, "n": {"type": "INTEGER", "description": "step/detail: number of the step; to_mark: number of the Mark"}, "kind": {"type": "STRING", "enum": list(KINDS), "description": "test"}, "kg": {"type": "NUMBER"}, "height": {"type": "NUMBER", "description": "test drop: metres"}, "to": {"type": "STRING", "enum": ["next", "back", "done"]}, "shape": {"type": "STRING", "enum": list(SHAPES)},
     }, "required": ["mode"]}}
-_NUMBERS = {"amount": (0, 1), "at": (0, 1), "degrees": (-3600, 3600), "factor": (.05, 20), "meters": (1e-6, 1e9), "size_m": (1e-6, 1e9), "count": (2, 16), "n": (1, 200)}
+_NUMBERS = {"amount": (0, 1), "at": (0, 1), "degrees": (-3600, 3600), "factor": (.05, 20), "meters": (1e-6, 1e9), "size_m": (1e-6, 1e9), "count": (2, 16), "n": (1, 200), "kg": (.001, 1e9), "height": (.01, 1000)}
 
 
 def _clean(p: dict) -> dict:
@@ -56,7 +59,7 @@ def _clean(p: dict) -> dict:
             if v != v:
                 raise ValueError(f"{k} bir sayı değil")
             out[k] = max(low, min(high, v))
-    for k, known in (("how", ("auto", "library", "generate", "parts", "pieces")), ("axis", ("x", "y", "z")), ("look", LOOKS), ("format", ("glb", "stl", "blender")), ("engine", IDS), ("quality", QUALITY), ("to", ("next", "back", "done"))):
+    for k, known in (("how", ("auto", "library", "generate", "parts", "pieces")), ("axis", ("x", "y", "z")), ("look", LOOKS), ("format", ("glb", "stl", "blender")), ("engine", IDS), ("quality", QUALITY), ("kind", KINDS), ("to", ("next", "back", "done"))):
         if p.get(k) in known:
             out[k] = p[k]
     if p.get("picture") and str(p["picture"]).lower() not in ("false", "0"):
@@ -79,6 +82,8 @@ def _report(player):
         elif r.get("guide"):
             text = (f"[HOLO MASA] The guide for “{r.get('asked')}” is on the screen, beside the model. {r['guide']} Tell the user in 3-5 plain sentences how it will be made, what cannot be done at home, and what to start with; "
                     "then say they can go on with “sonraki adım”. Do not read the whole list out.")
+        elif r.get("tested"):
+            text = f"[HOLO MASA] “{r.get('asked')}” was tried on the table: {r['tested']} Tell the user the result in 1-3 plain sentences with these numbers and, when it broke, what to change; you may offer to change it. It is a rough sum, say so when they mean to build it."
         elif r.get("did"):
             text = f"[HOLO MASA] Done with what stands on the table: {r['did']} Tell the user in one short sentence and stay ready for the next change."
         else:
@@ -141,7 +146,7 @@ def _said(mode: str, p: dict, r: dict) -> str:
             "hide": f"[done] Gizlendi: {r.get('part')}" + (f" ({r['count']} tane)" if r.get("count", 1) > 1 else ""), "show_all": "[done] Bütün parçalar görünüyor.",
             "section": "[done] Kesit kapatıldı." if p.get("on") is False else "[done] Kesit alındı; içi görünüyor.", "look": f"[done] Görünüm: {LOOKS.get(p.get('look'), '')}.", "run": "[done] Durduruldu." if p.get("on") is False else "[done] Çalışıyor.",
             "turn": "[done] Dönüş durdu." if p.get("on") is False else "[done] Kendi kendine dönüyor.", "rotate": "[done] Döndürüldü.", "scale": "[done] Boyu değişti.", "dims": "[done] Ölçüler gizlendi." if p.get("on") is False else f"[done] Ölçüler gösteriliyor{': ' + r['size'] if r.get('size') else '; gerçek boyu bilinmediği için birim olarak'}.", "size": f"[done] Gerçek ölçüsü ayarlandı: {r.get('size')}. Ölçümler artık metre olarak okunur.",
-            "choose": f"[done] Öne alındı: {r.get('title')}.", "remove": f"[done] Masadan kaldırıldı: {r.get('title')}.", "clear": "[done] Masa boş.", "step": f"[done] {r.get('text', '')} Kalan adım: {r.get('left', '?')}.", "print": f"[done] Yol haritası kaydedildi ve açıldı: {r.get('path', '')}",
+            "choose": f"[done] Öne alındı: {r.get('title')}.", "remove": f"[done] Masadan kaldırıldı: {r.get('title')}.", "clear": "[done] Masa boş.", "fabricate": "[done] Montaj durduruldu." if p.get("on") is False else f"[done] Robot kollar {r.get('parts')} parçayı sırayla yerine koyuyor; yaklaşık {r.get('seconds')} saniye sürer.", "mark": f"[done] Mark {r.get('n')} olarak saklandı; toplam {r.get('marks')} Mark var.", "step": f"[done] {r.get('text', '')} Kalan adım: {r.get('left', '?')}.", "print": f"[done] Yol haritası kaydedildi ve açıldı: {r.get('path', '')}",
             "plan": f"[done] {r.get('text', '')} Daha gerekenler: {', '.join(r.get('needs', [])) or 'yok, malzeme tamam'}. Aletler: {', '.join(r.get('tools', [])) or 'tamam'}.",
             "engines": "[done] Motorlar listesi ekranda. Üretenler: " + "; ".join(f"{e['title']}: {e['good']}" for e in MAKERS if not e.get("hidden"))}[mode]
 
@@ -160,12 +165,12 @@ def run(parameters, player=None):
             result = command({"mode": mode, "shape": shape})
         else:
             p = _clean({**parameters, "mode": mode})
-            if mode not in ("step", "detail"):
+            if mode not in ("step", "detail", "to_mark"):
                 p.pop("n", None)
-            lacks = {"show": "query", "make": "query", "change": "query", "dress": "query", "replan": "query", "file": "path", "look": "look", "size": "meters", "choose": "name"}.get(mode)
+            lacks = {"show": "query", "make": "query", "change": "query", "dress": "query", "replan": "query", "file": "path", "look": "look", "size": "meters", "choose": "name", "to_mark": "n"}.get(mode)
             if lacks and lacks not in p and not ((mode == "make" or p.get("how") == "pieces") and (p.get("picture") or p.get("path"))):
                 return {"query": "[failed] Ne istendiği söylenmedi.", "path": "[failed] Dosyanın yolu gerekli.", "look": "[failed] Hangi görünüm: gerçek, hologram, röntgen, tel?", "meters": "[failed] Kaç metre olduğu gerekli.",
-                        "name": "[failed] Hangisi olduğu söylenmedi."}[lacks]
+                        "name": "[failed] Hangisi olduğu söylenmedi.", "n": "[failed] Kaçıncı Mark olduğu söylenmedi."}[lacks]
             result = command({**p, "report": _report(player)} if mode in BRINGS else p)
         if mode in BRINGS and result.get("status") == "started":
             if mode in ("change", "undo"):
@@ -178,6 +183,12 @@ def run(parameters, player=None):
                 return "[started] Açıyorum; masaya gelince haber vereceğim. (Not on the table yet.)"
             if mode == "dress":
                 return "[started] Yüzeyini yeniliyorum; bitince haber vereceğim. (Not changed yet.)"
+            if mode == "test":
+                return "[started] Masada deniyorum; kuvvetler hesaplanınca sonucu söyleyeceğim. (Not known yet; do not guess the result.)"
+            if mode == "produce":
+                return "[started] Parçaların üretim dosyalarını hazırlıyorum; bitince klasörünü söyleyeceğim. (Not saved yet.)"
+            if mode == "to_mark":
+                return "[started] O Mark'ı masaya koyuyorum. (Not on the table yet.)"
             if mode == "save":
                 return "[started] Dosyayı hazırlıyorum; kaydedilince yerini söyleyeceğim. (Not saved yet.)"
             return "[started] Hazırlıyorum; masaya gelince haber vereceğim. (Not on the table yet.)"

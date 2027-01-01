@@ -1201,7 +1201,7 @@ def presence_topic(gist_id: str, token: str) -> str:
     import hashlib
     if not gist_id or not token:
         return ""
-    return "aether-p-" + hashlib.sha256(f"aether-presence:{gist_id}:{token}".encode()).hexdigest()[:40]
+    return "friday-p-" + hashlib.sha256(f"friday-presence:{gist_id}:{token}".encode()).hexdigest()[:40]
 
 
 def _presence_msg(active: bool | None = None, bye: bool = False) -> dict:
@@ -2250,7 +2250,7 @@ def _run_command(cid: str, text: str, sender: str, own: bool = False) -> None:
                 dev = ""                        # the projector/TV used last
                 fn = {"key": lambda: A.press(arg, dev), "app": lambda: A.open_app(arg, dev),
                       "type": lambda: A.type_text(arg, dev, True), "url": lambda: A.open_url(arg, dev),
-                      "search": lambda: A.search(arg, "youtube", dev)}.get(kind)
+                      "search": lambda: A.search(arg, "youtube", dev), "repair": lambda: _repair_projector(dev)}.get(kind)
                 ok, msg = fn() if fn else (False, "bilinmeyen kumanda komutu")
             except Exception as exc:
                 msg = f"Kumanda: {exc}"
@@ -2337,17 +2337,30 @@ def github_login(token: str = "") -> str:
     return login
 
 
+def _repair_projector(name: str) -> tuple[bool, str]:
+    from core import projector_link
+    return projector_link.repair(name)
+
+
+def setup_code(gemini_key: str, device: str = "") -> str:
+    """What ties another device of the owner's to the shared memory; "" while there is none."""
+    import base64
+    s = settings()
+    if not gemini_key and not (s.get("github_token") and s.get("gist_id")):
+        return ""
+    payload = {"g": gemini_key or "", "t": s.get("github_token", ""), "i": s.get("gist_id", ""),
+               "n": _assistant_name(), "u": github_login(), "v": 2}
+    if device:
+        payload["d"] = device
+    if s.get("memory_secret"):
+        payload["m"] = s["memory_secret"]          # the only way the key travels (after '#': never sent to a server)
+    return base64.urlsafe_b64encode(json.dumps(payload).encode("utf-8")).decode().rstrip("=")
+
+
 def setup_link(gemini_key: str) -> str:
     """The link that sets up the web FRIDAY on another device. The device decodes it, shows which GitHub
     account it would join, and saves nothing until the owner confirms (web/setup_link.js)."""
-    import base64
-    s = settings()
-    payload = {"g": gemini_key or "", "t": s.get("github_token", ""), "i": s.get("gist_id", ""),
-               "n": _assistant_name(), "u": github_login(), "v": 2}
-    if s.get("memory_secret"):
-        payload["m"] = s["memory_secret"]          # the only way the key travels (after '#': never sent to a server)
-    blob = base64.urlsafe_b64encode(json.dumps(payload).encode("utf-8")).decode().rstrip("=")
-    return f"{web_url()}#s={blob}"
+    return f"{web_url()}#s={setup_code(gemini_key)}"
 
 
 def _assistant_name() -> str:
