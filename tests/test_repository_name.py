@@ -19,7 +19,7 @@ class OneName(unittest.TestCase):
         return (ROOT / path).read_text(encoding="utf-8")
 
     def test_every_part_says_the_same(self):
-        java = self.text("android-receiver/app/src/main/java/com/aether/alici/ReceiverService.java")
+        java = self.text("android-receiver/app/src/main/java/com/friday/alici/ReceiverService.java")
         self.assertEqual(re.search(r'String REPO = "([^"]+)"', java)[1], NAME)
         self.assertEqual(re.search(r'String HOST = "([^"]+)"', java)[1], f"{OWNER}.github.io")
         self.assertEqual(json.loads(self.text("update_channel.json"))["repository"], app_updater.REPOSITORY)

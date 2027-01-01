@@ -461,9 +461,9 @@ def open_url(url: str, name: str = "") -> tuple[bool, str]:
     return ok and "Error" not in out, ("Açıldı." if ok and "Error" not in out else out)
 
 
-ALICI_APK = "https://github.com/fatmakahraman304-hash/FRIDAY/releases/download/alici/aether-alici.apk"
-ALICI_PKG = "com.aether.alici"
-ALICI_A11Y = "com.aether.alici/com.aether.alici.RemoteAccessibility"
+ALICI_APK = "https://github.com/fatmakahraman304-hash/FRIDAY/releases/download/alici/friday-alici.apk"
+ALICI_PKG = "com.friday.alici"
+ALICI_A11Y = f"{ALICI_PKG}/{ALICI_PKG}.RemoteAccessibility"
 
 
 ALICI_MANIFEST = "https://github.com/fatmakahraman304-hash/FRIDAY/releases/download/alici/friday-alici.signed.json"
@@ -507,12 +507,9 @@ def _fetch_alici(installed_code: int = 0) -> tuple[str | None, str, bool]:
     import tempfile
     from core import update_security as us
     try:
-        blob = _download(ALICI_APK.replace("aether-alici.apk", "friday-alici.apk"), 64 * 1024 * 1024)
-    except Exception:
-        try:
-            blob = _download(ALICI_APK, 64 * 1024 * 1024)
-        except Exception as exc:
-            return None, f"Alıcı indirilemedi: {exc}", False
+        blob = _download(ALICI_APK, 64 * 1024 * 1024)
+    except Exception as exc:
+        return None, f"Alıcı indirilemedi: {exc}", False
     if len(blob) < 50_000 or not blob.startswith(b"PK"):
         return None, "İndirilen Alıcı dosyası bozuk görünüyor.", False
     try:
@@ -560,6 +557,14 @@ def auto_update_receiver(name: str = "") -> str:
     return f"Projeksiyondaki FRIDAY Alıcı güncellendi ({installed} → {latest})." if ok else ""
 
 
+def _remove_other_receivers(target: str, name: str) -> None:
+    """One Alıcı on a device: two of them would both answer the same command and both cover the home screen."""
+    ok, out = shell("pm list packages -3 alici", name)
+    for other in re.findall(r"^package:(com\.[a-z]+\.alici)\s*$", out or "", re.M) if ok else ():
+        if other != ALICI_PKG:
+            _run(["-s", target, "uninstall", other], timeout=60)
+
+
 def install_receiver(name: str = "", launch: bool = True, replace: bool = True) -> tuple[bool, str]:
     """Put the signed FRIDAY Alıcı on the projector over ADB (one time; afterwards the
     projector works without the laptop). An old copy signed with the retired key is
@@ -592,6 +597,8 @@ def install_receiver(name: str = "", launch: bool = True, replace: bool = True) 
             os.remove(path)
         except OSError as _swallowed_exc:
             _swallowed(_swallowed_exc)
+    if replace and verified:
+        _remove_other_receivers(target, name)
     # Some projector ROMs switch the service off when Settings closes; with this one-time
     # grant the Alıcı turns it back on by itself (SelfHeal.java).
     shell(f"pm grant {ALICI_PKG} android.permission.WRITE_SECURE_SETTINGS", name)
@@ -611,7 +618,7 @@ def install_receiver(name: str = "", launch: bool = True, replace: bool = True) 
                   "bundan sonra laptop kapalıyken de çalışır.")
 
 
-ALICI_HOME = "com.aether.alici/.HomeActivity"
+ALICI_HOME = f"{ALICI_PKG}/.HomeActivity"
 
 
 def _stock_home(name: str = "") -> str:
@@ -620,7 +627,7 @@ def _stock_home(name: str = "") -> str:
                     "-c android.intent.category.HOME", name)
     for line in (out or "").splitlines():
         line = line.strip()
-        if "/" in line and not line.startswith("com.aether.alici") and "FallbackHome" not in line \
+        if "/" in line and not line.startswith(ALICI_PKG) and "FallbackHome" not in line \
                 and re.fullmatch(r"[\w.]+/[\w.$]+", line):
             return line
     return ""

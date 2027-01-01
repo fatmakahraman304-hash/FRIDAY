@@ -105,7 +105,7 @@ class ReleaseSignatures(unittest.TestCase):
                     with self.assertRaises(error):
                         app_updater.update(install)
                     self.assertEqual((install / 'main.py').read_bytes(), b'# previous FRIDAY')
-                    self.assertFalse((install / '.aether-backups').exists())
+                    self.assertFalse((install / '.friday-backups').exists())
             with patch.object(app_updater, '_get', side_effect=[commit_info, envelope, payload]) as fetch:
                 self.assertTrue(app_updater.update(install)[0])
                 self.assertIn('friday-source-' + fixture.sha, fetch.call_args_list[-1].args[0])

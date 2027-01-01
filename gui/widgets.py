@@ -15,7 +15,7 @@ from PyQt6.QtGui import QBrush, QConicalGradient, QCursor, QFont, QLinearGradien
 from PyQt6.QtWidgets import QApplication, QFileDialog, QFrame, QMenu, QPushButton, QSizePolicy, QTextEdit, QVBoxLayout, QWidget
 
 from core import turkish
-from core.identity import BACKUP_DIRS
+from core.identity import BACKUP_DIR
 from core.swallowed import note as _swallowed
 from gui.icons import paint_icon
 from gui.style import blend, chamfer, px_font, scroll_css, with_alpha
@@ -203,7 +203,7 @@ _KIND_OF = {ending: kind for kind, endings in {
     "text": "txt md rst log", "data": "csv tsv json xml"}.items() for ending in endings.split()}
 # What nobody means by "this project": what it was built from and into, and its history. The same as the coding agent leaves out.
 _LEFT_OUT = frozenset((".git", ".hg", ".svn", "node_modules", "venv", ".venv", "env", "__pycache__", ".mypy_cache", ".pytest_cache", "dist", "build", ".idea", ".vscode", ".next",
-                       "target", *BACKUP_DIRS))
+                       "target", BACKUP_DIR))
 
 
 def _file_category(path: Path) -> str:

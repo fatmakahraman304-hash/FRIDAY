@@ -427,8 +427,6 @@ def _update_epic_games(epic_exe: Path, game_name: str = None) -> str:
 
 # ── every night ──────────────────────────────────────────────────────────────
 TASK, LABEL = "FRIDAY_GameUpdater", "com.friday.gameupdater"
-TASKS = (TASK, "AETHER_GameUpdater")                           # the second: made by a version before the rename
-LABELS = (LABEL, "com.aether.gameupdater")
 _COMMAND = (sys.executable, str(Path(__file__).resolve()), "--scheduled")
 
 
@@ -443,33 +441,34 @@ def _schedule_windows(hour: int, minute: int) -> str:
 
 
 def _cancel_windows() -> bool:
-    return 0 in [_tell("schtasks", "/Delete", "/TN", task, "/F").returncode for task in TASKS]
+    return _tell("schtasks", "/Delete", "/TN", TASK, "/F").returncode == 0
 
 
-def _agent(label: str) -> Path:
-    return Path.home() / "Library" / "LaunchAgents" / f"{label}.plist"
+def _agent() -> Path:
+    return Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
 
 
 def _schedule_mac(hour: int, minute: int) -> str:
     import plistlib
     _cancel_mac()
-    _agent(LABEL).parent.mkdir(parents=True, exist_ok=True)
-    _agent(LABEL).write_bytes(plistlib.dumps({"Label": LABEL, "ProgramArguments": list(_COMMAND), "StartCalendarInterval": {"Hour": hour, "Minute": minute}, "RunAtLoad": False}))
-    return _set(f"{hour:02d}:{minute:02d}", _tell("launchctl", "load", _agent(LABEL)))
+    _agent().parent.mkdir(parents=True, exist_ok=True)
+    _agent().write_bytes(plistlib.dumps({"Label": LABEL, "ProgramArguments": list(_COMMAND), "StartCalendarInterval": {"Hour": hour, "Minute": minute}, "RunAtLoad": False}))
+    return _set(f"{hour:02d}:{minute:02d}", _tell("launchctl", "load", _agent()))
 
 
 def _cancel_mac() -> bool:
-    there = [_agent(label) for label in LABELS if _agent(label).exists()]
-    for file in there:
-        _tell("launchctl", "unload", file)
-        file.unlink()
-    return bool(there)
+    file = _agent()
+    if not file.exists():
+        return False
+    _tell("launchctl", "unload", file)
+    file.unlink()
+    return True
 
 
 def _cron() -> tuple[list[str], list[str]]:
     """(this program's lines, everybody else's)."""
     lines = _tell("crontab", "-l").stdout.splitlines()
-    ours = [line for line in lines if any(task in line for task in TASKS) or _COMMAND[1] in line]
+    ours = [line for line in lines if TASK in line or _COMMAND[1] in line]
     return ours, [line for line in lines if line not in ours]
 
 
@@ -497,17 +496,16 @@ def _cancel_scheduled_update() -> str:
 
 def _get_schedule_status() -> str:
     if is_mac():
-        there = any(_agent(label).exists() for label in LABELS)
+        there = _agent().exists()
         return "Game update is scheduled." if there else "No game update is planned."
     if is_linux():
         ours = _cron()[0]
         return f"Game update is scheduled: {ours[0].split('#')[0].strip()}" if ours else "No game update is planned."
-    for task in TASKS:
-        asked = _tell("schtasks", "/Query", "/TN", task, "/FO", "LIST")
-        if asked.returncode == 0:
-            when = next((line.strip() for line in asked.stdout.splitlines() if re.search(r"\d{1,2}[:.]\d{2}", line)), "")
-            return f"Game update scheduled. {when}".strip()
-    return "No game update is planned."
+    asked = _tell("schtasks", "/Query", "/TN", TASK, "/FO", "LIST")
+    if asked.returncode:
+        return "No game update is planned."
+    when = next((line.strip() for line in asked.stdout.splitlines() if re.search(r"\d{1,2}[:.]\d{2}", line)), "")
+    return f"Game update scheduled. {when}".strip()
 
 
 # ── the tool ─────────────────────────────────────────────────────────────────

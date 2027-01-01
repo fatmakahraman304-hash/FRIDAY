@@ -5,14 +5,14 @@ set -u
 APK="${1:-out/friday-receiver-debug.apk}"
 OUT="${2:-shots}"
 mkdir -p "$OUT"
-PKG=com.aether.alici.debug
-A11Y="$PKG/com.aether.alici.RemoteAccessibility"
+PKG=com.friday.alici.debug
+A11Y="$PKG/com.friday.alici.RemoteAccessibility"
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
 result() { echo "$1" | tee -a "$OUT/results.txt"; }
 
 adb install -r "$APK" || { result "FAIL install"; exit 1; }
 adb shell wm size | tee "$OUT/wm.txt"
-adb shell am start -n "$PKG/com.aether.alici.MainActivity"; sleep 8; shot 01-alici
+adb shell am start -n "$PKG/com.friday.alici.MainActivity"; sleep 8; shot 01-alici
 
 adb shell pm grant "$PKG" android.permission.WRITE_SECURE_SETTINGS && result "OK grant"
 adb shell settings put secure enabled_accessibility_services "$A11Y"
@@ -26,7 +26,7 @@ now=$(adb shell settings get secure enabled_accessibility_services | tr -d '\r')
 [[ "$now" == *"$A11Y"* ]] && result "OK self-heal ($now)" || result "FAIL self-heal ($now)"
 
 # FRIDAY home screen
-adb shell am start -n "$PKG/com.aether.alici.HomeActivity" --ez friday_home true; sleep 6; shot 03-home
+adb shell am start -n "$PKG/com.friday.alici.HomeActivity" --ez friday_home true; sleep 6; shot 03-home
 adb shell input keyevent 22; sleep 1; adb shell input keyevent 22; sleep 1; shot 04-home-focus
 adb shell input keyevent 20; sleep 1; shot 05-home-row2
 
@@ -55,7 +55,7 @@ if [ -n "$SECRET" ]; then
 else
   result "FAIL no lan secret"
 fi
-adb shell am start -n "$PKG/com.aether.alici.MainActivity"; sleep 4; shot 10-alici-again
+adb shell am start -n "$PKG/com.friday.alici.MainActivity"; sleep 4; shot 10-alici-again
 
 adb logcat -d > "$OUT/logcat-all.txt"
 grep -E "FATAL EXCEPTION|AndroidRuntime|FRIDAY|alici" "$OUT/logcat-all.txt" | tail -400 > "$OUT/logcat.txt"

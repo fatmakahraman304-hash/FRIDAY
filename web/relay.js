@@ -53,10 +53,10 @@
     reset();
     state.secret = secret;
     const [cmd, res, keyBytes] = await Promise.all([
-      hash('aether-v1-cmd:' + secret), hash('aether-v1-res:' + secret), hash('aether-v1-key:' + secret)
+      hash('friday-v1-cmd:' + secret), hash('friday-v1-res:' + secret), hash('friday-v1-key:' + secret)
     ]);
-    state.cmd = 'aether-' + hex(cmd).slice(0, 40);
-    state.res = 'aether-' + hex(res).slice(0, 40);
+    state.cmd = 'friday-' + hex(cmd).slice(0, 40);
+    state.res = 'friday-' + hex(res).slice(0, 40);
     state.key = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
     state.status = 'bağlanıyor';
     let readyResolve, readyReject;

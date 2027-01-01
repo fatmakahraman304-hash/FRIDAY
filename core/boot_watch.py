@@ -4,7 +4,7 @@ Two openings in a row that died: when they come right after an update, the versi
 opening is a safe one (the user's own plugins stay out, the computer's own microphone and speaker are used). Standard library
 only: this runs before FRIDAY's other modules may load.
 
-The versions are kept beside the program (.aether-update-history.json), the openings in FRIDAY's data folder: an installation that
+The versions are kept beside the program (.friday-update-history.json), the openings in FRIDAY's data folder: an installation that
 was never updated gets no new file.
 """
 from __future__ import annotations
@@ -17,7 +17,7 @@ import tempfile
 import time
 from pathlib import Path
 
-HISTORY = ".aether-update-history.json"
+HISTORY = ".friday-update-history.json"
 KEEP = 20
 TRIES = 2                    # openings that died in a row before something is done about it
 STAYED = 45                  # seconds after which an opening counts as a good one

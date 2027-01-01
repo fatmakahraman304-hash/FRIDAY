@@ -362,10 +362,10 @@ def geometry_issues(limit=40):
         pts = [o.matrix_world @ Vector(c) for c in o.bound_box]
         lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
         hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
-        if o.get("friday_floor") or o.get("aether_floor"):
+        if o.get("friday_floor"):
             terrain.append(hi.z)
             continue
-        boxes.append((o.name, lo, hi, bool((o.get("friday_hangs") or o.get("aether_hangs")))))
+        boxes.append((o.name, lo, hi, bool(o.get("friday_hangs"))))
     if not boxes:
         return ["Sahnede görünen hiçbir nesne yok."]
     ground = min(b[1].z for b in boxes)
@@ -397,7 +397,7 @@ def geometry_issues(limit=40):
 def views(job, request):
     """Quick Cycles previews from several sides — what FRIDAY looks at to judge its own work."""
     scene = bpy.context.scene
-    objs = [o for o in scene.objects if o.type in ("MESH", "CURVE", "FONT") and not (o.get("friday_floor") or o.get("aether_floor")) and not o.hide_render]
+    objs = [o for o in scene.objects if o.type in ("MESH", "CURVE", "FONT") and not o.get("friday_floor") and not o.hide_render]
     r = scene.render
     r.engine = "CYCLES"
     scene.cycles.samples = int(request.get("samples", 12))
@@ -520,7 +520,7 @@ def shadows(job, request):
     """The scene from straight above and from the front corner under a real sun, once for each hour asked: only the light is set, nothing else is touched."""
     from mathutils import Vector
     scene = bpy.context.scene
-    objs = [o for o in scene.objects if o.type in ("MESH", "CURVE", "FONT") and not (o.get("friday_floor") or o.get("aether_floor")) and not o.hide_render]
+    objs = [o for o in scene.objects if o.type in ("MESH", "CURVE", "FONT") and not o.get("friday_floor") and not o.hide_render]
     if not objs:
         raise ValueError("Sahnede gölgesi olacak bir nesne yok")
     corners = [o.matrix_world @ Vector(c) for o in objs for c in o.bound_box]
@@ -546,7 +546,7 @@ def shadows(job, request):
     lamp = bpy.data.objects.new("_gölge güneşi", bpy.data.lights.new("_gölge güneşi", "SUN"))
     lamp.data.energy, lamp.data.angle = 4.0, math.radians(0.53)
     scene.collection.objects.link(lamp)
-    if not any(o.get("friday_floor") or o.get("aether_floor") for o in scene.objects):          # nothing for the shadow to fall on
+    if not any(o.get("friday_floor") for o in scene.objects):          # nothing for the shadow to fall on
         mesh = bpy.data.meshes.new("_gölge zemini")
         far = 40 * max(high[0] - low[0], high[1] - low[1], tall, 1.0)
         mesh.from_pydata([(-far, -far, low[2] - 0.002), (far, -far, low[2] - 0.002), (far, far, low[2] - 0.002), (-far, far, low[2] - 0.002)], [], [(0, 1, 2, 3)])

@@ -82,7 +82,7 @@ def start(name, goal, player, publish=False):
                 from actions import dev_agent
                 if not (github.WORK / ".git").exists():
                     github.workflow("prepare", "", [])
-                if not github.command(["git", "branch", "--show-current"]).startswith(("friday-dev/", "aether-dev/")):
+                if not github.command(["git", "branch", "--show-current"]).startswith("friday-dev/"):
                     raise RuntimeError("Geliştirme dalı bulunamadı.")
                 _status, result = dev_agent.work_and_wait(github.WORK, request, player)
                 changes = github.command(["git", "status", "--porcelain"])

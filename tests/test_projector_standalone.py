@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-JAVA = ROOT / "android-receiver/app/src/main/java/com/aether/alici"
+JAVA = ROOT / "android-receiver/app/src/main/java/com/friday/alici"
 
 
 class Receiver(unittest.TestCase):
@@ -38,6 +38,6 @@ class HomeScreen(__import__("unittest").TestCase):
         manifest = (root / "AndroidManifest.xml").read_text(encoding="utf-8")
         self.assertIn('android:name=".HomeActivity"', manifest)
         self.assertIn("android.intent.category.HOME", manifest)
-        home = (root / "java/com/aether/alici/HomeActivity.java").read_text(encoding="utf-8")
+        home = (root / "java/com/friday/alici/HomeActivity.java").read_text(encoding="utf-8")
         self.assertIn("Sistem ana ekranı", home)          # a way back to the stock launcher
         self.assertIn("LEANBACK_LAUNCHER", home)

@@ -390,7 +390,7 @@ class UpdaterIntegration(Trust):
                     app_updater.update(install, progress=lambda _: None)
             self.assertEqual((install / "main.py").read_bytes(), b"# previous FRIDAY")
             self.assertFalse((install / "gui").exists())
-            self.assertFalse((install / ".aether-update.lock").exists())
+            self.assertFalse((install / ".friday-update.lock").exists())
 
     def test_37_zip_slip_and_symlink_entries_refused(self):
         from tools.release_package import verified_files

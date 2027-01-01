@@ -283,7 +283,7 @@ def local_version(root) -> int:
         except (OSError, ValueError, subprocess.SubprocessError):
             return 0
     try:
-        v = json.loads((root / ".aether-update.json").read_text("utf-8")).get("version", 0)
+        v = json.loads((root / ".friday-update.json").read_text("utf-8")).get("version", 0)
         return v if type(v) is int and v > 0 else 0
     except (OSError, ValueError, AttributeError):
         return 0

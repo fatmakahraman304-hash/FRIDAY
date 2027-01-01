@@ -28,9 +28,9 @@ class Interrupted(unittest.TestCase):
         (self.root / "gidecek.py").unlink()
         self.after = self.commit()
         self.git("reset", "-q", "--hard", self.before)
-        self.git("branch", "aether-backup/1", self.before)
+        self.git("branch", "friday-backup/1", self.before)
         (self.root / "notlarim.txt").write_text("benim", encoding="utf-8")
-        self.marker = self.root / ".aether-update.lock"
+        self.marker = self.root / ".friday-update.lock"
 
     def git(self, *a):
         return subprocess.run(["git", "-C", str(self.root), *a], check=True, capture_output=True, text=True, env=ENV).stdout.strip()
@@ -46,7 +46,7 @@ class Interrupted(unittest.TestCase):
         return self.git("rev-parse", "HEAD")
 
     def record(self):
-        self.marker.write_bytes(u._GIT_MARKER + json.dumps({"branch": "main", "before": self.before, "after": self.after, "backup": "aether-backup/1"}).encode())
+        self.marker.write_bytes(u._GIT_MARKER + json.dumps({"branch": "main", "before": self.before, "after": self.after, "backup": "friday-backup/1"}).encode())
 
     def recover(self):
         return u._recover_transaction(self.root, self.marker, self.marker.read_bytes(), lambda _m: None)
@@ -79,7 +79,7 @@ class Interrupted(unittest.TestCase):
         self.is_old_version()
 
     def test_friday_opens_by_itself_afterwards(self):
-        for state in (self.half_way, lambda: self.marker.write_bytes(b"AETHER/1 applying")):
+        for state in (self.half_way, lambda: self.marker.write_bytes(b"FRIDAY/1 applying")):
             state()
             self.assertTrue(startup_guard.ensure_safe_startup(self.root))
             self.is_old_version()
@@ -130,10 +130,10 @@ class Interrupted(unittest.TestCase):
     def test_edits_that_were_being_set_aside_are_named(self):
         self.put({"ayni.py": "benim\n"})
         self.git("stash", "push", "-m", "friday-update 2026-12-23 10:00:00")
-        self.marker.write_bytes(b"AETHER/1 applying")
+        self.marker.write_bytes(b"FRIDAY/1 applying")
         self.assertIn("friday-update", self.recover()[1])
         self.assertIn("friday-update", self.git("stash", "list"))
-        self.marker.write_bytes(b"AETHER/1 applying")
+        self.marker.write_bytes(b"FRIDAY/1 applying")
         (self.root / ".git/index.lock").write_bytes(b"")
         with self.assertRaises(u._RecoveryRequired):
             self.recover()

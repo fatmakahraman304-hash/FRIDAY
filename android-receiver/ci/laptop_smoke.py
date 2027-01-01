@@ -22,7 +22,7 @@ def top():
 
 
 ok, msg = A.learn("Projeksiyon", "127.0.0.1")
-A.shell("pm uninstall com.aether.alici.debug")      # the debug build from smoke.sh would cover the release's home
+A.shell("pm uninstall com.friday.alici.debug")      # the debug build from smoke.sh would cover the release's home
 check("laptop learns the projector", ok, msg)
 A.press("home"); time.sleep(3)
 ok, msg = A.open_app("ayarlar"); time.sleep(4)
@@ -41,16 +41,16 @@ A.press("home"); time.sleep(2)
 
 ok, msg = A.install_receiver(launch=False)
 check("install the signed Alıcı from the release", ok, msg)
-pk = A.shell("pm list packages com.aether.alici")[1]
-check("release package present", "package:com.aether.alici\n" in pk + "\n" or pk.strip().endswith("com.aether.alici"), pk)
-granted = A.shell("dumpsys package com.aether.alici | grep WRITE_SECURE_SETTINGS")[1]
+pk = A.shell("pm list packages com.friday.alici")[1]
+check("release package present", "package:com.friday.alici\n" in pk + "\n" or pk.strip().endswith("com.friday.alici"), pk)
+granted = A.shell("dumpsys package com.friday.alici | grep WRITE_SECURE_SETTINGS")[1]
 check("WRITE_SECURE_SETTINGS granted", "granted=true" in granted, granted)
 a11y = A.shell("settings get secure enabled_accessibility_services")[1]
 check("accessibility on for the release", A.ALICI_A11Y in a11y, a11y)
 time.sleep(5)
 
 ok, msg = A.friday_home(True); time.sleep(5)
-check("FRIDAY home on", ok and "com.aether.alici/" in top() and "HomeActivity" in top(), msg + " | " + top())
+check("FRIDAY home on", ok and "com.friday.alici/" in top() and "HomeActivity" in top(), msg + " | " + top())
 A.press("home"); time.sleep(5)
 check("home key keeps FRIDAY home", "HomeActivity" in top(), top())
 print("stock home:", repr(A._stock_home()))

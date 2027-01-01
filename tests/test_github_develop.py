@@ -80,9 +80,6 @@ class LocalDevelopmentCommands(unittest.TestCase):
             self.assertEqual(g._development_workspace(root), existing)
             (root / "FRIDAY").mkdir()
             self.assertEqual(g._development_workspace(root), root / "FRIDAY")
-            from core.identity import LEGACY_WORKSPACE
-            (root / LEGACY_WORKSPACE).mkdir()
-            self.assertEqual(g._development_workspace(root), root / LEGACY_WORKSPACE)
 
     def test_explicit_commands_work_with_turkish_caps_and_punctuation(self):
         self.assertEqual(g.local_command_mode("  GİTHUB geliştirme alanını main ile eşitle. "), "sync")
@@ -119,7 +116,7 @@ class PublishRecoveryTests(unittest.TestCase):
             files = "\0".join(scope) + "\0"
             with patch.object(g, "WORK", root), patch.object(g, "tests"), patch.object(
                 g, "command", side_effect=[
-                    "aether-dev/book", "", "", "base", files, "", "", "head", files, "",
+                    "friday-dev/book", "", "", "base", files, "", "", "head", files, "",
                     '[{"number": 42}]',
                     json.dumps({"headRefOid": "head", "baseRefName": "main", "state": "OPEN",
                                 "statusCheckRollup": [{"status": "IN_PROGRESS", "conclusion": None}],
@@ -128,7 +125,7 @@ class PublishRecoveryTests(unittest.TestCase):
             ) as command:
                 result = g.workflow("publish", "Book shortcuts", scope)
             self.assertIn("/pull/42", result)
-            self.assertTrue(any("head:refs/heads/aether-dev/book" in call.args[0]
+            self.assertTrue(any("head:refs/heads/friday-dev/book" in call.args[0]
                                 for call in command.call_args_list))
             self.assertFalse(any("commit" in call.args[0] or "merge" in call.args[0]
                                  for call in command.call_args_list))
@@ -158,24 +155,24 @@ class ExactHeadMergeTests(unittest.TestCase):
         for extra in ({"headRefOid": "new-untested-head"}, {"baseRefName": "other"}):
             with self.subTest(extra=extra), patch.object(g, "command", return_value=json.dumps(self.info(**extra))) as command:
                 with self.assertRaises(ValueError):
-                    g._merge_checked("aether-dev/test", "tested-head")
+                    g._merge_checked("friday-dev/test", "tested-head")
                 self.assertEqual(command.call_count, 1)
 
     def test_missing_pending_and_failed_checks_cannot_merge(self):
         for checks in ([], [{"status": "IN_PROGRESS", "conclusion": None}], [{"status": "COMPLETED", "conclusion": "FAILURE"}]):
             with self.subTest(checks=checks), patch.object(g, "command", return_value=json.dumps(self.info(statusCheckRollup=checks))) as command:
-                self.assertIn("kontrolleri", g._merge_checked("aether-dev/test", "tested-head"))
+                self.assertIn("kontrolleri", g._merge_checked("friday-dev/test", "tested-head"))
                 self.assertEqual(command.call_count, 1)
 
     def test_successful_checks_use_exact_head_and_verify_merged_state(self):
         with patch.object(g, "command", side_effect=[json.dumps(self.info()), "", '{"state":"MERGED"}']) as command:
-            self.assertIn("Main’e birleştirildi", g._merge_checked("aether-dev/test", "tested-head"))
+            self.assertIn("Main’e birleştirildi", g._merge_checked("friday-dev/test", "tested-head"))
         merge = command.call_args_list[1].args[0]
         self.assertIn("--match-head-commit", merge)
         self.assertEqual(merge[-1], "tested-head")
 
     def test_merge_command_alone_cannot_claim_success(self):
         with patch.object(g, "command", side_effect=[json.dumps(self.info()), "", '{"state":"OPEN"}']):
-            result = g._merge_checked("aether-dev/test", "tested-head")
+            result = g._merge_checked("friday-dev/test", "tested-head")
         self.assertIn("henüz doğrulanamadı", result)
         self.assertNotIn("Main’e birleştirildi", result)

@@ -164,12 +164,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # the same file under its old name too: apps installed before the rename update from it
-          cp out/friday-receiver-signed-candidate.apk out/aether-alici.apk
           gh release view alici --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create alici --repo "$GITHUB_REPOSITORY" --title "FRIDAY Alıcı" \
               --notes "Projeksiyon / Android TV alıcı uygulaması. İmzalı sürüm."
           # The number goes last: whoever reads it finds the APK and its manifest already there.
-          gh release upload alici out/friday-alici.apk out/aether-alici.apk out/friday-alici.signed.json out/friday-keyring.json \
+          gh release upload alici out/friday-alici.apk out/friday-alici.signed.json out/friday-keyring.json \
             --repo "$GITHUB_REPOSITORY" --clobber
           gh release upload alici out/alici-version.txt --repo "$GITHUB_REPOSITORY" --clobber

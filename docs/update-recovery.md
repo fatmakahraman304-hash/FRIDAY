@@ -7,7 +7,7 @@ yeniden başlar. Doğrulanamazsa açılış durur; kilidi silmeyin:
 
 ## Yeni sürüm sorunlu — yerel geri dönüş
 ZIP kurulumu: `python -m core.app_updater --rollback` (son yedeği geri yükler).
-Git kurulumu: `aether-backup/<zaman>` dalına dönülebilir.
+Git kurulumu: `friday-backup/<zaman>` dalına dönülebilir.
 Not: bu bilgisayar o sürümü "kuruldu" olarak hatırlar; aynı sürüm tekrar kurulmaz, bir sonraki sürüm
 ya da kökle imzalı kurtarma manifesti gerekir.
 

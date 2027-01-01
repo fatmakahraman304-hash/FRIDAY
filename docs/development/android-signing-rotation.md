@@ -5,7 +5,7 @@ ve [apksigner](https://developer.android.com/tools/apksigner). Anahtar rotasyonu
 kurulu uygulamaların sertifika geçmişi ve desteklenen Android sürümüne bağlıdır;
 yeni bir sertifikayla imzalamak tek başına veri koruyan güncelleme sağlamaz.
 
-Eski `aether-alici.jks` açık Git geçmişinde kalır ve güvenilir üretim anahtarı
+Eski `friday-alici.jks` açık Git geçmişinde kalır ve güvenilir üretim anahtarı
 sayılmaz. Bu değişiklik geçmişi silmez ve eski kurulu uygulamanın kimliğini
 iptal edemez. Eski anahtarla yeniden yayın yapılmaz. Yerel eski dosya kullanıcı
 incelemesi/geri dönüş için yerinde kalabilir; güncelleme bunu silmez.

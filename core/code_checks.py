@@ -19,10 +19,10 @@ from collections import Counter
 from fnmatch import fnmatch
 from pathlib import Path
 
-from core.identity import BACKUP_DIRS
+from core.identity import BACKUP_DIR
 from core.swallowed import note as _swallowed
 
-_SKIP_DIRS = {*".git .hg .svn node_modules venv .venv env __pycache__ .mypy_cache .pytest_cache dist build .idea .vscode .next target".split(), *BACKUP_DIRS}
+_SKIP_DIRS = {*".git .hg .svn node_modules venv .venv env __pycache__ .mypy_cache .pytest_cache dist build .idea .vscode .next target".split(), BACKUP_DIR}
 
 
 def _read(path: Path) -> str:

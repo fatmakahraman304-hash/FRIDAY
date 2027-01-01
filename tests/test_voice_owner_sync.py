@@ -38,10 +38,10 @@ class OneVoice(unittest.TestCase):
 class Presence(unittest.TestCase):
     def test_same_topic_scheme_on_both_sides(self):
         js = (ROOT / "web/app.js").read_text(encoding="utf-8")
-        self.assertIn("`aether-presence:${S.gist}:${S.tok}`", js)
-        self.assertIn("'aether-p-' +", js)
+        self.assertIn("`friday-presence:${S.gist}:${S.tok}`", js)
+        self.assertIn("'friday-p-' +", js)
         t = sync_hub.presence_topic("g1", "t1")
-        self.assertTrue(t.startswith("aether-p-") and len(t) == len("aether-p-") + 40)
+        self.assertTrue(t.startswith("friday-p-") and len(t) == len("friday-p-") + 40)
         self.assertEqual(sync_hub.presence_topic("", "t1"), "")
 
     def test_fresh_presence_overrides_stale_gist_entry(self):

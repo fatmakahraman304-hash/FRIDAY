@@ -1,4 +1,4 @@
-package com.aether.alici;
+package com.friday.alici;
 
 import android.content.Context;
 import android.os.Looper;
