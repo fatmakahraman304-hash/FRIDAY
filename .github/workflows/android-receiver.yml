@@ -164,10 +164,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view alici --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create alici --repo "$GITHUB_REPOSITORY" --title "FRIDAY Alıcı" \
-              --notes "Projeksiyon / Android TV alıcı uygulaması. İmzalı sürüm."
+          gh release view alici --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create alici --repo "$GITHUB_REPOSITORY" --title "FRIDAY Alıcı" --notes ""
+          gh release edit alici --repo "$GITHUB_REPOSITORY" --title "FRIDAY Alıcı" \
+            --notes "Projeksiyon / Android TV için FRIDAY Alıcı. İmzalı sürüm; FRIDAY'e 'alıcıyı projeksiyona kur' de, gerisini o yapar."
           # The number goes last: whoever reads it finds the APK and its manifest already there.
           gh release upload alici out/friday-alici.apk out/friday-alici.signed.json out/friday-keyring.json \
             --repo "$GITHUB_REPOSITORY" --clobber
           gh release upload alici out/alici-version.txt --repo "$GITHUB_REPOSITORY" --clobber
+          # One app, one file: what was published here under any other name goes.
+          gh release view alici --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' |
+            { grep -vxE 'friday-alici\.(apk|signed\.json)|friday-keyring\.json|alici-version\.txt' || true; } |
+            while read -r other; do gh release delete-asset alici "$other" --repo "$GITHUB_REPOSITORY" --yes; done

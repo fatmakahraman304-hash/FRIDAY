@@ -2795,7 +2795,8 @@ class FridayLive:
     async def _run_system_monitor(self) -> None:
         """A warning about the computer is shown here; the model is only told of it in general words, and only when somebody would hear it."""
         from core.hardware_privacy import route_monitor_alert
-        while await asyncio.sleep(10, result=True):
+        while True:                                  # every ten seconds, as long as the line stands
+            await asyncio.sleep(10)
             if not (alert := await asyncio.to_thread(self._sys_monitor.check)):
                 continue
 
