@@ -9,8 +9,7 @@ two do the same:
   ONE EACH   never more than one line for each of them, beside the user's own conversation: a free key has only a few.
   SPARE      when no Live line can be had, core/debate.py goes on as before: written first, then voiced.
 
-`write_down` is the other half: what the Live line writes down of Turkish speech is a rough guess. When a sentence is over, its recording
-is written down once more by a model that knows the topic, the last lines and the user's own words.
+The other half, the user's own words written down from their recording, is core/write_down.py.
 
 No Qt here. The sound goes where the microphone's sound goes anyway; nothing of it is kept.
 """
@@ -19,7 +18,6 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-from collections import deque
 
 from core.swallowed import note as _swallowed
 
@@ -226,59 +224,3 @@ class Lines:
                 await watched(LATE_WORDS_S)
             except Exception as exc:                 # noqa: BLE001 - the line was shut behind the last word
                 _swallowed(exc)
-
-
-# ── the user's words, written down well ─────────────────────────────────────
-class Sentence:
-    """The sentence being said, from a little before its first word to its end, however long it is and whatever pauses it has."""
-    BEFORE, LONGEST = 8, 940                         # blocks of 64 ms: half a second, a minute
-
-    def __init__(self):
-        self._lock = threading.Lock()
-        self._before: deque = deque(maxlen=self.BEFORE)
-        self._said: deque = deque(maxlen=self.LONGEST)
-
-    def feed(self, pcm: bytes, speech: bool) -> None:
-        with self._lock:
-            if speech and not self._said:
-                self._said.extend(self._before)
-                self._before.clear()
-            (self._said if speech or self._said else self._before).append(pcm)
-
-    def take(self) -> bytes:
-        """It is over: as a wav file, b"" when nobody spoke."""
-        with self._lock:
-            said = b"".join(self._said)
-            self._said.clear()
-        if not said:
-            return b""
-        from core.skydive_hear import wav
-        return wav(said)
-
-
-WRITE = ("Ekteki ses kaydında bir kişi Türkçe konuşuyor. Söylediğini kelimesi kelimesine, doğru imla ve noktalamayla yaz. Yalnız onun söylediğini yaz: açıklama, "
-         "tırnak, çeviri ya da cevap ekleme; söylenmeyeni uydurma, düzeltip güzelleştirme. Anlaşılır bir söz yoksa yalnız [YOK] yaz.\n"
-         "Konuşma JARVIS ile ULTRON'un olduğu bir tartışma odasında geçiyor; FRIDAY de kullanıcının asistanı. Aşağıdakiler yalnız duyduğunu doğru yazman için: "
-         "kayıtta geçmeyen hiçbir şeyi buradan alma.\n")
-
-
-def write_down(clip: bytes, topic: str = "", lately: str = "", rough: str = "") -> str:
-    """The recording (wav) in words; "" when nothing could be made of it. The caller then keeps the rough words."""
-    from google.genai import types
-    from core import gemini
-    if not clip:
-        return ""
-    try:
-        from core import my_words
-        known = my_words.words()
-    except Exception as exc:                         # noqa: BLE001
-        _swallowed(exc)
-        known = []
-    ask = (WRITE + f"Sık geçen adlar: {', '.join(dict.fromkeys([*known[-60:], *gemini.WORDS]))}\n" + (f"Konu: {topic}\n" if topic else "")
-           + (f"Son konuşulanlar:\n{lately}\n" if lately else "") + (f"Otomatik kaba döküm (yanlış olabilir): {rough}\n" if rough else ""))
-    said = "".join(gemini.stream([ask, types.Part.from_bytes(data=clip, mime_type="audio/wav")], tier=gemini.FAST, timeout_ms=10_000, first_s=2.5, hedge_s=0.9, swift=True))
-    said = " ".join(said.split()).strip(" \"“”")
-    seconds = max(0.0, len(clip) - 44) / 2 / 16000
-    if not said or "[YOK]" in said.upper() or len(said) > 30 + 28 * seconds:        # nobody speaks that fast: the model answered instead of writing
-        return ""
-    return said

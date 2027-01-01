@@ -17,6 +17,7 @@
 - Ne yapabildiğini anlatma — `capabilities, assistant_help`
 
 ## B. Sesli asistan ve konuşma
+- Sohbette ve diktede söylediğin, sesinin kaydından doğru yazılır; parça parça gelen kelimeler bölünmez
 - Gerçek zamanlı sesli konuşma (Gemini Live)
 - 'Hey FRIDAY' uyandırma kelimesi
 - Bas-konuş kısayolu (Ctrl+Space)

@@ -15,8 +15,11 @@ class RestartTests(unittest.TestCase):
     def test_waits_for_exit_before_launch(self):
         events = []
         def launch(*args, **kwargs):
+            receipt = (kwargs.get("env") or {}).get("FRIDAY_RESTART_RECEIPT")
+            if not receipt:                      # Popen is replaced for the whole process: a thread of an earlier test starts something of its own
+                raise OSError("not in this test")
             events.append("launch")
-            Path(kwargs["env"]["FRIDAY_RESTART_RECEIPT"]).touch()
+            Path(receipt).touch()
             return SimpleNamespace(poll=lambda: None)
         with patch('tools.restart_app.psutil.Process') as process, patch('tools.restart_app.subprocess.Popen', side_effect=launch):
             process.return_value.wait.side_effect = lambda **kw: events.append('exit')
