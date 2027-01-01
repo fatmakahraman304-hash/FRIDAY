@@ -255,6 +255,7 @@
 - Çok adımlı projeksiyon görevleri
 - TV ekranında video / görsel / yazı — `send_to_device/video, send_to_device/image, send_to_device/screen`
 - Alıcı uygulaması sürüm kontrolü
+- Projeksiyonu kendisi onarma: Alıcı'yı kurar, telefona bağlar, susarsa yeniden başlatır — `android_device/repair`
 
 ## P. Hologram ve 3D masa
 - Holo Masa aç / kapat / nesne / sıfırla — `holo_desk/open, holo_desk/object, holo_desk/reset`

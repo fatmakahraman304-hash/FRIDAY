@@ -30,7 +30,8 @@ PLUGIN = {
         "tap / long_press (x, y: projeksiyon pikseli) | swipe / drag (x, y, x2, y2) | scroll (direction) | "
         "pointer (on: dokunduğu yeri gösteren imleç) | home_screen (on: true FRIDAY ana ekranını projeksiyonun ana ekranı yapar, false eskisine döner) | look (ekranına bakar ve ne olduğunu söyler; question) | friday (FRIDAY'ı projeksiyonda açar: orada da dinler, "
         "konuşur, araştırır) | apps (yüklü uygulamalar) | install_receiver (FRIDAY Alıcı uygulamasını projeksiyona "
-        "kurar; bir kez yapılır, sonra laptop kapalıyken de çalışır). device: cihazın adı (boşsa son kullanılan)."
+        "kurar ve telefona bağlar; sonra laptop kapalıyken de çalışır) | repair (projeksiyon ya da telefondaki kumanda çalışmıyor, "
+        "bağlanmıyor, 'projeksiyonu düzelt', 'telefonu projeksiyona bağla': sorunu kendisi bulur ve giderir; kullanıcıya adım saydırma). device: cihazın adı (boşsa son kullanılan)."
     ),
     "parameters": {
         "type": "OBJECT",
@@ -224,12 +225,15 @@ def run(parameters: dict, player=None) -> str:
             threading.Thread(target=_pair_then_learn, args=(player, code, str(p.get("name") or default_name), kind),
                              daemon=True, name="adb-pair").start()
             return "Kodla eşleştiriyorum…"
-        if act in ("install_receiver", "install_alici", "alici"):
-            def _inst():
-                ok, msg = A.install_receiver(dev)
-                _say(player, msg)
-            threading.Thread(target=_inst, daemon=True, name="adb-install-alici").start()
-            return "FRIDAY Alıcı'yı projeksiyona kuruyorum (bir dakika sürebilir)."
+        if act in ("install_receiver", "install_alici", "alici", "repair", "fix", "onar"):
+            from core import projector_link
+            put_on = act in ("install_receiver", "install_alici", "alici")
+
+            def work():
+                ok, msg = (A.install_receiver if put_on else projector_link.repair)(dev)
+                _say(player, f"[PROJECTOR {'READY' if ok else 'NOT READY'}] {msg} | Kullanıcıya bunu bir iki cümlede söyle, ona adım saydırma.")
+            threading.Thread(target=work, daemon=True, name="adb-alici").start()
+            return ("FRIDAY Alıcı'yı projeksiyona kurup telefona bağlıyorum" if put_on else "Projeksiyona bakıyorum, sorunu kendim gidereceğim") + " (bir dakika sürebilir)."
         if act == "do":
             goal = str(p.get("goal") or p.get("query") or "").strip()
             if not goal:

@@ -322,6 +322,7 @@ CATALOG = [
         ("Çok adımlı projeksiyon görevleri", ["code:core/projector_agent.py:default_decide"]),
         ("TV ekranında video / görsel / yazı", ["tool:send_to_device/video", "tool:send_to_device/image", "tool:send_to_device/screen"]),
         ("Alıcı uygulaması sürüm kontrolü", ["code:core/adb_control.py:auto_update_receiver"]),
+        ("Projeksiyonu kendisi onarma: Alıcı'yı kurar, telefona bağlar, susarsa yeniden başlatır", ["tool:android_device/repair", "code:core/projector_link.py:repair"]),
     ]),
     ("P", "Hologram ve 3D masa", [
         ("Holo Masa aç / kapat / nesne / sıfırla", ["tool:holo_desk/open", "tool:holo_desk/object", "tool:holo_desk/reset"]),
@@ -804,6 +805,7 @@ TRIED_BY = {
     "Çok adımlı projeksiyon görevleri": ["try:projector_agent", "try:projector_rest"],
     "TV ekranında video / görsel / yazı": ["try:tv_screen"],
     "Alıcı uygulaması sürüm kontrolü": ["try:receiver_version", "try:receiver_update"],
+    "Projeksiyonu kendisi onarma: Alıcı'yı kurar, telefona bağlar, susarsa yeniden başlatır": ["try:projector_repair"],
     "Holo Masa aç / kapat / nesne / sıfırla": ["try:hologram", "try:holo_screen"],
     "Ne istenirse masaya: açık kütüphanelerden gerçek model, yapay zekâ üretimi, parça parça çizim": ["try:holo_bring"],
     "Olmayan bir şeyi sözle tasarlama: tarif et, çizilsin; konuşa konuşa değiştir, geri al": ["try:holo_change"],

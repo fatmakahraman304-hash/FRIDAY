@@ -1096,7 +1096,7 @@ S.name = "FRIDAY";
       parameters: { type: 'OBJECT', properties: { base: { type: 'STRING' }, targets: { type: 'STRING' }, amount: { type: 'NUMBER' }, since: { type: 'STRING', description: 'ne kadar değişti: hafta | ay | 3 ay | yıl | bir tarih' } }, required: ['base'] } },
     { name: 'coffee_fortune', description: 'Kahve falı (eğlence): fal ekranını açar; kullanıcı fincanın fotoğrafını çekince falı okur. "falıma bak", "kahve falı".',
       parameters: { type: 'OBJECT', properties: { question: { type: 'STRING', description: 'kullanıcının merak ettiği konu (aşk, iş …)' } } } },
-    { name: 'projector', description: 'HY320 veya Android TV projeksiyon kontrolü. Ana sohbetten açma/kapatma, uygulama, ses ve arama komutlarında projector aracını hemen çağır. Projeksiyonda Chrome aç → op=app arg=chrome; YouTube aç → op=app arg=youtube; sesi aç → op=key arg=volume_up; sesi kıs → op=key arg=volume_down; YouTube ara → op=search arg=aranacak metin where=youtube; Chrome\'da ara → op=search arg=aranacak metin where=chrome. Kayıtlı yerel bağlantı varsa GitHub kullanmadan, FRIDAY arayüzünde kalıp şifreli HTTPS köprüsünden gönderilir; işlem sonucunu kontrol et. Desteklenen: app, key, search, url, type. "YouTube\'da X aç / çal / oynat" gibi istekler TEK adımdır: op=search arg=X where=youtube (do kullanma). Gerçekten çok adımlı iş ("Netflix\'te X dizisinin 3. bölümünü aç", "ayarlardan parlaklığı düşür") için op=do; do başarısız olursa search/app/key ile basit yoldan dene, arg=kullanıcının sözleri — laptoptaki FRIDAY projeksiyonun ekranına bakıp kumandayı kendisi kullanır. Projeksiyonu ağda bulmak için op=find; eşleştirme kodu için op=pair arg=6 haneli kod; çok adımlı işi durdurmak için op=stop. Desteklenmeyen look/wifi için yapılmış gibi söyleme. Kumanda ekranı için open: true.',
+    { name: 'projector', description: 'HY320 veya Android TV projeksiyon kontrolü. Ana sohbetten açma/kapatma, uygulama, ses ve arama komutlarında projector aracını hemen çağır. Projeksiyonda Chrome aç → op=app arg=chrome; YouTube aç → op=app arg=youtube; sesi aç → op=key arg=volume_up; sesi kıs → op=key arg=volume_down; YouTube ara → op=search arg=aranacak metin where=youtube; Chrome\'da ara → op=search arg=aranacak metin where=chrome. Kayıtlı yerel bağlantı varsa GitHub kullanmadan, FRIDAY arayüzünde kalıp şifreli HTTPS köprüsünden gönderilir; işlem sonucunu kontrol et. Desteklenen: app, key, search, url, type. "YouTube\'da X aç / çal / oynat" gibi istekler TEK adımdır: op=search arg=X where=youtube (do kullanma). Gerçekten çok adımlı iş ("Netflix\'te X dizisinin 3. bölümünü aç", "ayarlardan parlaklığı düşür") için op=do; do başarısız olursa search/app/key ile basit yoldan dene, arg=kullanıcının sözleri — laptoptaki FRIDAY projeksiyonun ekranına bakıp kumandayı kendisi kullanır. Projeksiyonu ağda bulmak için op=find; eşleştirme kodu için op=pair arg=6 haneli kod; çok adımlı işi durdurmak için op=stop. "Kumanda/projeksiyon çalışmıyor, bağlanmıyor, düzelt" → op=repair: FRIDAY sorunu kendisi bulup giderir; kullanıcıya adım saydırma. Desteklenmeyen look/wifi için yapılmış gibi söyleme. Kumanda ekranı için open: true.',
       parameters: { type: 'OBJECT', properties: { op: { type: 'STRING' }, arg: { type: 'STRING' }, where: { type: 'STRING' }, password: { type: 'STRING' }, question: { type: 'STRING' }, open: { type: 'BOOLEAN' } } } },
     { name: 'todo', description: 'Ortak yapılacaklar listesi (tüm cihazlar ve bilgisayar aynı listeyi görür): "listeye süt ekle", "yapılacaklarım ne", "faturayı ödedim, sil", "alışveriş listesine ekmek yaz" (list_name alışveriş), "cuma\'ya kadar raporu bitir" (by), "bunu önemli yap" (mark, important). action: add | list | mark | done | clear_done | clear (adı söylenen listeyi boşaltır; ad yoksa yapılacakları, "bütün listeler" denirse hepsini).',
       parameters: { type: 'OBJECT', properties: { action: { type: 'STRING' }, item: { type: 'STRING' }, by: { type: 'STRING', description: 'ne zamana kadar: YYYY-AA-GG ya da söylendiği gibi; mark: "yok" kaldırır' }, important: { type: 'BOOLEAN' }, list_name: { type: 'STRING', description: 'hangi liste: alışveriş, okul malzemeleri …; boş = yapılacaklar (list: hepsi)' } }, required: ['action'] } },
@@ -1253,6 +1253,7 @@ S.name = "FRIDAY";
           else if (/(aç|artır|yükselt|up|raise)/.test(phrase)) { op = 'key'; arg = 'volume_up'; }
           else if (/(sustur|sessiz|mute)/.test(phrase)) { op = 'key'; arg = 'mute'; }
         }
+        if (op === 'repair') return (await repairProjector(true)) || 'Projeksiyon onarıldı ve telefona bağlı. Kullanıcıya bir cümleyle söyle.';
         if (['volume_up', 'volume_down', 'mute'].includes(op)) { arg = op; op = 'key'; }
         if (!op) return 'Ne yapayım? (op gerekli)';
         // Multi-step jobs: the FRIDAY Alıcı app ON THE PROJECTOR does them itself
@@ -1728,6 +1729,31 @@ S.name = "FRIDAY";
     toast('📽️ ' + message);
     try { e.source.close(); } catch {}
   });
+  /** Has the receiver another key in the device list than the one that did not answer? */
+  async function foundAnew(link) {
+    try { await syncNow(); adoptReceiverLan(); } catch {}
+    return (parseLanUrl(S.lanRemote) || link) !== link;
+  }
+  // The computer's FRIDAY puts the projector right over ADB (core/projector_link.py). Once for a fault, not at every key.
+  let repairedAt = 0, repairing = null;
+  /** '' when it works again, else what to tell the user. */
+  function repairProjector(asked = false) {
+    if (repairing) return repairing;
+    if (!asked && Date.now() - repairedAt < 5 * 60e3) return Promise.resolve('Projeksiyon yanıt vermedi.');
+    return repairing = (async () => {
+      const pc = findPc(''), before = parseLanUrl(S.lanRemote);
+      if (!pc || !online(pc)) return 'Projeksiyon yanıt vermedi. Açık olduğundan emin ol; bilgisayarı da açarsan FRIDAY bağlantıyı kendisi onarır.';
+      toast('🔧 Projeksiyon yanıt vermiyor; bilgisayardaki FRIDAY onarıyor…');
+      const said = (await sendToPc('', 'adb:repair:')).replace(/^[^:]+: /, '');
+      if (!/Projeksiyon hazır/.test(said)) return 'Projeksiyon onarımı başarısız: ' + said;
+      repairedAt = Date.now();
+      for (let i = 0; i < 12 && !await foundAnew(before); i++) {          // it tells its new address within a minute
+        if (i === 1 && before && devices.some(d => d.kind === 'receiver' && online(d) && parseLanUrl(d.lan) === before)) break;      // the same one, awake again
+        await new Promise(r => setTimeout(r, 7000));
+      }
+      return '';
+    })().finally(() => { repairing = null; });
+  }
   async function sendLanCommand(kind, arg, extra = {}) {
     const link = parseLanUrl(S.lanRemote);
     if (!link) return 'Yerel projeksiyon bağlantısı kaydedilmemiş.';
@@ -1739,10 +1765,8 @@ S.name = "FRIDAY";
     const go = to => window.FridayRelay.send(to, kind, arg, { where: extra.where || 'youtube', key: extra.key || '', model: S.textModel || '' });
     let reply = await go(link);
     if (/yanıt vermedi/.test(reply)) {                 // perhaps it goes by a new key by now: the device list knows
-      try { await syncNow(); adoptReceiverLan(); } catch {}
-      const now = parseLanUrl(S.lanRemote);
-      reply = now && now !== link ? await go(now)
-        : 'Projeksiyon yanıt vermedi. Alıcıyı yeniden kurduysan telefonu bir kez yeniden bağla: projeksiyonda FRIDAY Alıcı → "Wi-Fi kumanda bağlantısını göster".';
+      const wrong = await foundAnew(link) ? '' : await repairProjector();
+      reply = wrong || await go(parseLanUrl(S.lanRemote) || link);
     }
     if (result) { result.textContent = '📽️ ' + reply; result.hidden = false; }
     const failed = /(?:yanıt vermedi|başarısız|kurulamadı|desteklenmiyor|geçersiz)/i.test(reply);
@@ -2606,12 +2630,12 @@ S.name = "FRIDAY";
     try { if (Cloud.ok()) await syncNow(); } catch (e) {}
     const pc = findPc('');
     if (pc && online(pc)) {
-      st.textContent = 'Laptoptaki FRIDAY Alıcı\'yı projeksiyona kuruyor (bir dakika sürebilir). Bittiğinde "Alıcıyı bağla"ya bas.';
+      st.textContent = 'Laptoptaki FRIDAY Alıcı\'yı projeksiyona kuruyor ve bu telefona bağlıyor (bir iki dakika). Başka bir şey yapman gerekmiyor.';
       try { await sendToPc('', 'FRIDAY Alıcı uygulamasını projeksiyona kur (android_device action=install_receiver).'); }
       catch (e) { st.textContent = manual; }
       return;
     }
-    st.textContent = 'Laptop kapalı. ' + manual;
+    st.textContent = 'Laptop kapalı. Laptoptaki FRIDAY açık olursa bunu kendisi kurup bağlar. Elle yapmak istersen: ' + manual;
   };
   $('f-alici-link').onclick = () => {
     const j = JSON.stringify({ g: '', t: S.tok || '', i: S.gist || '', n: S.name || '', d: devName(), ...(S.memKey ? { m: S.memKey } : {}) });
