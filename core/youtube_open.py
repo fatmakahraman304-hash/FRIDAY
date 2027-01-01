@@ -455,7 +455,7 @@ class ChannelOpener(BgWindow):
             return to if urlsplit(to).netloc in ("myaccount.google.com", urlsplit(self.studio).netloc) else ""
         await self._until(right, say, "Studio bu kanalı açmadı; açtığım pencerede 'Hesap değiştir'e basıp bu kanalı seç.")
         say("Kanalın silme sayfası açılıyor")
-        await self._go(await self._until(link, say, "Silme bağlantısını bulamadım; açtığım pencerede Ayarlar → Kanal → Gelişmiş ayarlar'ın en altındaki 'YouTube içeriğini kaldır'ı görünür yap."))
+        await self._go(await self._until(link, say, "Silme bağlantısını bulamadım; açtığım pencerede YouTube Studio'nun sol altındaki dişliye bas, 'Kanal' bölümünün 'Gelişmiş ayarlar' sekmesini aç; gerisini ben yaparım."))
         await self.show()
         return cid
 
