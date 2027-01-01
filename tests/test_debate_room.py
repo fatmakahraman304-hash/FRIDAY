@@ -14,6 +14,7 @@ import numpy as np
 
 from core import debate
 from core.debate import JARVIS, SUMMARY, ULTRON, USER
+from tests._main_import import new_friday
 
 
 def until(ok, seconds=5.0):
@@ -843,7 +844,7 @@ class VoiceSession(unittest.TestCase):
     def talk(self, *turns):
         main = _main()
         with mock.patch.object(main.FridayLive, "_resume_interrupted_work", lambda *_a: None):
-            live = main.FridayLive(mock.Mock(muted=False))
+            live = new_friday(main)
         S, sent, played, ran = types.SimpleNamespace, [], [], []
         room = debate.DebateRoom(brains={})
 
@@ -892,7 +893,7 @@ class VoiceSession(unittest.TestCase):
         """A sentence ends by its sound; `well` is what its recording says. Returns what the room is told."""
         main = _main()
         with mock.patch.object(main.FridayLive, "_resume_interrupted_work", lambda *_a: None):
-            live = main.FridayLive(mock.Mock(muted=False))
+            live = new_friday(main)
         told, room = [], debate.DebateRoom(brains={})
         live.ui.debate = lambda name, data=None: told.append((data or {}).get("text", ""))
         debate.show(room)

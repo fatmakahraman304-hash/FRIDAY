@@ -7,6 +7,7 @@ from unittest import mock
 
 from core import write_down
 from core.live_transcript import combined_text, merge_input_chunk
+from tests._main_import import new_friday
 from tests.test_debate_room import _main
 
 
@@ -106,7 +107,7 @@ class Conversation(unittest.TestCase):
     def talk(self, well, *events, dictating=False):
         main = _main()
         with mock.patch.object(main.FridayLive, "_resume_interrupted_work", lambda *_a: None):
-            live = main.FridayLive(mock.Mock(muted=False))
+            live = new_friday(main)
         S, live._writer, wrote = types.SimpleNamespace, write_down.Writer(), []
 
         async def receive():
@@ -144,7 +145,7 @@ class Conversation(unittest.TestCase):
     def test_a_tool_is_not_refused_over_a_word_written_down_wrong(self):
         main = _main()
         with mock.patch.object(main.FridayLive, "_resume_interrupted_work", lambda *_a: None):
-            live = main.FridayLive(mock.Mock(muted=False))
+            live = new_friday(main)
         live._writer = mock.Mock(words=mock.Mock(side_effect=["", "Müziği kapat."]), waiting=lambda: True)
         live._last_user_text, live._last_user_at = "müziği kapatma", time.monotonic()
         seen = []

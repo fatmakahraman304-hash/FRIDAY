@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 from core import gemini, hearing
-from tests._main_import import load_main
+from tests._main_import import load_main, new_friday
 
 OLD, _OLDER, FOUR, THREE8 = gemini.LIVE_MODELS
 
@@ -59,7 +59,7 @@ class EachModel(unittest.TestCase):
     def test_the_session_asks_each_model_only_for_what_it_knows(self):
         main = load_main()
         with mock.patch.object(main.FridayLive, "_resume_interrupted_work", lambda *_a: None):
-            live = main.FridayLive(mock.Mock(muted=False))
+            live = new_friday(main)
         live._tuned_live = live._enhanced_live = True
         with mock.patch("memory.config_manager.get_proactive_audio_enabled", lambda: True), mock.patch("memory.config_manager.get_thinking_enabled", lambda: True):
             for model, newer in ((OLD, False), (FOUR, True)):
@@ -81,7 +81,7 @@ class OneSentenceInTwoTurns(unittest.TestCase):
     def heard(self, *events):
         main = load_main()
         with mock.patch.object(main.FridayLive, "_resume_interrupted_work", lambda *_a: None):
-            live = main.FridayLive(mock.Mock(muted=False))
+            live = new_friday(main)
         S, seen = types.SimpleNamespace, []
 
         async def receive():
