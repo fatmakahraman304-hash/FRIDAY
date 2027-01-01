@@ -57,6 +57,23 @@ def _open(name: str) -> None:
     time.sleep(2)
 
 
+def _hands(name: str) -> bool:
+    """Does its accessibility service run, the one that presses the keys? Allowed is not the same as running: reading the screen over ADB pauses
+    it, and after a stop by force Android leaves it out until it is switched off and on once."""
+    for turn in range(3):
+        for _ in range(5):
+            time.sleep(1.5)
+            _ok, out = A.shell("dumpsys accessibility | grep -i 'bound services'", name)
+            bound = re.search(r"Bound services:\s*\{(.*)", out or "")
+            if bound is None or "FRIDAY Al" in bound[1] or A.ALICI_PKG in bound[1]:      # None: this Android does not tell
+                return True
+        others = [s for s in (A.shell("settings get secure enabled_accessibility_services", name)[1] or "").strip().split(":") if s not in ("", "null", A.ALICI_A11Y)]
+        A.shell("settings put secure enabled_accessibility_services '" + ":".join(others) + "'" if others else "settings delete secure enabled_accessibility_services", name)
+        time.sleep(1)
+        A.allow_receiver(name)
+    return False
+
+
 def _link(name: str) -> str:
     """Hands it the shared memory and presses its "Bağlan". '' or why not."""
     from core import sync_hub
@@ -110,6 +127,8 @@ def repair(name: str = "") -> tuple[bool, str]:
                     return False, "Alıcı çalışıyor ama internete çıkamıyor. Projeksiyonun Wi-Fi'sinde internet yok gibi."
         finally:
             A.press("back", name)                # what was on the screen before comes back
+        if not _hands(name):
+            return False, "Alıcı bağlı ama projeksiyon tuşlara basma iznini uyandırmıyor. Projeksiyonu kapatıp aç; gerisini kendim yaparım."
         said = ", ".join(did)
         return True, (said[:1].upper() + said[1:] + ". " if did else "") + "Projeksiyon hazır; telefonun onu bir dakika içinde kendisi bulur, senin bir şey yapman gerekmez."
 

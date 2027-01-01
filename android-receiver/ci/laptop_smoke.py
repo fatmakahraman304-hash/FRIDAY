@@ -63,6 +63,7 @@ check("the Alıcı says it is linked and its line is up", standing == {"linked":
 A.press("back"); A.shell(f"am force-stop {A.ALICI_PKG}"); time.sleep(2)
 ok, msg = projector_link.repair()
 check("repair wakes a stopped Alıcı", ok and "bağladım" not in msg, msg)
+print("bound:", A.shell("dumpsys accessibility | grep -i 'bound services'")[1][:200])
 pk = A.shell("pm list packages com.friday.alici")[1]
 check("release package present", "package:com.friday.alici\n" in pk + "\n" or pk.strip().endswith("com.friday.alici"), pk)
 granted = A.shell("dumpsys package com.friday.alici | grep WRITE_SECURE_SETTINGS")[1]

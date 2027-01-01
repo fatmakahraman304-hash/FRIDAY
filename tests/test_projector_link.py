@@ -14,7 +14,7 @@ class Projector:
 
     def __init__(self, installed=52, linked=False, line=True, wakes=True, button=True):
         self.installed, self.linked, self.line, self.wakes, self.button = installed, linked, line, wakes, button
-        self.asked, self.code, self.ran = False, "", []
+        self.asked, self.code, self.ran, self.hands = False, "", [], True
 
     def shell(self, cmd, name="", timeout=20):
         self.ran.append(cmd)
@@ -22,6 +22,11 @@ class Projector:
             self.asked, self.code = self.button, cmd.split("setup?s=")[1].rstrip("'")
         elif "force-stop" in cmd:
             self.line = self.wakes
+            self.hands = False
+        elif "settings delete" in cmd:
+            self.hands = True
+        elif "dumpsys accessibility" in cmd:
+            return True, "  Bound services:{" + ("Service[label=FRIDAY Alıcı, x]" if self.hands else "") + "}"
         elif "uiautomator" in cmd:
             rows = [("com.other", "BAĞLAN", "[0,0][10,10]"), (A.ALICI_PKG, "Bağlantı: " + ("kurulu" if self.linked else "kurulmadı — 2. adım")
                     + "&#10;FRIDAY HTTPS köprüsü: " + ("HTTPS bağlı" if self.line else "HTTPS bağlanıyor"), "[0,0][900,300]")]
@@ -68,8 +73,10 @@ class Repair(unittest.TestCase):
         self.assertFalse(any("setup?s=" in c or "force-stop" in c for c in p.ran))
 
     def test_a_silent_line_is_started_again(self):
-        ok, said = self.repair(Projector(linked=True, line=False))
+        p = Projector(linked=True, line=False)
+        ok, said = self.repair(p)
         self.assertTrue(ok and "eniden başlattım" in said, said)
+        self.assertTrue(p.hands)                                         # its keys work again too
         ok, said = self.repair(Projector(linked=True, line=False, wakes=False))
         self.assertTrue(not ok and "internet" in said, said)
 
