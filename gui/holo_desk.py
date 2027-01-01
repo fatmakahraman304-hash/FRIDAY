@@ -27,7 +27,7 @@ class HoloDesk(QWidget):
 
     def __init__(self,parent=None,*,notes_path=None):
         super().__init__(parent)
-        self.stage=None;self._bringing=None;self._report=None;self._other=0;self._line=[];self._first=None;self._guide=None;self._guide_key=""
+        self.stage=None;self._bringing=None;self._report=None;self._other=0;self._line=[];self._first=None;self._guide=None;self._guide_key="";self._marked=None
         self.setFont(px_font(12))
         self.setStyleSheet(f"""
             QWidget {{background:{C.BG};color:{C.TEXT};}}
@@ -113,16 +113,18 @@ class HoloDesk(QWidget):
         when the thing stands there, or could not be brought."""
         if self.stage is None:return self.status.text()
         if params.get("mode")=="save":return self._save(params,report)
+        if params.get("mode")=="test":return self._test(params,report)
+        if params.get("mode")=="produce":return self._produce(report)
         if params.get("mode")=="name_parts":return self._name_now(report)
         if params.get("mode") in ("find_parts","dress") and not params.get("path"):return self._with_file(params,report)
         if params.get("mode") in ("howto","replan","detail"):return self._guide_bring(params,report)
         if params.get("mode")=="again" and not params.get("key"):params={**params,"key":str(self.stage.state.get("key") or "")}
-        if self._bringing and params.get("mode") in ("change","undo","adjust"):      # said one after another: done one after another
+        if self._bringing and params.get("mode") in ("change","undo","adjust","to_mark"):      # said one after another: done one after another
             if len(self._line)>=12:return "Sırada çok değişiklik var; bunlar bitince yenisini söyle."
             self._line.append((dict(params),report));return ""
         if self._bringing:return f"Şu an “{self._bringing}” hazırlanıyor; bitince yenisini getiririm."
         mode=params.get("mode","show");said=str(params.get("query") or "").strip();now=self._other
-        self._bringing=said or {"next":"başka model","blender":"Blender projesi","undo":"önceki hali","adjust":"ayar","make":"resimdeki nesne","find_parts":"gerçek parçaları","photos":"fotoğraftaki nesne","again":"başka motorla aynısı","inside":"parçanın içi","outside":"bütün hali"}.get(mode,"dosya")
+        self._bringing=said or {"next":"başka model","blender":"Blender projesi","undo":"önceki hali","to_mark":"Mark","adjust":"ayar","make":"resimdeki nesne","find_parts":"gerçek parçaları","photos":"fotoğraftaki nesne","again":"başka motorla aynısı","inside":"parçanın içi","outside":"bütün hali"}.get(mode,"dosya")
         self._report=report;self.stage.work(f"{self._bringing} hazırlanıyor…")
         size=params.get("size_m") or 0
         ref,picked=str(self.stage.state.get("ref") or ""),str(params.get("part") or self.stage.state.get("picked") or "")
@@ -138,6 +140,9 @@ class HoloDesk(QWidget):
                 elif mode=="make":thing=engine.draw(said,self._status.emit,seen)
                 elif mode=="change":thing=engine.change(ref,said,picked,self._status.emit)
                 elif mode=="undo":thing=engine.undo(ref)
+                elif mode=="to_mark":
+                    from core import holo_shop
+                    thing=holo_shop.back(ref,int(params.get("n") or 0))
                 elif mode=="adjust":thing=engine.adjust(ref,picked,**{k:params[k] for k in ("scale","shift","mat","color") if params.get(k)})
                 elif mode=="find_parts":thing=engine.find_parts(params["path"],params["title"],params.get("key",""),self._status.emit)
                 elif mode=="show" and params.get("how")=="pieces" and seen:thing=engine.craft(said,"",self._status.emit,seen,params.get("count") or 8)
@@ -318,6 +323,50 @@ class HoloDesk(QWidget):
         self.stage.pack(kind,packed)
         return ""
 
+    # ── the workshop (core/holo_shop.py, web/holo/forge.js) ─────────────────
+    def _test(self,params,report=None):
+        """A load, a fall or a tilt, worked out on the page; the answer is in words."""
+        if not self.stage.state.get("items"):return "Masada bir şey yok; önce ne getireceğimi söyle."
+        asked=str(self.stage.state.get("current") or "")
+        def told(got):
+            if got.get("error"):self._tell(got["error"])
+            if report:report({"asked":asked,"error":got["error"]} if got.get("error") else {"asked":asked,"tested":got.get("text","")})
+        self.stage.test({k:params[k] for k in ("kind","kg","height","part") if params.get(k) is not None},told)
+        return ""
+
+    def _produce(self,report=None):
+        """A folder with every part as its own file and the list of how it is made."""
+        asked=str(self.stage.state.get("current") or "")
+        if not asked:return "Masada bir şey yok; önce ne getireceğimi söyle."
+        def told(result):
+            self._tell(result.get("error") or result["did"])
+            if report:report({"asked":asked,**result})
+        def packed(data,error):
+            if data is None:told({"error":error});return
+            from core import holo_shop,open_page
+            try:got=holo_shop.produce(data)
+            except (OSError,ValueError) as exc:told({"error":f"Üretim dosyalarını yazamadım: {exc}"});return
+            open_page.path(got["path"])
+            told({"did":f"{got['parts']} parçanın üretim dosyası ve üretim listesi hazır: {got['path']}","path":got["path"]})
+        self.stage.pack("parts",packed)
+        return ""
+
+    def _mark(self,params):
+        from core import holo_shop
+        from core.holo_engine import Nothing
+        state=self.stage.state
+        if not state.get("items"):return {"ok":False,"error":"Masada bir şey yok; önce ne getireceğimi söyle."}
+        try:got=holo_shop.mark(str(state.get("ref") or ""),str(params.get("query") or ""),str(state.get("tested") or ""),float(state.get("weight") or 0))
+        except (Nothing,OSError,ValueError) as exc:return {"ok":False,"error":str(exc)}
+        self._marked=None;self._marks_follow();self.stage.say(f"Mark {got['n']} saklandı.")
+        return {"ok":True,"n":got["n"],"marks":len(holo_shop.rows(str(state["ref"])))}
+
+    def _marks_follow(self):
+        """The Marks of what stands in front now."""
+        from core import holo_engine,holo_shop
+        ref=str(self.stage.state.get("ref") or "");now=(ref,id(holo_engine._drawings.get(ref,{}).get("plan")))
+        if now!=self._marked:self._marked=now;self.stage.marks(holo_shop.rows(ref))
+
     def _ask_save(self):
         title="".join(c for c in str(self.stage.state.get("current") or "") if c.isalnum() or c in " -_").strip()
         if not title:self.stage.say("Masada kaydedilecek bir şey yok.");return
@@ -331,6 +380,7 @@ class HoloDesk(QWidget):
         if self.stage is None:
             done({"ok":False,"error":self.status.text()});return
         if params.get("do")=="engines":self._engines()
+        if params.get("do")=="mark":done(self._mark(params));return
         if params.get("do") in ("plan","step","print"):done(self._guide_order(params));return
         self.stage.command(params,done)
 
@@ -494,11 +544,16 @@ class HoloDesk(QWidget):
         elif name=="change":self._start({"mode":"change","query":str(said.get("q",""))[:600]})
         elif name=="undo":self._start({"mode":"undo"})
         elif name=="save":self._ask_save()
+        elif name=="produce":self._start({"mode":"produce"})
+        elif name=="to_mark":self._start({"mode":"to_mark","n":int(said.get("n") or 0)})
+        elif name=="mark":
+            got=self._mark({})
+            if got.get("error"):self.stage.say(got["error"])
         elif name in ("find_parts","name_parts","again"):self._start({"mode":name})
         elif name=="dress":self._start({"mode":"dress","query":str(said.get("q",""))[:400]})
         elif name=="engines":self._engines()
         elif name in ("engine","page"):self._engine_said(name,said)
-        elif name=="state":self._guide_follow()
+        elif name=="state":self._guide_follow();self._marks_follow()
         elif name=="guide":self._guide_said(said)
         elif name in ("inside","outside"):self._start({"mode":name,"part":str(said.get("part",""))[:80]})
         elif name=="adjust" and said.get("ref")==self.stage.state.get("ref"):self._start({"mode":"adjust","part":str(said.get("part","")),**{k:said[k] for k in ("scale","shift","mat","color") if k in said}})
@@ -512,7 +567,7 @@ class HoloDesk(QWidget):
             self.stage.shelf([{"key":k,"title":v[0]} for k,v in holo_ready.READY.items()],engine.shelf())
         elif name=="note":self.write_notes(str(said.get("text","")))
         elif name=="ready":
-            self.stage.note(self.notes,self.notes_locked);self._guide_key=""
+            self.stage.note(self.notes,self.notes_locked);self._guide_key="";self._marked=None
         elif name=="dropped":self._dropped(said["path"])
         elif name in ("thumb","shot"):self._picture(name,said)
         elif name=="error":self.stage.say(str(said.get("text","")))

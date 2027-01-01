@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-473 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
+475 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -267,6 +267,7 @@
 - Yol haritası: masadakinin nasıl yapılacağı; parçalar, malzeme ve alet listesi, adım adım yapılış, her adım modelin üstünde — `holo_desk/howto, holo_desk/replan, holo_desk/detail, holo_desk/step, holo_desk/plan, holo_desk/print`
 - Bir parçanın içini ayrı model olarak en küçük parçalarına kadar açma ve bütününe dönme — `holo_desk/inside, holo_desk/outside`
 - Masadakini dosya olarak kaydetme (GLB, 3D yazıcı için STL) ve Blender'a gönderme — `holo_desk/save`
+- Atölye: robot kollarla montaj, yük, düşme ve devrilme denemesi, Mark sürümleri, üretim dosyaları — `holo_desk/fabricate, holo_desk/test, holo_desk/mark, holo_desk/to_mark, holo_desk/produce`
 - Masadakini inceleme: parçala / birleştir, parça seç, kesit, ölç, röntgen, çalıştır — `holo_desk/explode, holo_desk/section, holo_desk/isolate, holo_desk/explain`
 - Kendi dosyan masada: GLB, OBJ, STL, FBX, Blender, DXF plan, resim — `holo_desk/file, holo_desk/blender`
 - Kameradaki nesneden 3D model — `holo_desk/scan3d`
@@ -538,7 +539,7 @@
 
 # Her şey, tek tek
 
-338 parça, koddan kendiliğinden çıkarılır; yeni eklenen de buraya ve sistem denetimine kendiliğinden girer.
+340 parça, koddan kendiliğinden çıkarılır; yeni eklenen de buraya ve sistem denetimine kendiliğinden girer.
 
 ## Araç (124)
 - Acil dur ve işler (job_control): cancel, list, hold
@@ -589,7 +590,7 @@
 - Hava durumu (weather_report)
 - Her cihazda FRIDAY (friday_everywhere): setup, link, status, update_all, remove_devices, encrypt, recovery, restore
 - Hesaplar ve karşılaştırmalar (studio_utilities): savings_plan, convert, portions, split_cost, stats, compare, conflicts, text_diff, dice, check_total, formula, task_schedule, budget_summary, weighted_options, trend, data_quality, priority_matrix
-- Holo Masa (holo_desk): open, close, reset, object, status, scan3d, show, make, change, undo, next, file, blender, save, find_parts, name_parts, again, dress, inside, outside, howto, replan, detail, explode, assemble, part, isolate, pull, hide, show_all, section, look, dims, run, rotate, turn, scale, size, choose, remove, clear, engines, plan, step, print, explain
+- Holo Masa (holo_desk): open, close, reset, object, status, scan3d, show, make, change, undo, next, file, blender, save, find_parts, name_parts, again, dress, inside, outside, howto, replan, detail, test, to_mark, produce, explode, assemble, part, isolate, pull, hide, show_all, section, look, dims, run, rotate, turn, scale, size, choose, remove, clear, engines, plan, step, print, fabricate, mark, explain
 - IFC modeli (ifc_model): report, excel, compare
 - Işık (wiz_light): discover, status, on, off, brightness, brighter, dimmer, color, rgb, white, scene, film, game, sleep, work, relax, name
 - Kamera taraması (camera_scan)
@@ -848,7 +849,7 @@
 - weekly_planner
 - windows_power
 
-## Betik (39)
+## Betik (41)
 - browser_bridge/background.js
 - browser_bridge/wa_call.js
 - browser_bridge/wa_call_page.js
@@ -866,7 +867,9 @@
 - web/eye.js
 - web/facts.js
 - web/holo/build.js: yalnız geliştirirken kullanılır
+- web/holo/forge.js: Holo Masa'nın atölyesi; tools/verify_holo_stage.py gerçek pencerede dener
 - web/holo/holo.js: Holo Masa'nın sayfası; tools/verify_holo_stage.py gerçek pencerede dener
+- web/holo/strength.js: atölyenin dayanım hesabı; tests/holo_strength.test.js ders kitabı formülleriyle karşılaştırır
 - web/holo/three.bundle.js: hazır 3D kütüphanesi, FRIDAY'in kodu değil
 - web/jobs.js
 - web/laptop.js
@@ -897,3 +900,4 @@
 - Hafıza (memory/)
 - Eklentiler (plugins/)
 - Güvenlik (security/)
+

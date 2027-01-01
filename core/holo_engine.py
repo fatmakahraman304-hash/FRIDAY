@@ -107,6 +107,7 @@ def _write(rows: list[dict]) -> None:
 
 def _keep(thing: dict, path: Path, asked: str = "") -> dict:
     """Remembers a model file; the oldest leave when there are too many."""
+    from core import holo_shop
     key = path.stem
     with _lock:
         rows = [r for r in _rows() if r["file"] != path.name]
@@ -115,6 +116,7 @@ def _keep(thing: dict, path: Path, asked: str = "") -> dict:
         for r in rows[KEEP:]:
             for old in (folder() / r["file"], folder() / f"{r['key']}.thumb.jpg"):
                 old.unlink(missing_ok=True)
+            holo_shop.forget(r["key"])
             if r.get("src") and not any(k.get("src") == r["src"] for k in rows[:KEEP]):
                 (folder() / r["src"]).unlink(missing_ok=True)
         _write(rows[:KEEP])
@@ -585,7 +587,7 @@ STANDS = ("Masadaki hazır bir model; şekli sözle değişmez. Parçalarını g
 
 def _redrawn(ref: str, plan: dict, past: list[dict], last: str) -> dict:
     """The changed drawing takes the place of the old one; one of FRIDAY's own ready models is left as it was and a copy is changed."""
-    from core import holo_guide, statefile
+    from core import holo_guide, holo_shop, statefile
     key = ref if any(r["key"] == ref for r in _rows()) else f"cizim-{time.strftime('%Y%m%d-%H%M%S')}"
     out = folder() / f"{key}.json"
     if not statefile.write(out, plan):
@@ -593,6 +595,7 @@ def _redrawn(ref: str, plan: dict, past: list[dict], last: str) -> dict:
     _drawings[key] = {"plan": plan, "past": past[-30:], "last": last}
     row = next((r for r in _rows() if r["key"] == key), {})
     holo_guide.follow(ref, key)
+    holo_shop.follow(ref, key)
     return {**_keep(_drawn(plan, key=key, credit=DRAWN, **({"of": row["of"]} if row.get("of") else {})), out, row.get("asked", "")), "replaces": ref}
 
 

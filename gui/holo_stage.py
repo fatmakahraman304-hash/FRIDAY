@@ -17,7 +17,7 @@ from PyQt6.QtGui import QGuiApplication, QKeySequence
 from gui.globe_view import WAYS, GlobeView
 from gui.theme import C
 
-EVENTS = frozenset({"ready", "broken", "added", "state", "ask", "file", "shelf", "own", "other", "note", "change", "undo", "adjust", "save", "packed", "find_parts", "name_parts", "again", "dress", "engines", "engine", "page", "guide", "inside", "outside", "thumb", "shot", "error"})
+EVENTS = frozenset({"ready", "broken", "added", "state", "ask", "file", "shelf", "own", "other", "note", "change", "undo", "adjust", "save", "packed", "find_parts", "name_parts", "again", "dress", "engines", "engine", "page", "guide", "inside", "outside", "thumb", "shot", "error", "tested", "mark", "to_mark", "produce"})
 FELL = "3D görüntü çöktü; masa yeniden açılıyor."
 _EDITING = (Qt.Key.Key_A, Qt.Key.Key_C, Qt.Key.Key_V, Qt.Key.Key_X, Qt.Key.Key_Y, Qt.Key.Key_Z)
 
@@ -194,7 +194,7 @@ class HoloStage(GlobeView):
                 self._stands = come["thing"]
             if come and come["done"]:
                 come["done"](words)
-        elif name == "packed":
+        elif name in ("packed", "tested"):
             done = self._done.pop(words.get("token"), None)
             if done:
                 done(words)
@@ -275,6 +275,18 @@ class HoloStage(GlobeView):
             self._js("piece", 0, 4_000_000, back=piece)
         self._done[self._token] = packed
         self._js("pack", kind, self._token)
+
+    def test(self, order: dict, done) -> None:
+        """done({"text"} or {"error"}): a trial of the thing on the table (web/holo/forge.js); some seconds."""
+        if not self.live:
+            done({"error": "Holo Masa daha açılıyor; bir saniye sonra yeniden dene."})
+            return
+        self._token += 1
+        self._done[self._token] = done
+        self._js("test", order, self._token)
+
+    def marks(self, rows: list[dict]) -> None:
+        self._js("marks", rows)
 
     def shelf(self, ready: list[dict], own: list[dict]) -> None:
         rows = []
