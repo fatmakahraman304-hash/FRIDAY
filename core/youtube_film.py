@@ -214,6 +214,83 @@ def _ask(prompt: str):
     return got
 
 
+def _ask_script(prompt: str):
+    """The long one. Spoken by the voice session and written down again, a script may lose its form, so that one is asked only when no other answers."""
+    from core import gemini
+    for turn in range(2):
+        got = gemini.as_json(prompt, tier=gemini.SMART if turn else gemini.LONG, config={"response_mime_type": "application/json"}, timeout_ms=180_000)
+        if got is not None or not gemini.api_key():
+            return got
+        if not turn:
+            time.sleep(6)
+    return None
+
+
+_SAYS = ("say", "text", "line", "speech", "dialogue", "dialog", "narration", "voiceover", "content")
+
+
+def _lines(sc: dict) -> list[dict]:
+    """What is said in a scene, however the model wrote it down: a list of lines, of bare sentences, one sentence, or under another name."""
+    got = next((sc[k] for k in ("lines", "dialogue", "dialog", "dialogues", "narration", "voiceover", "speech") if sc.get(k)), None)
+    out = []
+    for x in got if isinstance(got, list) else [got] if got else []:
+        if isinstance(x, str):
+            out.append({"who": "narrator", "text": x})
+        elif isinstance(x, dict):
+            text = next((x[k] for k in _SAYS[1:] if isinstance(x.get(k), str) and x[k].strip()), "")
+            out.append({**x, "who": x.get("who") or x.get("speaker") or x.get("character") or x.get("id") or "narrator", "text": text})
+    return out
+
+
+def _kind(sc: dict) -> str:
+    """The kind of a scene by its name, or else by what it carries."""
+    said = str(sc.get("kind") or sc.get("type") or sc.get("scene_type") or "").strip().lower()
+    if said in KINDS:
+        return said
+    for key, kind in (("options", "quiz"), ("sides", "compare"), ("items", "points"), ("show", "map"), ("search", "clip"), ("value", "number")):
+        if sc.get(key) not in (None, "", []):
+            return kind
+    if sc.get("draw"):
+        return "paint" if len(str(sc["draw"]).split()) > 20 else "picture"
+    return next((k for k in KINDS if k in re.split(r"[^a-z]+", said)), "stage" if sc.get("actors") or sc.get("place") or _lines(sc) else "title" if sc.get("title") else "")
+
+
+def _quiz(sc: dict) -> dict:
+    """The question, its answers as words and the right one as a place from 0: models give the letter, the words or the number as text as well."""
+    options = [_s(next((o[k] for k in ("text", "label", "answer", "name", "value") if o.get(k)), "") if isinstance(o, dict) else o, 60) for o in (sc.get("options") if isinstance(sc.get("options"), list) else [])]
+    mark = re.compile(r"^\s*[A-Da-d1-4][).:\-]\s+")
+    bare = [mark.sub("", o) for o in options] if options and all(map(mark.match, options)) else options
+    answer = next((sc[k] for k in ("answer", "correct", "correct_answer", "correctAnswer", "answer_index", "correct_index") if sc.get(k) is not None), None)
+    if answer is None:
+        answer = next((i for i, o in enumerate(sc.get("options") or []) if isinstance(o, dict) and (o.get("correct") is True or o.get("is_correct") is True)), None)
+    if isinstance(answer, str):
+        said = answer.strip()
+        place = next((i for i, o in enumerate(bare) if o and spoken_words(o) == spoken_words(mark.sub("", said))), None)
+        answer = place if place is not None else int(said) if said.isdigit() else "abcd".index(said[0].lower()) if re.fullmatch(r"[A-Da-d][).:]?", said) else None
+    title = next((sc[k] for k in ("title", "question", "text") if isinstance(sc.get(k), str) and sc[k].strip()), "")
+    return {"title": title, "options": bare, "answer": answer, "after": sc.get("after") or sc.get("explanation") or sc.get("reveal") or ""}
+
+
+def straight(raw: dict) -> dict:
+    """An answer in the form that was asked for. Models rename a field or wrap the whole now and then; what they wrote is used all the same."""
+    if not isinstance(raw, dict):
+        return {}
+    names = ("scenes", "scene", "sahneler", "shots", "scene_list")
+    if not any(raw.get(k) for k in names):                            # {"film": {...}}
+        inner = next((v for v in raw.values() if isinstance(v, dict) and any(v.get(k) for k in names)), None)
+        raw = {**{k: v for k, v in raw.items() if v is not inner}, **inner} if inner else raw
+    got = next((raw[k] for k in names if raw.get(k)), [])
+    rows = list(got.values()) if isinstance(got, dict) and not got.get("kind") else got if isinstance(got, list) else [got]
+    scenes = []
+    for sc in _rows(rows):
+        sc = next((v for v in sc.values() if isinstance(v, dict) and len(sc) == 1), sc)             # {"stage": {...}}
+        kind = _kind(sc) or next((k for k in KINDS if isinstance(sc.get(k), dict)), "")
+        scenes.append({**sc, "kind": kind, "lines": _lines(sc), **(_quiz(sc) if kind == "quiz" else {})})
+    cast = raw.get("cast") or raw.get("characters")
+    cast = [{"id": k, **v} for k, v in cast.items() if isinstance(v, dict)] if isinstance(cast, dict) else cast
+    return {**raw, "title": raw.get("title") or raw.get("name") or "", "scenes": scenes, "cast": cast}
+
+
 def ask_script(topic: str, fmt: str, seconds: float, tall: bool, *, kids: bool, language: str = "Türkçe", series: str = "", past: list[str] | None = None,
                learned: str = "", craft: str = "", facts: str = "", wrong: list[str] | None = None, before: dict | None = None, part: tuple[int, int] = (1, 1), told: str = "", tone: str = "", drawn: list[str] | None = None, own: bool = False, text: str = "", ask=None) -> dict | None:
     from core import youtube_paint as yp, youtube_world as yw
@@ -255,8 +332,8 @@ def ask_script(topic: str, fmt: str, seconds: float, tall: bool, *, kids: bool, 
               + (f"\nTHE STORY SO FAR:\n{told[-6000:]}" if told else ""))
     if before and wrong:
         p += "\n\nYour last script had these faults. Correct them and keep the rest:\n- " + "\n- ".join(wrong[:12]) + "\n\nLAST SCRIPT:\n" + json.dumps(before, ensure_ascii=False)[:14000]
-    got = (ask or _ask)(p)
-    return got if isinstance(got, dict) else None
+    got = (ask or _ask_script)(p)
+    return straight(got) if isinstance(got, dict) else None
 
 
 def _whole(topic, fmt, seconds, tall, *, before=None, **k) -> dict | None:
@@ -549,6 +626,21 @@ def faults(film: dict, *, past: list[str] | None = None, seconds: float = 60, te
     return out
 
 
+_PLAIN = ((r"only (\d+) usable scenes; at least (\d+).*", r"\1 sahne var, en az \2 gerekli"), (r"only (\d+) spoken words; about (\d+).*", r"konuşma kısa: \1 kelime, yaklaşık \2 olmalı"), (r"(\d+) spoken words are too many; about (\d+).*", r"konuşma uzun: \1 kelime, yaklaşık \2 sığar"),
+          (r"a quiz needs.*", "en az üç tam bilmece gerekli"), (r"no title", "başlık yok"), (r"the title is longer.*", "başlık uzun"), (r"the title is in capitals", "başlık büyük harfle"), (r"repeat: .*", "eski bir videoya çok benziyor"),
+          (r"the first line greets.*", "selamla başlıyor, doğrudan konuya girmeli"), (r"lines are too long.*", "cümleler küçük çocuklar için uzun"), (r"a line is longer.*", "bir cümle çok uzun"), (r"three scenes in a row.*", "art arda üç sahne aynı görünüyor"),
+          (r"a documentary needs.*", "belgesele en az üç resimli sahne gerekli"), (r"this format lives on real footage.*", "gerçek görüntülü sahne az"), (r"this format lives on its own.*", "resimli sahne az"), (r"this format plays on the map.*", "haritalı sahne az"), (r"at least two countries.*", "konuşan en az iki ülke gerekli"),
+          (r"\d+ painted scenes.*", "resimli sahne fazla"), (r"a `draw` is too short.*", "resim tarifi kısa"), (r"the spoken lines are not exactly.*", "metnin olduğu gibi kullanılmamış"))
+
+
+def _plain(fault: str) -> str:
+    """A fault as the owner reads it; the model gets the English one."""
+    for pattern, said in _PLAIN:
+        if re.fullmatch(pattern, fault):
+            return re.sub(pattern, said, fault)
+    return fault
+
+
 def review(film: dict, *, kids: bool, ask=None) -> list[str] | None:
     """A second reader's objections: what must not be published. [] = none, None = nobody answered."""
     text = {"title": film["title"], "description": film["description"], "cast": [(c["name"], c["kind"]) for c in film["cast"]],
@@ -566,19 +658,29 @@ def review(film: dict, *, kids: bool, ask=None) -> list[str] | None:
 
 
 def write(topic: str, fmt: str, seconds: float, tall: bool, *, kids: bool, language: str = "Türkçe", series: str = "", cast=None, past=None, learned: str = "", craft: str = "", facts: str = "", tone: str = "", own: bool = False, drawn=None, change: str = "", before: dict | None = None, text: str = "", ask=None, stage=lambda t: None, say=lambda t: None) -> dict:
-    """A script that passed both checks, or FilmError."""
+    """A script that passed both checks, or FilmError. An answer without scenes is no script: it is asked for anew and not counted, and so is
+    a model that stays silent for a moment."""
+    asked, lost = 0, 0
     raw, wrong, film = before, [f"THE OWNER WATCHED THE FILM AND WANTS THIS CHANGED: {change}"] if before and change else [], None
-    for turn in range(3):
-        stage("senaryo yazılıyor" if not turn else "senaryo düzeltiliyor")
+    while asked < 3:
+        stage("senaryo yazılıyor" if film is None else "senaryo düzeltiliyor")
         got = _whole(topic, fmt, seconds, tall, kids=kids, language=language, series=series, past=past, learned=learned, craft=craft, facts=facts, wrong=wrong, before=raw, tone=tone, own=own, drawn=drawn, text=text, ask=ask)
-        if got is None:
-            if film is None and turn < 2:
-                continue
-            raise FilmError("Senaryoyu yazacak model cevap vermedi; biraz sonra tekrar deneyelim")
-        raw, film = got, fit(got, fmt, cast, drawn)
+        now = fit(got, fmt, cast, drawn) if got is not None else None
+        if now is None or not now["scenes"]:
+            lost += 1
+            if now is not None:
+                print(f"[YouTube] a script without a usable scene; its fields: {sorted(got)[:20]}, scenes: {[sorted(x)[:12] for x in _rows(got.get('scenes'))[:2]]}")
+            if lost > 3:
+                raise FilmError("Senaryoyu yazacak model şu an cevap vermiyor; ücretsiz kullanım hakkı dolmuş olabilir, sonra tekrar denenir" if now is None else "Model eksik bir senaryo verip duruyor; sonra tekrar denenir")
+            say("Yazar cevap vermedi, bekleyip yeniden soruyorum." if now is None else "Senaryo eksik geldi, yeniden istiyorum.")
+            if ask is None:
+                time.sleep(20 * lost if now is None else 3)
+            continue
+        asked += 1
+        raw, film = got, now
         wrong = faults(film, past=past, seconds=seconds, text=text)
         if wrong:
-            say("Senaryoda düzeltilecek: " + "; ".join(wrong)[:300])
+            say("Senaryoda düzeltilecek: " + "; ".join(_plain(w) for w in wrong)[:300])
             continue
         stage("senaryo denetleniyor")
         said = review(film, kids=kids, ask=ask)
@@ -593,7 +695,7 @@ def write(topic: str, fmt: str, seconds: float, tall: bool, *, kids: bool, langu
             raise FilmError("Metnin çocuk videosu için uygun bulunmadı: " + "; ".join(said[:2])[:240])
         wrong = said
         say("Denetçi buldu: " + "; ".join(said)[:300])
-    raise FilmError("Üç denemede de yayımlanabilecek bir senaryo çıkmadı: " + "; ".join(wrong[:2])[:240])
+    raise FilmError("Üç denemede de yayımlanabilecek bir senaryo çıkmadı: " + "; ".join(_plain(w) for w in wrong[:2])[:240])
 
 
 # ── time and sound ──────────────────────────────────────────────────────────

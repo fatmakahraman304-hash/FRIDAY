@@ -67,6 +67,47 @@ class Script(unittest.TestCase):
         with self.assertRaisesRegex(yf.FilmError, "denetleyecek"):
             yf.write("tilki", "cizgi_film", 75, False, kids=False, ask=lambda p: None if p.startswith("You check") else script())
 
+    def test_another_way_of_writing_it_down_is_read_all_the_same(self):
+        """1.1.2027: three answers in a row ended in "0 usable scenes", and no film was made."""
+        odd = {"film": {"title": "Bil bakalım", "characters": {"tilki": {"name": "Tilki", "kind": "fox"}}, "scenes": [
+            {"type": "quiz", "question": "En büyük hayvan?", "options": ["A) Fil", "B) Balina"], "answer": "B", "dialogue": ["Bil bakalım!"]},
+            {"quiz": {"title": "Kaç ayak?", "options": ["Dört", "Altı"], "correct_answer": "altı", "lines": "Böceğe bak."}},
+            {"kind": "quiz", "title": "Hangi renk?", "options": [{"text": "Mavi"}, {"text": "Yeşil", "correct": True}], "lines": [{"speaker": "tilki", "line": "Yaprağa bak."}]},
+            {"kind": "quiz", "title": "Kaç?", "options": ["bir", "iki"], "answer": "1", "lines": []}]}}
+        film = yf.fit(yf.straight(odd), "bilmece")
+        self.assertEqual([(s["kind"], s["answer"]) for s in film["scenes"]], [("quiz", 1)] * 4)
+        self.assertEqual(film["scenes"][0]["options"], ["Fil", "Balina"])
+        self.assertEqual([s["lines"][0]["text"] for s in film["scenes"][:3]], ["Bil bakalım!", "Böceğe bak.", "Yaprağa bak."])
+        self.assertEqual(film["scenes"][2]["lines"][0]["who"], "tilki")
+        good = script()
+        self.assertEqual(yf.fit(yf.straight(good), "cizgi_film"), yf.fit(good, "cizgi_film"))                          # what was right stays as it was
+        for junk in ({}, {"scenes": "yok"}, {"scenes": [None, 3, {}]}, {"scenes": {"a": {"kind": "quiz", "options": "x"}}}):
+            self.assertEqual(yf.fit(yf.straight(junk), "bilmece")["scenes"], [])
+
+    def test_an_empty_answer_is_asked_for_anew_and_never_corrected(self):
+        asked, answers, told = [], [None, {"title": "boş"}, script()], []
+
+        def ask(prompt):
+            if prompt.startswith("You check"):
+                return {"faults": []}
+            asked.append(prompt)
+            return answers[len(asked) - 1]
+        self.assertTrue(yf.write("tilki", "cizgi_film", 75, False, kids=True, ask=ask, say=told.append)["scenes"])
+        self.assertFalse(any("LAST SCRIPT" in p for p in asked))
+        self.assertEqual(len(told), 2)
+        with self.assertRaisesRegex(yf.FilmError, "eksik bir senaryo"):
+            yf.write("tilki", "cizgi_film", 75, False, kids=True, ask=lambda p: {"title": "boş"})
+
+    def test_the_script_is_not_spoken_and_heard_again(self):
+        from core import gemini
+        self.assertIn(gemini.LIVE, gemini._row("x", gemini.SMART, "k"))
+        self.assertNotIn(gemini.LIVE, gemini._row("x", gemini.LONG, "k"))
+        self.assertTrue(gemini._row("x", gemini.LONG, "k"))
+
+    def test_the_owner_reads_the_faults_in_turkish(self):
+        for fault in yf.faults(yf.fit({}, "bilmece"), seconds=60):
+            self.assertNotRegex(yf._plain(fault), "scenes|spoken|quiz|title")
+
     def test_times_chapters_and_texts(self):
         film, voices, effects = yf.lay_out(yf.fit(script(), "cizgi_film"), lambda t, p, _how: snd.character(voice(t, ""), p))
         self.assertEqual(len(voices), 14)

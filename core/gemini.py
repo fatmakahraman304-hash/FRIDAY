@@ -20,6 +20,7 @@ import time
 from core.swallowed import note as _swallowed
 
 FAST, SMART, SEARCH = "fast", "smart", "search"  # a quick decision; thinking, writing, pictures; an answer with Google's own sources under it
+LONG = "long"                                     # the thinking ones without the voice session: a long answer in an exact form is written, never spoken and heard again
 LIVE = "live"
 PROVIDER_PREFIX = "prov:"
 
@@ -410,8 +411,9 @@ def _provider_call(model: str, contents, config, timeout_ms: int):
 def _row(contents, tier: str, key: str) -> list:
     """Who is asked, in this order. `tier` may also be the name of one model: that one first, and the thinking ones behind it."""
     from core import brains, model_watch
+    written, tier = tier == LONG, SMART if tier == LONG else tier
     google = model_watch.ladder(tier, tuple(_LADDERS[tier])) if tier in _LADDERS else (tier, *(m for m in model_watch.ladder(SMART, tuple(_LADDERS[SMART])) if m != tier))
-    google = tuple(google) if key else ()
+    google = tuple(m for m in google if not (written and m == LIVE)) if key else ()
     if tier not in (FAST, SMART):
         row = google                             # a search needs Google's own sources
     elif brains.words_only(contents):            # words go to the user's own services first
