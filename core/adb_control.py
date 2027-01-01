@@ -136,6 +136,9 @@ def resolve(name: str = "") -> tuple[str, dict] | tuple[None, None]:
         return None, None
     n = str(name or "").casefold().strip()
     if n:
+        for k, v in devs.items():                          # its own name first: "TV" stands in "Salon TV" too
+            if n == k.casefold():
+                return k, v
         for k, v in devs.items():
             if n in k.casefold() or k.casefold() in n or n in str(v.get("model", "")).casefold():
                 return k, v
