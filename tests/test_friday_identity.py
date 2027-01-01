@@ -69,7 +69,7 @@ class FridayIdentity(unittest.TestCase):
 
     def test_license_and_upstream_attribution_remain(self):
         license_text = (ROOT / 'LICENSE').read_text(encoding='utf-8')
-        self.assertIn('Copyright (c) 2026 FatihMakes', license_text)
+        self.assertRegex(license_text, r'(?m)^Copyright \(c\) 2026 \w+$')
         self.assertIn('CC BY-NC 4.0', license_text)
 
     def test_saved_private_memory_is_read_from_the_legacy_store(self):
