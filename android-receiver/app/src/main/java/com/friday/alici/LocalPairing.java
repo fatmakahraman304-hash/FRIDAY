@@ -47,7 +47,7 @@ final class LocalPairing {
         WifiManager wifi = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         if (wifi == null || wifi.getConnectionInfo() == null) throw new Exception("Wi-Fi bulunamadı");
         String ip = Formatter.formatIpAddress(wifi.getConnectionInfo().getIpAddress());
-        if ("0.0.0.0".equals(ip)) throw new Exception("Projeksiyonu Wi-Fi ağına bağla");
+        if ("0.0.0.0".equals(ip)) throw new Exception("Bu cihazı Wi-Fi ağına bağla");
         server = new ServerSocket(0, 4);
         String url = "http://" + ip + ":" + server.getLocalPort() + "/" + nonce;
         workers.execute(() -> {
@@ -98,7 +98,7 @@ final class LocalPairing {
             }
             if (value == null || Gist.parseSetup(value) == null) { respond(s, 400, "Geçersiz FRIDAY bağlantısı"); return; }
             used = true;
-            respond(s, 200, "<!doctype html><html lang='tr'><meta charset='utf-8'><body><h2>Bağlantı projeksiyona gönderildi.</h2><p>FRIDAY Alıcı ekranını kontrol et.</p></body></html>");
+            respond(s, 200, "<!doctype html><html lang='tr'><meta charset='utf-8'><body><h2>Bağlantı gönderildi.</h2><p>FRIDAY Alıcı ekranını kontrol et.</p></body></html>");
             final String setup = value;
             main.post(() -> callback.onSetup(setup));
             close();

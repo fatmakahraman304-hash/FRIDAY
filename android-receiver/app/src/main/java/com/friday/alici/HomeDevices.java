@@ -288,7 +288,7 @@ final class HomeDevices {
 
     private String install(String ip, String name, String code, Tell tell) throws Exception {
         guard(ip);
-        if (ip.equals(net.own())) return "HAZIR — " + ip + " bu projeksiyonun kendisi; zaten bağlı.";
+        if (ip.equals(net.own())) return "HAZIR — " + ip + " benim üzerinde çalıştığım cihazın kendisi; zaten bağlı.";
         if (name.isEmpty() && waiting.containsKey(ip)) name = waiting.get(ip);
         Map<String, JSONObject> ways = candidates(ip);
         if (ways.isEmpty()) { Thread.sleep(1500); ways = candidates(ip); }

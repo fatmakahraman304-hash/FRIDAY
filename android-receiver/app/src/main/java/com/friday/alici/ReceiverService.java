@@ -98,6 +98,10 @@ public class ReceiverService extends Service {
         } catch (Exception e) {
             prefs(this).edit().putString(CrashGuard.KEY, "Ön plan bildirimi: " + e.getClass().getSimpleName()).apply();
         }
+        if (!running && DeviceOps.isPhone(this)) {
+            carry();
+            return START_STICKY;
+        }
         if (!running) {
             try {
                 lanRemote = new LanRemote(this, (op, arg) -> {
@@ -133,8 +137,26 @@ public class ReceiverService extends Service {
         return START_STICKY;
     }
 
+    private android.os.PowerManager.WakeLock awake;
+    private WifiManager.WifiLock wifiAwake;
+
+    /** An old phone taken along to another house: it stands on that house's Wi-Fi and drives the devices there for the owner's own phone.
+     *  Nothing of the phone itself can be reached: no keys, no screen, no apps, no local page on somebody else's network. */
+    private void carry() {
+        running = true;
+        try {
+            awake = getSystemService(android.os.PowerManager.class).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "friday:arac");
+            awake.acquire();
+            wifiAwake = ((WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE)).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "friday:arac");
+            wifiAwake.acquire();
+        } catch (Exception e) { android.util.Log.w("FRIDAY", "wake lock", e); }
+        new Thread(this::loop, "alici").start();
+    }
+
     @Override public void onDestroy() {
         running = false;
+        if (awake != null && awake.isHeld()) awake.release();
+        if (wifiAwake != null && wifiAwake.isHeld()) wifiAwake.release();
         if (lanRemote != null) lanRemote.stop();
         if (relayRemote != null) relayRemote.stop();
         lanAddress = ""; status = "kapalı"; super.onDestroy();
@@ -212,7 +234,7 @@ public class ReceiverService extends Service {
                     if (r[0] == null || r[0].isEmpty()) continue;
                     String cid = me + "-a" + Long.toString(System.currentTimeMillis(), 36);
                     JSONObject msg = new JSONObject().put("id", cid)
-                            .put("kind", "say").put("text", "Projeksiyon: " + r[1])
+                            .put("kind", "say").put("text", (DeviceOps.isPhone(this) ? "" : "Projeksiyon: ") + r[1])
                             .put("from", prefs(this).getString("name", "Projeksiyon")).put("ts", now());
                     writes.put("cmd-" + r[0] + "-" + cid + ".json", msg.toString());   // its own file: never overwritten
                 }
@@ -278,6 +300,9 @@ public class ReceiverService extends Service {
     private static String orEmpty(String s, String d) { return s == null || s.trim().isEmpty() ? d : s; }
 
     private JSONObject beat(String me) throws Exception {
+        if (DeviceOps.isPhone(this)) return new JSONObject().put("id", me).put("name", "Taşınan telefon").put("kind", "receiver").put("carried", true)
+                .put("seen", now()).put("commands", true).put("active", false).put("model", Build.MANUFACTURER + " " + Build.MODEL).put("android", Build.VERSION.RELEASE)
+                .put("caps", new JSONArray().put("devices")).put("home", home().list(false));
         String name = prefs(this).getString("name", "Projeksiyon");
         JSONArray apps = new JSONArray();
         for (String a : appLabels().keySet()) apps.put(a);
@@ -295,6 +320,7 @@ public class ReceiverService extends Service {
     // ── what the receiver can do ───────────────────────────────────────────
     private String run(JSONObject c, Map<String, String> files, Map<String, String> writes) {
         String op = c.optString("op", c.optString("kind")), arg = c.optString("arg", c.optString("text", ""));
+        if (DeviceOps.isPhone(this) && !"home".equals(op)) return "Taşınan telefon yalnız bulunduğu evin televizyon, projeksiyon ve modemini yönetir.";
         try {
             switch (op) {
                 case "key": return key(arg);

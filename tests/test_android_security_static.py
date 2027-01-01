@@ -36,6 +36,11 @@ class AndroidCredentialSecurity(unittest.TestCase):
         self.assertIn("putString(HOME_KEY, encrypt(text))", store)
         self.assertNotIn('"home"', lan.replace('"home"}', ""))                 # only over the encrypted ways, never the clear-text local page
 
+    def test_a_phone_taken_along_drives_the_houses_devices_and_nothing_else(self):
+        service = source("android-receiver/app/src/main/java/com/friday/alici/ReceiverService.java")
+        self.assertIn('if (DeviceOps.isPhone(this) && !"home".equals(op)) return', service)
+        self.assertLess(service.index("carry();"), service.index("new LanRemote("))       # no clear-text page on somebody else's network
+
 
 if __name__ == "__main__":
     unittest.main()

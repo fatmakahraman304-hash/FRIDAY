@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-480 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
+481 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -258,6 +258,7 @@
 - IP adresinden televizyon, projeksiyon ve modem: cihazı tanır, kendini kurar, hazır olunca söyler — `home_devices/add, home_devices/scan`
 - Kurulu televizyon ve projeksiyonda ses, uygulama, HDMI, kumanda tuşu, açma kapama — `home_devices/volume, home_devices/app, home_devices/on`
 - Cihazın markasını ve çıkabilecek sorunları kendisi araştırma; kurulanları projeksiyondaki Alıcı'ya verme: laptop kapalıyken telefondan yönetilir — `home_devices/add`
+- Başka evde: yanında götürdüğün eski Android telefon o evin televizyonunu yönetir; evdekilerle karışmaz — `home_devices/add`
 - Modem: internet durumu, ağdaki cihazlar, yönetim sayfası — `home_devices/clients, home_devices/page`
 - Alıcı uygulaması sürüm kontrolü
 - Projeksiyonu kendisi onarma: Alıcı'yı kurar, telefona bağlar, susarsa yeniden başlatır — `android_device/repair`

@@ -1097,8 +1097,8 @@ S.name = "FRIDAY";
       parameters: { type: 'OBJECT', properties: { question: { type: 'STRING', description: 'kullanıcının merak ettiği konu (aşk, iş …)' } } } },
     { name: 'projector', description: 'HY320 veya Android TV projeksiyon kontrolü. Ana sohbetten açma/kapatma, uygulama, ses ve arama komutlarında projector aracını hemen çağır. Projeksiyonda Chrome aç → op=app arg=chrome; YouTube aç → op=app arg=youtube; sesi aç → op=key arg=volume_up; sesi kıs → op=key arg=volume_down; YouTube ara → op=search arg=aranacak metin where=youtube; Chrome\'da ara → op=search arg=aranacak metin where=chrome. Komutun yolunu FRIDAY kendisi seçer (bilgisayar ya da projeksiyondaki Alıcı); işlem sonucunu kontrol et. Desteklenen: app, key, search, url, type. "YouTube\'da X aç / çal / oynat" gibi istekler TEK adımdır: op=search arg=X where=youtube (do kullanma). Gerçekten çok adımlı iş ("Netflix\'te X dizisinin 3. bölümünü aç", "ayarlardan parlaklığı düşür") için op=do; do başarısız olursa search/app/key ile basit yoldan dene, arg=kullanıcının sözleri — laptoptaki FRIDAY projeksiyonun ekranına bakıp kumandayı kendisi kullanır. Projeksiyonu ağda bulmak için op=find; eşleştirme kodu için op=pair arg=6 haneli kod; çok adımlı işi durdurmak için op=stop. "Kumanda/projeksiyon çalışmıyor, bağlanmıyor, düzelt" → op=repair: FRIDAY sorunu kendisi bulup giderir; kullanıcıya adım saydırma. Desteklenmeyen look/wifi için yapılmış gibi söyleme. Kumanda ekranı için open: true.',
       parameters: { type: 'OBJECT', properties: { op: { type: 'STRING' }, arg: { type: 'STRING' }, where: { type: 'STRING' }, password: { type: 'STRING' }, question: { type: 'STRING' }, open: { type: 'BOOLEAN' } } } },
-    { name: 'home_devices', description: 'Evdeki televizyon, başka projeksiyon ve modem: kur ve yönet; laptop kapalıyken de çalışır. Kullanıcı IP adresi verince ("televizyonun IP\'si 192.168.1.20, bağlan") action=add, ip, device (ona verdiği ad): cihazın markasını kendisi bulur ve kendini kurar; marka ya da model SORMA. Sonuçta HAZIR yazmadan "hazır" deme; EKSİK yazıyorsa yalnız o tek adımı söyle. Ekranda çıkan kodu söylerse action=add, code. Kurulu cihazda: on, off, volume (value 0-100), volume_up, volume_down, mute, unmute, key (key: home, back, up, down, left, right, ok, menu, source, channel_up, channel_down, 0-9), app (value: netflix…), youtube (value: videonun bağlantısı; önce Google aramasıyla bul), input (value: hdmi 1), play, pause, stop, status, list, forget, scan (adres bilinmiyorsa ağı tara). Modem: status (internet bağlı mı), clients (ağda kim var), page (yönetim sayfası). "Televizyonu kapat", "TV\'nin sesini 20 yap" → bu araç. HY320 projeksiyonun kendisi için projector.',
-      parameters: { type: 'OBJECT', properties: { action: { type: 'STRING', enum: ['add', 'scan', 'list', 'status', 'on', 'off', 'volume', 'volume_up', 'volume_down', 'mute', 'unmute', 'key', 'app', 'youtube', 'input', 'play', 'pause', 'stop', 'clients', 'page', 'forget'] }, device: { type: 'STRING', description: 'salon tv, televizyon, modem …' }, ip: { type: 'STRING' }, value: { type: 'STRING' }, key: { type: 'STRING' }, times: { type: 'NUMBER' }, code: { type: 'STRING' } }, required: ['action'] } },
+    { name: 'home_devices', description: 'Evdeki televizyon, başka projeksiyon ve modem: kur ve yönet; laptop kapalıyken de çalışır. Kullanıcı IP adresi verince ("televizyonun IP\'si 192.168.1.20, bağlan") action=add, ip, device (ona verdiği ad): cihazın markasını kendisi bulur ve kendini kurar; marka ya da model SORMA. Sonuçta HAZIR yazmadan "hazır" deme; EKSİK yazıyorsa yalnız o tek adımı söyle. Ekranda çıkan kodu söylerse action=add, code. Kurulu cihazda: on, off, volume (value 0-100), volume_up, volume_down, mute, unmute, key (key: home, back, up, down, left, right, ok, menu, source, channel_up, channel_down, 0-9), app (value: netflix…), youtube (value: videonun bağlantısı; önce Google aramasıyla bul), input (value: hdmi 1), play, pause, stop, status, list, forget, scan (adres bilinmiyorsa ağı tara). Modem: status (internet bağlı mı), clients (ağda kim var), page (yönetim sayfası). "Televizyonu kapat", "TV\'nin sesini 20 yap" → bu araç. HY320 projeksiyonun kendisi için projector. Kullanıcı başka bir evdeyse ("arkadaşımdayım", "misafirlikteyim") place=misafir: komutu yanında götürdüğü eski Android telefon o evde yapar; "evdeki televizyon" → place=ev.',
+      parameters: { type: 'OBJECT', properties: { action: { type: 'STRING', enum: ['add', 'scan', 'list', 'status', 'on', 'off', 'volume', 'volume_up', 'volume_down', 'mute', 'unmute', 'key', 'app', 'youtube', 'input', 'play', 'pause', 'stop', 'clients', 'page', 'forget'] }, device: { type: 'STRING', description: 'salon tv, televizyon, modem …' }, ip: { type: 'STRING' }, value: { type: 'STRING' }, key: { type: 'STRING' }, times: { type: 'NUMBER' }, code: { type: 'STRING' }, place: { type: 'STRING', enum: ['ev', 'misafir'], description: 'yalnız hangi evde olduğu söylenince' } }, required: ['action'] } },
     { name: 'todo', description: 'Ortak yapılacaklar listesi (tüm cihazlar ve bilgisayar aynı listeyi görür): "listeye süt ekle", "yapılacaklarım ne", "faturayı ödedim, sil", "alışveriş listesine ekmek yaz" (list_name alışveriş), "cuma\'ya kadar raporu bitir" (by), "bunu önemli yap" (mark, important). action: add | list | mark | done | clear_done | clear (adı söylenen listeyi boşaltır; ad yoksa yapılacakları, "bütün listeler" denirse hepsini).',
       parameters: { type: 'OBJECT', properties: { action: { type: 'STRING' }, item: { type: 'STRING' }, by: { type: 'STRING', description: 'ne zamana kadar: YYYY-AA-GG ya da söylendiği gibi; mark: "yok" kaldırır' }, important: { type: 'BOOLEAN' }, list_name: { type: 'STRING', description: 'hangi liste: alışveriş, okul malzemeleri …; boş = yapılacaklar (list: hepsi)' } }, required: ['action'] } },
   ];
@@ -1693,7 +1693,7 @@ S.name = "FRIDAY";
   // (core/adb_control.py); this page sends "adb:…" to the laptop's mailbox.
   // The FRIDAY Alıcı app on the projector (android-receiver/) works even when
   // the laptop is off; without it, the laptop drives the projector over ADB.
-  const receiver = () => devices.filter(d => d.kind === 'receiver').sort((a, b) => online(b) - online(a) || Date.parse(b.seen || 0) - Date.parse(a.seen || 0))[0] || null;
+  const receiver = () => devices.filter(d => d.kind === 'receiver' && !d.carried).sort((a, b) => online(b) - online(a) || Date.parse(b.seen || 0) - Date.parse(a.seen || 0))[0] || null;
   // The receiver's own address comes through the device list. With it this page hears the projector's "done" the moment it is said, and the
   // spare remote of the home network knows where to go.
   function warmRelay() {
@@ -1776,14 +1776,22 @@ S.name = "FRIDAY";
   // ── the televisions, projectors and the modem of the house ─────────────
   // Somebody has to stand on the home network for these: the computer's FRIDAY (core/home_devices.py), at once over the line, or the Alıcı
   // on the projector (HomeDevices.java) while the computer is off. Both know the same devices.
-  const homeHub = () => devices.find(d => d.kind === 'receiver' && online(d) && (d.caps || []).includes('devices')) || null;
-  const homeKnown = () => devices.filter(d => d.kind === 'receiver').flatMap(d => Array.isArray(d.home) ? d.home : []);
+  // An old phone taken along to another house (carried) drives the devices of THAT house: what it cannot do is never tried at home.
+  const awayHub = () => devices.find(d => d.kind === 'receiver' && d.carried && online(d)) || null;
+  const homeHub = () => devices.find(d => d.kind === 'receiver' && !d.carried && online(d) && (d.caps || []).includes('devices')) || null;
+  const homeKnown = () => devices.filter(d => d.kind === 'receiver' && !d.carried).flatMap(d => Array.isArray(d.home) ? d.home : []);
   const HOME_NOT = /cevap verm|cevap verilmedi|izin vermedi|tanımıyor|reddetti|^Kurulu (?:cihaz|modem|televizyon).*yok|adında bir cihaz yok|başarısız|henüz almadı|gönderilemedi|hâlâ üzerinde|çevrimdışı/;
   async function homeDevices(a) {
     const order = {};
     for (const k of ['action', 'device', 'ip', 'value', 'key', 'times', 'code']) if (a[k] !== undefined && a[k] !== '') order[k] = typeof a[k] === 'number' ? a[k] : String(a[k]).slice(0, 200);
     if (!order.action) return 'Ne yapayım? (action gerekli)';
     if (order.action === 'youtube' && !/(?:[?&]v=|youtu\.be\/|\/shorts\/|^)[\w-]{11}(?:$|[?&#])/.test(order.value || '')) return 'Videonun YouTube bağlantısını Google aramasıyla kendin bul ve value ile yeniden çağır; kullanıcıya sorma.';
+    const plain = said => String(said || '').toLocaleLowerCase('tr-TR').replace(/televizyon\S*/g, 'tv').trim(), named = (list, said) => list.some(d => plain(d.name) === plain(said));
+    if (Cloud.ok() && (a.place === 'misafir' || devices.some(d => d.carried))) await syncNow();
+    const away = a.place === 'ev' ? null : awayHub(), there2 = away?.home || [];
+    if (a.place === 'misafir' && !away) return 'Taşınan telefon çevrimdışı: onu bulunduğun evin Wi-Fi\'sine bağla ve FRIDAY Alıcı\'yı aç. Hiçbir cihaza komut göndermedim.';
+    if (away && (a.place === 'misafir' || ['add', 'scan'].includes(order.action) || there2.length && !(order.device && !named(there2, order.device) && named(homeKnown(), order.device))))
+      return 'Misafir evinde (taşınan telefon): ' + await sendToReceiver(away, { op: 'home', arg: JSON.stringify(order) });
     const line = window.FridayLine, long = ['add', 'scan'].includes(order.action);      // setting up waits for the owner at the television
     let said = '';
     if (!long && line?.up) { try { said = (await line.ask('home.do', order, { seconds: 40, slow: false })).got.said; } catch {} }
@@ -1793,7 +1801,7 @@ S.name = "FRIDAY";
       if (!said && !long && there) { line?.open?.(); said = bare(await sendToPc('', 'home:' + JSON.stringify(order))); }
       if (hub && (!said || HOME_NOT.test(said))) said = await sendToReceiver(hub, { op: 'home', arg: JSON.stringify(order) });
       if (long && there && (!said || /yanıt vermedi/.test(said))) said = await sendToPc('', 'Evdeki cihaz (home_devices aracı): ' + Object.entries(order).map(([k, v]) => `${k}=${v}`).join(', '));
-      if (!said) return devices.some(d => d.kind === 'receiver' && online(d))
+      if (!said) return devices.some(d => d.kind === 'receiver' && !d.carried && online(d))
         ? 'Projeksiyondaki FRIDAY Alıcı eski; bu işi yeni sürümü yapıyor. Bilgisayar açılınca Alıcı kendiliğinden güncellenir.'
         : 'Şu an evin içinde açık bir FRIDAY yok: bilgisayar da projeksiyon da kapalı. Biri açılınca yaparım.';
     }
@@ -2639,11 +2647,18 @@ S.name = "FRIDAY";
     }
     st.textContent = 'Laptop kapalı. Laptoptaki FRIDAY açık olursa bunu kendisi kurup bağlar. Elle yapmak istersen: ' + manual;
   };
+  const aliciLink = () => 'fridayalici://setup?s=' + btoa(unescape(encodeURIComponent(JSON.stringify({ g: '', t: S.tok || '', i: S.gist || '', n: S.name || '', d: devName(), ...(S.memKey ? { m: S.memKey } : {}) }))))
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  $('f-hub').onclick = async () => {
+    const st = $('f-status');
+    if (!S.tok || !S.gist) { st.textContent = 'Önce ortak hafıza (GitHub anahtarı) kurulu olmalı.'; return; }
+    try { await navigator.clipboard.writeText(aliciLink()); } catch { prompt('Kurulum bağlantısı:', aliciLink()); }
+    st.textContent = 'Bağlantı kopyalandı. Eski Android telefonda (Android 7 ve üstü) ' + ALICI_SHORT + ' adresini aç, inen uygulamayı kur. Uygulamada "iPhone\'daki FRIDAY\'e bağla"ya bas, çıkan QR\'ı bu telefonla okut, '
+      + 'açılan kutuya yapıştır ve eski telefonda onayla. İkisi aynı Wi-Fi\'de olsun. Bağlantı özel anahtarını içerir; kimseyle paylaşma.';
+  };
   $('f-alici-link').onclick = () => {
-    const j = JSON.stringify({ g: '', t: S.tok || '', i: S.gist || '', n: S.name || '', d: devName(), ...(S.memKey ? { m: S.memKey } : {}) });
-    const code = btoa(unescape(encodeURIComponent(j))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     if (!S.tok || !S.gist) { $('f-status').textContent = 'Önce ortak hafıza (GitHub anahtarı) kurulu olmalı.'; return; }
-    const link = 'fridayalici://setup?s=' + code;
+    const link = aliciLink();
     // Only Android devices with FRIDAY Alıcı installed can open this scheme.
     // iOS Safari/PWA otherwise displays an unhelpful "invalid address" error.
     if (/iPhone|iPad|iPod/i.test(navigator.userAgent)) {

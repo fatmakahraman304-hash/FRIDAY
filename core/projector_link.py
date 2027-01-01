@@ -140,7 +140,7 @@ def tend() -> str:
     if time.monotonic() - _tended < 3 * 3600:     # tried already: GitHub may be what is silent, and the projector's screen is not ours to open again and again
         return ""
     key, dev = A.resolve("")
-    if not dev or not sync_hub.setup_code("", "") or any(d.get("kind") == "receiver" and sync_hub.device_online(d) for d in sync_hub.devices()):
+    if not dev or not sync_hub.setup_code("", "") or any(d.get("kind") == "receiver" and not d.get("carried") and sync_hub.device_online(d) for d in sync_hub.devices()):
         return ""
     if not A.connect(dev["ip"])[0]:              # off, or elsewhere: no search through the whole network for this
         return ""

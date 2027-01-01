@@ -213,6 +213,11 @@ class Shared(unittest.TestCase):
             self.assertEqual(saved["devices"]["Mutfak TV"]["token"], "k7")            # the television is not asked a second time
             self.assertEqual(H.catch_up(), "")
 
+    def test_the_phone_taken_to_another_house_is_no_part_of_this_one(self):
+        there = {"id": "rx2", "kind": "receiver", "carried": True, "caps": ["devices"], "home": [{"name": "Arkadaşın TV", "kind": "lg", "ip": "192.168.1.5"}]}
+        with mock.patch("core.sync_hub.devices", lambda: [there, {"id": "rx1", "kind": "receiver", "caps": ["devices"]}]):
+            self.assertEqual([d["id"] for d in H._receivers()], ["rx1"])
+
     private = staticmethod(H.private)
 
 
