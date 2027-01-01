@@ -1,69 +1,53 @@
-"""
-FRIDAY — one-time setup.
+"""Kurulum: FRIDAY'in bilgisayarda ihtiyaç duyduğu paketler ve internette gezen tarayıcılar. Bir kez çalıştırılır:  python setup.py
 
-Installs the Python dependencies for THIS operating system only: the OS-specific
-packages in requirements.txt carry `sys_platform` markers, so a macOS or Linux
-user never pulls Windows-only libraries (and vice-versa). Then it fetches the
-Playwright browsers needed for web automation (current-OS builds only).
-
-Two things it deliberately does NOT install:
-  * the optional local wake word ("Hey FRIDAY") — one-click, opt-in, from
-    ⚙ → WAKE WORD inside the app;
-  * anything for the avatar — the holographic head renders in software on the
-    PyQt6 and numpy already listed here. No GPU, no OpenGL, no extra packages.
+One file of requirements serves all systems: what belongs to another one is skipped by pip itself. "Hey FRIDAY" is not installed here but by its own switch in the
+settings, because its ears are large and not everybody wants them.
 """
 import platform
 import subprocess
 import sys
 from pathlib import Path
 
-OS = platform.system()  # "Windows" | "Darwin" | "Linux"
-HERE = Path(__file__).resolve().parent
+ROOT, SYSTEM, PYTHON = Path(__file__).resolve().parent, platform.system(), sys.version_info[:2]
+OLDEST, TESTED = (3, 11), (3, 13)
 
-MIN_PY = (3, 11)        # hard floor: below this the syntax used here won't parse
-MAX_PY = (3, 13)        # highest version this is actually tested on
-
-
-def _run(label: str, args: list[str]) -> None:
-    print(f"\n▶ {label}")
-    subprocess.run(args, check=True)
-
-
-def _check_python() -> None:
-    """Fail immediately and clearly rather than deep inside a pip resolver.
-
-    A wrong interpreter is the single most common way this install goes sideways,
-    and the error it produces on its own names a wheel, not the real problem.
-    """
-    v = sys.version_info[:2]
-    if v > MAX_PY:
-        # Newer is a warning, not a wall. Turning away someone who installed
-        # today's Python is a worse first impression than a version that
-        # turns out to work fine, and if a wheel really is missing pip says
-        # so plainly.
-        print(f"\n⚠️  Python {v[0]}.{v[1]} is newer than the "
-              f"{MAX_PY[0]}.{MAX_PY[1]} this is tested on. Continuing — if a "
-              f"package has no wheel yet, install Python "
-              f"{MAX_PY[0]}.{MAX_PY[1]} and run setup with that.")
-        return
-    if v < MIN_PY:
-        print(f"\n❌ Python {v[0]}.{v[1]} detected — FRIDAY needs at "
-              f"least Python {MIN_PY[0]}.{MIN_PY[1]}.")
-        print("   Install a supported version and run setup with it, e.g.:")
-        print(f"     py -{MIN_PY[0]}.{MIN_PY[1]} setup.py        (Windows)")
-        print(f"     python{MIN_PY[0]}.{MIN_PY[1]} setup.py      (macOS / Linux)")
-        sys.exit(1)
+NOTES = {
+    "Linux": "Sesle yapılan bazı işler sistemin kendi araçlarını ister; kullanacaklarını paket yöneticinden kur:\n"
+             "    mikrofon: libportaudio2 · ses düzeyi: pulseaudio-utils · parlaklık: brightnessctl\n"
+             "    hatırlatıcı: systemd ya da at · sayfa açma: xdg-utils",
+    "Darwin": "Ses, parlaklık ve hatırlatıcılar için ek bir şey gerekmez. Safari'yi de kullanacaksa:  python -m playwright install webkit",
+}
 
 
-def _check_assets() -> None:
-    """FRIDAY's face is a set of shipped files; a truncated clone should say so."""
-    art = HERE / "core" / "friday_face_art"
-    if not all((art / name).exists() for name in ("face.json", "face.webp", "eye.webp")):
-        print(
-            "\n⚠️  core/friday_face_art is incomplete — the face will "
-            "fall back to the plain glowing core.\n"
-            "    Re-clone the repository, or fetch that folder again."
-        )
+def say(text: str) -> None:
+    print("\n" + text, flush=True)
+
+
+def pip(*what: str) -> None:
+    subprocess.run([sys.executable, "-m", "pip", "install", *what], check=True)
+
+
+def packages() -> None:
+    """requirements.lock holds every package's exact version and the SHA-256 of its file, for Python 3.13 on Windows, macOS and Linux: pip refuses a download that is not
+    that very file (security audit M-10). Made anew whenever requirements.txt changes:
+        uv pip compile requirements.txt --universal --generate-hashes --python-version 3.13 -o requirements.lock"""
+    lock = ROOT / "requirements.lock"
+    if PYTHON == TESTED and lock.exists():
+        say("▶ Paketler kuruluyor (sürümleri sabit, dosyaları denetlenerek)…")
+        pip("--require-hashes", "-r", str(lock))
+    else:
+        say("⚠️  requirements.lock yalnız Python 3.13 içindir; bu Python'da sürüm aralıklarıyla (hash denetimi olmadan) kuruluyor. Önerilen: Python 3.13.")
+        pip("-r", str(ROOT / "requirements.txt"))
+
+
+def browsers() -> None:
+    """A few hundred megabytes that a company's network may refuse. Without them everything else works, so it is no reason to stop."""
+    command = [sys.executable, "-m", "playwright", "install", "chromium", "firefox"]
+    say("▶ Tarayıcılar indiriliyor…")
+    try:
+        subprocess.run(command, check=True)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        say(f"⚠️  Tarayıcılar inmedi ({exc}). FRIDAY'in geri kalanı çalışır; sonra yeniden denemek için:\n    " + " ".join(command))
 
 
 def _pywin32_works() -> bool:
@@ -75,74 +59,32 @@ def _pywin32_works() -> bool:
         return False
 
 
+def look_after() -> None:
+    """What could still be missing, said with what to do about it."""
+    face = ROOT / "core" / "friday_face_art"
+    if missing := [name for name in ("face.json", "face.webp", "eye.webp") if not (face / name).exists()]:
+        say(f"⚠️  Yüzünün dosyaları eksik ({', '.join(missing)}): FRIDAY yalnız çekirdekle görünür. Depoyu yeniden indir.")
+    if SYSTEM == "Windows" and not _pywin32_works():
+        here = Path(sys.executable).parent                      # in a .venv python.exe stands in Scripts itself
+        postinstall = next((p for p in (here / "pywin32_postinstall.py", here / "Scripts" / "pywin32_postinstall.py") if p.exists()), here / "pywin32_postinstall.py")
+        say("⚠️  pywin32 yerleşmedi: FRIDAY AutoCAD ve Photoshop'un içinde çalışamaz. Düzeltmek için:\n"
+            f'    "{sys.executable}" -m pip install --force-reinstall pywin32\n'
+            f'    "{sys.executable}" "{postinstall}" -install')
+    if SYSTEM in NOTES:
+        say("ℹ️  " + NOTES[SYSTEM])
+
+
 def main() -> None:
-    print(f"⚙  FRIDAY setup — detected OS: {OS or 'unknown'}, "
-          f"Python {sys.version_info[0]}.{sys.version_info[1]}")
-    _check_python()
-
-    # requirements.lock = the exact versions and SHA-256 hashes of every package (and every
-    # package they pull in) for Python 3.13 on Windows, macOS and Linux (security audit M-10):
-    # pip refuses a download whose hash differs. Regenerate it whenever requirements.txt changes:
-    #   uv pip compile requirements.txt --universal --generate-hashes --python-version 3.13 -o requirements.lock
-    lock = HERE / "requirements.lock"
-    if sys.version_info[:2] == (3, 13) and lock.exists():
-        _run("Installing Python dependencies (pinned, hash-checked)…",
-             [sys.executable, "-m", "pip", "install", "--require-hashes", "-r", str(lock)])
-    else:
-        print("⚠️  requirements.lock yalnız Python 3.13 içindir; bu Python'da sürüm aralıklarıyla "
-              "(hash denetimi olmadan) kuruluyor. Önerilen: Python 3.13.")
-        # requirements.txt filters OS-specific extras by itself via pip markers.
-        _run("Installing Python dependencies (OS-specific extras auto-filtered)…",
-             [sys.executable, "-m", "pip", "install", "-r", str(HERE / "requirements.txt")])
-
-    # Chromium covers Chrome/Edge/Opera/Brave/Vivaldi; Firefox for Firefox.
-    # (Safari automation additionally needs: python -m playwright install webkit)
-    # Not fatal: these are a few hundred megabytes from a CDN that a corporate
-    # network or a flaky connection can refuse, and everything except browser
-    # automation works without them. Failing the whole install there would send
-    # a user away from a working app.
-    try:
-        _run("Installing Playwright browsers (chromium + firefox)…",
-             [sys.executable, "-m", "playwright", "install", "chromium", "firefox"])
-    except (subprocess.CalledProcessError, FileNotFoundError) as e:
-        print(f"\n⚠️  Playwright browsers were not installed ({e}).")
-        print("    Everything except browser automation works. Retry later with:")
-        print(f'    {sys.executable} -m playwright install chromium firefox')
-
-    _check_assets()
-
-    # ── OS-specific post-install notes ────────────────────────────────────────
-    if OS == "Windows":
-        if not _pywin32_works():
-            here = Path(sys.executable).parent                      # in a .venv python.exe stands in Scripts itself
-            postinstall = next((p for p in (here / "pywin32_postinstall.py", here / "Scripts" / "pywin32_postinstall.py") if p.exists()), here / "pywin32_postinstall.py")
-            print(
-                "\n⚠️  pywin32 did not register correctly — FRIDAY cannot work inside AutoCAD "
-                "and Photoshop, and makes the desktop shortcut a slower way. To fix it, run:\n"
-                f'    "{sys.executable}" -m pip install --force-reinstall pywin32\n'
-                f'    "{sys.executable}" "{postinstall}" -install'
-            )
-    elif OS == "Linux":
-        print(
-            "\nℹ️  Linux note — a few voice-controlled OS actions shell out to "
-            "native tools. Install the ones you'll use via your package manager:\n"
-            "    • microphone  → libportaudio2 (Debian / Ubuntu)\n"
-            "    • volume      → pulseaudio-utils   (pactl)\n"
-            "    • brightness  → brightnessctl\n"
-            "    • reminders   → systemd (systemd-run) or 'at'\n"
-            "    • open URLs   → xdg-utils          (xdg-open)"
-        )
-    elif OS == "Darwin":
-        print(
-            "\nℹ️  macOS note — volume, brightness and reminders use the built-in "
-            "'osascript' / LaunchAgents, so no extra tools are required.\n"
-            "    For Safari automation only: python -m playwright install webkit"
-        )
-
-    print("\n✅ Setup complete!")
-    print("   1) Launch it:  python main.py")
-    print("   2) Paste your free Gemini API key when the setup screen appears.")
-    print("   3) (Optional) Enable 'Hey FRIDAY' from ⚙ → WAKE WORD.")
+    now, oldest, tested = (".".join(map(str, version)) for version in (PYTHON, OLDEST, TESTED))
+    say(f"FRIDAY kuruluyor · {SYSTEM or 'bilinmeyen sistem'} · Python {now}")
+    if PYTHON < OLDEST:
+        sys.exit(f"❌ Python {now} yetmez; en az {oldest} gerekir. {tested} kurup kurulumu onunla çalıştır:  " + (f"py -{tested} setup.py" if SYSTEM == "Windows" else f"python{tested} setup.py"))
+    if PYTHON > TESTED:                          # it may well work; if a package is not ready for it yet, pip says so
+        say(f"⚠️  FRIDAY Python {tested} ile deneniyor, bu daha yeni. Bir paket kurulamazsa {tested} ile dene.")
+    packages()
+    browsers()
+    look_after()
+    say("✅ Hazır. Açmak için:  python main.py\n   İlk açılışta ücretsiz Gemini anahtarını sorar. 'Hey FRIDAY' istersen: Ayarlar → Ses.")
 
 
 if __name__ == "__main__":

@@ -196,22 +196,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             return
         elif path.startswith("/switcher"):
-            body = PAGE % (A, HEAD + f'<a href="/channel/{A}">Bir</a><a href="/channel/{B}">İki</a><ytd-account-item-renderer onclick="fetch(\'/as\')"><div>Kaşe ve Kupa</div><div>Abone yok</div></ytd-account-item-renderer>' + self.server.form)
+            body = PAGE % (A, HEAD + f'<a href="/channel/{A}">Bir</a><a href="/channel/{B}">İki</a><ytd-account-item-renderer onclick="fetch(\'/as\')"><div>Kaşe ve Kupa</div><div>Abone yok</div></ytd-account-item-renderer><ytd-account-item-renderer><div>Fatma</div><div>Kanal yok</div></ytd-account-item-renderer>' + self.server.form)
         elif path.startswith("/channel/"):
             name = next((dict(urllib.parse.parse_qsl(p.split("?")[1]))["n"] for p in self.server.seen if p.startswith("/made")), "")
             face = "yeni" if "/saved" in self.server.seen and "/round" in self.server.seen else "hesap"
             body = PAGE % (path[9:33], HEAD + f'<meta property="og:image" content="https://yt3/{face}=s900"><meta property="og:title" content="{self.server.shows or name}">Yeni kanal')
+        elif path.startswith("/youtubeoptions"):
+            body = PAGE % (A, "<h1>Kanalı sil</h1><button onclick=\"fetch('/deleted')\">İçeriğimi sil</button>")
+        elif path.startswith("/studio/channel/") and path.count("/") == 3:     # Studio's settings as seen there on 1.1.2027
+            body = PAGE % (A, """<div id=settings-item onclick="document.querySelector('ytcp-settings-dialog').hidden=false">Ayarlar</div>
+<ytcp-settings-dialog hidden style="display:block"><ul><li id=studio>Genel</li><li id=channel onclick="tabs.hidden=false">Kanal</li></ul>
+<div id=tabs hidden><div role=tab>Temel bilgiler</div><div role=tab onclick="adv.hidden=false">Gelişmiş ayarlar</div></div><div id=adv hidden><a target=_blank href="/youtubeoptions">YouTube içeriğini kaldır</a></div></ytcp-settings-dialog>
+<style>[hidden]{display:none!important}</style>""")
         elif "/editing/profile" in path:
             if self.server.locked and not any(p.startswith("/as") for p in self.server.seen):
                 body = PAGE % (A, "<title>Hata</title><h1>Bu sayfayı görüntüleme izniniz yok</h1>")
             else:
-                body = PAGE % (A, """<div id=masthead><input type=file onchange="fetch('/searched')"></div><section><p>Banner resmi: kanalınızın üst kısmında</p><input type=file onchange="fetch('/banner')"></section>
-<section><p>Resim: profil resminiz videolarınızın yanında görünür</p><input type=file onchange="fetch('/round')"></section><section><p>Video filigranı: videolarınızda görünür</p><input type=file onchange="fetch('/watermark')"></section>
-<div><label>Ad <input type=text></label></div><button onclick="fetch('/saved').then(()=>this.remove())">Yayınla</button>""")
+                body = PAGE % (A, """<div id=masthead><input type=file onchange="fetch('/searched')"></div><section><ytcp-banner-upload><p>Banner resmi</p><p>Bu resim kanalınızın üst kısmında gösterilir</p><div><p>En iyi sonucu almak için en az 2048 x 1152 piksel bir resim kullanın.</p><input type=file onchange="fetch('/banner')"></div></ytcp-banner-upload></section>
+<section><ytcp-profile-image-upload><p>Resim</p><p>Profil resminiz videolarınızın yanında görünür</p><div><p>En az 98 x 98 piksel, PNG veya statik GIF kullanın.</p><input type=file onchange="fetch('/round');ROUND"></div></ytcp-profile-image-upload></section>
+<section><ytcp-video-watermark-upload><p>Video filigranı</p><div><p>150 x 150 piksel bir resim önerilir.</p><input type=file onchange="fetch('/watermark')"></div></ytcp-video-watermark-upload></section>
+<div id=bad role=dialog hidden><h1>Hata</h1><p>Resimler en az 98 x 98 piksel olmalıdır</p><button onclick="fetch('/cancelled');this.parentNode.hidden=true">İptal</button></div>
+<h2>Ad</h2><ytcp-channel-editing-channel-name><input></ytcp-channel-editing-channel-name><button onclick="fetch('/saved').then(()=>this.remove())">Yayınla</button>""")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
-        self.wfile.write(body.replace("@@", self.server.session).encode())
+        self.wfile.write(body.replace("ROUND", "bad.hidden=false" if self.server.refuses else "").replace("@@", self.server.session).encode())
 
     def log_message(self, *_a):
         pass
@@ -224,10 +233,10 @@ class Opening(unittest.TestCase):
     def setUpClass(cls):
         cls.chrome = own_chrome.of(cls)
 
-    def go(self, work, form=FORM, obeys=True, shows="", locked=False):
+    def go(self, work, form=FORM, obeys=True, shows="", locked=False, refuses=False):
         chrome = self.chrome
         srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        srv.seen, srv.form, srv.session, srv.obeys, srv.shows, srv.locked = [], form, "0", obeys, shows, locked
+        srv.seen, srv.form, srv.session, srv.obeys, srv.shows, srv.locked, srv.refuses = [], form, "0", obeys, shows, locked, refuses
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
@@ -298,6 +307,45 @@ class Opening(unittest.TestCase):
                 await o.open("oteki@gmail.com", {"name": "Merak Kuşu", "handle": "m"}, Path("/yok.png"))
         self.go(work, shows="Eski kanalım")
 
+    def test_the_channels_of_every_account(self):
+        async def work(o):
+            return await o.look_in()
+        rows, seen = self.go(work)
+        self.assertEqual([(r["email"], r["inside"]) for r in rows], [("fatmakahraman@gmail.com", ["Kaşe ve Kupa"]), ("oteki@gmail.com", ["Kaşe ve Kupa"])])
+        self.assertFalse([p for p in seen if p.startswith(("/made", "/as"))])      # only looked at
+
+    def test_a_channel_whose_opening_nobody_saw(self):
+        async def work(o):
+            return await o.find("oteki@gmail.com", "kaşe ve kupa"), await o.find("oteki@gmail.com", "Hiç Açılmamış")
+        (got, none), _seen = self.go(work, shows="Kaşe ve Kupa")
+        self.assertEqual((got, none), (A, ""))
+
+    def test_youtube_opens_no_more_today(self):
+        full = FORM.replace("fetch('/made?n='", "document.body.insertAdjacentHTML('beforeend','<div role=dialog><h1>Hata</h1><p>Çok fazla kanal oluşturdunuz</p></div>');0&&fetch('/made?n='").replace(".then(()=>location", ";0&&(()=>location")
+        self.assertNotIn(".then(()=>location", full)
+
+        async def work(o):
+            with self.assertRaisesRegex(yo.PageError, "Çok fazla kanal"):
+                await o.open("oteki@gmail.com", {"name": "Yeni", "handle": "yeni"}, None)
+        self.go(work, full)
+
+    def test_the_page_that_deletes_a_channel(self):
+        """As far as Google's page and no further; the channel is the one that was asked for."""
+        async def work(o):
+            return await o.leave(A, "Kaşe ve Kupa", "oteki@gmail.com")
+        got, seen = self.go(work, shows="Kaşe ve Kupa")
+        self.assertEqual(got, A)
+        self.assertLess(seen.index("/as"), seen.index("/youtubeoptions"))
+        self.assertNotIn("/deleted", seen)
+
+        async def other(o):
+            with self.assertRaisesRegex(yo.PageError, "hiçbir şey silinmedi"):
+                await o.leave(A, "Kaşe ve Kupa", "oteki@gmail.com")
+            with self.assertRaisesRegex(yo.PageError, "göremedim"):
+                await o.leave(A, "Başka", "oteki@gmail.com")
+        _none, seen = self.go(other, shows="Bambaşka Kanal")
+        self.assertNotIn("/youtubeoptions", seen)
+
     def test_a_page_that_never_opens(self):
         async def work(o):
             o.me = "http://127.0.0.1:9/u/{n}/"
@@ -323,6 +371,19 @@ class Opening(unittest.TestCase):
         self.assertEqual(got, ["ad", "profil resmi"])
         self.assertIn("/saved", seen)
         self.assertEqual([p for p in seen if p in ("/round", "/banner", "/watermark", "/searched")], ["/round"])
+
+    def test_a_picture_studio_does_not_take(self):
+        """31.12.2026: Studio's own "Hata" stood there and FRIDAY waited for "Yayınla"."""
+        pic = Path(tempfile.mkdtemp()) / "p.png"
+        self.addCleanup(shutil.rmtree, pic.parent, True)
+        pic.write_bytes(b"x")
+
+        async def work(o):
+            with self.assertRaisesRegex(yo.PageError, "98 x 98"):
+                await o.dress(A, picture=pic)
+        _none, seen = self.go(work, refuses=True)
+        self.assertIn("/cancelled", seen)
+        self.assertNotIn("/saved", seen)
 
     def test_studio_that_shuts_the_door(self):
         """Another channel is chosen in this account: Studio's address stays, its page says 'izniniz yok'. The right channel is chosen first."""
@@ -354,7 +415,7 @@ class NewChannel(Kept):
         with mock.patch.object(ys, "_engine_first", lambda *_a: ""), mock.patch.object(vs, "engine_ready", lambda: True), mock.patch.object(yb, "design", lambda *_a, **_k: dict(BRAND)), mock.patch.object(yb, "as_text", lambda _b: "tasarım"), \
                 mock.patch.object(yb, "folder_for", lambda _b: self.dir), mock.patch.object(yb, "draw", lambda *_a, **_k: pics), mock.patch.object(yo, "accounts", lambda *_a: ROWS), \
                 mock.patch.object(yo, "open_channel", lambda acc, *_a: opened.append(acc) or {"id": NEW, "name": "Zaman Kapsülü", "account": acc, "picture": True, "right": True}), mock.patch.object(confirm, "request", lambda *a: asked.append(a) or "SORULDU"):
-            self.assertIn("[STARTED]", ys.run({"action": "new_channel"}, None, None, said.append))
+            self.assertIn("[STARTED]", ys.run({"action": "new_channel"}, None, said.append))
             end = time.monotonic() + 15
             while not asked and time.monotonic() < end:
                 time.sleep(0.02)

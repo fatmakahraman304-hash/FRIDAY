@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-467 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+480 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -17,6 +17,7 @@
 - Ne yapabildiğini anlatma — `capabilities, assistant_help`
 
 ## B. Sesli asistan ve konuşma
+- Sohbette ve diktede söylediğin, sesinin kaydından doğru yazılır; parça parça gelen kelimeler bölünmez
 - Gerçek zamanlı sesli konuşma (Gemini Live)
 - 'Hey FRIDAY' uyandırma kelimesi
 - Bas-konuş kısayolu (Ctrl+Space)
@@ -253,7 +254,11 @@
 - Dokunma, kaydırma, yazı, ekran görüntüsü
 - Çok adımlı projeksiyon görevleri
 - TV ekranında video / görsel / yazı — `send_to_device/video, send_to_device/image, send_to_device/screen`
+- IP adresinden televizyon, projeksiyon ve modem: cihazı tanır, kendini kurar, hazır olunca söyler — `home_devices/add, home_devices/scan`
+- Kurulu televizyon ve projeksiyonda ses, uygulama, HDMI, kumanda tuşu, açma kapama — `home_devices/volume, home_devices/app, home_devices/on`
+- Modem: internet durumu, ağdaki cihazlar, yönetim sayfası — `home_devices/clients, home_devices/page`
 - Alıcı uygulaması sürüm kontrolü
+- Projeksiyonu kendisi onarma: Alıcı'yı kurar, telefona bağlar, susarsa yeniden başlatır — `android_device/repair`
 
 ## P. Hologram ve 3D masa
 - Holo Masa aç / kapat / nesne / sıfırla — `holo_desk/open, holo_desk/object, holo_desk/reset`
@@ -265,6 +270,7 @@
 - Yol haritası: masadakinin nasıl yapılacağı; parçalar, malzeme ve alet listesi, adım adım yapılış, her adım modelin üstünde — `holo_desk/howto, holo_desk/replan, holo_desk/detail, holo_desk/step, holo_desk/plan, holo_desk/print`
 - Bir parçanın içini ayrı model olarak en küçük parçalarına kadar açma ve bütününe dönme — `holo_desk/inside, holo_desk/outside`
 - Masadakini dosya olarak kaydetme (GLB, 3D yazıcı için STL) ve Blender'a gönderme — `holo_desk/save`
+- Atölye: robot kollarla montaj, yük, düşme ve devrilme denemesi, Mark sürümleri, üretim dosyaları — `holo_desk/fabricate, holo_desk/test, holo_desk/mark, holo_desk/to_mark, holo_desk/produce`
 - Masadakini inceleme: parçala / birleştir, parça seç, kesit, ölç, röntgen, çalıştır — `holo_desk/explode, holo_desk/section, holo_desk/isolate, holo_desk/explain`
 - Kendi dosyan masada: GLB, OBJ, STL, FBX, Blender, DXF plan, resim — `holo_desk/file, holo_desk/blender`
 - Kameradaki nesneden 3D model — `holo_desk/scan3d`
@@ -305,8 +311,8 @@
 - Uzun videodan Shorts: kaydını dinler, en iyi anları seçer, altyazılı dik videolara böler — `youtube_studio/clips`
 - Boyama ve 3B tarzında YouTube videosu: çizgi adam boyama dünyada, kesitli çizgi, 3B bilim kesiti, oyuncak dünya, kâğıt kesme — `youtube_studio/create`
 - Ülkeler haritada konuşuyor: gerçek harita, bayraklı ülke topları, şehir iğneleri, kendi dillerinde cümleler, ülke karşılaştırması — `youtube_studio/create`
+- Bütün Gmail hesaplarında YouTube kanalı: tek onayla sırayla açar, hesapları ve kanallarını listeler, kanal siler, her kanala seçilen saatlerde günde 2 Shorts üretip yükler — `youtube_studio/open_all, youtube_studio/overview, youtube_studio/schedule, youtube_studio/now, youtube_studio/delete_channel`
 - Kanal yarışı: her kanalda başka konu dener, hangisinin tuttuğunu sayılarla söyler, onunla devam eder — `youtube_studio/race, youtube_studio/race_end`
-- Klip kanalı: izinli uzun videoların en iyi anlarını her gün bulup Shorts yapar; kampanya ya da kendi yorumumuzla — `youtube_studio/clip_channel, youtube_studio/clip_next, youtube_studio/clip_links, youtube_studio/clip_off`
 - Video oynatıcı: oynat, duraklat, sar, sessiz — `video_player/pause, video_player/seek_to`
 - Videonun hızını değiştirme — `video_player/speed`
 
@@ -328,6 +334,7 @@
 ## U. Mimari proje ve çizimler
 - Kat planı, mobilya, tavan, elektrik / aydınlatma planı — `architect/design`
 - Kesit, görünüş, çatı planı, alan tablosu, vaziyet
+- Basit değişiklik modelsiz ve tam ölçüyle: oda büyütme, küçültme, havuzun yeri, balkon kaldırma; her yaşama odasında pencere — `architect/edit`
 - DXF (2D / 3D), ölçekli PDF pafta
 - Ofisin kendi çizim standardı: her proje senin ruhsat paftaların gibi (aks, kolon, zincir, kod, kot, antet, MO1 / M:2…) — `architect/rules`
 - IFC4 BIM, SketchUp Ruby, OBJ
@@ -433,6 +440,10 @@
 - Kod Ajanı: GitHub'dan eklenti kurma
 - Kod Ajanı: her işin sonunda gerçekten ne denendiği
 - Kod Ajanı: ayarlar (modeller, limitler, bağlam, izinler, hafıza, veri)
+- Kod Ajanı: her / komutu, komut paletinin her satırı ve her kısayol ekranda bir şey yapar
+- Kod Ajanı: ekranındaki ve ayarlarındaki her düğme, menü ve kutu
+- Kod Ajanı: editörde tanıma gitme, ad değiştirme, hata gösterme, kapatırken kaydetme
+- Kod Ajanı: hazır beceriler (/incele, /tasarla, /oyun, /belge …)
 - Kod Ajanı: GitHub hesabı, depo açma, gönderme
 
 ## Y. Yeni yetenek öğrenme ve eklentiler
@@ -447,6 +458,7 @@
 - Ağ kontrolü, disk temizliği — `network_check, disk_cleanup/scan`
 - İnternet hızını ölçme (indirme, yükleme) ve Wi-Fi çekimi — `network_check`
 - Hata kaydı ve sistem denetimi — `self_check/full, native_diagnostics`
+- Sessiz kapanmanın yerini kaydetme; kaydın kendisi FRIDAY'i düşürmez
 - İmzalı güncelleme — `self_update/check`
 - Testler yeşil olmadan imza yok (Windows + güvenlik + bağımlılık kilidi)
 - Yarıda kesilen güncellemeyi kendiliğinden toparlama (düzenlediğin dosyaya dokunmaz)
@@ -470,6 +482,7 @@
 ## AA. Medya ve eğlence
 - Tartışma odası (JARVIS + ULTRON) — `debate_room/open, debate_room/summary`
 - Tartışma odası üç sütun: JARVIS, sen, ULTRON; söz söylendikçe aydınlanır, birine söz verme, birini haklı bulma
+- Tartışma odasında FRIDAY gibi canlı ve hızlı konuşma; söylediğin, sesinin kaydından doğru yazılır
 - Akıcı ekran: çekirdek ve yüz ayrı süreçte çizilir, sayfa açıkken durur, takılma olursa yeri yazılır
 - Tartışma masası: plan, resim, belge koyma; iddiayı kaynağıyla araştırma; eski tartışmaya dönme — `debate_room/show, debate_room/proof, debate_room/last`
 - Odak modu, gece vardiyası — `focus_mode/start, night_shift/schedule`
@@ -528,3 +541,368 @@
 - Sohbette yalnız insan dili (program satırı görünmez)
 - Ayarlar: her biri değişir, kalır, geri alınır
 - Denetimin kapsamı: hangi araç işlemi ve kod dosyası gerçekten denendi
+
+# Her şey, tek tek
+
+341 parça, koddan kendiliğinden çıkarılır; yeni eklenen de buraya ve sistem denetimine kendiliğinden girer.
+
+## Araç (125)
+- Acil dur ve işler (job_control): cancel, list, hold
+- Akıllı ev (smart_home): on, off, toggle, set, scene, state, list, check, setup, status, timers, cancel_timers
+- Alışkanlık (habits): add, done, undo, list, remove
+- Arka plan görevi (background_tasks): agenda_day, agenda_reschedule, agenda_week_review, agenda_week, agenda_add, agenda_complete, start, list, status, result, finish, cancel, steer, agents, cognitive_auto, cognitive_start, cognitive_list, cognitive_status, cognitive_cancel, cognitive_revise, cognitive_review, task_checkpoint, task_checkpoint_limit, task_checkpoint_history, task_checkpoint_verify, task_checkpoint_recover
+- AutoCAD (autocad_live): status, open, plan2d, model3d, view3d, command, measure, clean, pdf, undo, save
+- Ağ kontrolü (network_check)
+- Bakım notları (care_notes): on, off, status, set
+- Belge farkı (doc_compare): compare, word
+- Belgelerinde arama (my_documents): search, status, refresh, add_folder, remove_folder
+- Bilgisayar kontrolü (computer_control): type, smart_type, click, double_click, right_click, move, drag, hotkey, press, scroll, copy, paste, clear_field, screenshot, screen_find, screen_click, wait, focus_window, close_app, end_program, busiest, random_data, user_data
+- Bilgisayarın durumu ve yavaşlık nedeni (native_diagnostics): hardware, startup, focus, memory_processes, slowdown
+- Blender (blender_studio): new, edit, script, preview, undo, redo, learn_all, knowledge, inspect, render, shadows, animation, glb, open, guide, teach, study, lessons, install, status
+- Chrome köprüsü (chrome_bridge): status, setup
+- Cihaz uyandırma (wake_lan): wake, save, list, forget
+- Cihaza gönderme (send_to_device)
+- Dikte (dictation): start, stop, status
+- Disk temizliği (disk_cleanup): scan, where, clean
+- Dosya düzeni (file_tidy): find, clean, preview, rename
+- Dosya işleme (file_processor): describe, ocr, resize, compress, convert, info, extract_text, to_word, to_excel, fix, reformat, translate_hint, word_count, to_bullet, stats, filter, sort, format, analyze, to_csv, review, optimize, run, document, test, trim, extract_audio, extract_frame, transcribe, extract, summarize, preview
+- Dosyalar (file_controller): list, create_file, create_folder, delete, move, copy, rename, read, write, find, recent, largest, disk_usage, info
+- Durum raporu (status_report)
+- Duyma ve anlama (hearing): test, status, mic, word, words, forget_word, stop, reset
+- Döviz (currency)
+- Eklenti inceleme (plugin_review)
+- Ekran ajanı (screen_agent): start, stop, resume, status
+- Ekran süresi (screen_time): start, report, stop, limit
+- Ekrana bakma (screen_process)
+- Ev cihazları (home_devices): add, scan, list, status, on, off, volume, volume_up, volume_down, mute, unmute, key, app, youtube, input, play, pause, stop, clients, page, forget
+- Ev uyarıları (home_alerts): on, off, status
+- FRIDAY'in ses düzeyi (voice_volume): set, louder, softer, night_on, night_off, status
+- Fotoğraf araması (image_search)
+- Galeri (gallery): list, show, send
+- Gece mesaisi (night_shift): schedule, show, off
+- Gemini hesapları (gemini_accounts): status, scan, login, hide, on, off
+- Geri al (undo): undo, list
+- Gider (expenses): add, summary, list, remove, limit, monthly, excel
+- GitHub geliştirme (github_develop): prepare, inspect, develop, self_edit, self_release, sync, test, publish, merge
+- Gün raporu (day_report)
+- Güncelleme (self_update): check, update, back, history, auto_on, auto_off
+- Güvenlik (pc_security): status, password_check, password_new, file_check, link_check
+- Güç (windows_power): status, set, pointer_speed, keyboard_speed, keyboard_delay, undo, history, review
+- Hafıza yedeği ve düzeltme (memory_care): copies, restore, undo, recent, doubles
+- Hafızada arama (recall_memory)
+- Hafızaya kaydetme (save_memory)
+- Harita (normal_map): open, close, place, route, quakes, planes, events, near, ground, clear
+- Hatırlatıcı (reminder): set, list, move, cancel
+- Hava durumu (weather_report)
+- Her cihazda FRIDAY (friday_everywhere): setup, link, status, update_all, remove_devices, encrypt, recovery, restore
+- Hesaplar ve karşılaştırmalar (studio_utilities): savings_plan, convert, portions, split_cost, stats, compare, conflicts, text_diff, dice, check_total, formula, task_schedule, budget_summary, weighted_options, trend, data_quality, priority_matrix
+- Holo Masa (holo_desk): open, close, reset, object, status, scan3d, show, make, change, undo, next, file, blender, save, find_parts, name_parts, again, dress, inside, outside, howto, replan, detail, test, to_mark, produce, explode, assemble, part, isolate, pull, hide, show_all, section, look, dims, run, rotate, turn, scale, size, choose, remove, clear, engines, plan, step, print, fabricate, mark, explain
+- IFC modeli (ifc_model): report, excel, compare
+- Işık (wiz_light): discover, status, on, off, brightness, brighter, dimmer, color, rgb, white, scene, film, game, sleep, work, relax, name
+- Kamera taraması (camera_scan)
+- Kamerayı kapatma (close_camera)
+- Kapasite simülasyonu (capacity_simulation)
+- Kaynakça (sources): add, find, list, word, remove
+- Kendiliğinden fark etme (awareness): on, off, status, recent
+- Klasör yedeği (folder_backup): now, daily, daily_off, list, changes, restore
+- Kod ajanı (dev_agent): improve, build, status, changes, undo, resume, stop, open, run
+- Kontrol Merkezi (control_center)
+- Konu takibi (manage_monitor): add, remove, list
+- Laptop pili (laptop_battery): status, health, watch, unwatch
+- MCP bağlantısı (mcp_servers): add, list, tools, call, trust, remove
+- Masaüstü (desktop_control): wallpaper, wallpaper_url, current_wallpaper, organize, clean, list, stats
+- Mesaj asistanı (message_assistant): unread, catch_up, take_over, tell, stop, forget, status, watch_on, watch_off, learn
+- Mesaj gönderme (send_message)
+- Mimari stüdyo (architect): design, edit, show, blender, from_blender, autocad, check, accept, areas, teach, rules, acad, list, sample, status, env, open, versions, final, sketch, brief, schedule, options, pick, details, board, renders, cost, perspective
+- Model sınavı (model_check): status, test, news, stop, reset
+- Ne yapabildiğini anlatma (assistant_help)
+- Nesne araştırması (scan_research)
+- Odak modu (focus_mode): start, status, stop, stats
+- Oyun güncelleme (game_updater): update, install, list, download_status, schedule, cancel_schedule, schedule_status
+- PDF işleri (pdf_tools): merge, extract, drop, rotate, compress, number, watermark, stamp, lock, unlock, pictures, split
+- Paket kurma (install_package)
+- Pencere yanıp sönmesi (window_flash)
+- Photoshop (photoshop): status, open, edit, layers, copy, undo, save, shortcuts, guide
+- Proje hafızası (project_memory): ask, note, fact, deadline, need, done, drop, brief, list, reminders_on, reminders_off
+- Projeksiyon / TV (android_device)
+- Protokol (protocol): run, list, save, delete
+- Resim çizme (generate_image): new, edit, download
+- Rutinler (routines): add, list, update, remove, run_now, quiet_hours
+- Rölöve (survey): add, list, materials, excel, dxf, brief, remove
+- Rötuş (photo_touch): touch, sheet
+- Sayaç (timers): start, list, cancel, pause, resume, extend, watch_start, watch, watch_lap, watch_stop
+- Sayfa takibi (page_watch): add, list, remove, check
+- Sen yokken olanlar (while_away): report, welcome_on, welcome_off, push_on, push_off
+- Ses, parlaklık, pencere ve kısayollar (computer_settings): volume_set, volume_up, volume_down, mute, unmute, toggle_mute, brightness_set, brightness_up, brightness_down, sleep_display, media_play_pause, media_next, media_previous, media_stop, seek_forward, seek_backward, pause_video, close_window, full_screen, minimize, maximize, snap_left, snap_right, switch_window, show_desktop, task_manager, focus_search, refresh_page, close_tab, new_tab, next_tab, prev_tab, go_back, go_forward, zoom_in, zoom_out, zoom_reset, find_on_page, scroll_up, scroll_down, scroll_top, scroll_bottom, page_up, page_down, copy, paste, cut, undo, redo, select_all, save, enter, escape, lock_screen, open_settings, file_explorer, open_run, dark_mode, toggle_wifi, toggle_bluetooth, wifi_status, wifi_list, wifi_connect, list_windows, restart, shutdown, sleep, cancel_shutdown
+- Sessiz mod (quiet_mode): on, off, status, sleep
+- Sistem denetimi (self_check): check, errors, full
+- Sistem durumu (system_status)
+- Sistem uyarıları (system_alerts): on, off, status
+- Skydive (skydive): start, stop, status, speed, rule, forget_rule, exam, approval, undo, eyes, brain
+- Sunum (presentation)
+- Süren işler (work_status)
+- Takvim (calendar_days): when, list, count, add, calendar
+- Tam yetki (full_authority): status, off
+- Tarayıcı (browser_control): go_to, search, new_tab, close_tab, click, smart_click, type, smart_type, fill_form, press, scroll, get_text, get_url, screenshot, back, forward, reload
+- Tartışma odası (debate_room): open, read, show, proof, last, say, continue, summary, stop, close, voice_on, voice_off
+- Tekrar kartları (flashcards): make, add, review, aloud, mark, list, remove
+- Teslim takvimi (deadlines): add, list, plan, move, done, remove, calendar
+- Toplantı notu (meeting_notes): start, stop, last, find, add_tasks, discard
+- Uygulama açma (open_app)
+- Uygulama bağlantısı (apps)
+- Uygulama öğrenme (application_learning): learn, status
+- Uçuş araması (flight_finder)
+- Video (video_player): play, stop, mute, unmute, forward, back, seek_to, pause, resume, speed
+- Video stüdyosu (video_studio): create, slides, status, list, show, folder, setup
+- Web ajanı (web_agent): start, stop, status
+- Web araması (web_search): search, news, research, price, compare, read
+- Web sitesi stüdyosu (web_studio): create, edit, undo, show, other, list, check, pack, folder, status
+- WhatsApp (whatsapp): unread, catch_up, take_over, tell, stop, forget, status, watch_on, watch_off, sync_contacts, import_contacts, contacts, find
+- WhatsApp araması (whatsapp_call): call, answer, join, calls_on, calls_off, tell, take, listen, listen_off, hangup, decline, status
+- Yapay zekâ sohbeti (ai_chat): ask, develop, code, continue, open, status
+- Yapılacaklar (todo_list): add, list, mark, done, clear_done, clear
+- Yeni araç öğrenme (learn_new_skill)
+- Yetenek listesi (capabilities)
+- YouTube stüdyosu (youtube_studio): accounts, overview, open_all, schedule, now, delete_channel, race, race_end, new_channel, brand, channels, use_channel, report, edit, delete, playlist, cover, research, clips, create, upload, daily, daily_off, series, resume, ideas, watch, learn, engine, voices, voice, local_voices, open, change, analyze, stats, comments, reply, privacy, templates, list, show, folder, status, stop, connect, disconnect
+- YouTube videosu (youtube_video): play, summarize, find, get_info, trending
+- Çalışma düzeni (workspace_mode): place, design, save, restore, list, forget, game
+- Önemli gün (special_days): add, list, remove, calendar
+- Öğrendiği kurallar (learned_rules): list, forget
+- İzleyerek öğren (show_me): start, stop, list, show, forget, run
+- İş programı (work_plan): make, show, delay, change, done, excel, calendar, list, remove
+- Şantiye defteri (site_diary): add, list, report, undo
+- Şantiye hesabı (site_tools): stairs, zoning, takeoff, slope, scale, sun, ramp, parking, insulation, roof, daylight, pool
+
+## Kod Ajanı komutu (49)
+- /help: Bütün komutları ve tuşları gösterir
+- /clear: Yeni, boş bir sohbet açar; eskisi listede kalır
+- /compact: Sohbeti özetler, yer açar
+- /context: Belleğin neyle ne kadar dolu olduğunu gösterir
+- /rewind: Eski bir mesaja döner: sohbeti, kodu ya da ikisini
+- /branch: Sohbetin kopyasında başka bir yol dener
+- /fork: Sohbetin kopyasına bu işi arka planda yaptırır; burada sürersin
+- /race: Aynı işi birkaç modele ayrı ayrı yaptırır; en iyisini sen seçersin
+- /worktree: Projenin ayrı bir kopyasında çalışır; beğenirsen asıl projeye alırsın
+- /improve: Kısa isteğini açık bir işe çevirir; göndermeden önce düzeltirsin
+- /btw: İşi bölmeden yan soru sorar
+- /goal: Hedefe ulaşana kadar kendi kendine sürdürür
+- /loop: Bir isteği aralıklarla yineler
+- /plan: Önce plan yazar, onaylarsan yapar
+- /model: Modeli değiştirir
+- /effort: Ne kadar uğraşacağını seçer
+- /tasks: Arka plan işleri; durdurma
+- /watch: Koda yazdığın AI! notlarını görünce kendiliğinden yapar
+- /autofix-pr: GitHub denetimleri yeşil olana kadar düzeltir
+- /schedule: Bir işi belli saatlerde kendiliğinden başlatır
+- /diff: Klasördeki bütün kaydedilmemiş değişiklikler (git)
+- /git: Git ekranı: dal, kaydet, getir, gönder
+- /resume: Eski bir sohbeti açar
+- /rename: Sohbetin adını değiştirir
+- /recap: Bu sohbette ne yapıldığını kısaca söyler
+- /copy: Son yanıtı kopyalar
+- /export: Sohbeti dosyaya yazar
+- /permissions: Neyin sorulacağı, neyin yasak olduğu
+- /hooks: Adımlardan önce ve sonra çalışan kancalar
+- /agents: Uzman ajanlar; kendi ajanını ekleme
+- /skills: Eklentiler; GitHub'dan ekleme
+- /mcp: Bağlantılar ve MCP sunucuları
+- /memory: CLAUDE.md, proje hafızası ve notlar
+- /add: Resim ya da dosya ekler
+- /cd: Başka bir klasörde çalışır
+- /add-dir: Başka bir klasörü okumaya açar; oraya yazmaz
+- /changelog: Kod Ajanı'nda neler yeni
+- /config: Ayarlar
+- /keybindings: Kısayolları değiştirir
+- /usage: Kullanım ve limitler
+- /insights: Son 30 günde neler yapıldı, nerede takıldı
+- /status: Sürüm, model, klasör, dal, kurallar
+- /doctor: Eksik program ve ayarları bulur
+- /output-style: Yanıtların biçimi
+- /theme: Koyu ya da açık görünüm
+- /statusline: Alt bilgi satırını açar, kapatır
+- /terminal: Gerçek terminali açar
+- /editor: Editörü açar
+- /stop: Çalışan işi durdurur
+
+## Kod Ajanı becerisi (23)
+- /incele: Kodu hata, güvenlik ve sadelik için gözden geçirir
+- /hata-bul: Hatayı yeniden oluşturur, kök nedeni bulup düzeltir
+- /test-yaz: Eksik testleri yazar ve çalıştırır
+- /acikla: Projeyi ya da bir dosyayı sade dille anlatır
+- /tasarla: Site, uygulama ekranı, afiş, logo gibi görünen işleri özenli tasarlar
+- /belge: Word, Excel, PowerPoint, PDF dosyası hazırlar
+- /oyun: Tarayıcıda oynanan oyun yapar
+- /init: Projeyi inceleyip ajan için CLAUDE.md yazar
+- /security-review: Bu daldaki değişikliklerde güvenlik açığı arar
+- /simplify: Değişen kodu sadeleştirir
+- /verify: Değişikliğin gerçekten çalıştığını uygulamayı açarak gösterir
+- /commit: Değişiklikleri git'e kaydeder
+- /ship: Kaydeder, GitHub'a gönderir ve pull request açar
+- /fix-ci: GitHub'daki başarısız denetimi bulup düzeltir
+- /batch: Büyük bir değişikliği parçalayıp uzmanlara aynı anda yaptırır
+- /deep-research: Bir soruyu birçok kaynaktan araştırıp kaynaklı rapor yazar
+- /spec: Büyük bir işi önce yazıya döker: istekler, tasarım, iş listesi; onayınla yapar
+- /veri: Excel, CSV ya da JSON verisini inceler, hesaplar, grafiğini çizer
+- /guncelle: Eskiyen ve açığı bulunan paketleri tek tek yükseltir
+- /hizlandir: Yavaş yeri ölçerek bulur ve hızlandırır
+- /erisim: Sayfayı herkesin kullanabileceği hâle getirir (klavye, ekran okuyucu, karşıtlık)
+- /pr-incele: GitHub'daki bir pull request'i okuyup hatalarını yazar
+- /kaydet: Değişiklikleri git'e kaydeder
+
+## Kod Ajanı kısayolu (15)
+- Yeni sohbet: Ctrl+N
+- Ayarlar: Ctrl+,
+- Sohbetlerde ara: Ctrl+F
+- Dosya bul: Ctrl+P
+- Komut paleti: Ctrl+Shift+P
+- Projede ara: Ctrl+Shift+F
+- Terminal: Ctrl+`
+- Editörü aç ya da kapat: Ctrl+E
+- Eski mesajlarda ara: Ctrl+R
+- Adımların ayrıntısı: Ctrl+O
+- Yapılacaklar: Ctrl+T
+- Git ekranı: tuşunu sen seçersin
+- İzin kipini değiştir: tuşunu sen seçersin
+- Daha çok uğraş: tuşunu sen seçersin
+- Daha az uğraş: tuşunu sen seçersin
+
+## Kod Ajanı ayarları (16)
+- Genel: içindeki her düğme
+- Kişiselleştirme: içindeki her düğme
+- Modeller: içindeki her düğme
+- Kullanım ve limitler: içindeki her düğme
+- Bağlam: içindeki her düğme
+- Proje hafızası: içindeki her düğme
+- İzinler: içindeki her düğme
+- Zamanlanmış işler: içindeki her düğme
+- Kancalar: içindeki her düğme
+- Uzman ajanlar: içindeki her düğme
+- GitHub: içindeki her düğme
+- Eklentiler: içindeki her düğme
+- Bağlantılar: içindeki her düğme
+- Veri ve gizlilik: içindeki her düğme
+- Kısayollar: içindeki her düğme
+- Hakkında: içindeki her düğme
+
+## Telefon aracı (43)
+- background_task: Uzun bir işi arka planda başlat
+- camera: Bu cihazın kamerasını aç/kapat ki görebilesin
+- coffee_fortune: Kahve falı (eğlence)
+- computer_command: Bilgisayardaki/laptoptaki FRIDAY'a bir komut gönder ve yanıtını al
+- computer_quick: Bilgisayarda anında
+- computer_screen: Bilgisayarın ekranını bu cihazda gör
+- currency: Döviz kuru ve çevirme (Avrupa Merkez Bankası günlük kurları)
+- deadlines: Teslim ve son tarih takibi, bütün cihazlarda aynı liste
+- find_device: "Telefonumu bul", "tablet nerede"
+- forget: Ortak hafızadan bir bilgiyi sil
+- gallery: Bütün cihazlarda çizilen resimlerin ortak galerisi
+- guard: Güvenlik modu
+- image_search: İnternette fotoğraf ara ve ekranda göster
+- improve_yourself: Yapamadığın ya da daha iyi yapılabilecek bir şey için KENDİNİ GELİŞTİR
+- list_devices: FRIDAY'ın çalıştığı cihazları ve hangisinin açık olduğunu listele
+- make_image: Resim çiz (yeni) ya da son çizilen resmi / kullanıcının seçtiği resmi değiştir
+- make_site_or_game: ARKA PLANDA web sitesi ya da oyun yap (laptop açıksa orada, kapalıysa telefonun kendisinde
+- nearby: En yakın yerler (OpenStreetMap, gerçek veri)
+- notifications: Sayfa kapalıyken de bildirim almak
+- open_app: Bu cihazda bir uygulamayı ya da hizmeti aç
+- open_link: Bu cihazda bir web sayfası, video ya da harita aç (TV ve projeksiyonda tam ekran)
+- open_panel: Telefonda bir çalışma ekranını aç (kod ve youtube laptop kapalıyken de çalışır)
+- phone_camera: Telefonun kamerasını laptop için kullan
+- photo: Kullanıcının bir fotoğrafına bakmak
+- place: Konum hafızası
+- projector: HY320 veya Android TV projeksiyon kontrolü
+- projects: Bilgisayarda FRIDAY'ın yaptığı/yarım kalan projelerin (site, uygulama, kod) güncel durumu
+- protocol: Protokoller (Iron Man tarzı)
+- read_page: Bir web sayfasını/makaleyi/belgeyi oku ve özetle ya da soruyu cevapla
+- remember: Ortak hafızaya kaydet
+- reminder: Bu cihazda hatırlatıcı / zamanlayıcı
+- research: Güncel ve kaynaklı araştırma (Google araması + okuma, bilgisayar gerekmez)
+- screen_share: Bu cihazın ekranını görmek için kullanıcıdan ekran paylaşımı iste (kullanıcı onaylamalı)
+- search_memory: Ortak hafızada ara
+- send_to_device: Başka bir cihaza bir şey gönder ya da orada aç
+- show_code: Yazdığın kodu bu cihazın ekranında göster (kopyalanabilir, indirilebilir) ve ortak hafızay
+- site_diary: Şantiye defteri
+- site_tools: Mimarın hızlı hesapları, internetsiz
+- status_report: Iron Man tarzı durum raporu
+- survey: Rölöve / mekân ölçüleri
+- take_file: Kullanıcı telefondan dosya, PDF, ödev, kroki ya da resim vermek / laptopa göndermek isteyi
+- todo: Ortak yapılacaklar listesi (tüm cihazlar ve bilgisayar aynı listeyi görür)
+- weather: Hava durumu (gerçek veri)
+
+## Telefon sayfası (16)
+- FRIDAY kurulumu (s-setup): içindeki her düğme
+- Konuşma (s-chat): içindeki her düğme
+- Cihazlar (s-devs): içindeki her düğme
+- Projeksiyon / TV (s-remote): içindeki her düğme
+- Kahve falı (s-fal): içindeki her düğme
+- Ajanda (s-agenda): içindeki her düğme
+- Bilgisayar (s-pc): içindeki her düğme
+- Kod (s-code): içindeki her düğme
+- Resim (s-image): içindeki her düğme
+- Güncelleme (s-update): içindeki her düğme
+- İzin (s-ask): içindeki her düğme
+- Dosya ver (s-ek): içindeki her düğme
+- Yaptır (s-is): içindeki her düğme
+- Planım (s-plan): içindeki her düğme
+- Şantiye (s-site): içindeki her düğme
+- FRIDAY (s-smart): içindeki her düğme
+
+## Uzman ajan (6)
+- architect
+- general
+- researcher
+- system_diagnostics
+- weekly_planner
+- windows_power
+
+## Betik (41)
+- browser_bridge/background.js
+- browser_bridge/wa_call.js
+- browser_bridge/wa_call_page.js
+- web/app.js
+- web/attach.js
+- web/dev-common.js
+- web/dev-phone.js
+- web/dev-projector.js
+- web/dev-tablet.js
+- web/dev-tv.js
+- web/dev-watch.js
+- web/devkit.js
+- web/earth/earth.js: dünya haritasının sayfası; tools/verify_earth.py dener
+- web/earth/layers.js: dünya haritasının sayfası; tools/verify_earth.py dener
+- web/eye.js
+- web/facts.js
+- web/holo/build.js: yalnız geliştirirken kullanılır
+- web/holo/forge.js: Holo Masa'nın atölyesi; tools/verify_holo_stage.py gerçek pencerede dener
+- web/holo/holo.js: Holo Masa'nın sayfası; tools/verify_holo_stage.py gerçek pencerede dener
+- web/holo/strength.js: atölyenin dayanım hesabı; tests/holo_strength.test.js ders kitabı formülleriyle karşılaştırır
+- web/holo/three.bundle.js: hazır 3D kütüphanesi, FRIDAY'in kodu değil
+- web/jobs.js
+- web/laptop.js
+- web/line.js
+- web/mic-worklet.js: ses kanalında çalışır, sayılamaz
+- web/pace.js
+- web/panels.js
+- web/plan.js
+- web/reactor.js
+- web/relay.js
+- web/roomplan.js
+- web/setup_link.js
+- web/site.js
+- web/smart.js
+- web/source.js
+- web/stark.js
+- web/steady.js
+- web/sw.js: tarayıcının arka planında çalışır; phone_weak_signal denemesi onunla açılışı dener
+- web/turkish.js
+- web/vault.js
+- web/workshop.js
+
+## Kod (7)
+- Araçlar (actions/)
+- Kod Ajanı (code_chat/)
+- Çekirdek (core/)
+- Pencere (gui/)
+- Hafıza (memory/)
+- Eklentiler (plugins/)
+- Güvenlik (security/)

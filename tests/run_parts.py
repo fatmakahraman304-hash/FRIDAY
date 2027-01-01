@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SECONDS: dict[str, float] = {
-    "test_trials.Runs": 173, "test_blender_arch.Buildings.test_user_merges_rooms_and_adds_a_pool": 109, "test_blender_request_path.RealPath": 106,
+    "test_trials.Runs": 420, "test_blender_arch.Buildings.test_user_merges_rooms_and_adds_a_pool": 109, "test_blender_request_path.RealPath": 106,
     "test_chrome_bridge.LiveTests": 102, "test_ui_tour.InterfaceTour": 94,
     "test_blender_arch.Buildings.test_new_building_pipeline_revises_the_plan": 92, "test_blender_brain.RealBlender": 78,
     "test_blender_live.LiveLink": 73, "test_blender_modern.ModernVilla": 59,

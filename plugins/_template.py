@@ -1,65 +1,30 @@
+"""An empty plugin. Copy it under a new name without the underscore in front, fill in PLUGIN and run(); FRIDAY finds it at the next start.
+
+A question for a model goes through core.gemini, never through a client of its own: there it has a time limit, another model when the first is out of quota, and the
+services the user has connected.
+
+    from core import gemini
+    short = gemini.text("…", tier=gemini.FAST)
+    long = gemini.text("…", tier=gemini.SMART, timeout_ms=60_000)
+    data = gemini.as_json("… answer as JSON …")
 """
-Drop-in FRIDAY plugin template.
-
-Copy this file, rename it (no leading underscore), fill in PLUGIN and run().
-No other file needs to change — FRIDAY discovers this automatically at startup.
-
-ONE RULE IF YOUR PLUGIN NEEDS TO ASK A MODEL SOMETHING
-    Go through `core.gemini`. Never build your own `genai.Client`.
-
-        from core import gemini
-        answer = gemini.text(prompt, tier=gemini.FAST)          # short decisions
-        answer = gemini.text(prompt, tier=gemini.SMART,         # reasoning, code
-                             timeout_ms=60_000)
-        data   = gemini.as_json(prompt, tier=gemini.SMART)      # structured reply
-        resp   = gemini.call(contents, tier=gemini.SMART)       # the full object
-
-    You get three things that are impossible to add afterwards: a deadline on
-    every call, a ladder that steps to another model when one is out of quota or
-    not answering, and whatever provider the user configured
-    in Ayarlar → Zekâ, so your plugin keeps working on Ollama or another
-    API when Gemini's text quota is gone.
-
-    A hardcoded client gets none of that and hangs forever when its one model is
-    unwell, which is the exact fault the ladder was built to end.
-"""
-from core.swallowed import note as _swallowed
+from __future__ import annotations
 
 PLUGIN = {
-    "name": "my_plugin",                     # snake_case, unique, ^[a-zA-Z_][a-zA-Z0-9_]{0,63}$
-    "description": (
-        "One or two sentences Gemini uses to decide when to call this tool. "
-        "Be explicit about trigger phrases and, if it could be confused with "
-        "another tool, say which tool NOT to use instead (see game_updater's "
-        "description in main.py for the pattern)."
-    ),
-    "parameters": {
-        "type": "OBJECT",
-        "properties": {
-            "example_arg": {"type": "STRING", "description": "What this argument means"},
-        },
-        "required": [],   # omit or leave empty for a zero-argument tool
-    },
+    "name": "my_plugin",                         # its own, in letters, digits and _
+    "description": "What it does and with which words the user asks for it, in one or two sentences; also which tool to use instead when another is near.",
+    "parameters": {"type": "OBJECT", "required": [], "properties": {
+        "what": {"type": "STRING", "description": "What this field means"},
+    }},
 }
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
-    """
-    parameters: dict of the args Gemini extracted, matching PLUGIN['parameters'].
-    player: the FridayUI instance — use player.write_log(f"FRIDAY: ...") to log,
-            same as actions/*.py. May be None.
-    session_memory: reserved, usually None today (core tools mostly pass None too).
-    Return a short natural-language string — this is spoken back to the user.
-    Never raise: catch your own errors and return a spoken error string instead
-    (the loader also catches exceptions as a second safety net, but don't rely on it).
-    """
-    example_arg = parameters.get("example_arg", "")
-    try:
-        result_text = f"Did the thing with {example_arg}."
-    except Exception as e:
-        return f"status=failed my_plugin: {e}"
+
+def run(parameters: dict, player=None) -> str:
+    """The answer is read by the model, which tells the user: facts, short. A fault is told the same way ("status=failed …"), with its reason.
+    `player` is the window, or None: player.write_log("…") writes a line in the conversation."""
+    what = str(parameters.get("what") or "").strip()
+    if not what:
+        return "status=ask Which one? Ask the user."
     if player:
-        try:
-            player.write_log(f"FRIDAY: {result_text}")
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-    return result_text
+        player.write_log(f"FRIDAY: {what}")
+    return f"status=done {what}"

@@ -14,6 +14,8 @@ import time
 from datetime import date, datetime, timedelta
 from datetime import time as clock
 
+from core import turkish
+
 MOST_SECONDS = 8
 
 
@@ -329,7 +331,7 @@ _DO = {
     "SIN": lambda a: math.sin(_number(a[0])), "COS": lambda a: math.cos(_number(a[0])), "TAN": lambda a: math.tan(_number(a[0])), "RADIANS": lambda a: math.radians(_number(a[0])),
     "DEGREES": lambda a: math.degrees(_number(a[0])), "ATAN": lambda a: math.atan(_number(a[0])),
     "AND": lambda a: all(_logic(a)), "OR": lambda a: any(_logic(a)), "NOT": lambda a: not _true(a[0]), "TRUE": lambda a: True, "FALSE": lambda a: False,
-    "LEN": lambda a: len(_text(a[0])), "LEFT": lambda a: _text(a[0])[:int(_number(a[1])) if len(a) > 1 else 1], "UPPER": lambda a: _text(a[0]).upper(), "LOWER": lambda a: _text(a[0]).lower(),
+    "LEN": lambda a: len(_text(a[0])), "LEFT": lambda a: _text(a[0])[:int(_number(a[1])) if len(a) > 1 else 1], "UPPER": lambda a: turkish.upper(_text(a[0])), "LOWER": lambda a: turkish.lower(_text(a[0])),
     "RIGHT": lambda a: (lambda t, n: t[len(t) - min(n, len(t)):])(_text(a[0]), int(_number(a[1])) if len(a) > 1 else 1),
     "MID": lambda a: _text(a[0])[max(0, int(_number(a[1])) - 1):max(0, int(_number(a[1])) - 1) + int(_number(a[2]))], "TRIM": lambda a: re.sub(" +", " ", _text(a[0])).strip(" "),
     "CONCATENATE": lambda a: "".join(map(_text, a)), "CONCAT": lambda a: "".join(_text(v) for x in a for v in (x.flat() if isinstance(x, _Range) else [x])),

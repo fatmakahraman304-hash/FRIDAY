@@ -23,7 +23,7 @@ PLUGIN = {
 }
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         import re
         import threading

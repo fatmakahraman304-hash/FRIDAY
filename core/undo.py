@@ -1,51 +1,18 @@
+"""Taking back what FRIDAY changed. She does a thing at once and remembers how to reverse it, instead of asking before every step; only what cannot be
+reversed is asked about (core/confirm.py).
+
+A tool says how its change is undone, because only it knows:
+
+    push_undo(f"ses → %{new}", lambda: set_volume(old))
+
+Files are kept as exact copies on the disk, so they come back also after FRIDAY was closed:
+
+    snap = Snapshot([plan, list])                # before the change
+    …
+    snap.commit("balkon kaldırıldı")
+
+Nothing the user did in between is lost by it: a file he has worked on since is kept beside the old one, and one FRIDAY made is not deleted once he has used it.
 """
-core/undo.py — one shared undo stack for every action that changes state.
-
-WHY THIS EXISTS
-    A voice assistant misunderstands. When it does, "sorry" is not a remedy —
-    the file is already in another folder and the brightness is already at 10%.
-    Before this module the only recovery was to fix it by hand.
-
-    The alternative — asking "are you sure?" before everything — is worse. Every
-    confirmation is a round trip to the model and back, and an assistant that
-    checks with you before turning the volume down is one you stop talking to.
-
-    So: act immediately, remember how to reverse it, and let the user say
-    "undo". Confirmation is then reserved for the handful of actions that
-    genuinely cannot be reversed (see core/confirm.py).
-
-HOW AN ACTION OPTS IN
-    Actions do not have to know anything about this file's internals. They
-    capture the "before" state and hand back a zero-argument callable:
-
-        from core.undo import push_undo
-        old = volume_get()
-        volume_set(new)
-        push_undo(f"volume → {new}%", lambda: volume_set(old))
-
-    Only the action itself can know that the reverse of "move A to B" is "move
-    B to A", which is why this cannot be fully centralised. What IS central is
-    the stack, the ordering, the thread safety and the tool the model calls.
-
-RESTORE POINTS (kayıt noktası)
-    A closure dies with the process, and it can only hold text. `Snapshot` keeps
-    the exact bytes of the files an action is about to change on disk, so "geri
-    al" also works for a drawing or a photo, and after FRIDAY was restarted:
-
-        snap = Snapshot([plan, manifest])      # before the change
-        ... change the files ...
-        snap.commit("mimari değişiklik: balkonu kaldır")
-
-    Restoring never throws away what the user did meanwhile: a file they edited
-    after FRIDAY's change is kept beside the restored one, and a file FRIDAY
-    created is not deleted once they have worked in it.
-
-COST
-    Pushing is a list append behind a lock: microseconds. Nothing in here runs
-    until the user actually asks to undo something. This module cannot make the
-    assistant slower.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -61,9 +28,7 @@ from typing import Callable
 
 from core.swallowed import note as _swallowed
 
-# How many reversible operations we keep: far enough back to catch a mistake
-# noticed the next morning. File contents live on disk, not in the closures.
-MAX_DEPTH = 25
+MAX_DEPTH = 25                  # changes that are remembered: enough for a mistake seen the next morning
 MAX_FILE = 200_000_000          # a larger file is not copied (the action then says it cannot be undone)
 MAX_STORE = 1_000_000_000       # all restore points together; the oldest go first
 STORE: Path | None = None       # None: beside FRIDAY's other data
@@ -71,13 +36,13 @@ STORE: Path | None = None       # None: beside FRIDAY's other data
 
 @dataclass
 class _Entry:
-    label:   str                    # human sentence, spoken back to the user
-    undo:    Callable[[], str]      # returns a short result string
-    at:      float = field(default_factory=time.time)
-    spec:    dict | None = None     # how to reverse it, as data: survives a restart
+    label: str                      # what is said back to the user
+    undo: Callable[[], str]         # does it, and says what came of it
+    at: float = field(default_factory=time.time)
+    spec: dict | None = None        # the same as data, for the ones that outlive the program
 
 
-_stack: list[_Entry] = []
+_stack: list[_Entry] = []           # the newest is last
 _lock = threading.RLock()
 _loaded = False
 
@@ -93,77 +58,57 @@ def _on_audit() -> bool:
 
 
 def push_undo(label: str, undo_fn: Callable[[], str], spec: dict | None = None) -> None:
-    """Record that `label` just happened and `undo_fn()` reverses it.
-
-    Called from action handlers, which run in executor threads — hence the
-    lock. Never raises: a broken undo registration must not take down the
-    action that actually succeeded."""
-    if not callable(undo_fn) or _on_audit():
+    """`label` has just happened and `undo_fn()` takes it back. A fault in here never reaches the action, which did succeed."""
+    if _on_audit() or not callable(undo_fn):
         return
-    try:
-        with _lock:
+    with _lock:
+        try:
             _load()
-            _stack.append(_Entry(label=str(label)[:120], undo=undo_fn, spec=spec))
-            # Drop the oldest rather than refusing the newest: the recent past
-            # is what people ask to undo.
-            while len(_stack) > MAX_DEPTH:
-                _stack.pop(0)
+            _stack.append(_Entry(str(label)[:120], undo_fn, spec=spec))
+            del _stack[:-MAX_DEPTH]
             if spec:
                 _save()
-    except Exception as e:                                  # pragma: no cover
-        print(f"[Undo] push failed: {e}")
-
-
-def can_undo() -> bool:
-    with _lock:
-        _load()
-        return bool(_stack)
-
-
-def peek() -> str:
-    """Label of the operation that `undo_last()` would reverse, or ''."""
-    with _lock:
-        _load()
-        return _stack[-1].label if _stack else ""
+        except Exception as exc:                            # noqa: BLE001
+            print(f"[Geri al] '{label}' kaydedilemedi: {exc}")
 
 
 def history() -> list[str]:
-    """Most recent first — used by the UI panel and the `undo` tool's list mode."""
+    """What can be taken back, the newest first."""
     with _lock:
         _load()
-        return [e.label for e in reversed(_stack)]
+        return [entry.label for entry in reversed(_stack)]
+
+
+def can_undo() -> bool:
+    return bool(history())
+
+
+def peek() -> str:
+    """What `undo_last` would take back, "" when there is nothing."""
+    return next(iter(history()), "")
 
 
 def undo_last() -> str:
-    """Reverse the most recent reversible operation.
-
-    The entry is popped *before* running so a failing undo cannot be retried
-    forever against a world that has already moved on (the file the user is
-    trying to restore may have been deleted by something else since)."""
+    """Take the newest change back. It leaves the list before it is tried: what could not be undone in a world that has moved on is not tried for ever,
+    except a file that is only open somewhere."""
     with _lock:
         _load()
-        entry = _stack.pop() if _stack else None
-        if entry is not None and entry.spec:
+        if not _stack:
+            return "There is nothing to undo. Only what was done here is remembered: files that were moved or written, and settings that were changed."
+        entry = _stack.pop()
+        if entry.spec:
             _save(keep=entry.spec)
-
-    if entry is None:
-        return ("There is nothing to undo. I only track things I changed myself — "
-                "files I moved or wrote, and settings I adjusted.")
-
+    said, problem = "", None
     try:
-        detail = entry.undo() or ""
-    except Exception as e:
-        with _lock:
-            if entry.spec:
-                if isinstance(e, OSError):      # the file is open in a program: it can be tried again
-                    _stack.append(entry)
-                _save()
-        return f"Could not undo '{entry.label}': {e}"
+        said = entry.undo() or ""
+    except Exception as exc:                                # noqa: BLE001
+        problem = exc
     if entry.spec:
         with _lock:
+            if isinstance(problem, OSError):
+                _stack.append(entry)
             _save()
-
-    return f"Undone: {entry.label}." + (f" {detail}" if detail else "")
+    return f"Could not undo '{entry.label}': {problem}" if problem else f"Undone: {entry.label}. {said}".rstrip()
 
 
 def undo_many(count: int) -> str:

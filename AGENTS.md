@@ -1,10 +1,8 @@
-# Rules for coding agents working on FRIDAY
+# Rules for whoever changes FRIDAY's code
 
-Kod Ajanı (`code_chat/`, asked by voice through `actions/dev_agent.py`), where all of
-FRIDAY's coding is done, reads this file before every
-change it makes to this project, and so should any other agent or contributor.
-Each rule below exists because breaking it produced code that looked right,
-passed a syntax check and did nothing when used.
+Kod Ajanı (`code_chat/`, asked by voice through `actions/dev_agent.py`) does all of FRIDAY's coding and
+reads this file before every change to this project; so should every other agent and person. Nothing here
+is a matter of taste: each rule was broken once, and the code looked right, passed its checks and did nothing.
 
 ## How the app runs
 
@@ -12,63 +10,50 @@ passed a syntax check and did nothing when used.
   (or appends to `_say_queue`): what waits is told as one turn, after the answer being given; `tests/test_one_friday.py` fails on a
   new direct `send_client_content`. Anything that makes a sound of its own must be silenced in `FridayLive.leave` or
   `MainWindow._every_sound_off`.
-- `main.py` holds the voice session on an asyncio event loop in a background
-  thread. The window — the `gui/` package, built by `ui.py` — lives on the
-  **Qt main thread**.
-- Tools — `actions/*.py` and `plugins/*.py` — run on **worker threads**, never
-  on the Qt main thread.
-- There is exactly **one** `QApplication`, created by `ui.py`.
-- Long work the user asks for in the background — research, drafting — is the
-  task engine's job (`core/tasks/`, agents in `agents/*.md`), not a plugin's.
+- `main.py` holds the conversation (`FridayLive`): an asyncio loop on a thread of its own. What she is told is in `core/live_prompt.py`,
+  her own few tools in `core/live_tools.py`. The window is the `gui/` package, made by `ui.py`, on the **main thread**.
+- Every tool (`actions/*.py`, `plugins/*.py`) runs on a **worker thread**, never on the main one.
+- There is **one** `QApplication`; `ui.py` makes it.
+- What the user wants done in the background and what takes long (research, drafting) belongs to the task
+  engine (`core/tasks/`, its agents in `agents/*.md`) and not to a plugin.
 
-## Threading: the rule that breaks most generated code
+## Threads: what generated code gets wrong most often
 
-Code in `actions/` and `plugins/` must **never create or touch a Qt widget**.
-That means no `QApplication`, `QWidget`, `QMainWindow`, `QDialog`, `QThread` or
-anything else from `PyQt6.QtWidgets` or `PyQt6.QtGui`. Creating a widget from a
-worker thread prints `QObject::setParent: Cannot set parent, new parent is in a
-different thread` and nothing appears on screen.
+Nothing in `actions/` or `plugins/` may **make or touch a part of the window**: no `QApplication`, `QWidget`,
+`QMainWindow`, `QDialog`, `QThread`, nothing from `PyQt6.QtWidgets` or `PyQt6.QtGui`. From a worker thread Qt only
+writes `QObject::setParent: Cannot set parent, new parent is in a different thread` to the console, and the user sees nothing.
 
-To show something, call the **thread-safe methods on `player`** (the `FridayUI`
-object passed to every tool). They hand the work to the Qt thread for you. The
-current list, with signatures, is appended below this file by the coding agent
-automatically. The ones plugins usually need:
+What is to be seen goes through `player`, the `FridayUI` every tool is given: its methods marked "Thread-safe"
+hand the work to the main thread. Kod Ajanı adds the whole list, with what each takes, below this file by itself. The usual ones:
 
-| Need | Call |
+| To show | Call |
 |---|---|
-| A line in the activity log | `player.write_log("text")` |
-| Text in the panel under the head | `player.show_content(title, text)` |
-| A quiz the user answers on screen | `player.show_quiz(topic, questions, grade=None)` |
-| Play a video in the HUD | `player.show_video(path_or_url, title)` |
+| a line in the conversation | `player.write_log("text")` |
+| a text on the plate under the core | `player.show_content(title, text)` |
+| questions to be answered on the screen | `player.show_quiz(topic, questions, grade=None)` |
+| a film in the middle of the window | `player.show_video(path_or_url, title)` |
 
-`show_quiz` takes `questions` as a list of dicts:
-`{"question": str, "options": [str, ...] (empty list for a typed answer),
-"answer": str, "note": str (shown after answering, optional)}`.
-`grade(question, given) -> True | False | None` is optional; `None` means
-"let the assistant judge this answer". The user answers at their own pace and
-the result comes back to the conversation by itself — `run()` returns at once.
+A question for `show_quiz` is `{"question": str, "options": [str, ...], "answer": str, "note": str}`: no options
+means that the answer is written, and the note is shown after it. `grade(question, given)` may say `True` or `False`, or `None`
+to leave it to FRIDAY. `run()` returns at once; the answers come to the conversation by themselves when the user is done.
 
-Do **not** start a separate GUI program (`subprocess` running a PyQt script)
-to work around this rule. It hides every error from the user, and the app
-already has a screen for it.
+Starting a second program with a window of its own is **no** way around this: the user sees none of its errors, and there is a
+window already.
 
 ## Plugins
 
-A plugin is one file `plugins/<name>.py` (no leading underscore) with:
+One file, `plugins/<name>.py`, whose name does not begin with an underscore, with
 
 - `PLUGIN = {"name": ..., "description": ..., "parameters": {"type": "OBJECT", ...}}`
-- `def run(parameters: dict, player=None, session_memory=None) -> str`
+- `def run(parameters: dict, player=None) -> str`
 
-`run()` must:
+`plugins/_template.py` is one to copy; a file that begins with an underscore (`plugins/_helper.py`) is not loaded as a tool
+and may hold what several share. `run()`
 
-- return a **short string** — the assistant turns it into speech;
-- **never raise** — catch errors and return a sentence saying what went wrong;
-- return **within a few seconds** — put slow work on a `threading.Thread`
-  and show its result through `player` when it is done;
-- treat `player` as possibly `None` (tests).
-
-Helper modules may live beside it with a leading underscore
-(`plugins/_helper.py`); the loader skips those. See `plugins/_template.py`.
+- answers with a **short text**, which FRIDAY says in her own words;
+- **never raises**: what went wrong is its answer;
+- is done **in a few seconds**: anything longer goes to a `threading.Thread` and is shown through `player` when it is there;
+- works without a `player` too (`None` in the tests).
 
 A new built-in plugin must also be listed in `plugins/_shipped.txt` (an action in
 `actions/_shipped.txt`): FRIDAY runs inside its own process only the files it ships, and
@@ -84,33 +69,27 @@ sandbox after the user approves them (`core/sandbox/`, `docs/learned-tools-sandb
 
 ## Asking a model for something
 
-Always go through `core.gemini` — it has deadlines, a fallback ladder and the
-user's chosen provider:
+Only through `core.gemini`. It knows how long to wait, which model comes next when one has no quota left, and whom the
+user wants to think:
 
 ```python
 from core import gemini
-text = gemini.text(prompt, tier=gemini.FAST)       # short answers
-data = gemini.as_json(prompt, tier=gemini.SMART)    # structured, may return None
+text = gemini.text(prompt, tier=gemini.FAST)        # a short answer
+data = gemini.as_json(prompt, tier=gemini.SMART)    # data, or None
 ```
 
-Every call can fail or return `None`. Code must handle that — for example with
-a small built-in fallback — instead of crashing.
+Any of these may fail or give `None`. Have something of your own ready for that, however small; do not fall over.
 
 ## Changing the window (`gui/`)
 
-- The window is the `gui/` package: `window.py` (MainWindow — columns, drawers,
-  content panel), `widgets.py`, `overlays.py`, `brains_view.py`, `hud.py`.
-  `ui.py` keeps only `FridayUI` and re-exports every older name.
-- Widgets are created and changed only on the Qt thread.
-- To let other threads trigger a change: add a `pyqtSignal` to `MainWindow` in
-  `gui/window.py`, connect it to a slot in its `__init__`, and add a thin public
-  method on `FridayUI` in `ui.py` that only emits the signal. `show_content` /
-  `_content_sig` / `_show_content` is the pattern to copy.
+- `gui/window.py` is the window itself (`MainWindow`); what stands in it is beside it: `hud.py` (the core), `film_view.py` (camera, film,
+  picture), `system_card.py`, `quiz_panel.py`, `widgets.py`, `overlays.py`, a file for every page. `ui.py` is what the rest of FRIDAY sees of it.
+- Its parts are made and changed on the main thread and nowhere else.
+- For something another thread may ask for: a `pyqtSignal` in `MainWindow`, its line in `_listen_to_signals`, and a method of
+  `FridayUI` that does nothing but send it. `show_content`, `_content_sig` and `_show_content` show how.
 - Kod Ajanı (`code_chat/`) has its own calm look, `code_chat/look.py`; the rest of the window follows the next line.
-- Colours come from the `C` palette in `gui/theme.py`; stylesheets use only its
-  hex values, so the live re-theme can repaint them. Fonts come from
-  `gui/style.py` — `hud_font(size)`, `mono_font(size)`, `px_font(px)` — never a
-  hard-coded family.
+- Colours are those of `C` in `gui/theme.py`, in stylesheets as the hex values it holds: that is how a change of colours finds them. A font
+  comes from `gui/style.py` (`px_font(px)`, `hud_font(size)`, `mono_font(size)`) and is never named in place.
 
 ## Two things that ended FRIDAY without a word (27.12.2026)
 
@@ -142,8 +121,6 @@ The same thing is done by one piece of code, whoever asks (a sentence, the phone
 
 ## General
 
-- Never send a child process's output to `DEVNULL` without logging it, and
-  never report success without checking that the thing actually happened.
-- Settings and keys live in `config/api_keys.json` through
-  `memory/config_manager.py`; never write that file directly.
-- Keep to the libraries already in `requirements.txt`.
+- What a program you start says is kept or logged, never thrown away (`DEVNULL`), and "done" is said only after looking whether it is.
+- Settings and keys are saved through `memory/config_manager.py`; nobody else writes `config/api_keys.json`.
+- Use the packages that stand in `requirements.txt` already.

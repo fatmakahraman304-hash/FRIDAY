@@ -1,49 +1,10 @@
+"""Asking the user before something that cannot be taken back. (What can be taken back is done at once: core/undo.py.)
+
+The answer never comes from the model. A tool hands the work itself to `request`; the question goes up on the screen and the tool answers at once, so she can go on
+talking. Only the user's press, or for everyday things his own spoken "evet" (`hear`), carries the work out, on a thread of its own. Money, installing, switching the
+computer off, releases and raw mouse and keyboard moves always want the press; a "hayır" counts everywhere.
 """
-core/confirm.py — a confirmation the model cannot forge.
-
-THE PROBLEM WITH THE OLD GATE
-    computer_settings guarded shutdown and restart like this:
-
-        confirmed = str(params.get("confirmed", "")).lower()
-        if confirmed not in ("yes", "true", "1", "confirm"):
-            return "Please confirm by calling again with confirmed=yes."
-
-    `confirmed` is a tool parameter, which means the *model* writes it. Nothing
-    stops it from sending confirmed=yes on the first call, and nothing checks
-    that a human was ever involved. It is a convention, not a gate — and its
-    coverage was two actions, so deleting files and switching off the WiFi the
-    assistant is talking over went through with no gate at all.
-
-THE DESIGN HERE
-    The confirmation token is issued by the *interface*, never by the model:
-
-      1. An action calls `request(...)` with a callable that does the real work.
-      2. This module hands the UI a banner with CONFIRM / CANCEL and returns
-         IMMEDIATELY with a sentence for the model to say out loud.
-      3. If — and only if — the user presses CONFIRM, the UI calls `resolve()`,
-         which runs the stored callable off the Qt thread.
-
-    Nothing blocks. The model keeps talking while the banner is up, so this
-    costs no latency at all; in fact it is cheaper than the old gate, which
-    burned two tool round trips (reject, then re-call) on every shutdown.
-
-SAYING YES OUT LOUD
-    `hear()` lets the user answer with their voice or keyboard — their own words as
-    transcribed, never the model's. Only for the everyday questions in VOICE_KEYS, only when
-    the WHOLE sentence is a plain yes, and only when it was said after the question was put.
-    Money, installs, power, releases and raw mouse/keyboard input still need the button.
-    A plain no is taken for every question.
-
-WHAT BELONGS HERE AND WHAT DOES NOT
-    Only genuinely irreversible things. Anything that can be reversed should be
-    done at once and pushed onto core/undo.py instead — undo is faster than a
-    question, and an assistant that asks before every action is one nobody uses.
-"""
-
 from __future__ import annotations
-from core.swallowed import note as _swallowed
-
-from core import outcome
 
 import re
 import threading
@@ -52,12 +13,10 @@ import uuid
 from dataclasses import dataclass
 from typing import Callable, Optional
 
-# A pending confirmation is abandoned after this long. Chosen to outlast a
-# normal "hang on, let me look at the screen" pause without leaving a live
-# shutdown button sitting on the HUD for the rest of the day.
-TIMEOUT_SECONDS = 90.0
+from core import outcome
+from core.swallowed import note as _swallowed
 
-
+TIMEOUT_SECONDS = 90.0                           # a question nobody answers goes away: time to look for the screen, but no live button left for the day
 WAITING, APPROVED, REJECTED, EXPIRED = "bekliyor", "onaylandı", "reddedildi", "süresi_doldu"
 
 
@@ -98,35 +57,64 @@ class Decision:
 
 @dataclass
 class _Pending:
-    token:   str
-    key:     str
-    title:   str
-    detail:  str
-    run:     Callable[[], str]
-    at:      float
+    """The question on the screen and what a yes will run."""
+    token: str
+    key: str                      # of two with the same key the later one takes the earlier one's place
+    title: str
+    detail: str
+    run: Callable[[], str]
+    at: float                     # when it was asked
     decision: Optional[Decision] = None
-    waited:  bool = False         # an agent in the middle of its work asked: its own report comes later
-    spoken:  bool = True          # may a spoken "evet" answer it? never for money or secrets (core/action_risk.py)
+    waited: bool = False          # an agent in the middle of its work asked: its own report comes later
+    spoken: bool = True           # may a spoken "evet" answer it? never for money or secrets (core/action_risk.py)
 
 
-_pending: Optional[_Pending] = None
+_pending: Optional[_Pending] = None              # one question at a time
 _last: Optional[Decision] = None
 _lock = threading.Lock()
 
-# Set once at startup by main.py. Signature: (title, detail) -> None for show,
-# and () -> None for hide. Both are marshalled onto the Qt thread by the UI.
+# The window's side, given once at the start by main.py: put the question up (title, detail, token), take it down, write a line, tell what came of a yes.
 _show_cb: Optional[Callable[[str, str, str], None]] = None
 _hide_cb: Optional[Callable[[], None]] = None
-_log_cb:  Optional[Callable[[str], None]] = None
-
-
-_done_cb: Optional[Callable[[str, str, str], None]] = None     # (key, title, result) after a yes was carried out
+_log_cb: Optional[Callable[[str], None]] = None
+_done_cb: Optional[Callable[[str, str, str], None]] = None
 
 
 def bind(show, hide, log=None, done=None) -> None:
-    """Wire this module to the HUD. Called once from main.py at startup."""
     global _show_cb, _hide_cb, _log_cb, _done_cb
     _show_cb, _hide_cb, _log_cb, _done_cb = show, hide, log, done
+
+
+def _call(window, *said) -> None:
+    """Something of the window's; a fault there does not change what was decided here."""
+    if window is not None:
+        try:
+            window(*said)
+        except Exception as exc:                 # noqa: BLE001
+            _swallowed(exc)
+
+
+def _log(line: str) -> None:
+    _call(_log_cb, line)
+
+
+def _take_down() -> None:
+    _call(_hide_cb)
+
+
+def _open() -> Optional[_Pending]:
+    """The question that still waits (hold _lock)."""
+    return _pending if _pending is not None and time.monotonic() - _pending.at <= TIMEOUT_SECONDS else None
+
+
+# Spoken "evet" is enough for the owner's own notes and for what goes to the recycle bin. Power, programs, packages, outside apps,
+# permissions and money stay a press.
+VOICE_KEYS = ("send_message", "delete-file", "web_agent", "screen_agent", "boundary:", "flashcards", "file_tidy", "memory_delete", "meeting_discard")
+_YES = re.compile(r"^(evet|onayliyorum|onayla|tamam onayliyorum)( (gonder|sil|yap|kaldir|yukle|teslim et|onayliyorum|"
+                  r"gonderebilirsin|silebilirsin|yapabilirsin))?( (friday|lutfen))?$|"
+                  r"^(gonder|sil) (gitsin|onayliyorum)$|^yes( do it| send it| delete it)?$")
+_NO = re.compile(r"^(hayir|yok|iptal|vazgec|vazgectim|dur|no|cancel)( (gonderme|silme|yapma|yukleme|teslim etme|kalsin|"
+                 r"istemiyorum|iptal|iptal et|vazgectim))?( friday)?$|^(gonderme|silme|yapma|iptal et|onaylamiyorum)$")
 
 
 def _by_voice(p: "_Pending") -> bool:
@@ -139,39 +127,18 @@ def hear(text: str, said_at: float | None = None) -> str:
 
     `said_at` (time.monotonic) is when they began to speak; words from before the question are no answer to it."""
     with _lock:
-        p = _pending
-    if p is None or time.monotonic() - p.at > TIMEOUT_SECONDS or (said_at is not None and said_at < p.at):
+        p = _open()
+    if p is None or (said_at is not None and said_at < p.at):
         return ""
     from core.intent import _norm
     words = " ".join(re.sub(r"[.,!?…]+", " ", _norm(text)).split())
     answer = "no" if _NO.match(words) else "yes" if _YES.match(words) and _by_voice(p) else ""
     if answer:
-        if _hide_cb:
-            try:
-                _hide_cb()
-            except Exception as exc:
-                _swallowed(exc)
+        _take_down()
         _log(f"SYS: {'Onayladın' if answer == 'yes' else 'Reddettin'} (söyleyerek) — {p.title}")
         resolve(answer == "yes", p.token, heard=said_at is not None)
     return answer
 
-
-def _log(msg: str) -> None:
-    if _log_cb:
-        try:
-            _log_cb(msg)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-
-
-# Spoken "evet" is enough for the owner's own notes and for what goes to the recycle bin. Power, programs, packages, outside apps,
-# permissions and money stay a press.
-VOICE_KEYS = ("send_message", "delete-file", "web_agent", "screen_agent", "boundary:", "flashcards", "file_tidy", "memory_delete", "meeting_discard")
-_YES = re.compile(r"^(evet|onayliyorum|onayla|tamam onayliyorum)( (gonder|sil|yap|kaldir|yukle|teslim et|onayliyorum|"
-                  r"gonderebilirsin|silebilirsin|yapabilirsin))?( (friday|lutfen))?$|"
-                  r"^(gonder|sil) (gitsin|onayliyorum)$|^yes( do it| send it| delete it)?$")
-_NO = re.compile(r"^(hayir|yok|iptal|vazgec|vazgectim|dur|no|cancel)( (gonderme|silme|yapma|yukleme|teslim etme|kalsin|"
-                 r"istemiyorum|iptal|iptal et|vazgectim))?( friday)?$|^(gonderme|silme|yapma|iptal et|onaylamiyorum)$")
 
 REFUSED = "NOT DONE: the user pressed no."
 AUTO = "[TAM_YETKI]"
@@ -198,164 +165,144 @@ def started(answer: str) -> bool:
     return str(answer or "").startswith((PENDING, AUTO))
 
 
-def request(key: str, title: str, detail: str, run: Callable[[], str], risk=None, waited: bool = False) -> str:
-    """Park an irreversible action behind the on-screen gate.
-
-    Returns the sentence the tool should hand back to the model — phrased as an
-    instruction so the assistant asks the user out loud in their own language,
-    rather than reading an English string verbatim.
-
-    With Tam Yetki on (core/full_authority.py) the owner has already said yes:
-    the action runs at once, here, and its result is returned — except money,
-    which is still asked.
-
-    `risk` (core.action_risk.Risk): what the move could do, worked out by the asking agent from the move
-    itself. Tam Yetki and the system audit decide by it, not by the wording of `detail`.
-    `waited`: the asker stands by for the answer and tells the rest itself (ask_and_wait)."""
-    global _pending
-
+# ── asking ───────────────────────────────────────────────────────────────────
+def _for_the_audit(key: str, title: str, detail: str, run, risk) -> str | None:
+    """The system audit asks nobody: its own test things are a yes, everything else a no. None when it is not the audit that asks."""
     try:
         from core import audit_mode
-        on_audit = audit_mode.on_audit_thread() or audit_mode.is_audit_thing(key, detail)
-    except Exception as e:
-        _swallowed(e)
-        on_audit = False
-    if on_audit:
-        # The system audit asks nobody: its own test things are a yes, everything else a no.
-        yes, why = audit_mode.decide(key, title, detail, risk=risk)
-        audit_mode._note(f"{title}: {'evet' if yes else 'hayır'} ({why})")
-        if not yes:
-            _log(f"SYS: Denetim — yapılmadı: {title} ({why})")
-            return f"{AUDIT} Denetim sırasında yapılmadı: {title} ({why}). Hiçbir şey değişmedi."
-        _log(f"SYS: Denetim — onay sormadan: {title} ({why})")
-        try:
-            result = outcome.result_text(key, run())
-        except Exception as e:
-            return f"{AUDIT} '{title}' denendi ama olmadı: {e}"
-        return f"{AUTO} Denetim kendi deneme işini onaylayıp yaptı: {title}. Sonuç: {result}"
+        if not (audit_mode.on_audit_thread() or audit_mode.is_audit_thing(key, detail)):
+            return None
+    except Exception as exc:                     # noqa: BLE001
+        _swallowed(exc)
+        return None
+    yes, why = audit_mode.decide(key, title, detail, risk=risk)
+    audit_mode._note(f"{title}: {'evet' if yes else 'hayır'} ({why})")
+    _log(f"SYS: Denetim — {'onay sormadan' if yes else 'yapılmadı'}: {title} ({why})")
+    if not yes:
+        return f"{AUDIT} Denetim sırasında yapılmadı: {title} ({why}). Hiçbir şey değişmedi."
+    try:
+        return f"{AUTO} Denetim kendi deneme işini onaylayıp yaptı: {title}. Sonuç: {outcome.result_text(key, run())}"
+    except Exception as exc:                     # noqa: BLE001
+        return f"{AUDIT} '{title}' denendi ama olmadı: {exc}"
 
-    from core import hold
-    if hold.on() and key not in ("release-approval", "full-authority"):          # these two are pressed by the owner on the screen
-        return hold.refuse(key) or f"NOT EXECUTED: held by 'acil dur': {title}"
 
+def _already_allowed(key: str, title: str, detail: str, run, risk) -> str | None:
+    """Tam Yetki, or an order from the owner's own phone: the yes was given beforehand. None when it must be asked."""
     try:
         from core import full_authority
-        auto = full_authority.allows(key, title, detail, risk=risk)
-    except Exception as e:
-        _swallowed(e)
-        auto = False
-    if auto:
-        _log(f"SYS: {'Tam Yetki' if full_authority.enabled() else 'Telefondan istedin'} — onay beklemeden: {title}")
-        try:
-            result = outcome.result_text(key, run())
-        except Exception as e:
-            _log(f"ERR: {title} failed — {e}")
-            return f"{AUTO} '{title}' Tam Yetki ile denendi ama olmadı: {e}"
-        return (f"{AUTO} {'Tam Yetki açık' if full_authority.enabled() else 'Kullanıcı telefondan istedi'}, onay sormadan yaptım: {title}. Sonuç: {result} "
-                "Kullanıcıya kısaca ne yapıldığını söyle.")
-
-    try:                                             # the owner sees why it is asked although Tam Yetki is on
-        from core import provenance
-        why = provenance.doubt(key, title, detail, risk=risk)
-    except Exception as e:
-        _swallowed(e)
-        why = ""
-    shown = f"⚠ {why}\n{detail}" if why else detail
-
-    if _show_cb is None:
-        # No interface bound (headless, or a very early call). Refuse rather
-        # than silently performing something irreversible.
-        return (f"I cannot confirm '{title}' right now because the interface is "
-                f"not available, so I have not done it.")
-
-    with _lock:
-        if _pending and time.monotonic() - _pending.at <= TIMEOUT_SECONDS:
-            return "On the HUD another request already awaits the user's decision. Nothing else was started."
-        token = uuid.uuid4().hex
-        global _last
-        _last = Decision(token, key, title, detail)
-        _pending = _Pending(token=token, key=key, title=title, detail=detail,
-                            run=run, at=time.monotonic(), decision=_last, spoken=risk is None or risk.auto_ok, waited=waited)
-        voice = _by_voice(_pending)
-
+        if not full_authority.allows(key, title, detail, risk=risk):
+            return None
+        always = full_authority.enabled()
+    except Exception as exc:                     # noqa: BLE001
+        _swallowed(exc)
+        return None
+    _log(f"SYS: {'Tam Yetki' if always else 'Telefondan istedin'} — onay beklemeden: {title}")
     try:
-        _show_cb(title, shown, token)
-    except Exception as e:
+        result = outcome.result_text(key, run())
+    except Exception as exc:                     # noqa: BLE001
+        _log(f"ERR: {title} failed — {exc}")
+        return f"{AUTO} '{title}' Tam Yetki ile denendi ama olmadı: {exc}"
+    return (f"{AUTO} {'Tam Yetki açık' if always else 'Kullanıcı telefondan istedi'}, onay sormadan yaptım: {title}. Sonuç: {result} "
+            "Kullanıcıya kısaca ne yapıldığını söyle.")
+
+
+def _why_asked(key: str, title: str, detail: str, risk) -> str:
+    """The owner sees why it is asked although Tam Yetki is on."""
+    try:
+        from core import provenance
+        return provenance.doubt(key, title, detail, risk=risk)
+    except Exception as exc:                     # noqa: BLE001
+        _swallowed(exc)
+        return ""
+
+
+def request(key: str, title: str, detail: str, run: Callable[[], str], risk=None, waited: bool = False) -> str:
+    """Let `run` wait for the user's yes, and give back what the model is to say meanwhile. Where the yes was given beforehand it runs here and now.
+
+    `risk` (core.action_risk.Risk): what the move could do, worked out by the asking agent from the move itself. Tam Yetki and the system audit decide by it, not
+    by the wording of `detail`. `waited`: the asker stands by for the answer and tells the rest itself (ask_and_wait)."""
+    global _pending, _last
+    from core import hold
+    if (answer := _for_the_audit(key, title, detail, run, risk)) is not None:
+        return answer
+    if hold.on() and key not in ("release-approval", "full-authority"):          # these two are pressed by the owner on the screen
+        return hold.refuse(key) or f"NOT EXECUTED: held by 'acil dur': {title}"
+    if (answer := _already_allowed(key, title, detail, run, risk)) is not None:
+        return answer
+    if _show_cb is None:
+        return f"'{title}' needs the user's yes and there is no window to ask in, so it was not done."
+    why = _why_asked(key, title, detail, risk)
+    with _lock:
+        if _open() is not None:
+            return "On the HUD another request already awaits the user's decision. Nothing else was started."
+        asked = Decision(uuid.uuid4().hex, key, title, detail)
+        mine = _Pending(asked.token, key, title, detail, run, time.monotonic(), asked, waited, risk is None or risk.auto_ok)
+        _pending, _last = mine, asked
+    try:
+        _show_cb(title, f"⚠ {why}\n{detail}" if why else detail, asked.token)
+    except Exception as exc:                     # noqa: BLE001
         with _lock:
-            if _pending and _pending.token == token:
+            if _pending is mine:
                 _pending = None
-        return f"Could not ask for confirmation: {e}. Nothing was done."
-
-    _log(f"SYS: Awaiting confirmation — {title}")
-    return (
-        f"[CONFIRMATION_PENDING] I have put a confirmation on screen for: {title}. "
-        f"Say ONE short sentence in the user's own language telling them you need "
-        f"them to confirm it on the HUD before you do it. Do not claim it is done."
-        + (" They may also answer out loud with a plain 'evet' or 'hayır'; ask it as a yes/no question that names "
-           "what will be deleted or sent and to whom." if voice else "")
-    )
+        return f"NOT DONE: the question could not be put on the screen: {exc}."
+    _log(f"SYS: Onay bekliyor — {title}")
+    return (f"{PENDING} A question stands on the screen: {title}. Ask the user for it in ONE short sentence in their own language, and that they answer it on the HUD. "
+            "It is not done; do not say that it is."
+            + (" They may also answer out loud with a plain 'evet' or 'hayır'; ask it as a yes/no question that names what will be deleted or sent and to whom."
+               if _by_voice(mine) else ""))
 
 
+# ── the answer ───────────────────────────────────────────────────────────────
 # These tell the result themselves, or only open a door for a job that will. For everything else the answer went to the
 # log alone: "takvimimde ne var" was approved, the appointments came, and FRIDAY said nothing.
 QUIET_KEYS = ("send_message", "whatsapp", "telegram", "instagram", "messenger", "dev-agent-run", "video-engine", "camera_scan", "realtime_", "chrome-pairing", "monitor_fixture")
 
 
 def _tell(p: "_Pending", result: str) -> None:
-    if _done_cb and not p.waited and not p.key.startswith(QUIET_KEYS):
-        try:
-            _done_cb(p.key, p.title, result)
-        except Exception as exc:
-            _swallowed(exc)
+    if not p.waited and not p.key.startswith(QUIET_KEYS):
+        _call(_done_cb, p.key, p.title, result)
+
+
+def _carry_out(p: _Pending) -> None:
+    try:
+        result = outcome.result_text(p.key, p.run())
+        _log(f"SYS: Onaylandı — {p.title}. {result}")
+    except Exception as exc:                     # noqa: BLE001
+        result = f"failed: {exc}"
+        _log(f"ERR: {p.title} failed — {exc}")
+    _tell(p, result)
 
 
 def resolve(accepted: bool, token: str, heard: bool = False) -> None:
-    """Called by the UI when the user presses CONFIRM or CANCEL.
-
-    `heard`: the no was spoken, so the conversation knows it already.
-
-    Runs the stored callable on a worker thread — this is invoked from the Qt
-    thread, and shutting the machine down from inside a button handler would
-    freeze the interface on its way out."""
+    """The user's answer to the question with this token; an answer to any other is no answer. `heard`: it was spoken, so the conversation knows it already.
+    The work runs on a thread of its own, since the button is pressed on the window's."""
     global _pending
-
     with _lock:
-        if _pending is None or _pending.token != token:
-            return
         p = _pending
-        expired = time.monotonic() - p.at > TIMEOUT_SECONDS
-        if p.decision is not None:                     # the answer first, then the question goes away
-            p.decision.settle(EXPIRED if expired else APPROVED if accepted else REJECTED)
+        if p is None or p.token != token:
+            return
+        state = EXPIRED if _open() is None else APPROVED if accepted else REJECTED
+        if p.decision is not None:               # the answer first, then the question goes away
+            p.decision.settle(state)
         _pending = None
-
-    if expired:
-        _log(f"SYS: Confirmation expired — {p.title}")
+    if state == APPROVED:
+        threading.Thread(target=_carry_out, args=(p,), name=f"confirm-{p.key}", daemon=True).start()
         return
-
-    if not accepted:
-        _log(f"SYS: Cancelled — {p.title}")
-        if not heard:
-            _tell(p, REFUSED)
-        return
-
-    def _worker():
-        try:
-            result = outcome.result_text(p.key, p.run())
-            _log(f"SYS: Confirmed — {p.title}. {result}")
-        except Exception as e:
-            result = f"failed: {e}"
-            _log(f"ERR: {p.title} failed — {e}")
-        _tell(p, result)
-
-    threading.Thread(target=_worker, daemon=True,
-                     name=f"confirm-{p.key}").start()
+    _log(f"SYS: {'Onayın süresi doldu' if state == EXPIRED else 'Vazgeçildi'} — {p.title}")
+    if state == REJECTED and not heard:
+        _tell(p, REFUSED)
 
 
 def waiting() -> tuple[str, str, str] | None:
     """(token, title, detail) of the question on the screen, for a second place that shows it (gui/skydive.py)."""
     with _lock:
-        p = _pending
-    return (p.token, p.title, p.detail) if p is not None and time.monotonic() - p.at <= TIMEOUT_SECONDS else None
+        p = _open()
+    return (p.token, p.title, p.detail) if p else None
+
+
+def pending_title() -> str:
+    """The question on the screen, "" when there is none."""
+    return (waiting() or ("", "", ""))[1]
 
 
 def press(accepted: bool, token: str) -> None:
@@ -363,11 +310,7 @@ def press(accepted: bool, token: str) -> None:
     with _lock:
         if _pending is None or _pending.token != token:
             return
-    if _hide_cb:
-        try:
-            _hide_cb()
-        except Exception as exc:
-            _swallowed(exc)
+    _take_down()
     resolve(accepted, token)
 
 
@@ -377,11 +320,7 @@ def reject() -> bool:
         p = _pending
     if p is None:
         return False
-    if _hide_cb:
-        try:
-            _hide_cb()
-        except Exception as exc:
-            _swallowed(exc)
+    _take_down()
     resolve(False, p.token, heard=True)                  # 'acil dur' says it itself
     return True
 
@@ -412,19 +351,5 @@ def ask_and_wait(key: str, title: str, detail: str, *, timeout: float | None = N
         with _lock:
             if _pending is not None and _pending.decision is decision:
                 _pending = None
-        if _hide_cb is not None:
-            try:
-                _hide_cb()
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
+        _take_down()
     return ok
-
-
-def pending_title() -> str:
-    """'' when nothing is waiting. Lets an action avoid stacking two banners."""
-    with _lock:
-        if _pending is None:
-            return ""
-        if time.monotonic() - _pending.at > TIMEOUT_SECONDS:
-            return ""
-        return _pending.title

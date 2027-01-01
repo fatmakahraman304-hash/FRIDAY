@@ -130,7 +130,7 @@ if __name__ == "__main__":
 class Hygiene(unittest.TestCase):
     def test_context_only_turns_do_not_arm_the_stall_watchdog(self):
         main = (ROOT / "main.py").read_text(encoding="utf-8")
-        self.assertIn('if kw.get("turn_complete", True) is not False:\n                            self._arm_stall()', main)
+        self.assertIn('if kw.get("turn_complete", True) is not False:\n                self._arm_stall()', main)
         self.assertIn("never while FRIDAY is talking here", main)
         self.assertIn("if (playing()) { setTimeout(flushCtx, 3000); return; }", (ROOT / "web/app.js").read_text(encoding="utf-8"))
 

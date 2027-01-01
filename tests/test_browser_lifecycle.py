@@ -32,8 +32,8 @@ class OnThePage(unittest.TestCase):
         self.assertTrue(self.step("type", {"ok": False, "why": "yok"}, text="x").startswith("status=failed "))
 
     def test_the_box_is_found_by_its_words(self):
-        self.step("smart_type", {"ok": True, "same": True}, description="Ad Soyad", text="Murat")
-        self.assertEqual((self.calls[0][1]["text"], self.calls[0][1]["value"]), ("Ad Soyad", "Murat"))
+        self.step("smart_type", {"ok": True, "same": True}, description="Ad Soyad", text="Deniz")
+        self.assertEqual((self.calls[0][1]["text"], self.calls[0][1]["value"]), ("Ad Soyad", "Deniz"))
 
     def test_form_partial_failure_is_not_reported_as_filled(self):
         result = self.step("fill_form", lambda _op, what: {"ok": what["selector"] == "#one", "same": what["selector"] == "#one"}, fields={"#one": "a", "#two": "b"})

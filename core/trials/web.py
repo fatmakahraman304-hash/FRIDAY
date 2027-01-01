@@ -52,7 +52,7 @@ def _browser(_tmp):
         use("browser_control", {"action": "new_tab", "url": "https://ikinci.test"})
         use("browser_control", {"action": "close_tab"})
         with approve() as asked:
-            use("browser_control", {"action": "fill_form", "fields": {"#ad": "Murat"}})
+            use("browser_control", {"action": "fill_form", "fields": {"#ad": "Deniz"}})
             use("browser_control", {"action": "click", "text": "Gönder"})
         need(len(asked) == 2, "form ve tıklama için onay istenmedi")
         page.url, page.text = "https://ornek.test/odeme", "Sepet toplamı 1.250 TL  Kart numarası  Öde"
@@ -165,7 +165,7 @@ def _youtube(_tmp):
         text = use("youtube_video", {"action": "play", "query": "barok müzik"}, Screen())
     from core import youtube_find
     need(youtube_find.first("https://youtu.be/dQw4w9WgXcQ")[0] == "dQw4w9WgXcQ" and youtube_find.first("barok müzik") == ("", ""), "bağlantı okunmadı ya da internet yokken video uyduruldu")
-    need(opened[0].endswith("abcdefghijk") and "search_query=barok" in opened[1] and "manual selection" in text, f"yanlış adres: {opened}")
+    need(opened[0].endswith("abcdefghijk") and "search_query=barok" in opened[1] and "the user chooses" in text, f"yanlış adres: {opened}")
     return True, "video açıldı; bulunamayınca arama sayfası açıldı ve öyle söylendi"
 
 
@@ -182,7 +182,7 @@ def _youtube_words(_tmp):
     api.list.return_value = found
     asked = []
     with patch.object(yt, "YouTubeTranscriptApi", lambda: api), \
-            patch.object(yt, "_summarize_with_gemini", lambda text, _url: asked.append(text) or "Barok müzik üzerine."):
+            patch.object(yt, "_summarize_with_gemini", lambda text: asked.append(text) or "Barok müzik üzerine."):
         text = use("youtube_video", {"action": "summarize", "url": "https://youtu.be/abcdefghijk"}, Screen())
     need(asked == ["barok müzik 1600'lerde başladı"] and "Barok müzik üzerine." in text, f"altyazı okunamadı: {text[:160]}")
     return True, "altyazı okundu ve özetlendi"

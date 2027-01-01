@@ -180,17 +180,16 @@ def _new_folder(name: str, description: str) -> Path:
 
 
 def _find_folder(raw: str) -> Path | None:
-    raw = (raw or "").strip().strip('"')
-    if not raw:
-        return None
+    """The folder that is meant: a whole path, or a name that stands somewhere the user keeps his work."""
     from core import places
-    for cand in (Path(raw).expanduser(), PROJECTS_DIR / raw, places.known("desktop") / raw, Path.home() / raw):
-        try:
-            if cand.is_dir():
-                return cand.resolve()
-        except OSError:
-            continue
-    hit, _more = places.folder(raw)                          # by its name, wherever it stands in the user's folders
+    said = str(raw or "").strip(' \t\r\n"')
+    if not said:
+        return None
+    for start in (Path(), PROJECTS_DIR, places.known("desktop"), Path.home()):
+        folder = start / Path(said).expanduser()
+        if os.path.isdir(folder):                            # False, too, for a name Windows cannot have
+            return folder.resolve()
+    hit, _more = places.folder(said)                         # by its name, wherever it stands in the user's folders
     return hit.resolve() if hit else None
 
 
@@ -337,7 +336,7 @@ def work_on_file(path: Path, wish: str, speak=None, player=None) -> str:
     return start(folder, f"@{path.name} {wish}", "improve", speak, player)
 
 
-def dev_agent(parameters: dict, response=None, player=None, session_memory=None, speak=None) -> str:
+def dev_agent(parameters: dict, player=None, speak=None) -> str:
     p = parameters or {}
     said, mode = str(p.get("description") or "").strip(), str(p.get("mode") or "").strip().lower()
     folder, name = str(p.get("folder") or "").strip(), str(p.get("project_name") or "").strip()

@@ -38,9 +38,7 @@ def find_github_cli() -> str | None:
 
 
 def _development_workspace(parent):
-    from core.identity import LEGACY_WORKSPACE
-    legacy = parent / LEGACY_WORKSPACE
-    preferred = legacy if legacy.is_dir() else parent / "FRIDAY"
+    preferred = parent / "FRIDAY"
     if preferred.exists() or not parent.is_dir():
         return preferred
     existing = []
@@ -82,7 +80,7 @@ _LOCAL_COMMANDS = {
     "friday github testlerini çalıştır": "test",
 }
 from core.voice_commands import normalize_command
-from core.identity import BACKUP_DIRS
+from core.identity import BACKUP_DIR
 
 _NORMALIZED_LOCAL_COMMANDS = {
     normalize_command(text): mode for text, mode in _LOCAL_COMMANDS.items()
@@ -335,7 +333,7 @@ def self_release(instruction, player):
         changed = command(["git", "-c", "core.quotePath=false", "ls-files",
                            "--modified", "--others", "--exclude-standard"], cwd=folder)
         files = sorted(set(changed.splitlines()) - {""})
-        generated = tuple(d + "/" for d in BACKUP_DIRS)
+        generated = (BACKUP_DIR + "/",)
         files = [name for name in files if not name.startswith(generated)]
         if not files:
             raise RuntimeError("Kod değişikliği üretilmedi.")
@@ -378,7 +376,7 @@ def self_release(instruction, player):
         return "GitHub birleştirmesi doğrulandı ve güncelleme isteği gönderildi."
 
 
-def run(parameters, player=None, session_memory=None):
+def run(parameters, player=None):
     mode = parameters.get("mode", "")
     steps = PLUGIN["parameters"]["properties"]["mode"]["enum"]
     if mode not in steps:                                     # "started" was said for a step that does not exist

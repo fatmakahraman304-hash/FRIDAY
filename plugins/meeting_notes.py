@@ -34,7 +34,7 @@ def _finish(player) -> str:
     return f"Toplantı dökümünden çıkarılan özet: {outcome.untrusted('meeting', meeting.brief(data))}{note} Word dosyası Belgeler / FRIDAY / Toplantilar içinde.{ask}"
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core import dictation, meeting, outcome
         p = parameters or {}

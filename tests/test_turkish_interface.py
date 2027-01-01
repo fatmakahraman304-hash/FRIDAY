@@ -23,7 +23,7 @@ class TurkishInterfaceTests(unittest.TestCase):
 
     def test_visible_controls_use_turkish(self):
         overlay = (ROOT / "gui/overlays.py").read_text(encoding="utf-8")
-        window = (ROOT / "gui/window.py").read_text(encoding="utf-8")
+        window = (ROOT / "gui/system_card.py").read_text(encoding="utf-8")
         brains = (ROOT / "gui/brains_view.py").read_text(encoding="utf-8")
         for text in (
             "PANODAKİ METİN ALGILANDI", '"ÇEVİR"', '"ÖZETLE"',

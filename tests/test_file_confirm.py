@@ -23,7 +23,7 @@ class FileConfirmation(unittest.TestCase):
         self.enterContext(patch.object(confirm, "_pending", None))
         self.enterContext(patch.object(confirm, "_show_cb", self.banner))
         self.enterContext(patch.object(confirm, "_log_cb",
-            lambda msg: self.finished.set() if "Awaiting" not in msg else None))
+            lambda msg: self.finished.set() if "bekliyor" not in msg else None))
 
     def request(self):
         result = files.file_controller({"action": "delete", "path": str(self.target), "confirmed": True})

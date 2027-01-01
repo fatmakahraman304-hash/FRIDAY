@@ -62,10 +62,15 @@ UNITS = {
     "donum": ("area", "1000"), "kibris_donumu": ("area", "1337.803776"), "m3": ("volume", "1000"), "ton": ("mass", "1000000"),
     "n": ("force", "1"), "kn": ("force", "1000"), "kgf": ("force", "9.80665"), "tf": ("force", "9806.65"),
     "pa": ("pressure", "1"), "kpa": ("pressure", "1000"), "mpa": ("pressure", "1000000"), "kgf/cm2": ("pressure", "98066.5"),
+    "bar": ("pressure", "100000"), "psi": ("pressure", "6894.757293168"), "knot": ("speed", "0.5144444444444444444444444444"), "yd": ("length", "0.9144"), "oz": ("mass", "28.349523125"),
+    "evlek": ("area", "334.450944"), "gal": ("volume", "3.785411784"), "j": ("energy", "1"), "kj": ("energy", "1000"), "kcal": ("energy", "4184"), "kwh": ("energy", "3600000"),
+    "btu": ("energy", "1055.05585262"), "w": ("power", "1"), "kw": ("power", "1000"), "hp": ("power", "735.49875"), "btu/h": ("power", "0.2930710701722222"),
 }
 _SAID = {"milimetre": "mm", "milim": "mm", "santimetre": "cm", "santim": "cm", "metre": "m", "kilometre": "km", "inc": "in", "inch": "in", "fit": "ft", "ayak": "ft", "mil": "mi", "gram": "g", "kilo": "kg",
          "kilogram": "kg", "litre": "l", "mililitre": "ml", "saniye": "s", "dakika": "min", "saat": "h", "gun": "day", "metrekare": "m2", "santimetrekare": "cm2", "kilometrekare": "km2", "hektar": "ha",
          "metrekup": "m3", "kibris donumu": "kibris_donumu", "kktc donumu": "kibris_donumu", "kg/cm2": "kgf/cm2", "celsius": "c", "santigrat": "c", "derece": "c", "fahrenheit": "f", "kelvin": "k",
+         "km/sa": "km/h", "kilometre/saat": "km/h", "saatte kilometre": "km/h", "metre/saniye": "m/s", "deniz mili/saat": "knot", "yarda": "yd", "ons": "oz", "galon": "gal", "joule": "j", "kalori": "kcal",
+         "kilowatt": "kw", "watt": "w", "kilowattsaat": "kwh", "kilowatt saat": "kwh", "beygir": "hp", "beygir gucu": "hp", "btu/s": "btu/h", "btu/saat": "btu/h",
          "newton": "n", "kilonewton": "kn", "ton kuvvet": "tf"}
 
 

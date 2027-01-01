@@ -179,6 +179,52 @@ def main() -> int:
             assert state["items"] == ["Koltuk", "Koltuk"] and len(dressed) == 1, state
             assert ask(do="engines")["ok"]
             shot("9-motorlar")
+        # the workshop: a stool is put together by the arms, loaded, dropped and tilted, kept as a Mark, changed, brought back and made into files
+        ask(do="clear")
+        legs = {"type": "cylinder", "r": .09, "h": 2.5, "at": [.75, 1.2, 0], "rot": [0, 0, 8], "mat": "light_wood", "repeat": {"n": 3, "around": "y"}}
+        stool = engine._drawn({"title": "Tabure", "size_m": .45, "parts": [{"name": "Oturak", "shapes": [{"type": "cylinder", "r": 1, "h": .16, "round": .05, "at": [0, 2.5, 0], "mat": "light_wood"}]},
+                                                                            {"name": "Ayaklar", "shapes": [legs]}, {"name": "Ara halka", "shapes": [{"type": "torus", "r": .82, "wire": .035, "at": [0, .8, 0], "mat": "steel"}]}]}, key="cizim-tabure")
+        up = []
+        desk.stage.put(stool, up.append)
+        until(lambda: up, "stool")
+        got = ask(do="fabricate")
+        assert got["parts"] == 3, got
+        shot("10a-montaj", 5)
+        until(lambda: script("holo.debug.cur.parts.every(p => !p.faint && p.grow === undefined) ? 1 : 0"), "the arms are done", 180)
+
+        def trial(**order):
+            told.clear()
+            assert not desk.bring({"mode": "test", **order}, told.append), order
+            until(lambda: told, str(order), 400)
+            return told[0].get("tested") or told[0].get("error")
+        assert "kg" in trial(kind="weight") and "derece eğilene" in trial(kind="tip"), told
+        assert "ton taşır" in trial(kind="load"), told
+        shot("10b-yuk", 8)
+        assert "taşıyor" in trial(kind="load", kg=80) and "kırılır" in trial(kind="load", kg=90000), told
+        assert "bulamadım" in trial(kind="load", part="direksiyon"), told
+        assert "dayanır" in trial(kind="drop", height=.02) and "kırılır" in trial(kind="drop", height=20), told
+        shot("10c-dusme", 9)
+        assert ask(do="mark", query="ilk hali")["n"] == 1
+        desk._stage_said("adjust", {"ref": "cizim-tabure", "part": "Oturak", "scale": [1, 2, 1]})
+        until(lambda: not desk._bringing and not desk.stage.state.get("tested"), "a changed stool has no old results")
+        assert ask(do="mark")["n"] == 2
+        told.clear()
+        assert not desk.bring({"mode": "to_mark", "n": 1}, told.append)
+        until(lambda: told, "back to Mark 1")
+        assert told[0]["did"] == "Mark 1 masada." and ask(do="state")["state"]["items"] == ["Tabure"], told
+        until(lambda: script("document.querySelector('#marks .on b')?.textContent || ''") == "Mark 1", "the Marks on the page")
+        shot("10d-mark", 2)
+        told.clear()
+        with patch("core.image_studio.out_dir", lambda: Path(tmp)), patch("core.open_page.path", lambda _p: True):
+            assert not desk.bring({"mode": "produce"}, told.append)
+            until(lambda: told, "files to make it from")
+        made = Path(told[0]["path"])
+        assert sorted(f.name for f in made.iterdir()) == ["01 Oturak.stl", "02 Ayaklar.stl", "03 Ara halka.stl", "Üretim listesi.html"], told
+        raw = (made / "01 Oturak.stl").read_bytes()
+        import numpy as np
+        seat = np.frombuffer(raw[84:], dtype=np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]))["v"].reshape(-1, 3)
+        assert abs(np.ptp(seat, axis=0) - np.array([1, 1, .08]) * np.ptp(seat, axis=0)[0]).max() < 1 and 300 < np.ptp(seat, axis=0)[0] < 360, np.ptp(seat, axis=0)
+        assert ask(do="remove")["ok"]
         # how it is made: a wish is drawn, its guide is written and walked, a part is opened and closed again (the language model is played here)
         from core import holo_guide
 

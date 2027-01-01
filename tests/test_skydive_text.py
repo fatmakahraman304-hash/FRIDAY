@@ -302,9 +302,9 @@ class Shortcut(unittest.TestCase):
             sky.apply({"shortcut": "ctrl+alt+space"})
             sky.apply({"shortcut": "enter"})
             self.assertEqual((sky.settings()["shortcut"], told), ("ctrl+alt+space", ["ctrl+alt+space"]))
-        from core.hotkey import _VK
+        from core.hotkey import _KEYS
         for key in (*sky.KEYS, sky.TYPE_KEY):
-            self.assertTrue(all(k in _VK for k in key.split("+")), key)
+            self.assertTrue(all(k in _KEYS for k in key.split("+")), key)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,11 @@
-from core.swallowed import note as _swallowed
+"""Reminders. One is kept in three places, so that it is never missed: the computer's own scheduler (a window that comes up with FRIDAY closed), FRIDAY's own
+routines (said aloud), and the list all the user's devices share. They are listed, moved and cancelled as one.
+"""
+from __future__ import annotations
+
 import ast
 import json
-import platform
+import plistlib
 import re
 import secrets
 import shlex
@@ -12,33 +16,17 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-_CNW: dict = (
-    {"creationflags": subprocess.CREATE_NO_WINDOW}
-    if platform.system() == "Windows" else {}
-)
-
 from config import get_os as _get_os
+from core.console_text import decode
+
+_HIDE = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
 
 
 def _scripts_dir() -> Path:
     from core.identity import reminders_home
-    d = reminders_home()
-    d.mkdir(parents=True, exist_ok=True)
-    return d
-
-
-def _sanitise(text: str, max_len: int = 200) -> str:
-    return (
-        text.replace("\\", "")
-            .replace('"', "")
-            .replace("'", "")
-            .replace("\n", " ")
-            .replace("\r", "")
-            .strip()
-    )[:max_len]
-
-def _one_line(text: str) -> str:
-    return " ".join(text.split())[:300]
+    home = reminders_home()
+    home.mkdir(parents=True, exist_ok=True)
+    return home
 
 
 # What rings when the time comes: a program of its own, because FRIDAY may be closed then. It has only Python's own library to
@@ -110,220 +98,109 @@ def repair_waiting(now: datetime | None = None) -> int:
                 _write_notify_script(path.stem, str(json.loads(said[1])), _get_os(), when)
                 done += 1
         except (OSError, ValueError) as exc:
-            print(f"[Reminder] {path.name} could not be put right: {exc}")
+            print(f"[Hatırlatma] {path.name} could not be put right: {exc}")
     return done
 
 
-def _schedule_windows(target_dt: datetime, task_name: str,
-                      script_path: Path, message: str) -> str:
-    python_exe = Path(sys.executable)
-    pythonw = python_exe.parent / "pythonw.exe"
-    if pythonw.exists():
-        python_exe = pythonw
+# ── the computer's own scheduler: each gives the job's name, "" when it was not taken ────────────────
+def _asked(args: list[str], **more) -> bool:
+    """Run one of the system's own commands; what it complained about is printed."""
+    done = subprocess.run(args, capture_output=True, **_HIDE, **more)
+    if done.returncode:
+        print(f"[Hatırlatma] {args[0]}: {decode(done.stderr or done.stdout).strip()[:300]}")
+    return not done.returncode
 
-    xml_path = _scripts_dir() / f"{task_name}.xml"
-    xml_content = (
-        '<?xml version="1.0" encoding="UTF-16"?>\n'
-        '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\n'
-        '  <RegistrationInfo><Description>FRIDAY Reminder</Description></RegistrationInfo>\n'
-        '  <Triggers><TimeTrigger>\n'
-        f'    <StartBoundary>{target_dt.strftime("%Y-%m-%dT%H:%M:%S")}</StartBoundary>\n'
-        f'    <EndBoundary>{(target_dt + timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%S")}</EndBoundary>\n'
-        '    <Enabled>true</Enabled>\n'
-        '  </TimeTrigger></Triggers>\n'
-        '  <Actions><Exec>\n'
-        f'    <Command>{escape(str(python_exe))}</Command>\n'
-        f'    <Arguments>"{escape(str(script_path))}"</Arguments>\n'
-        '  </Exec></Actions>\n'
-        '  <Settings>\n'
-        '    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\n'
-        '    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\n'
-        '    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\n'
-        '    <StartWhenAvailable>true</StartWhenAvailable>\n'
-        '    <ExecutionTimeLimit>P3D</ExecutionTimeLimit>\n'          # the window waits for its reader
-        '    <DeleteExpiredTaskAfter>P1D</DeleteExpiredTaskAfter>\n'     # or every old reminder stays in the scheduler for ever
-        '    <Enabled>true</Enabled>\n'
-        '  </Settings>\n'
-        '  <Principals><Principal>\n'
-        '    <LogonType>InteractiveToken</LogonType>\n'
-        '    <RunLevel>LeastPrivilege</RunLevel>\n'
-        '  </Principal></Principals>\n'
-        '</Task>'
-    )
 
-    xml_path.write_text(xml_content, encoding="utf-16")
+# The window waits for its reader (3 days at most); a computer that was off shows it when it is on again; the job goes by itself a day after its end.
+_JOB = """<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+<RegistrationInfo><Description>FRIDAY hatırlatma</Description></RegistrationInfo>
+<Triggers><TimeTrigger><StartBoundary>{start}</StartBoundary><EndBoundary>{end}</EndBoundary><Enabled>true</Enabled></TimeTrigger></Triggers>
+<Principals><Principal><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><Enabled>true</Enabled>
+<ExecutionTimeLimit>P3D</ExecutionTimeLimit><DeleteExpiredTaskAfter>P1D</DeleteExpiredTaskAfter></Settings>
+<Actions><Exec><Command>{program}</Command><Arguments>"{script}"</Arguments></Exec></Actions>
+</Task>"""
 
-    result = subprocess.run(
-        ["schtasks", "/Create", "/TN", task_name, "/XML", str(xml_path), "/F"],
-        capture_output=True, **_CNW,
-    )
 
+def _schedule_windows(at: datetime, name: str, script: Path) -> str:
+    quiet = Path(sys.executable).with_name("pythonw.exe")       # the Python that opens no black window
+    job = _scripts_dir() / f"{name}.xml"
+    job.write_text(_JOB.format(start=f"{at:%Y-%m-%dT%H:%M:%S}", end=f"{at + timedelta(days=30):%Y-%m-%dT%H:%M:%S}",
+                               program=escape(str(quiet if quiet.exists() else sys.executable)), script=escape(str(script))), encoding="utf-16")
     try:
-        xml_path.unlink(missing_ok=True)
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
-
-    if result.returncode != 0:
-        script_path.unlink(missing_ok=True)
-        from core.console_text import decode
-        print(f"[Reminder] ❌ schtasks: {decode(result.stderr or result.stdout).strip()}")
-        return ""  
-
-    return task_name
+        return name if _asked(["schtasks", "/Create", "/F", "/TN", name, "/XML", str(job)]) else ""
+    finally:
+        job.unlink(missing_ok=True)
 
 
-def _schedule_mac(target_dt: datetime, task_name: str,
-                  script_path: Path) -> str:
-    agents_dir = Path.home() / "Library" / "LaunchAgents"
-    agents_dir.mkdir(parents=True, exist_ok=True)
-
-    label     = f"com.friday.reminder.{task_name}"
-    plist_path = agents_dir / f"{label}.plist"
-
-    plist_content = f"""<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
-  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key>             <string>{label}</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>{sys.executable}</string>
-    <string>{script_path}</string>
-  </array>
-  <key>StartCalendarInterval</key>
-  <dict>
-    <key>Year</key>   <integer>{target_dt.year}</integer>
-    <key>Month</key>  <integer>{target_dt.month}</integer>
-    <key>Day</key>    <integer>{target_dt.day}</integer>
-    <key>Hour</key>   <integer>{target_dt.hour}</integer>
-    <key>Minute</key> <integer>{target_dt.minute}</integer>
-  </dict>
-  <key>RunAtLoad</key>         <false/>
-  <key>StandardOutPath</key>   <string>/dev/null</string>
-  <key>StandardErrorPath</key> <string>/dev/null</string>
-</dict>
-</plist>
-"""
-    plist_path.write_text(plist_content, encoding="utf-8")
-    plist_path.chmod(0o644)
-
-    result = subprocess.run(
-        ["launchctl", "load", str(plist_path)],
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-    )
-
-    if result.returncode != 0:
-        plist_path.unlink(missing_ok=True)
-        script_path.unlink(missing_ok=True)
-        print(f"[Reminder] ❌ launchctl: {result.stderr.strip()}")
-        return ""
-
-    return label
+def _agent_file(name: str) -> Path:
+    return Path.home() / "Library" / "LaunchAgents" / f"com.friday.reminder.{name}.plist"
 
 
-def _schedule_linux(target_dt: datetime, task_name: str,
-                    script_path: Path) -> str:
-
-    if shutil.which("systemd-run"):
-        on_calendar = target_dt.strftime("%Y-%m-%d %H:%M:00")
-        result = subprocess.run(
-            [
-                "systemd-run",
-                "--user",
-                f"--on-calendar={on_calendar}",
-                f"--unit={task_name}",
-                "--",
-                sys.executable, str(script_path),
-            ],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-        )
-        if result.returncode == 0:
-            return task_name
-        print(f"[Reminder] ⚠️ systemd-run failed: {result.stderr.strip()}, trying 'at'")
-
-    if shutil.which("at"):
-        at_time = target_dt.strftime("%H:%M %Y-%m-%d")
-        cmd_str = f"{shlex.quote(sys.executable)} {shlex.quote(str(script_path))}\n"
-        result  = subprocess.run(
-            ["at", at_time],
-            input=cmd_str, capture_output=True, text=True, encoding="utf-8", errors="replace",
-        )
-        if result.returncode == 0:
-            return task_name
-        print(f"[Reminder] ❌ at: {result.stderr.strip()}")
-        return ""
-
-    print("[Reminder] ❌ Neither systemd-run nor at found on this Linux system.")
+def _schedule_mac(at: datetime, name: str, script: Path) -> str:
+    agent = _agent_file(name)
+    agent.parent.mkdir(parents=True, exist_ok=True)
+    agent.write_bytes(plistlib.dumps({"Label": agent.stem, "ProgramArguments": [sys.executable, str(script)], "RunAtLoad": False,
+                                      "StartCalendarInterval": {"Month": at.month, "Day": at.day, "Hour": at.hour, "Minute": at.minute}}))
+    if _asked(["launchctl", "load", str(agent)]):
+        return name
+    agent.unlink(missing_ok=True)
     return ""
 
-def reminder(
-    parameters: dict,
-    response=None,
-    player=None,
-    session_memory=None,
-) -> str:
 
-    said = lambda key: str(parameters.get(key) or "").strip()                   # noqa: E731
-    action = said("action").lower() or "set"
+def _schedule_linux(at: datetime, name: str, script: Path) -> str:
+    program = [sys.executable, str(script)]
+    if shutil.which("systemd-run") and _asked(["systemd-run", "--user", f"--unit={name}", f"--on-calendar={at:%Y-%m-%d %H:%M:00}", "--", *program]):
+        return name
+    if shutil.which("at") and _asked(["at", f"{at:%H:%M %Y-%m-%d}"], input=(shlex.join(program) + "\n").encode()):
+        return name
+    return ""
+
+
+# ── the tool ─────────────────────────────────────────────────────────────────
+def reminder(parameters: dict, player=None) -> str:
+    said = {name: str((parameters or {}).get(name) or "").strip() for name in ("action", "date", "time", "message")}
+    action, message = said["action"].lower() or "set", said["message"]
     if action in ("list", "cancel"):
-        return _list_or_cancel(action, said("message"))
+        return _list_or_cancel(action, message)
     if action == "move":
-        return _move(said("message"), said("date"), said("time"), player)
+        return _move(message, said["date"], said["time"], player)
     if action != "set":
         return "set, list, move ya da cancel."
-    date_str, time_str, message = said("date"), said("time"), said("message")
     if not message:
         return "Neyi hatırlatayım?"
-    target_dt = _when(date_str, time_str)
-    if target_dt is None:
-        return "Ne zaman? Günü ve saati söyle." if not time_str else f"'{(date_str + ' ' + time_str).strip()}' zamanını anlayamadım; günü ve saati söyle."
-    now = datetime.now()
-    if target_dt <= now:
-        return f"{_say(target_dt)} geçti; geçmişe hatırlatma kuramam. Hangi gün, saat kaçta?"
-    # Awake at one in the morning, "yarın sabah 9" is often the morning that comes in eight hours.
-    late = f" Gece yarısını geçtik: bu, birazdan gelecek sabah değil, ertesi sabah ({target_dt:%d.%m}). Bu sabah istendiyse söyle." if now.hour < 5 and target_dt.hour < 12 and (target_dt.date() - now.date()).days == 1 and target_dt.hour >= 5 else ""
+    at = _when(said["date"], said["time"])
+    if at is None:
+        return f"'{(said['date'] + ' ' + said['time']).strip()}' zamanını anlayamadım; günü ve saati söyle." if said["time"] else "Ne zaman? Günü ve saati söyle."
+    if at <= datetime.now():
+        return f"{_say(at)} geçti; geçmişe hatırlatma kuramam. Hangi gün, saat kaçta?"
+    return _set(at, message, player)
 
-    os_name    = _get_os()
-    safe_msg   = _sanitise(message)
-    task_name  = f"FRIDAYReminder_{target_dt.strftime('%Y%m%d_%H%M%S')}_{secrets.token_hex(4)}"
 
-    # Every device FRIDAY runs on (phone, tablet, TV …) learns about it first,
-    # through the shared gist, so that it is told even when this machine's own
-    # scheduler fails; at that moment the one that has the voice says it.
-    phone = ""
-    shared_id = _share_with_devices(message, target_dt)
-    if shared_id:
-        phone += " Bütün cihazlar da biliyor; o an hangisi açıksa o söyler."
-    # The assistant also says it aloud at that moment when it is running — a
-    # routine (core/routines), independent of the system notification below.
-    phone += _add_spoken_routine(message, target_dt,
-                                 source=f"shared:{shared_id}" if shared_id else "reminder")
-
+def _set(at: datetime, message: str, player) -> str:
+    """In all three places. The devices and the voice come first: they still ring when this computer's scheduler refuses."""
+    shared = _share_with_devices(message, at)
+    known = " Bütün cihazlar da biliyor; o an hangisi açıksa o söyler." if shared else ""
+    known += _add_spoken_routine(message, at, source=f"shared:{shared}" if shared else "reminder")
+    system, name, script = _get_os(), f"FRIDAYReminder_{at:%Y%m%d_%H%M%S}_{secrets.token_hex(4)}", None
+    why = ""
     try:
-        script_path = _write_notify_script(task_name, _one_line(message), os_name, target_dt, shared_id)
-    except Exception as e:
-        return f"status=failed Hatırlatma penceresi hazırlanamadı ({e}).{phone}"
-
-    try:
-        if os_name == "windows":
-            job_id = _schedule_windows(target_dt, task_name, script_path, safe_msg)
-        elif os_name == "mac":
-            job_id = _schedule_mac(target_dt, task_name, script_path)
-        else:
-            job_id = _schedule_linux(target_dt, task_name, script_path)
-    except Exception as e:
-        script_path.unlink(missing_ok=True)
-        print(f"[Reminder] ❌ Scheduling exception: {e}")
-        return f"status=failed Bilgisayarın zamanlayıcısı hatırlatmayı almadı ({e}); FRIDAY kapalıyken ekranda çıkmaz.{phone}"
-
-    if not job_id:
-        return f"status=failed Bilgisayarın zamanlayıcısı hatırlatmayı almadı; FRIDAY kapalıyken ekranda çıkmaz.{phone}"
-
+        script = _write_notify_script(name, " ".join(message.split())[:300], system, at, shared)
+        kept = {"windows": _schedule_windows, "mac": _schedule_mac}.get(system, _schedule_linux)(at, name, script)
+    except Exception as exc:                     # noqa: BLE001
+        kept, why = "", f" ({exc})"
+    if not kept:
+        if script:
+            script.unlink(missing_ok=True)
+        return f"status=failed Bilgisayarın zamanlayıcısı hatırlatmayı almadı{why}; FRIDAY kapalıyken ekranda çıkmaz.{known}"
     if player:
-        player.write_log(f"⏰ Hatırlatıcı kuruldu: {target_dt:%d.%m %H:%M} — {safe_msg[:40]}")
-
-    return f"Hatırlatma kuruldu: {_say(target_dt)} — {message}. FRIDAY kapalıyken de ekranda çıkar.{phone}{late}"
+        player.write_log(f"⏰ Hatırlatıcı kuruldu: {at:%d.%m %H:%M} — {message[:40]}")
+    now = datetime.now()                         # awake at one in the morning, "yarın sabah 9" is often the morning that comes in eight hours
+    if now.hour < 5 <= at.hour < 12 and (at.date() - now.date()).days == 1:
+        known += f" Gece yarısını geçtik: bu, birazdan gelecek sabah değil, ertesi sabah ({at:%d.%m}). Bu sabah istendiyse söyle."
+    return f"Hatırlatma kuruldu: {_say(at)} — {message}. FRIDAY kapalıyken de ekranda çıkar.{known}"
 
 
 def _say(when: datetime) -> str:
@@ -353,7 +230,7 @@ def _shared_open(now: float) -> dict[str, dict]:
             rows = {str(r.get("id")): dict(r) for r in [*(sync_hub._state.get("reminders") or []), *(sync_hub._state.get("rem_new") or [])]}
         return {k: r for k, r in rows.items() if not r.get("cancelled") and float(r.get("due") or 0) / 1000 > now}
     except Exception as e:
-        print(f"[Reminder] the devices' list could not be read: {e}")
+        print(f"[Hatırlatma] the devices' list could not be read: {e}")
         return {}
 
 
@@ -381,7 +258,7 @@ def waiting() -> list[dict]:
                 tag = re.search(r"^# shared: (\S+)$", text, re.M)
                 add(str(ast.literal_eval(said[1])), when.timestamp(), jobs=path, **({"shared": tag[1]} if tag else {}))
         except (OSError, ValueError, TypeError, SyntaxError) as exc:
-            print(f"[Reminder] {path.name} could not be read: {exc}")
+            print(f"[Hatırlatma] {path.name} could not be read: {exc}")
     for rid, r in _shared_open(now.timestamp()).items():
         add(str(r.get("text") or "Hatırlatma"), float(r["due"]) / 1000, shared=rid)
     for r in _engine().list() if _engine() else []:
@@ -398,15 +275,15 @@ def _unschedule(path: Path) -> None:
     name, kind = path.stem, _get_os()
     try:
         if kind == "windows":
-            subprocess.run(["schtasks", "/Delete", "/TN", name, "/F"], capture_output=True, timeout=20, **_CNW)
+            subprocess.run(["schtasks", "/Delete", "/TN", name, "/F"], capture_output=True, timeout=20, **_HIDE)
         elif kind == "mac":
-            plist = Path.home() / "Library" / "LaunchAgents" / f"com.friday.reminder.{name}.plist"
+            plist = _agent_file(name)
             subprocess.run(["launchctl", "unload", str(plist)], capture_output=True, timeout=20)
             plist.unlink(missing_ok=True)
         elif shutil.which("systemctl"):
             subprocess.run(["systemctl", "--user", "stop", f"{name}.timer"], capture_output=True, timeout=20)
     except (OSError, subprocess.SubprocessError) as exc:
-        print(f"[Reminder] the scheduler kept an empty entry for {name}: {exc}")
+        print(f"[Hatırlatma] the scheduler kept an empty entry for {name}: {exc}")
 
 
 def cancel(rows: list[dict]) -> None:
@@ -503,18 +380,21 @@ def _share_with_devices(message: str, target_dt: datetime) -> str:
             return ""
         return sync_hub.add_reminder(message, target_dt.timestamp())
     except Exception as e:
-        print(f"[Reminder] not shared with the devices: {e}")
+        print(f"[Hatırlatma] not shared with the devices: {e}")
         return ""
 
 
+def _routines():
+    """The routines that run, None without the program around them."""
+    from core.routines import desktop
+    return desktop.engine()
+
+
 def on_shared_reminder(event: str, r: dict) -> None:
-    """A reminder set or cancelled on another device (phone, tablet …).
-    New: said aloud here at that time (only heard if this computer has the
-    voice — main.py's voice yielding). Cancelled: the spoken copy goes."""
+    """One that was set or taken back on the phone, the tablet or another device. A new one is said here too when its time comes, if it is this
+    computer that speaks then (main.py gives the voice away); one that was taken back is forgotten."""
     try:
-        from core.routines import desktop
-        eng = desktop.engine()
-        if eng is None:
+        if (eng := _routines()) is None:
             return
         source = f"shared:{r.get('id')}"
         if event == "cancelled":
@@ -534,53 +414,33 @@ def on_shared_reminder(event: str, r: dict) -> None:
                     trigger=trigger, source=source)
         else:
             eng.add(name=text[:60], kind="say", text=f"Hatırlatma: {text}", trigger=trigger, source=source)
-        print(f"[Reminder] from {r.get('from') or 'another device'}: {text[:60]}")
+        print(f"[Hatırlatma] from {r.get('from') or 'another device'}: {text[:60]}")
     except Exception as e:
-        print(f"[Reminder] shared reminder not set here: {e}")
+        print(f"[Hatırlatma] shared reminder not set here: {e}")
 
 
 def _add_spoken_routine(message: str, target_dt: datetime, source: str = "reminder") -> str:
+    """The same once more as something FRIDAY says; what to add to the answer."""
+    once = {"type": "once", "at_ts": target_dt.timestamp()}
     try:
-        from core.routines import desktop
-        eng = desktop.engine()
-        if eng is None:
-            return ""
-        eng.add(name=message[:60] or "Reminder", kind="say", text=message,
-                trigger={"type": "time", "rule": {"type": "once", "at_ts": target_dt.timestamp()}},
-                source=source)
-        return " FRIDAY açıksa sesli de söyler."
-    except Exception as e:
-        print(f"[Reminder] spoken copy not set: {e}")
-        return ""
+        if (eng := _routines()) is not None:
+            eng.add(message[:60] or "Reminder", "say", message, {"type": "time", "rule": once}, source=source)
+            return " FRIDAY açıksa sesli de söyler."
+    except Exception as exc:                                   # noqa: BLE001 - it still comes up on the screen
+        print(f"[Hatırlatma] spoken copy not set: {exc}")
+    return ""
 
 
-# ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "reminder",
     "description": "Hatırlatma: 'yarın 9'da ilacı hatırlat' → set; 'hangi hatırlatmalar var' → list; 'toplantı hatırlatmasını beşe al', 'yarına ertele', 'yarım saat ertele' → move (message = hangisi, yeni date/time; süre de olur); 'ilaç hatırlatmasını iptal et' → cancel "
                    "(message = hangisi, numarası ya da 'hepsi'; burada, telefonda ve sesli olanı birlikte kalkar). FRIDAY kapalıyken de ekranda çıkar. "
                    "Tekrarlayan işler için routines, geri sayım için timers.",
-    "parameters": {
-        "type": "OBJECT",
-        "properties": {
-            "action": {
-                "type": "STRING",
-                "description": "set (varsayılan) | list | move | cancel"
-            },
-            "date": {
-                "type": "STRING",
-                "description": "Date in YYYY-MM-DD format; empty = the next time the clock reads that time. After midnight the night is still the evening before: 'yarın gece 12' or 'yarın gece 2' said on the 24th = the 26th"
-            },
-            "time": {
-                "type": "STRING",
-                "description": "Time in HH:MM format (24h)"
-            },
-            "message": {
-                "type": "STRING",
-                "description": "Reminder message text"
-            }
-        },
-        "required": []
-    },
+    "parameters": {"type": "OBJECT", "required": [], "properties": {
+        "action": {"type": "STRING", "description": "set (varsayılan) | list | move | cancel"},
+        "date": {"type": "STRING", "description": "Date in YYYY-MM-DD format; empty = the next time the clock reads that time. After midnight the night is still the evening before: 'yarın gece 12' or 'yarın gece 2' said on the 24th = the 26th"},
+        "time": {"type": "STRING", "description": "Saat, HH:MM"},
+        "message": {"type": "STRING", "description": "Ne hatırlatılacak"},
+    }},
     "handler": reminder,
 }

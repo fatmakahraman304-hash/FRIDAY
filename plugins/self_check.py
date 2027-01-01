@@ -37,7 +37,7 @@ PLUGIN = {
                                                     "'özellikler yüzde kaç hazır', 'hangi özellik yüzde kaç')"},
         "self_contact": {"type": "STRING", "description": "Only to save, when the user says it: the name of THEIR OWN chat "
                                                           "(their own contact / 'Kayıtlı Mesajlar') the audit may send its "
-                                                          "test message to ('denetim için kendime mesaj adım: Murat'). Never "
+                                                          "test message to ('denetim için kendime mesaj adım: Deniz'). Never "
                                                           "another person."},
         "self_platform": {"type": "STRING", "description": "With self_contact: WhatsApp (default) or Telegram"},
     }},
@@ -256,7 +256,7 @@ def check_opening():
     from core import app_updater, boot_watch
     if boot_watch.SAFE:
         return WARN, "Güvenli açılıştayım: son iki açılış yarıda kalmıştı", "Kapatıp aç; yine olursa 'son hataları göster' de."
-    if (app_updater.ROOT / ".aether-update.lock").exists():
+    if (app_updater.ROOT / ".friday-update.lock").exists():
         return WARN, "Yarım kalmış bir güncelleme kaydı var", "FRIDAY'ı kapatıp aç; kendisi toparlar."
     took, died = openings()
     if died >= 3:
@@ -302,7 +302,7 @@ def errors_report() -> str:
             "\n(Kullanıcıya teknik ayrıntıya boğmadan anlat: ne bozuldu, ne zaman, büyük ihtimalle neden, ne yapılmalı.)")
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         action = str((parameters or {}).get("action") or "").lower()
         contact = str((parameters or {}).get("self_contact") or "").strip()

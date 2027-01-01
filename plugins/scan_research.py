@@ -15,7 +15,7 @@ PLUGIN = {
 }
 
 
-def run(parameters, player=None, session_memory=None):
+def run(parameters, player=None):
     request = getattr(player, "research_scan", None)
     if not callable(request):
         return "Araştırma için FRIDAY masaüstü arayüzü gerekli."

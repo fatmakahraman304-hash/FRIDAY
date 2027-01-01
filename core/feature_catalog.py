@@ -49,6 +49,7 @@ CATALOG = [
         ("Ne yapabildiğini anlatma", ["tool:capabilities", "tool:assistant_help"]),
     ]),
     ("B", "Sesli asistan ve konuşma", [
+        ("Sohbette ve diktede söylediğin, sesinin kaydından doğru yazılır; parça parça gelen kelimeler bölünmez", ["code:core/write_down.py:Writer", "code:core/live_transcript.py:combined_text"]),
         ("Gerçek zamanlı sesli konuşma (Gemini Live)", ["code:main.py:FridayLive", "pkg:sounddevice", "pkg:google.genai=google-genai"]),
         ("'Hey FRIDAY' uyandırma kelimesi", ["code:core/wake_word.py:is_ready"]),
         ("Bas-konuş kısayolu (Ctrl+Space)", ["code:core/hotkey.py:chord_label"]),
@@ -320,7 +321,11 @@ CATALOG = [
                                                       "code:core/adb_control.py:type_text"]),
         ("Çok adımlı projeksiyon görevleri", ["code:core/projector_agent.py:default_decide"]),
         ("TV ekranında video / görsel / yazı", ["tool:send_to_device/video", "tool:send_to_device/image", "tool:send_to_device/screen"]),
+        ("IP adresinden televizyon, projeksiyon ve modem: cihazı tanır, kendini kurar, hazır olunca söyler", ["tool:home_devices/add", "tool:home_devices/scan", "code:core/home_devices.py:install"]),
+        ("Kurulu televizyon ve projeksiyonda ses, uygulama, HDMI, kumanda tuşu, açma kapama", ["tool:home_devices/volume", "tool:home_devices/app", "tool:home_devices/on", "code:core/home_devices.py:act"]),
+        ("Modem: internet durumu, ağdaki cihazlar, yönetim sayfası", ["tool:home_devices/clients", "tool:home_devices/page"]),
         ("Alıcı uygulaması sürüm kontrolü", ["code:core/adb_control.py:auto_update_receiver"]),
+        ("Projeksiyonu kendisi onarma: Alıcı'yı kurar, telefona bağlar, susarsa yeniden başlatır", ["tool:android_device/repair", "code:core/projector_link.py:repair"]),
     ]),
     ("P", "Hologram ve 3D masa", [
         ("Holo Masa aç / kapat / nesne / sıfırla", ["tool:holo_desk/open", "tool:holo_desk/object", "tool:holo_desk/reset"]),
@@ -332,6 +337,7 @@ CATALOG = [
         ("Yol haritası: masadakinin nasıl yapılacağı; parçalar, malzeme ve alet listesi, adım adım yapılış, her adım modelin üstünde", ["tool:holo_desk/howto", "tool:holo_desk/replan", "tool:holo_desk/detail", "tool:holo_desk/step", "tool:holo_desk/plan", "tool:holo_desk/print", "code:core/holo_guide.py:write"]),
         ("Bir parçanın içini ayrı model olarak en küçük parçalarına kadar açma ve bütününe dönme", ["tool:holo_desk/inside", "tool:holo_desk/outside", "code:core/holo_engine.py:inside"]),
         ("Masadakini dosya olarak kaydetme (GLB, 3D yazıcı için STL) ve Blender'a gönderme", ["tool:holo_desk/save", "code:core/holo_engine.py:save"]),
+        ("Atölye: robot kollarla montaj, yük, düşme ve devrilme denemesi, Mark sürümleri, üretim dosyaları", ["tool:holo_desk/fabricate", "tool:holo_desk/test", "tool:holo_desk/mark", "tool:holo_desk/to_mark", "tool:holo_desk/produce", "code:core/holo_shop.py:produce", "code:web/holo/strength.js:__file__"]),
         ("Masadakini inceleme: parçala / birleştir, parça seç, kesit, ölç, röntgen, çalıştır", ["tool:holo_desk/explode", "tool:holo_desk/section", "tool:holo_desk/isolate", "tool:holo_desk/explain", "code:gui/holo_stage.py:HoloStage"]),
         ("Kendi dosyan masada: GLB, OBJ, STL, FBX, Blender, DXF plan, resim", ["tool:holo_desk/file", "tool:holo_desk/blender", "code:core/holo_engine.py:open_file"]),
         ("Kameradaki nesneden 3D model", ["tool:holo_desk/scan3d", "code:core/holo_model.py:build"]),
@@ -374,8 +380,8 @@ CATALOG = [
         ("Uzun videodan Shorts: kaydını dinler, en iyi anları seçer, altyazılı dik videolara böler", ["tool:youtube_studio/clips", "code:core/youtube_cut.py:make"]),
         ("Boyama ve 3B tarzında YouTube videosu: çizgi adam boyama dünyada, kesitli çizgi, 3B bilim kesiti, oyuncak dünya, kâğıt kesme", ["tool:youtube_studio/create", "code:core/youtube_paint.py:fill"]),
         ("Ülkeler haritada konuşuyor: gerçek harita, bayraklı ülke topları, şehir iğneleri, kendi dillerinde cümleler, ülke karşılaştırması", ["tool:youtube_studio/create", "code:core/youtube_world.py:direct"]),
+        ("Bütün Gmail hesaplarında YouTube kanalı: tek onayla sırayla açar, hesapları ve kanallarını listeler, kanal siler, her kanala seçilen saatlerde günde 2 Shorts üretip yükler", ["tool:youtube_studio/open_all", "tool:youtube_studio/overview", "tool:youtube_studio/schedule", "tool:youtube_studio/now", "tool:youtube_studio/delete_channel", "code:core/youtube_fleet.py:table"]),
         ("Kanal yarışı: her kanalda başka konu dener, hangisinin tuttuğunu sayılarla söyler, onunla devam eder", ["tool:youtube_studio/race", "tool:youtube_studio/race_end", "code:core/youtube_race.py:verdict"]),
-        ("Klip kanalı: izinli uzun videoların en iyi anlarını her gün bulup Shorts yapar; kampanya ya da kendi yorumumuzla", ["tool:youtube_studio/clip_channel", "tool:youtube_studio/clip_next", "tool:youtube_studio/clip_links", "tool:youtube_studio/clip_off", "code:core/youtube_clipper.py:next_one"]),
         ("Video oynatıcı: oynat, duraklat, sar, sessiz", ["tool:video_player/pause", "tool:video_player/seek_to"]),
         ("Videonun hızını değiştirme", ["tool:video_player/speed"]),
     ]),
@@ -412,6 +418,8 @@ CATALOG = [
                                                                "code:core/arch_drawings.py:elevation",
                                                                "code:core/arch_drawings.py:roof_plan",
                                                                "code:core/arch_drawings.py:site_plan"]),
+        ("Basit değişiklik modelsiz ve tam ölçüyle: oda büyütme, küçültme, havuzun yeri, balkon kaldırma; her yaşama odasında pencere", ["tool:architect/edit", "code:plugins/_arch_simple.py:wish",
+                                                                                                                                 "code:plugins/_arch_simple.py:put_pool"]),
         ("DXF (2D / 3D), ölçekli PDF pafta", ["code:core/office_sheets.py:write_dxf", "code:core/office_sheets.py:write_pdf",
                                               "run:drawings"]),
         ("Ofisin kendi çizim standardı: her proje senin ruhsat paftaların gibi (aks, kolon, zincir, kod, kot, antet, MO1 / M:2…)",
@@ -531,6 +539,10 @@ CATALOG = [
         ("Kod Ajanı: GitHub'dan eklenti kurma", ["code:code_chat/extras.py:offered", "bin:git"]),
         ("Kod Ajanı: her işin sonunda gerçekten ne denendiği", ["code:code_chat/engine.py:Session"]),
         ("Kod Ajanı: ayarlar (modeller, limitler, bağlam, izinler, hafıza, veri)", ["code:code_chat/settings_page.py:SettingsPage", "code:code_chat/settings.py:Usage"]),
+        ("Kod Ajanı: her / komutu, komut paletinin her satırı ve her kısayol ekranda bir şey yapar", ["code:code_chat/commands.py:COMMANDS"]),
+        ("Kod Ajanı: ekranındaki ve ayarlarındaki her düğme, menü ve kutu", ["code:code_chat/view.py:CodeChatView", "code:code_chat/settings_page.py:SECTIONS"]),
+        ("Kod Ajanı: editörde tanıma gitme, ad değiştirme, hata gösterme, kapatırken kaydetme", ["code:code_chat/workbench.py:Bench"]),
+        ("Kod Ajanı: hazır beceriler (/incele, /tasarla, /oyun, /belge …)", ["code:code_chat/extras.py:BUILT_IN"]),
         ("Kod Ajanı: GitHub hesabı, depo açma, gönderme", ["code:code_chat/github.py:connect", "bin:git"]),
     ]),
     ("Y", "Yeni yetenek öğrenme ve eklentiler", [
@@ -545,6 +557,7 @@ CATALOG = [
         ("Ağ kontrolü, disk temizliği", ["tool:network_check", "tool:disk_cleanup/scan"]),
         ("İnternet hızını ölçme (indirme, yükleme) ve Wi-Fi çekimi", ["tool:network_check", "code:plugins/network_check.py:speed_line"]),
         ("Hata kaydı ve sistem denetimi", ["tool:self_check/full", "tool:native_diagnostics"]),
+        ("Sessiz kapanmanın yerini kaydetme; kaydın kendisi FRIDAY'i düşürmez", ["code:core/logbook.py:_watch_hard_crashes", "code:core/com_home.py:ready"]),
         ("İmzalı güncelleme", ["tool:self_update/check", "code:core/update_security.py:verify_manifest"]),
         ("Testler yeşil olmadan imza yok (Windows + güvenlik + bağımlılık kilidi)",
          ["code:core/release_approval.py:checks", "run:release_gate"]),
@@ -564,7 +577,7 @@ CATALOG = [
          ["code:core/action_risk.py:classify", "run:action_risk"]),
         ("Bilgisayar güvenliği: virüs koruması, güvenlik duvarı, açılış programları, ağa açık programlar; sızmış parola sorgusu ve yeni parola (parola modele gitmez)", ["tool:pc_security/status", "tool:pc_security/password_check", "tool:pc_security/password_new", "code:core/pc_security.py:judge", "code:core/pc_security.py:leaked", "code:core/pc_security.py:listening"]),
         ("Dosya ve bağlantı denetimi (açmadan, gitmeden); son bakıştan beri açılışa ya da ağa eklenen programlar", ["tool:pc_security/file_check", "tool:pc_security/link_check", "code:core/pc_security.py:since_last"]),
-        ("Acil dur: tek sözle her şeyi durdurma, sen açana dek hiçbir iş başlamaz", ["tool:job_control/hold", "code:core/hold.py:engage", "code:core/hold.py:refuse", "code:core/hold.py:hear", "code:core/confirm.py:reject"]),
+        ("Acil dur: tek sözle her şeyi durdurma, sen açana dek hiçbir iş başlamaz", ["tool:job_control/hold", "code:core/hold.py:engage", "code:core/hold.py:refuse", "code:core/hold.py:hear", "code:core/hold.py:from_afar", "code:core/phone_panel.py:_hold", "code:core/confirm.py:reject"]),
         ("Onay penceresi: geç gelen 'evet' iptal sanılmaz (bekliyor/onaylandı/reddedildi/süresi doldu)",
          ["code:core/confirm.py:ask_and_wait", "run:confirm_race"]),
         ("Silme, gönderme ve ödev tesliminde önce tek cümleyle onay", ["code:core/confirm.py:hear", "run:boundary"]),
@@ -574,6 +587,7 @@ CATALOG = [
     ("AA", "Medya ve eğlence", [
         ("Tartışma odası (JARVIS + ULTRON)", ["tool:debate_room/open", "tool:debate_room/summary"]),
         ("Tartışma odası üç sütun: JARVIS, sen, ULTRON; söz söylendikçe aydınlanır, birine söz verme, birini haklı bulma", ["code:gui/debate_room.py:your_name", "code:core/debate.py:other"]),
+        ("Tartışma odasında FRIDAY gibi canlı ve hızlı konuşma; söylediğin, sesinin kaydından doğru yazılır", ["code:core/debate_live.py:Lines", "code:core/write_down.py:write_down"]),
         ("Akıcı ekran: çekirdek ve yüz ayrı süreçte çizilir, sayfa açıkken durur, takılma olursa yeri yazılır", ["code:gui/drawn_apart.py:painter", "code:gui/pulse.py:worst"]),
         ("Tartışma masası: plan, resim, belge koyma; iddiayı kaynağıyla araştırma; eski tartışmaya dönme",
          ["tool:debate_room/show", "tool:debate_room/proof", "tool:debate_room/last", "code:core/debate_table.py:proof"]),
@@ -657,7 +671,7 @@ TRIED_BY = {
     "Ses giriş / çıkış cihazı seçme, mikrofon ve hoparlör testi": ["try:audio_devices", "try:microphone"],
     "Kendi sesini yeniden duymama (yankı)": ["try:echo"],
     "Yalnız FRIDAY, JARVIS ve ULTRON sesleri": ["try:debate", "try:jarvis_brain", "try:jarvis_sound"],
-    "Fare: tıklama, çift / sağ tık, sürükleme, kaydırma": ["try:mouse"],
+    "Fare: tıklama, çift / sağ tık, sürükleme, kaydırma": ["try:mouse", "try:mouse_rest"],
     "Klavye: yazma, tuş, kısayol": ["try:keyboard", "try:control_rest", "try:careful_click"],
     "Pencere öne getirme, kapatma": ["try:focus_close"],
     "Uygulama açma": ["try:open_app"],
@@ -718,7 +732,7 @@ TRIED_BY = {
     "Sonuçların sayfalarını açıp okuma, araştırmada birkaç açıdan arama, söylenen adresi ya da siteyi okuma": ["try:web_search"],
     "Web sayfasını okuma: Türkçe harfleri, tablosu, yazarı ve tarihiyle; menü, reklam ve yorumlar ayrılır, duyuru listesi eksiksiz": ["try:web_page"],
     "Çok adımlı web ajanı": ["try:web_agent", "try:agents_start"],
-    "Her iş senin kendi Chrome'unda, açık oturumlarınla (FRIDAY Köprüsü): sayfa, tıklama, Gemini, YouTube kanalı; FRIDAY'in ayrı bir Chrome'u yok": ["try:chrome_status", "try:own_chrome", "try:background_page", "try:browser_rest"],
+    "Her iş senin kendi Chrome'unda, açık oturumlarınla (FRIDAY Köprüsü): sayfa, tıklama, Gemini, YouTube kanalı; FRIDAY'in ayrı bir Chrome'u yok": ["try:chrome_status", "try:own_chrome", "try:background_page", "try:browser_rest", "try:bridge_scripts"],
     "YouTube'da arama ve oynatma": ["try:youtube", "try:trending_gone"],
     "YouTube videosunu altyazısından özetleme": ["try:youtube_words"],
     "Videoda bir şeyin ne zaman anlatıldığını bulma; o saniyenin bağlantısıyla": ["try:video_find"],
@@ -769,12 +783,12 @@ TRIED_BY = {
     "Videoyu söylenen boyuta sığdırma (“WhatsApp'a sığsın”), tam söylenen yerden kesme, GIF, kareden resim": ["try:media_cut", "try:archive_media"],
     "Toplantı ve ders kaydını yazıya dökme: uzunsa parça parça, saatiyle; dökülemeyen bölüm söylenir": ["try:transcripts"],
     "Ses / video kırpma ve dönüştürme": ["try:media_cut", "try:archive_media", "try:transcripts"],
-    "WhatsApp / Telegram mesajı ve okundu kontrolü": ["try:whatsapp", "try:receipt", "try:messages_rest"],
+    "WhatsApp / Telegram mesajı ve okundu kontrolü": ["try:whatsapp", "try:receipt", "try:messages_rest", "try:message_apps"],
     "WhatsApp'ta asistan gibi yazışma: her cevaba cevap, kararı sana sorma": ["try:whatsapp_chat", "try:whatsapp_held", "try:whatsapp_orders"],
     "WhatsApp'ta kim yazdı haber verme": ["try:whatsapp_chat", "try:whatsapp_orders"],
     "Kim yazmış (sohbeti açmadan); bir sohbette ne konuşulduğunu anlatma (Telegram'da da)": ["try:messages_waiting"],
     "WhatsApp rehberi: ad, numara, analiz (yalnız bu bilgisayarda)": ["try:whatsapp_book", "try:whatsapp_orders"],
-    "WhatsApp aramasını açıp konuşma, birini arayıp konuşma, sonunda özet": ["try:whatsapp_call", "try:calls_rest"],
+    "WhatsApp aramasını açıp konuşma, birini arayıp konuşma, sonunda özet": ["try:whatsapp_call", "try:calls_rest", "try:call_line"],
     "Telegram'da asistan gibi yazışma ve kim yazdı haber verme": ["try:telegram_chat"],
     "Composio: 1.000+ uygulama (Gmail, Takvim, Drive, Notion…)": ["try:apps", "try:composio_run", "try:composio_line"],
     "Birden çok hesapta doğru hesabı seçme": ["try:app_accounts"],
@@ -790,15 +804,19 @@ TRIED_BY = {
     "Ampulün kendi sahneleri: şömine, gün batımı, mum, parti": ["try:wiz_scene"],
     "Ev uyarıları": ["try:home_alerts"],
     "FRIDAY Everywhere: QR ile cihaz bağlama, güncelleme": ["try:everywhere", "try:quick_answers", "try:everywhere_rest"],
-    "Ortak beyin ve hafıza senkronu": ["try:shared_memory", "try:to_device"],
+    "Ortak beyin ve hafıza senkronu": ["try:shared_memory", "try:to_device", "try:one_brain_live"],
     "Cihaza içerik / dosya gönderme": ["try:send_device", "try:remote_control"],
     "Panoyu cihazdan alma": ["try:send_device"],
     "Ağda bulma, eşleştirme, uygulama açma, kumanda tuşları": ["try:adb", "try:receiver_update"],
     "Dokunma, kaydırma, yazı, ekran görüntüsü": ["try:adb"],
-    "Çok adımlı projeksiyon görevleri": ["try:projector_agent"],
+    "Çok adımlı projeksiyon görevleri": ["try:projector_agent", "try:projector_rest"],
     "TV ekranında video / görsel / yazı": ["try:tv_screen"],
+    "IP adresinden televizyon, projeksiyon ve modem: cihazı tanır, kendini kurar, hazır olunca söyler": ["try:home_devices"],
+    "Kurulu televizyon ve projeksiyonda ses, uygulama, HDMI, kumanda tuşu, açma kapama": ["try:home_devices"],
+    "Modem: internet durumu, ağdaki cihazlar, yönetim sayfası": ["try:home_modem"],
     "Alıcı uygulaması sürüm kontrolü": ["try:receiver_version", "try:receiver_update"],
-    "Holo Masa aç / kapat / nesne / sıfırla": ["try:hologram"],
+    "Projeksiyonu kendisi onarma: Alıcı'yı kurar, telefona bağlar, susarsa yeniden başlatır": ["try:projector_repair"],
+    "Holo Masa aç / kapat / nesne / sıfırla": ["try:hologram", "try:holo_screen"],
     "Ne istenirse masaya: açık kütüphanelerden gerçek model, yapay zekâ üretimi, parça parça çizim": ["try:holo_bring"],
     "Olmayan bir şeyi sözle tasarlama: tarif et, çizilsin; konuşa konuşa değiştir, geri al": ["try:holo_change"],
     "Elle ayar: sürgüyle boy, renk, malzeme, yer; resme bakıp çizme; beyaz maket ve ölçü çizgileri": ["try:holo_hand"],
@@ -807,6 +825,7 @@ TRIED_BY = {
     "Yol haritası: masadakinin nasıl yapılacağı; parçalar, malzeme ve alet listesi, adım adım yapılış, her adım modelin üstünde": ["try:holo_guide"],
     "Bir parçanın içini ayrı model olarak en küçük parçalarına kadar açma ve bütününe dönme": ["try:holo_guide"],
     "Masadakini dosya olarak kaydetme (GLB, 3D yazıcı için STL) ve Blender'a gönderme": ["try:holo_hand"],
+    "Atölye: robot kollarla montaj, yük, düşme ve devrilme denemesi, Mark sürümleri, üretim dosyaları": ["try:holo_shop"],
     "Masadakini inceleme: parçala / birleştir, parça seç, kesit, ölç, röntgen, çalıştır": ["try:holo_table"],
     "Kendi dosyan masada: GLB, OBJ, STL, FBX, Blender, DXF plan, resim": ["try:holo_files"],
     "Kameradaki nesneden 3D model": ["try:holo_scan", "try:scan_3d"],
@@ -833,13 +852,13 @@ TRIED_BY = {
     "Yeni YouTube kanalı açma: konuyu ve adı bulur, profil resmi, banner ve hakkında yazısını hazırlar, tek onayla, senin kendi hesabına dokunmadan açar": ["try:youtube_new_channel"],
     "YouTube'un bütün sayıları: abone, izlenme, süre, gelir, ülkeler, yaşlar, kaynaklar, aramalar, izleyicinin bıraktığı yer": ["try:youtube_manage"],
     "Birden çok YouTube kanalı: hepsi bağlı kalır, her birinin kendi günlük videosu olur": ["try:youtube_manage"],
-    "YouTube kanalını yönetme: başlık ve açıklama düzeltme, zamanlı yayın, oynatma listesi, yeni kapak, silme, alan araştırması": ["try:youtube_manage"],
+    "YouTube kanalını yönetme: başlık ve açıklama düzeltme, zamanlı yayın, oynatma listesi, yeni kapak, silme, alan araştırması": ["try:youtube_manage", "try:channel_orders"],
     "Her alanda YouTube videosu: haber, bilim, tarih, para, yemek, seyahat, spor, oyun, sağlık, tanıtım, podcast, uzun belgesel; önce webde araştırır": ["try:youtube_fields"],
     "Uzun videodan Shorts: kaydını dinler, en iyi anları seçer, altyazılı dik videolara böler": ["try:youtube_cut"],
     "Boyama ve 3B tarzında YouTube videosu: çizgi adam boyama dünyada, kesitli çizgi, 3B bilim kesiti, oyuncak dünya, kâğıt kesme": ["try:youtube_styles"],
     "Ülkeler haritada konuşuyor: gerçek harita, bayraklı ülke topları, şehir iğneleri, kendi dillerinde cümleler, ülke karşılaştırması": ["try:youtube_styles"],
+    "Bütün Gmail hesaplarında YouTube kanalı: tek onayla sırayla açar, hesapları ve kanallarını listeler, kanal siler, her kanala seçilen saatlerde günde 2 Shorts üretip yükler": ["try:youtube_fleet"],
     "Kanal yarışı: her kanalda başka konu dener, hangisinin tuttuğunu sayılarla söyler, onunla devam eder": ["try:youtube_race"],
-    "Klip kanalı: izinli uzun videoların en iyi anlarını her gün bulup Shorts yapar; kampanya ya da kendi yorumumuzla": ["try:youtube_clipper"],
     "Yapay zekâyla video / animasyon (Remotion)": ["try:video_make", "try:video_tool"],
     "Kendi resimlerinden video: yavaş kamera, yumuşak geçiş, başlık; yatay, dik ya da kare": ["try:slide_film"],
     "Video oynatıcı: oynat, duraklat, sar, sessiz": ["try:video_player"],
@@ -941,6 +960,8 @@ TRIED_BY = {
     "Yapılamayan işe yeşil tik koymama, ondan yanlış ders çıkarmama": ["try:whole_exchange", "try:broken_files"],
     "Cevap gelmeyen istekte telefonun beklemede kalmaması, bozuk ya da dolu depoyla da açılması": ["try:phone_odd_storage"],
     "Mimari eleştirmen: ışık, baş yüksekliği, sirkülasyon; bilerek yapılanı susturma": ["try:arch_critic"],
+    "Basit değişiklik modelsiz ve tam ölçüyle: oda büyütme, küçültme, havuzun yeri, balkon kaldırma; her yaşama odasında pencere": ["try:arch_simple"],
+    "Sessiz kapanmanın yerini kaydetme; kaydın kendisi FRIDAY'i düşürmez": ["try:crash_record"],
     "Güneş analizi: cephelerin güneş saati, gölge boyu": ["try:site_sums"],
     "Engelli rampası, gereken otopark, duvarın U değeri ve yalıtım kalınlığı, çatı, gün ışığı, havuz (rampa telefonda da)": ["try:site_more"],
     "Asistan gibi konuşma: 'patron', doğal cümleler, bir adım önde": ["try:film_manner"],
@@ -950,7 +971,7 @@ TRIED_BY = {
     "Aç, 2D plan, 3D katı model, komut, geri al, kaydet": ["try:autocad"],
     "Açık çizimde alan, boy ve blok sayımı: seçilen yer ya da bütün çizim": ["try:autocad_measure"],
     "Çizimi temizleme; ölçekli PDF basma": ["try:autocad_measure"],
-    "Görsel gönder, düzenle, geri al, kaydet, kısayollar": ["try:photoshop", "try:photo_cad_rest"],
+    "Görsel gönder, düzenle, geri al, kaydet, kısayollar": ["try:photoshop", "try:photo_cad_rest", "try:photoshop_rest"],
     "Katmanı adıyla gizleme, gösterme, soldurma, adlandırma; belgeye dokunmadan web kopyası": ["try:photoshop_layers"],
     "Kod Ajanı: bütün kodlama tek ekranda, Claude gibi yazışarak": ["try:code_chat", "try:side_panels"],
     "Kod Ajanı: sesle iş verme, durum, durdurma, devam": ["live:Kod ajanıyla proje yazma", "try:coding_agent", "try:coding", "try:coding_rest", "try:code_hands"],
@@ -1006,7 +1027,7 @@ TRIED_BY = {
     "Diski neyin doldurduğu ve pilin ne kadar yıprandığı": ["try:disk_where_battery_health"],
     "Ağ kontrolü, disk temizliği": ["try:network_disk"],
     "İnternet hızını ölçme (indirme, yükleme) ve Wi-Fi çekimi": ["try:line_speed"],
-    "Hata kaydı ve sistem denetimi": ["try:diagnostics", "try:quick_answers"],
+    "Hata kaydı ve sistem denetimi": ["try:diagnostics", "try:quick_answers", "try:audit_screen"],
     "İmzalı güncelleme": ["try:update_signature", "try:update_check", "try:update_manifest", "try:release_trust"],
     "'Yok, öbürü' deyince diğer seçeneği anlama": ["try:other_one"],
     "Kayıt noktaları: birkaç işi birden ve yeniden açıldıktan sonra da geri alma": ["try:live_session"],
@@ -1032,6 +1053,8 @@ TRIED_BY = {
     "Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince": ["try:arena_only", "try:site_engine"],
     "Tartışma odası (JARVIS + ULTRON)": ["try:debate", "try:screen_rest"],
     "Tartışma odası üç sütun: JARVIS, sen, ULTRON; söz söylendikçe aydınlanır, birine söz verme, birini haklı bulma": ["try:debate"],
+    "Sohbette ve diktede söylediğin, sesinin kaydından doğru yazılır; parça parça gelen kelimeler bölünmez": ["try:write_down"],
+    "Tartışma odasında FRIDAY gibi canlı ve hızlı konuşma; söylediğin, sesinin kaydından doğru yazılır": ["try:debate_live"],
     "Akıcı ekran: çekirdek ve yüz ayrı süreçte çizilir, sayfa açıkken durur, takılma olursa yeri yazılır": ["try:drawn_apart"],
     "Tartışma masası: plan, resim, belge koyma; iddiayı kaynağıyla araştırma; eski tartışmaya dönme": ["try:debate_table"],
     "Odak modu, gece vardiyası": ["try:focus_night"],
@@ -1039,7 +1062,7 @@ TRIED_BY = {
     "Uçuş arama": ["try:money_rates"],
     "Döviz": ["try:money_rates"],
     "Gram altın, çeyrek, gümüş; bir kurun haftada, ayda, yılda ne kadar değiştiği": ["try:gold_and_change"],
-    "Oyun güncelleme": ["try:small_tools", "try:games_rest"],
+    "Oyun güncelleme": ["try:small_tools", "try:games_rest", "try:steam_library"],
     "Wake-on-LAN": ["try:small_tools"],
     "Protokoller (kayıtlı komut zincirleri)": ["try:small_tools"],
     "İş durumu, durum raporu, kontrol merkezi": ["try:work_report", "try:to_device"],
@@ -1064,10 +1087,10 @@ TRIED_BY = {
     "Bilgisayardaki tasarım programlarını tanıma": ["try:arch_programs"],
     "Telefon sayfası: 40 aracın her biri, bilgisayara ve TV'ye giden komutlar": ["try:phone_tools"],
     "Telefonda da: saat saat hava, şantiye günleri, altın, kurun değişimi, yakındaki yerler, rampa": ["try:phone_tools"],
-    "Sayfa her cihazda: telefon, tablet, TV, projeksiyon, saat": ["try:phone_kinds", "try:phone_sheets"],
+    "Sayfa her cihazda: telefon, tablet, TV, projeksiyon, saat": ["try:phone_kinds", "try:phone_sheets", "try:phone_buttons"],
     "Telefonda söylediğin onay sorulmadan yapılır; laptopta da (para, şifre ve okunan yazının isteği dışında)": ["try:phone_no_ask"],
     "Laptopu telefondan kullanma: ekranı canlı görme, dokunma, sürükleme, yazma, tuşlar; doğrudan şifreli hatla, hat kurulamazsa yavaş yoldan": ["try:phone_line"],
-    "Kod Ajanı ve YouTube stüdyosu telefonda: istek yazma, tasarımı canlı deneme, videoyu izleyip yükleme": ["try:phone_panels"],
+    "Kod Ajanı ve YouTube stüdyosu telefonda: istek yazma, tasarımı canlı deneme, videoyu izleyip yükleme": ["try:phone_panels", "try:phone_answers"],
     "Telefon laptopun kamerası olur: canlı görüntü, tarama ve holo masa telefondan görür": ["try:phone_line"],
     "Telefonla gösterilen odanın planı: fotoğraftan tahminle ya da köşeleri ölçerek; ofis standardında DXF, PDF, tefriş önerisi": ["try:phone_measure", "try:phone_jobs"],
     "Resim, site ve oyun telefondan istenir, laptopta arka planda yapılır, bitince telefonda öne gelir": ["try:phone_jobs"],
@@ -1079,8 +1102,12 @@ TRIED_BY = {
     "Çekim zayıfken telefon sayfası birkaç saniyede açılır; yeni sürüm ancak tamamı gelince gösterilir": ["try:phone_weak_signal"],
     "Telefonda da tek soruya tek cevap; sayfa iki sekmede açıksa yalnız konuşan sekme bağlı kalır": ["try:phone_one_answer"],
     "Kapalı telefona şifreli bildirim": ["try:phone_push"],
-    "Penceredeki bütün düğmeler ve sayfalar: açılır, hata vermez, kapanır": ["try:every_page"],
-    "FRIDAY'in gösterebildiği her şey: metin, resim, harita, soru, inceleme, kamera, web": ["try:everything_shown", "try:side_panels"],
+    "Penceredeki bütün düğmeler ve sayfalar: açılır, hata vermez, kapanır": ["try:every_page", "try:every_button"],
+    "Kod Ajanı: her / komutu, komut paletinin her satırı ve her kısayol ekranda bir şey yapar": ["try:code_commands"],
+    "Kod Ajanı: ekranındaki ve ayarlarındaki her düğme, menü ve kutu": ["try:code_buttons"],
+    "Kod Ajanı: editörde tanıma gitme, ad değiştirme, hata gösterme, kapatırken kaydetme": ["try:code_editor"],
+    "Kod Ajanı: hazır beceriler (/incele, /tasarla, /oyun, /belge …)": ["try:code_skills"],
+    "FRIDAY'in gösterebildiği her şey: metin, resim, harita, soru, inceleme, kamera, web": ["try:everything_shown", "try:side_panels", "try:window_orders", "try:filled_screens"],
     "İş kartları: başladı, bitti, olmadı": ["try:cards"],
     "Hologram yüz ve konuşan ağız": ["try:face_drawn", "try:lips"],
     "Üç çekirdek: Kor, Fırtına, Kristal; seçilenin rengi pencereye, holograma ve telefona geçer": ["try:looks", "try:same_core"],
@@ -1097,8 +1124,6 @@ CATALOG = [(letter, title, [(feature, checks + TRIED_BY.get(feature, [])) for fe
 
 # ── tool declarations (what the voice session can call) ──────────────────────
 
-_MAIN_TOOLS = ("save_memory", "recall_memory", "screen_process", "close_camera", "system_status", "undo",
-               "manage_monitor")
 
 
 _LEARNED: set[str] = set()
@@ -1119,10 +1144,9 @@ def declarations() -> dict:
     plug = discover_plugins(ROOT / "plugins", {d["name"] for d in acts.get_tool_declarations()}, logger=lambda _m: None)
     out = {d["name"]: json.dumps(d, ensure_ascii=False) for d in acts.get_tool_declarations() + plug.get_tool_declarations()}
     _LEARNED.update(p["name"] for p in plug.list_for_ui() if p["external"])
-    main = (ROOT / "main.py").read_text(encoding="utf-8")
-    for name in _MAIN_TOOLS:                               # main.py's own tools
-        if f'"name": "{name}"' in main:
-            out.setdefault(name, main[main.index(f'"name": "{name}"'):][:3000])
+    from core import live_tools
+    for tool in live_tools.TOOLS:                          # the conversation's own
+        out.setdefault(tool["name"], json.dumps(tool, ensure_ascii=False))
     return out
 
 
@@ -1865,14 +1889,15 @@ def markdown() -> str:
     """The A–Z list as text (docs/FRIDAY_OZELLIKLER.md is written from this)."""
     lines = ["# FRIDAY — A'dan Z'ye bütün özellikler", "",
              f"{count()} özellik, {len(CATALOG)} bölüm. Her satır sistem denetiminde ayrı denenir "
-             "(SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).", ""]
+             "(SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.", ""]
     for letter, section, feats in CATALOG:
         lines.append(f"## {letter}. {section}")
         for feature, checks in feats:
             where = ", ".join(c.split(":", 1)[1] for c in checks if c.startswith("tool:"))
             lines.append(f"- {feature}" + (f" — `{where}`" if where else ""))
         lines.append("")
-    return "\n".join(lines)
+    from core import everything
+    return "\n".join(lines) + "\n" + everything.markdown()
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from core.identity import BACKUP_DIRS, HIDDEN_PREFIXES
+from core.identity import BACKUP_DIR, HIDDEN_PREFIX
 
 MAX_OUTPUT = 8000
 MAX_READ_LINES = 500
@@ -30,7 +30,7 @@ CONTEXT_BUDGET = 350_000          # characters of history kept before old tool o
 GEMINI_API = "https://generativelanguage.googleapis.com/v1beta"
 
 _SKIP_DIRS = {".git", "node_modules", "venv", ".venv", "env", "__pycache__", "dist", "build", ".next",
-              ".idea", ".vscode", ".mypy_cache", ".pytest_cache", *BACKUP_DIRS}
+              ".idea", ".vscode", ".mypy_cache", ".pytest_cache", BACKUP_DIR}
 
 # What the model is told and may call. Kod Ajanı (code_chat/engine.py) works on its own copy of this module and sets both for
 # every step; these words are for a brain that is used alone.
@@ -129,14 +129,19 @@ class Workspace:
             relative = resolved.relative_to(self.root).as_posix()
         except (OSError, ValueError):
             return "Proje klasörünün dışına çıkılamaz."
-        if any(part in (".git", *BACKUP_DIRS, ".hg", ".svn")
+        if any(part in (".git", BACKUP_DIR, ".hg", ".svn")
                for part in Path(relative).parts):
             return "Sürüm geçmişi ve yedekler korumalıdır."
         return self.protection.reason(relative)
 
     def _path(self, rel: str) -> Path:
         raw = str(rel or ".").strip()
-        if Path(raw).is_absolute() or re.match(r"^[a-zA-Z]:", raw):
+        if Path(raw).is_absolute():                            # a file of this very project by its whole name is that file
+            try:
+                raw = str(Path(raw).resolve().relative_to(self.root))
+            except (OSError, ValueError):
+                raise ValueError("Mutlak dosya yolu kullanılamaz; proje klasörünün dışına çıkılamaz.") from None
+        elif re.match(r"^[a-zA-Z]:", raw):
             raise ValueError("Mutlak dosya yolu kullanılamaz.")
         p = (self.root / raw).resolve()
         why = self._protected(p)
@@ -198,7 +203,7 @@ class Workspace:
             if len(rel.parts) >= depth:
                 dirs[:] = []
             dirs[:] = sorted(
-                d for d in dirs if d not in _SKIP_DIRS and not d.startswith(HIDDEN_PREFIXES)
+                d for d in dirs if d not in _SKIP_DIRS and not d.startswith(HIDDEN_PREFIX)
                 and not self._protected(Path(root) / d))
             for d in dirs:
                 out.append(str((rel / d).as_posix()) + "/")
@@ -236,7 +241,7 @@ class Workspace:
         rx = re.compile(pattern, re.I)
         hits = []
         for root, dirs, files in os.walk(self.root):
-            dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not d.startswith(HIDDEN_PREFIXES)
+            dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not d.startswith(HIDDEN_PREFIX)
                        and not self._protected(Path(root) / d)]
             for f in files:
                 if not fnmatch.fnmatch(f, glob or "*"):

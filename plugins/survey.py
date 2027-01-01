@@ -36,7 +36,7 @@ def _fold(text: str) -> str:
     return str(text or "").translate(str.maketrans("Iİ", "ıi")).casefold().strip()
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core import survey as sv
         from memory import memory_manager as mm

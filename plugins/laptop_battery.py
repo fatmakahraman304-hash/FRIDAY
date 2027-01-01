@@ -107,7 +107,7 @@ def _loop(player):
             time.sleep(1)
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         act = str((parameters or {}).get("action") or "status").lower()
         if act == "unwatch":

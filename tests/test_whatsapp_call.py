@@ -169,7 +169,7 @@ class InChromium(unittest.TestCase):
     def test_the_join_button_of_the_real_page(self):
         """23.12.2026: in the chat's top bar beside the members, and on the row in the list; the word "call" is nowhere near."""
         self.ask("arm")
-        bar = """() => { document.querySelector('#main header').innerHTML = '<div><span dir="auto"><img alt="🦋"><img alt="🧿"><img alt="🥀"><img alt="🙏🏻"></span><span title="Aso, Mom, Murat">Aso, Mom, Murat</span></div><div><button id="jn"><span data-icon="videocam"></span><span>Join</span></button><button aria-label="Search"></button></div>';
+        bar = """() => { document.querySelector('#main header').innerHTML = '<div><span dir="auto"><img alt="🦋"><img alt="🧿"><img alt="🥀"><img alt="🙏🏻"></span><span title="Aso, Mom, Deniz">Aso, Mom, Deniz</span></div><div><button id="jn"><span data-icon="videocam"></span><span>Join</span></button><button aria-label="Search"></button></div>';
           document.getElementById('jn').onclick = () => connectCall('audio'); }"""
         self.page.evaluate(bar)
         self.assertTrue(self.ask("press", what="join", data="🦋🧿🥀🙏🏻")["ok"])
@@ -231,7 +231,7 @@ class Desk(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.now = 0.0
-        for p in (patch("core.gemini.text", return_value="Özet."), patch("core.whatsapp_chat._names", lambda m=(): ("FRIDAY", "Murat"))):
+        for p in (patch("core.gemini.text", return_value="Özet."), patch("core.whatsapp_chat._names", lambda m=(): ("FRIDAY", "Deniz"))):
             p.start()
             self.addCleanup(p.stop)
 
@@ -265,7 +265,7 @@ class Desk(unittest.TestCase):
         self.assertLess(line.did.index("arm"), line.did.index("answer"))
         self.assertEqual(line.did[-2:], ["disarm", "mute False"])
         self.assertIn("hangup", line.did)
-        self.assertIn("Merhaba, ben FRIDAY, Murat adına konuşan yapay zekâ asistanıyım", v.systems[0])
+        self.assertIn("Merhaba, ben FRIDAY, Deniz adına konuşan yapay zekâ asistanıyım", v.systems[0])
         self.assertIn("Özet.", d.ui.shown[0][1])
 
     def test_groups_need_their_own_yes(self):
@@ -359,7 +359,7 @@ class Desk(unittest.TestCase):
             now[0] += wc.FOLLOW_UP + 1
         script = [("audio", b"1"), *HELLO, later,
                   ("in", "Ali yemek hazır mı"), ("out", "Bilmiyorum."), ("audio", b"2"), ("turn", None),            # among themselves
-                  ("out", "Buyurun Ali Bey."), ("audio", b"3"), ("in", "Friday, Murat nerede?"), ("audio", b"4"), ("turn", None),
+                  ("out", "Buyurun Ali Bey."), ("audio", b"3"), ("in", "Friday, Deniz nerede?"), ("audio", b"4"), ("turn", None),
                   ("in", "Peki ne zaman gelir"), ("out", "Sorayım."), ("audio", b"5"), ("turn", None)] + BYE
         d, _ = self.desk(line, script, clock=lambda: now[0])
         heard = []

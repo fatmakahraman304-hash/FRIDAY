@@ -42,7 +42,7 @@ def _exam(player, halt) -> None:
         show("Zekâ sınavı", f"Sınav olmadı ({type(exc).__name__}); bir şey değiştirmedim.")
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core import gemini, model_watch as mw
         from memory.config_manager import get_plugin_config

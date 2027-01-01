@@ -48,7 +48,7 @@ class Clean(Base):
     def test_ordinary_text_is_untouched(self):
         for t in ("Şifre: en az 8 harf olsun dedim", "Villa 12,5 x 9,0 m; anahtar teslim proje",
                   "commit fcebc0f7a1b2c3d4e5f60718293a4b5c6d7e8f90", "https://example.org/?q=ankara&page=2",
-                  "token sayısı: 1200", "Gist kimliği 0123456789abcdef0123", "C:\\Users\\Murat\\Desktop\\plan.pdf"):
+                  "token sayısı: 1200", "Gist kimliği 0123456789abcdef0123", "C:\\Users\\Deniz\\Desktop\\plan.pdf"):
             with self.subTest(t):
                 self.assertEqual(redact.clean(t), t)
 

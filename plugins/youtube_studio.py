@@ -21,7 +21,7 @@ PLUGIN = {
         "Everything about YOUTUBE CHANNELS: opens a new channel by itself, designs it (name, picture, banner, about), makes films in every field (cartoon, news, science, history, money, how-to, recipes, travel, sport, games, advertising, podcast, long documentary, children), manages and measures them. It writes the script, gives every character a fitting voice of its own (all Gemini voices and those on this computer), composes the music, animates it, draws the "
         "cover, writes title/description/tags, uploads, follows views and comments. Use for 'yeni bir YouTube hesabı aç', 'kaç abonem var', 'kaç izlenme aldım', 'ne kadar kazandım', 'YouTube videosu yap', 'çizgi film yap', 'Shorts yap', 'her gün video yükle', 'kanalım nasıl gidiyor'. "
         "NOT for playing or searching YouTube (youtube_video), not for one free animation without a channel (video_studio). "
-        "action: new_channel (topic = what the channel should be about, may be empty; title = name if the user gave one; account = one of his Google addresses, empty = picked at random from those signed in, NEVER the owner's own one; without a topic it is a children's channel; the owner's name and photo never stand on it: FRIDAY thinks it up, draws it, shows it, and after ONE yes opens it) | brand (designs and changes the look of the connected channel; topic, title; a channel FRIDAY did not open itself is the owner's: own=true only when he plainly said that HIS OWN channel is to be changed) | accounts (which Google accounts are signed in to FRIDAY's Chrome; account + mine=true/false marks one as the owner's own, which is never touched) | channels (which are connected) | use_channel (channel) | report (EVERY number: subscribers, views, hours, income, countries, ages, sources, search words, best films; days = 7/28/90/365; video = one film with where viewers leave. Use it for ANY question about the channel's numbers) | edit (video, text = what to change in title/description/tags; empty text = improve them for search) | delete (video) | playlist (title, video) | cover (video, text = what the new cover should show) | race (tries several connected channels against each other, each with its own field, and says which one people want: `lanes` = 'channel = subject = format; channel = subject = format' starts it, without lanes it tells how it stands) | clip_channel (a channel of Shorts cut from somebody's long films whose maker allows it, such as MrBeast's paid clipping campaigns on Vyro: topic = whose films, folder = where the user keeps the films he may use, mode = kampanya or yorum, text = tags or rules of the campaign, count = 1-3 a day, time; every day the best unused moment is found, cut and uploaded) | clip_next (makes the next clip now, shows it, uploads nothing) | clip_links (addresses of the uploaded campaign clips, to hand in at Vyro) | clip_off | race_end (channel = the one to go on with; the others' daily films stop) | research (topic: who is big in a field, what is searched, where the gap is) | clips (file = the user's own long video on this computer → several Shorts; count, text = wish, fill=true fills the screen) | create (topic, format, shorts, kids, seconds; count = several different films in a row; text = the user's own words to be read out unchanged; folder = the user's own videos and pictures) | upload (the last film, or `video` = part of its title; privacy; when = date and time it should open by itself) | daily (topic = the channel's theme, time, format, shorts, kids, privacy: "
+        "action: new_channel (topic = what the channel should be about, may be empty; title = name if the user gave one; account = one of his Google addresses, empty = picked at random from those signed in, NEVER the owner's own one; without a topic it is a children's channel; the owner's name and photo never stand on it: FRIDAY thinks it up, draws it, shows it, and after ONE yes opens it) | brand (designs and changes the look of the connected channel; topic, title; a channel FRIDAY did not open itself is the owner's: own=true only when he plainly said that HIS OWN channel is to be changed) | accounts (reads which Google accounts are signed in to the owner's Chrome and the channels in each; add=true = he signs in to one more Gmail; account + mine=true/false marks one as the owner's own, which is never touched) | overview (every Gmail account with its channels and how each stands: connected, films today, last trouble. Use it for 'hesaplarımı ve kanallarımı göster') | open_all ('bütün hesaplarımda kanal aç': a different channel in EVERY signed-in account except the owner's own, one yes for all, opened one after the other, each then gets `count` Shorts a day; called again it goes on where it stopped; topic = wish for all, may be empty) | delete_channel (channel = its name, account when two share it: Google's page that deletes the channel for good is opened, the owner presses there) | now (the chosen or named channel's next film of today is made and sent at once: 'şimdi üret ve yükle') | schedule (`count` Shorts a day, default 2 = 14 a week, on every connected channel; time = when they open, also to change the hours later; with channel only that one, topic = its subject) | channels (which are connected) | use_channel (channel) | report (EVERY number: subscribers, views, hours, income, countries, ages, sources, search words, best films; days = 7/28/90/365; video = one film with where viewers leave. Use it for ANY question about the channel's numbers) | edit (video, text = what to change in title/description/tags; empty text = improve them for search) | delete (video) | playlist (title, video) | cover (video, text = what the new cover should show) | race (tries several connected channels against each other, each with its own field, and says which one people want: `lanes` = 'channel = subject = format; channel = subject = format' starts it, without lanes it tells how it stands) | race_end (channel = the one to go on with; the others' daily films stop) | research (topic: who is big in a field, what is searched, where the gap is) | clips (file = the user's own long video on this computer → several Shorts; count, text = wish, fill=true fills the screen) | create (topic, format, shorts, kids, seconds; count = several different films in a row; text = the user's own words to be read out unchanged; folder = the user's own videos and pictures) | upload (the last film, or `video` = part of its title; privacy; when = date and time it should open by itself) | daily (topic = the channel's theme, time, format, shorts, kids, privacy: "
         "a new film made and uploaded every day, or on `days`, by itself; ask=true: made but uploaded only after the user's yes) | series (topic = the wish: invents an original children's series whose friends stay the same; every cocuk_dizi episode then uses it) | resume (goes on with a film that stopped because the day's voice allowance was used up) | daily_off | ideas (topic: a week of ideas; the daily film uses them) | watch (url = the address of ANY YouTube film: FRIDAY watches it and tells what is said (transcript), what is seen and why it works) | learn (finds the most watched Shorts on `topic`, watches three, learns their craft for all next films and brings five new ideas; make=true: also makes a film of the best idea by itself) | analyze (reads the numbers, says what works; the next scripts use it) | engine (installs the video engine) | voices (which voices there are, in Turkish; use before voice when the user only describes one) | voice (voice = its name; who = a friend of the series, empty = the narrator of all films) | local_voices (installs ten voices on this computer: no limit, no internet) | open (FRIDAY's YouTube screen: 'YouTube stüdyosunu aç') | change (text = what to change in the last film, or in `video`: a new version is made) | stats | comments | reply (comment = its number in the list, text = "
         "exactly what the user wants to say) | privacy (video, privacy) | templates | list | show | folder | status | stop | connect (signs in to the channel) | disconnect. "
         "Whether films are made for children is the user's legal statement to YouTube: pass kids only when they said it."
@@ -29,9 +29,8 @@ PLUGIN = {
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "mode": {"type": "STRING", "description": "clip_channel: kampanya (a paid campaign such as Vyro: original English sound and captions, disclosure tags) | yorum (Turkish captions and the channel's own spoken comments; needed for YouTube's ad income)"},
             "lanes": {"type": "STRING", "description": "race: which channel tries what, 'Kanal A = ülkeler ve bayraklar = ulkeler; Kanal B = makinelerin içi = cizgi_sinema'. A channel FRIDAY opened knows its subject already"},
-            "action": {"type": "STRING", "description": "accounts | clip_channel | clip_next | clip_links | clip_off | race | race_end | new_channel | brand | channels | use_channel | report | edit | delete | playlist | cover | research | clips | create | upload | daily | daily_off | series | resume | ideas | watch | learn | engine | voices | voice | local_voices | open | change | analyze | stats | comments | reply | privacy | templates | list | show | folder | status | stop | connect | disconnect"},
+            "action": {"type": "STRING", "description": "accounts | overview | open_all | schedule | now | delete_channel | race | race_end | new_channel | brand | channels | use_channel | report | edit | delete | playlist | cover | research | clips | create | upload | daily | daily_off | series | resume | ideas | watch | learn | engine | voices | voice | local_voices | open | change | analyze | stats | comments | reply | privacy | templates | list | show | folder | status | stop | connect | disconnect"},
             "topic": {"type": "STRING", "description": "create: what the film is about, in the user's words. daily / ideas: the channel's theme"},
             "format": {"type": "STRING", "description": "cizgi_film | anlatim | liste | bilmece | belgesel | motivasyon | gercek (real stock footage with narration, 'gerçek görüntülü', 'stok videolu') | cocuk_dizi (children's series episode) | cocuk_ogren (learning game for small children) | cocuk_bilgi (a true fact as a tiny cartoon, 'çocuk tarzında bilgi') | haber (current topic) | bilim | tarih | gizem | para | nasil (how-to) | yemek | seyahat | spor | oyun | saglik | tanitim (advert for the user's own business) | podcast | uzun_belgesel (9 minutes) | ulkeler (countries as round friends in their flags on a real map) | ulke_yarisi (map ranking or map quiz) | cizgi_sinema (cut-out cartoon host in a painted world, 'otomat sahte parayı nasıl anlar') | kesit_cizgi (flat cartoon cutaway: inside of a nest, machine, building) | bilim_3b (3D science cutaway, body) | oyuncak_hikaye (tale in a 3D clay toy world) | kagit_hikaye (paper-cut story). The facts of these are looked up on the web by FRIDAY"},
             "url": {"type": "STRING", "description": "watch: the YouTube address. create: make an original film in the style of this watched film"},
@@ -39,6 +38,7 @@ PLUGIN = {
             "channel": {"type": "STRING", "description": "use_channel / daily / upload: name of one of the connected channels; empty = the chosen one"},
             "own": {"type": "BOOLEAN", "description": "brand: true only when the user himself said that his own existing channel is to be changed"},
             "mine": {"type": "BOOLEAN", "description": "accounts: true = this address is the owner's own, never use it; false = it may be used"},
+            "add": {"type": "BOOLEAN", "description": "accounts: true = one more Gmail is to be signed in to"},
             "account": {"type": "STRING", "description": "new_channel: the Google address, only if the user named one"},
             "title": {"type": "STRING", "description": "new_channel / brand: the channel's name if the user chose it. playlist: its name"},
             "period": {"type": "INTEGER", "description": "report: how many days back, default 28"},
@@ -51,13 +51,13 @@ PLUGIN = {
             "kids": {"type": "BOOLEAN", "description": "made for children? only as the user said it; leave out when unknown"},
             "seconds": {"type": "NUMBER", "description": "length, 20-600"},
             "language": {"type": "STRING", "description": "language of the film (default Türkçe)"},
-            "time": {"type": "STRING", "description": "daily: time of day, HH:MM"},
+            "time": {"type": "STRING", "description": "daily: time of day, HH:MM. schedule: the first and the last opening time, e.g. '17:00, 20:00'; left out = the hours in use"},
             "privacy": {"type": "STRING", "description": "public | unlisted | private; daily and upload: public when the user did not say otherwise"},
             "video": {"type": "STRING", "description": "upload / show / privacy: part of the film's title; empty = the last one"},
             "comment": {"type": "INTEGER", "description": "reply: the comment's number in the list"},
             "folder": {"type": "STRING", "description": "create: the user's own folder of videos and pictures. change: the film's own folder, only from FRIDAY's screen"},
             "text": {"type": "STRING", "description": "create: the user's own finished text. reply: the answer. change: what should be different"},
-            "count": {"type": "INTEGER", "description": "create: how many different films, 1-5"},
+            "count": {"type": "INTEGER", "description": "create: how many different films, 1-5. open_all / schedule: Shorts a day on each channel, 1-3, default 2"},
             "tone": {"type": "STRING", "description": "bilgilendirici | eglenceli | dramatik"},
             "voice": {"type": "STRING", "description": "a voice's name (Puck, Sulafat, Gacrux, yerel-F1…; friday and jarvis too), create: the narrator's; empty = the usual one"},
             "who": {"type": "STRING", "description": "voice: the name of the series friend who gets the voice"},
@@ -92,9 +92,9 @@ def _path() -> Path:
 def _book() -> dict:
     from core import statefile as sf
     return sf.read(_path(), {}, {"films": [{"folder": sf.Must(""), "title": sf.Must(""), "description": "", "tags": [""], "category": "24", "format": "", "tall": False, "kids": False, "realistic": False,
-                                            "at": 0.0, "id": "", "privacy": "", "sent": 0.0, "views": 0, "channel": "", "campaign": "", "paid": False, "made": sf.Maybe({})}],
+                                            "at": 0.0, "id": "", "privacy": "", "sent": 0.0, "views": 0, "channel": "", "day": "", "opens": 0.0, "campaign": "", "paid": False, "made": sf.Maybe({})}],
                                  "series": {"name": "", "world": "", "values": "", "cast": [{"id": sf.Must(""), "name": "", "kind": "fox", "color": "", "size": 1.0, "nature": "", "voice": ""}]},
-                                 "waiting": {"args": sf.Maybe({}), "script": sf.Maybe({})}, "ideas": [""], "theme": "", "shelf": {}, "last_days": {}, "plans": {}, "race": {}, "clippers": {}, "mine": [""], "accounts": [""], "narrator": "", "lesson": {"at": 0.0, "subject": "", "text": "", "guide": "", "ideas": [{"topic": sf.Must(""), "format": "cocuk_bilgi", "why": ""}], "from": [{"id": sf.Must(""), "title": "", "channel": "", "views": 0}]}, "advice": "", "report": {"at": 0.0, "text": "", "next": [""]}, "last_day": "", "seen": {"at": 0.0, "views": 0, "subscribers": 0}})
+                                 "waiting": {"args": sf.Maybe({}), "script": sf.Maybe({})}, "ideas": [""], "theme": "", "shelf": {}, "last_days": {}, "plans": {}, "race": {}, "counts": {}, "notes": {}, "inside": {}, "batch": {}, "halt": {}, "proof": {}, "hours": [""], "pace": 0.0, "mine": [""], "accounts": [""], "narrator": "", "lesson": {"at": 0.0, "subject": "", "text": "", "guide": "", "ideas": [{"topic": sf.Must(""), "format": "cocuk_bilgi", "why": ""}], "from": [{"id": sf.Must(""), "title": "", "channel": "", "views": 0}]}, "advice": "", "report": {"at": 0.0, "text": "", "next": [""]}, "last_day": "", "seen": {"at": 0.0, "views": 0, "subscribers": 0}})
 
 
 def _change(fn) -> dict:
@@ -192,7 +192,7 @@ def _begin(work, player, speak, name: str, topic: str = "", channel: str = "") -
         from core.youtube_watch import WatchError
         ok, said = False, ""
         try:
-            if name == "youtube-connect":                              # it is the job that chooses a channel
+            if name in ("youtube-connect", "youtube-all"):                              # it is the job that chooses a channel
                 said, ok = work(), True
             else:
                 with yc.on(channel):
@@ -302,7 +302,7 @@ def _send(player, film: dict, privacy: str, when: str = "") -> str:
             vid = yc.on_channel(film["title"], began)
             if not vid:
                 raise yc.ChannelError(f"{exc}; kanala ulaşıp ulaşmadığı belli değil, yeniden istersen önce kanala bakarım") from None
-    _mark(film["folder"], id=vid, privacy=privacy, channel=yc.channel_id())
+    _mark(film["folder"], id=vid, privacy=privacy, channel=yc.channel_id(), **({"opens": time.time()} if privacy == "public" else {}))
     notes = []
     pic = Path(film["folder"]) / "kapak.jpg"
     if pic.is_file():
@@ -467,10 +467,6 @@ def _lanes(said: str) -> tuple[dict[str, dict], str]:
             continue
         topic, fmt = told.get(c["id"], ("", ""))
         plan = plans.get(c["id"]) or {}
-        clip = _book()["clippers"].get(c["id"])
-        if clip and (not topic or fmt == "klip" or not fmt):           # a clip channel runs as it is
-            out[c["id"]] = {"topic": f"{clip['who']} klipleri", "format": "klip", "name": c["name"]}
-            continue
         topic, fmt = (topic or str(plan.get("theme") or ""))[:300], fmt if fmt in yf.FORMATS else str(plan.get("format") or "")
         if not topic:
             return {}, f"'{c['name']}' kanalında ne deneyelim? Konusunu söyle; türü de seçebilirsin (ülkeler, çizgi adam, 3B kesit, oyuncak hikâye…)."
@@ -488,93 +484,186 @@ def _daily_routine(eng, channel: str) -> dict | None:
     return next((r for r in rows if (r.get("options") or {}).get("channel_id") == channel), None) or next((r for r in rows if not (r.get("options") or {}).get("channel_id") and channel in ("", chosen)), None)
 
 
-def _next_clip(channel: str, player) -> dict:
-    """The next clip of this channel's films, in the library; what was used is remembered at once."""
-    from core import youtube_clipper as cl
-    conf = _book()["clippers"].get(channel)
-    if not conf:
-        raise yf_error("Bu kanal için klip ayarı yok")
-    film = cl.next_one(conf, stage=lambda t: _card(player, t), say=lambda t: _log(player, t), stop=_stop)
-    used = film.pop("used")
-    film.update(at=time.time(), id="", privacy="", sent=0.0, views=0, channel=channel, made={})
-
-    def go(b):
-        b["films"].append(film)
-        if channel in b["clippers"]:
-            b["clippers"][channel]["used"] = {**(b["clippers"][channel].get("used") or {}), **used}
-    _change(go)
-    _job["folder"] = film["folder"]
-    return film
+def _count(channel: str) -> int:
+    """How many of today's films this channel has."""
+    day, n = (_book()["counts"] or {}).get(channel) or ["", 0]
+    return int(n) if day == time.strftime("%Y-%m-%d") else 0
 
 
-def yf_error(text: str) -> Exception:
-    from core.youtube_film import FilmError
-    return FilmError(text)
+def _fault(channel: str, text: str) -> None:
+    """The last trouble of a channel, for the list on the screen; "" when all is well again."""
+    if channel and (_book()["notes"] or {}).get(channel, "") != text:
+        _change(lambda b: b.update(notes={**{k: v for k, v in (b["notes"] or {}).items() if k != channel}, **({channel: text[:200]} if text else {})}))
 
 
-def _daily_clips(options: dict, channel: str, today: str, player) -> str:
-    """One to three clips; the second only when the first went well. A day counts as done once one of them is there."""
-    from core import youtube_channel as yc, youtube_cut as cut
-    channel, out, why = channel or yc.channel_id(), [], ""
-    left = [f for f in _book()["films"][-12:] if f["format"] == "kesit" and f["channel"] == channel and not f["id"] and f.get("made") == {} and Path(f["folder"], "video.mp4").is_file()] if options.get("ask") is not True else []
-    for i in range(max(1, min(3, int(options.get("count") or 1)))):
+def _later(seconds: float, what) -> None:
+    """Once more after a while; nothing waits for it."""
+    from core import testing
+    if testing.running_tests():
+        return
+    t = threading.Timer(seconds, what)
+    t.daemon = True
+    t.start()
+
+
+_tries: dict[tuple[str, str], int] = {}
+_wait: dict[str, float] = {}              # channel → not before this moment, after something did not work
+
+
+def _looks(times: list[str]) -> dict:
+    """The trigger of a channel with hours of its own: looked at every ten minutes, all day, so a film begins in time for its hour however
+    late the computer was switched on or the hour was set. What is not due yet costs nothing."""
+    return {"type": "time", "rule": {"type": "interval", "minutes": 10, "start": "08:00", "end": "23:40", "days": list(range(1, 8))}}
+
+
+def _renew(eng) -> None:
+    """Channels set up before 1.1.2027 began once in the morning only; they get the new trigger by themselves."""
+    for r in eng.list() if eng else []:
+        o = r.get("options") or {}
+        if r.get("builtin") == "youtube_daily" and r.get("enabled") and o.get("slots") and (r["trigger"].get("rule") or {}).get("type") == "weekly":
+            eng.update(r["id"], trigger=_looks(o["slots"]))
+
+
+def _lead() -> float:
+    """How long before its hour a film is begun: what one took lately, for all channels that want theirs at about that time."""
+    from core import youtube_fleet as fl
+    from core.routines import desktop
+    eng = desktop.engine()
+    n = sum(1 for r in (eng.list() if eng else []) if r.get("builtin") == "youtube_daily" and r.get("enabled")) or 1
+    return fl.lead(n, _book()["pace"] or 900.0)
+AGAIN, TRIES = 30 * 60, 8                 # a day's film that did not work is tried again every half hour, until the evening at most
+
+
+LOCKED = ("YouTube FRIDAY'den yüklenen videoyu gizli kilitlemiş, çünkü Google projen henüz YouTube denetiminden geçmemiş. Bu kilit geri alınamıyor; boşuna video harcamamak için otomatik yüklemeyi durdurdum. "
+          "Ya https://support.google.com/youtube/contact/yt_api_form adresinden denetime başvur ya da videoları Kütüphane'deki klasörden YouTube Studio'da kendin yükle. Denetim geçince 'Her kanala günde 2 Shorts'a yeniden bas")
+
+
+def _proof() -> str:
+    """Do films of this Google project stay public? "yes" | "no" | "wait" (one is out, too early to tell) | "first" (none went out yet).
+
+    YouTube locks what an unchecked project uploads as private, for good. So one film goes out first, and only when it is still public an
+    hour later do the others follow."""
+    from core import youtube_channel as yc
+    book = _book()
+    seen = book["proof"] or {}
+    if seen.get("ok") is True:
+        return "yes"
+    since, now = float(seen.get("from") or 0), time.time()
+    rows = [f for f in book["films"] if f["id"] and since < f["opens"] < now]
+    for f in rows[-5:][::-1]:
         try:
-            film = left.pop(0) if left else _next_clip(channel, player)       # one that was made but not sent yesterday goes first
-        except cut.CutError as exc:
-            if not out:
-                raise
-            why = f" Devamı olmadı: {exc}."
-            break
-        _change(lambda b: b.update(last_day=today, last_days={**(b["last_days"] or {}), channel: today}))
-        if options.get("ask") is True:
-            _show(player, film)
-            out.append(f"'{film['title']}' hazır, ekranda; henüz yüklemedim")
-        else:
-            out.append(_send(player, film, str(options.get("privacy") or "public")))
-    paid = any(f.get("paid") and f["id"] for f in _book()["films"][-3:])
-    return "Bugünün klipleri: " + "; ".join(out) + "." + why + (" Kampanyadan para kazanmak için bağlantıyı bugün Vyro'ya eklemen gerekiyor; izlenmeler ekledikten sonra sayılıyor" if paid else "") + _race_news()
+            with yc.on(f["channel"]):
+                is_ = yc.state(f["id"]).get("privacy") or ""
+        except yc.ChannelError as exc:
+            _swallowed(exc)
+            continue
+        if not is_:
+            continue
+        _mark(f["folder"], privacy=is_)
+        if is_ == "public" and now - f["opens"] > 3600:
+            _change(lambda b: b.update(proof={"ok": True}))
+            return "yes"
+        if is_ == "private" and now - f["opens"] > 900:
+            return "no"
+        return "wait"
+    return "wait" if rows and now - rows[-1]["opens"] < 6 * 3600 else "first"
+
+
+def _prove_again() -> None:
+    """The owner starts over, for instance after Google's check: what was locked before counts no more."""
+    if (_book()["proof"] or {}).get("ok") is not True:
+        _change(lambda b: b.update(proof={"from": time.time()}, halt={}))
 
 
 def daily(options: dict, player=None, speak=None) -> str:
-    """The routine's moment: today's film, made and sent. The user agreed to exactly these options when setting it up."""
-    from core import hold, youtube_channel as yc
+    """The routine's moment: today's films of one channel, made and sent. The user agreed to exactly these options when setting it up.
+
+    per_day films; the first opens at its slot or at once, the others wait on YouTube for theirs. A film that was made but not sent goes
+    before a new one, and what fails for the moment is tried again the same day. A channel with hours (slots) is asked every ten minutes:
+    each film is begun so early that it is ready for its hour; "" when nothing is due. at_once = the owner wants the next one now."""
+    import shutil
+    from core import hold, youtube_channel as yc, youtube_fleet as fl
     today = time.strftime("%Y-%m-%d")
     if hold.on():
         raise RuntimeError("acil dur açık")
+    if options.get("clipper") is True:                                 # the clip channel is gone; its old routine does nothing
+        return "Klip kanalı kaldırıldı; bu günlük ayar artık bir şey yapmıyor."
     channel = str(options.get("channel_id") or "")
-    if (_book()["last_days"] or {}).get(channel, _book()["last_day"] if not channel else "") == today:
-        return "Bugünün YouTube videosu zaten yapıldı."
+    try:
+        per = max(1, min(fl.MOST, int(options.get("per_day") or 1)))
+    except (TypeError, ValueError):
+        per = 1
+    slots, at_once = list(options.get("slots") or []), options.get("at_once") is True
+    if slots and not at_once:
+        from core.routines import desktop
+        _renew(desktop.engine())
+    quiet = bool(slots) and not at_once
+    if (_book()["last_days"] or {}).get(channel, _book()["last_day"] if not channel else "") == today or _count(channel) >= per:
+        return "" if quiet else "Bugünün YouTube videosu zaten yapıldı."
     if options.get("agreed") is not True:
         raise RuntimeError("günlük yayın onaylanmamış")
+    again = lambda wait=AGAIN: _later(wait, lambda: None if hold.on() or not _still_wanted(options) else daily(options, player, speak))   # noqa: E731
+    if quiet and (not fl.due(slots, _count(channel), _lead()) or time.time() < _wait.get(channel, 0) or _tries.get((channel, today), 0) >= TRIES or _job["state"] == "running"):
+        return ""                                                      # not yet, or another film is being made: asked again in ten minutes
+    halt = _book()["halt"] or {}
+    if float(halt.get("until") or 0) > time.time():
+        if quiet:
+            return ""
+        again(float(halt["until"]) - time.time() + 60)
+        return f"Bugünün videosu bekliyor: {halt.get('why')}."
 
-    def work():
+    def one(a: dict, number: int) -> str:
         from core import youtube_film as yf
-        if not yc.connected():
-            raise yc.ChannelError("Günlük video yapılmadı: YouTube kanalı bağlı değil")
-        if options.get("clipper") is True:
-            return _daily_clips(options, channel, today, player)
-        a = _args(options)
-        done = lambda b: b.update(last_day=today, last_days={**(b["last_days"] or {}), channel: today})               # noqa: E731
-        _turn_to(a["topic"])
+        def _done():
+            def go(b):
+                n = _count(channel) + 1
+                b["counts"] = {**(b["counts"] or {}), channel: [today, n]}
+                if n >= per:
+                    b.update(last_day=today, last_days={**(b["last_days"] or {}), channel: today})
+            _change(go)
 
         def _out(film):
             if options.get("ask") is True:
                 _show(player, film)
-                return f"Bugünün videosu '{film['title']}' hazır, ekranda; henüz yüklemedim. Yükleyeyim mi diye sor"
-            return "Bugünün videosu: " + _send(player, film, a["privacy"]) + _race_news()
-        waiting = next((f for f in _book()["films"][-3:] if f["sent"] and not f["id"] and f["channel"] in ("", channel)), None)
-        if waiting:                                                    # yesterday's end was not seen: look before anything else
-            found = yc.on_channel(waiting["title"], waiting["sent"])
+                _mark(film["folder"], day="")                          # it goes only when he says so himself
+                _done()
+                return f"'{film['title']}' hazır, ekranda; henüz yüklemedim. Yükleyeyim mi diye sor"
+            at = fl.opens_at(slots, number) if not at_once and a["privacy"] == "public" and proof != "first" else 0.0      # the very first goes out at once: it shows whether they stay public
+            said = _send(player, film, "private" if at else a["privacy"], time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at)) if at else "")
+            _mark(film["folder"], opens=at or time.time())
+            _done()
+            return said
+        proof = _proof() if a["privacy"] == "public" and options.get("ask") is not True else "yes"
+        if proof == "no":
+            raise yc.ChannelError(yc._said(LOCKED, "locked"))
+        if proof == "wait":
+            raise yc.ChannelError(yc._said("FRIDAY'in ilk videosunun herkese açık kaldığından emin olmayı bekliyorum (yaklaşık bir saat); ötekiler ondan sonra", "proving"))
+        here = ("", channel or yc.channel_id())
+        unseen = next((f for f in _book()["films"][-40:] if f["sent"] and not f["id"] and f["channel"] in here), None)
+        if unseen:                                                     # the end of an earlier upload was not seen: look before anything else
+            found = yc.on_channel(unseen["title"], unseen["sent"])
             if found:
-                _mark(waiting["folder"], id=found)
+                _mark(unseen["folder"], id=found, channel=here[1])
+                if unseen["day"] == today:
+                    _done()
+                    return f"'{unseen['title']}' kanalda: https://youtu.be/{found}"
+        ready = next((f for f in _book()["films"][-60:] if f["day"] and f["channel"] == here[1] and not f["id"] and Path(f["folder"], "video.mp4").is_file()), None) if options.get("ask") is not True else None
+        if ready:                                                      # made earlier, not sent: nothing is made twice
+            _mark(ready["folder"], day=today)
+            return _out(ready)
         left = _book()["waiting"]
-        if left.get("script") and left.get("args") and left["args"].get("channel_id", channel) in ("", channel or yc.channel_id()):    # yesterday's script had no voice left: it comes first
+        if left.get("script") and left.get("args") and left["args"].get("channel_id", channel) in here:    # yesterday's script had no voice left: it comes first
             film = _make(player, _args(left["args"]), left["script"])
-            _change(done)
+            _mark(film["folder"], day=today, channel=here[1])
             return _out(film)
+        yf.HOME.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(yf.HOME).free < 2 * 1024 ** 3:
+            raise yf.FilmError("Diskte 2 GB'tan az yer kaldı; yer açılınca kaldığım yerden sürdürürüm")
         try:
             _follow()
         except yc.ChannelError as exc:
+            if fl.reach(exc) in ("all", "channel"):                    # no use making a film that cannot be sent
+                raise
             _log(player, f"İzlenmeler okunamadı: {exc}")
         lesson = _book()["lesson"]
         if time.time() - lesson["at"] > 7 * 86400 or lesson["subject"] != a["topic"]:            # once a week it looks what does well now
@@ -591,20 +680,75 @@ def daily(options: dict, player=None, speak=None) -> str:
             _change(lambda b: b.update(ideas=new, theme=a["topic"]))
         rows = _book()["ideas"]
         film = _make(player, {**a, "topic": f"{rows[0]} (channel theme: {a['topic']})" if rows else a["topic"]})
-        _change(lambda b: (done(b), b.update(ideas=b["ideas"][1:])))
+        _mark(film["folder"], day=today, channel=here[1])
+        _change(lambda b: b.update(ideas=b["ideas"][1:]))
         return _out(film)
+
+    def work():
+        if not yc.connected():
+            raise yc.ChannelError("Günlük video yapılmadı: YouTube kanalı bağlı değil")
+        a, out, wrong = _args(options), [], None
+        _turn_to(a["topic"])
+        for i in range(_count(channel), per):
+            if out and (_stop.is_set() or at_once or slots and not fl.due(slots, i, _lead())):
+                break                                                  # its hour comes later
+            _job["topic"] = f"{yc.channel_name()}: bugünün {i + 1}. videosu ({per} video)" if per > 1 else a["topic"]
+            _steps.clear()
+            began = time.time()
+            try:
+                out.append(one(a, i))
+                if time.time() - began > 60:
+                    _change(lambda b, took=time.time() - began: b.update(pace=round(took if not b["pace"] else (2 * b["pace"] + took) / 3)))
+            except Exception as exc:
+                wrong = exc
+                break
+        if wrong is None:
+            _fault(channel, "")
+            _tries.pop((channel, today), None)
+            _wait.pop(channel, None)
+            return ("Bugünün videoları: " if per > 1 else "Bugünün videosu: ") + "; ".join(out) + _race_news()
+        far = fl.reach(wrong)
+        _fault(channel, str(wrong))
+        if far == "all":                                               # every channel sends through the same project
+            _change(lambda b: b.update(halt={"until": time.time() + {"locked": 24, "proving": 0.7}.get(getattr(wrong, "reason", ""), 3) * 3600, "why": str(wrong)[:200]}))
+        if far == "film":                                              # YouTube will not take this one; the next try makes another
+            for f in _book()["films"][-3:]:
+                if f["day"] == today and f["channel"] == channel and not f["id"]:
+                    _mark(f["folder"], day="")
+        proving = getattr(wrong, "reason", "") == "proving"            # waiting for the first film to prove itself is no failure
+        n = _tries[(channel, today)] = TRIES if far == "channel" else _tries.get((channel, today), 0) + (not proving)
+        _wait[channel] = time.time() + AGAIN
+        if far != "channel" and n < TRIES and not _stop.is_set():
+            if not slots:
+                again()
+            if out:
+                return "Bugünün videoları: " + "; ".join(out) + f". Devamı şimdi olmadı ({wrong}); yarım saat sonra yeniden denerim"
+            _log(player, "Yarım saat sonra yeniden deneyeceğim.")
+        elif out:
+            return "Bugünün videoları: " + "; ".join(out) + f". Devamı olmadı: {wrong}"
+        raise wrong
     if not _begin(work, player, speak, "youtube-daily", channel=channel):
-        def wait():                                                    # two channels at the same hour: one after the other
-            for _i in range(5 * 180):
+        def wait():                                                    # many channels in one morning: one after the other
+            for _i in range(14 * 180):
                 time.sleep(20)
-                if hold.on():
+                if hold.on() or time.strftime("%Y-%m-%d") != today:
                     return
-                if _job["state"] != "running" and _begin(work, player, speak, "youtube-daily", channel=channel):
+                if _job["state"] != "running" and _still_wanted(options) and _begin(work, player, speak, "youtube-daily", channel=channel):
                     return
-            _log(player, "Günlük YouTube videosu bugün yapılamadı: önündeki iş beş saatte bitmedi.")
+            _log(player, "Günlük YouTube videosu bugün yapılamadı: önündeki işler bitmedi.")
         threading.Thread(target=wait, daemon=True, name="youtube-queue").start()
         return "Başka bir YouTube işi sürüyor; bitince bu kanalın videosu yapılacak."
     return "Bugünün YouTube videosu yapılıyor."
+
+
+def _still_wanted(options: dict) -> bool:
+    """Before a late try: the owner may have closed or changed the channel's daily films meanwhile."""
+    from core.routines import desktop
+    eng = desktop.engine()
+    if eng is None:
+        return True
+    cid = str(options.get("channel_id") or "")
+    return any(r.get("enabled") and str((r.get("options") or {}).get("channel_id") or "") == cid for r in eng.list() if r.get("builtin") == "youtube_daily")
 
 
 def _follow() -> tuple[dict, dict]:
@@ -670,11 +814,11 @@ def _kids_question(p: dict, a: dict) -> str:
     return ""
 
 
-def run(parameters: dict, player=None, session_memory=None, speak=None) -> str:
+def run(parameters: dict, player=None, speak=None) -> str:
     from core import youtube_channel as yc
     p, speak = dict(parameters or {}), speak or getattr(player, "request_say", None)
     try:
-        if p.get("channel") and p.get("action") not in ("use_channel", "connect", "new_channel"):
+        if p.get("channel") and p.get("action") not in ("use_channel", "connect", "new_channel", "delete_channel"):
             c = yc.find(p["channel"])
             if not c:
                 return "Bu kanalı bağlı kanallar arasında bulamadım: " + (", ".join(x["name"] for x in yc.channels()) or "hiç kanal bağlı değil") + "."
@@ -776,6 +920,7 @@ def _seen(rows: list[dict]) -> list[dict]:
     """The accounts just read, kept for the screen. When none of them is marked as the owner's own, the first one of his Chrome is."""
     def go(b):
         b["accounts"] = [r["email"] for r in rows]
+        b["inside"] = {**{k: v for k, v in (b["inside"] or {}).items() if k in b["accounts"]}, **{r["email"]: r["inside"] for r in rows if "inside" in r}}
         if rows and not any(r["email"] in b["mine"] for r in rows):
             b["mine"] = [m for m in b["mine"] if m] + [next((r["email"] for r in rows if r.get("n") == 0), rows[0]["email"])]
     _change(go)
@@ -822,6 +967,304 @@ def _put_look_on(player) -> str:
     left = [w for w, want in (("hakkında yazısı", plan["about"]), ("anahtar kelimeler", plan["keywords"]), ("banner", True)) if want and w not in took]
     return (f" Konanlar: {', '.join(took) or 'henüz görünen yok'}." + (f" YouTube'da henüz görünmeyenler: {', '.join(left)}; birkaç dakika sonra kanalına bak, yoksa 'Seçili kanalı tasarla'ya bas." if left else "")
             + f" Konusu: {plan['theme'].rstrip('. ')}. İstersen her gün kendiliğinden video yapıp yüklerim; 'bu kanala her gün video yap' demen yeterli.")
+
+
+def _table() -> list[dict]:
+    from core import youtube_channel as yc, youtube_fleet as fl
+    from core.routines import desktop
+    eng = desktop.engine()
+    _renew(eng)
+    return fl.table(_book(), yc.channels(), eng.list() if eng else [])
+
+
+def _shorts_every_day(eng, cid: str, name: str, plan: dict, place: int, count: int, hours=()) -> list[str]:
+    """`count` Shorts a day on this channel, by itself; their opening times. The owner said yes to it before."""
+    from core import youtube_fleet as fl
+    kind = str(plan.get("format") or "")
+    a = _args({"topic": plan["theme"], "format": kind if kind not in ("podcast", "uzun_belgesel", "tanitim") else "anlatim", "shorts": True, "kids": plan.get("kids") is True, "captions": "big", "privacy": "public"})
+    times = fl.slots(place, count, *(hours or fl.hours("", _book()["hours"])))
+    options = {**a, "agreed": True, "ask": False, "channel_id": cid, "per_day": count, "slots": times}
+    trigger = _looks(times)
+    _wait.pop(cid, None)
+    _tries.pop((cid, time.strftime("%Y-%m-%d")), None)
+    old = _daily_routine(eng, cid)
+    if old:
+        eng.update(old["id"], enabled=True, trigger=trigger, options=options)
+    else:
+        eng.add(name=f"Günlük YouTube videoları ({name})", kind="builtin", builtin="youtube_daily", trigger=trigger, options=options, quiet=False)
+    return times
+
+
+def _now(player, speak) -> str:
+    """The chosen channel's next film of today, made and sent at once; the owner agreed to it when he set up the daily films."""
+    from core import youtube_channel as yc
+    from core.routines import desktop
+    r = _daily_routine(desktop.engine(), yc.channel_id())
+    if not r or not r.get("enabled") or (r.get("options") or {}).get("agreed") is not True:
+        return f"{yc.channel_name() or 'Bu kanal'} için günlük yayın kurulu değil; önce 'Her kanala günde 2 Shorts'a bas."
+    cid = yc.channel_id()
+    _wait.pop(cid, None)
+    _tries.pop((cid, time.strftime("%Y-%m-%d")), None)
+    said = daily({**r["options"], "channel_id": cid, "at_once": True}, player, speak)
+    return f"[STARTED] {yc.channel_name()}: video şimdi üretiliyor, bitince doğrudan yüklenecek." if "yapılıyor" in said else said
+
+
+def _clean(cid: str, name: str, account: str) -> None:
+    """A channel that is no more: its daily films, its key and what was noted about it."""
+    from core import youtube_channel as yc
+    from core.routines import desktop
+    eng = desktop.engine()
+    for r in eng.list() if eng and cid else []:
+        if r.get("builtin") == "youtube_daily" and (r.get("options") or {}).get("channel_id") == cid:
+            eng.remove(r["id"])
+    if cid:
+        yc.drop(cid)
+
+    def go(b):
+        for key in ("plans", "counts", "notes", "last_days"):
+            b[key] = {k: v for k, v in (b[key] or {}).items() if k != cid}
+        b["inside"] = {k: [n for n in v if k != account or n.casefold() != name.casefold()] for k, v in (b["inside"] or {}).items()}
+        if (b["batch"] or {}).get("rows"):
+            b["batch"] = {**b["batch"], "rows": [x for x in b["batch"]["rows"] if not cid or x.get("id") != cid]}
+    _change(go)
+
+
+def _prune(rows: list[dict]) -> list[str]:
+    """Channels the owner deleted on YouTube himself: no longer on their account's list, and their page is gone too."""
+    from core import youtube_channel as yc
+    lists, lost = {r["email"]: [n.casefold() for n in r["inside"]] for r in rows if "inside" in r}, []
+    for r in _table():
+        for c in r["channels"]:
+            if c["id"] and r["account"] in lists and c["name"].casefold() not in lists[r["account"]] and yc.gone(c["id"]):
+                _clean(c["id"], c["name"], r["account"])
+                lost.append(c["name"])
+    return lost
+
+
+def _delete(p: dict, player, speak) -> str:
+    """One channel deleted on YouTube for good. FRIDAY goes as far as Google's own page for it; the password and the last click are the owner's."""
+    from core import confirm, hold, youtube_channel as yc, youtube_open as yo
+    said, account = " ".join(str(p.get("channel") or "").split()).casefold(), str(p.get("account") or "").strip().lower()
+    hits = [(r, c) for r in _table() for c in r["channels"] if said and c["name"].casefold() == said and (not account or r["account"] == account)]
+    if not hits:
+        return "Hangi kanalı sileyim? Adını listedeki gibi söyle." if not said else f"Listede '{p.get('channel')}' adında kanal yok; önce 'Hesapları tara'ya bas."
+    if len(hits) > 1:
+        return f"Bu adda {len(hits)} kanal var: {', '.join(r['account'] or 'hesabı bilinmeyen' for r, _c in hits)}. Hangisi? Hesabını da söyle."
+    row, c = hits[0]
+    if row["mine"]:
+        return f"{row['account']} senin işaretli hesabın; oradaki kanallara dokunmuyorum. Silmek istiyorsan önce listede o hesabın işaretini kaldır."
+    if not row["account"]:
+        return f"'{c['name']}' kanalının hangi Gmail'de olduğunu bilmiyorum; önce 'Hesapları tara'ya bas."
+    name, account, cid = c["name"], row["account"], c["id"]
+
+    def work():
+        from core.routines import desktop
+        eng = desktop.engine()
+        off = [r["id"] for r in (eng.list() if eng else []) if cid and r.get("builtin") == "youtube_daily" and r.get("enabled") and (r.get("options") or {}).get("channel_id") == cid]
+        for rid in off:                                                # nothing is sent to it any more
+            eng.update(rid, enabled=False)
+        deleted = False
+        try:
+            real = yo.leave(cid, name, account, lambda t: _tell(player, speak, t))
+            _tell(player, speak, f"Açtığım Google sayfasında '{name}' yazdığına bak. Şifreni gir, 'İçeriğimi kalıcı olarak silmek istiyorum'u seç, kutuları işaretle ve silme düğmesine kendin bas. Ben beklerim")
+            end = time.monotonic() + 15 * 60
+            while time.monotonic() < end and not _stop.is_set() and not hold.on():
+                if yc.gone(real):
+                    deleted = True
+                    break
+                _stop.wait(10)
+        finally:
+            yo.put_away()
+            if not deleted and eng is not None:
+                for rid in off:
+                    eng.update(rid, enabled=True)
+        if not deleted:
+            return f"'{name}' kanalının silindiğini görmedim; FRIDAY'de olduğu gibi bıraktım. Sildiysen YouTube'da kalkması biraz sürebilir, sonra 'Hesapları tara'ya bas, listeden çıkarırım"
+        _clean(real, name, account)
+        return f"'{name}' kanalı YouTube'dan silindi; günlük videoları ve FRIDAY bağlantısı da kalktı"
+
+    def go():
+        return f"[STARTED] '{name}' için Google'ın silme sayfasını açıyorum; son düğmeye sen basacaksın." if _begin(work, player, speak, "youtube-delete", f"{name} siliniyor") else "Bir YouTube işi sürüyor; bitince yeniden bas."
+    return confirm.request("youtube-delete", f"'{name}' kanalı YouTube'dan silinsin mi?", f"Hesap: {account}\nKanalla birlikte videoları, yorumları ve aboneleri de gider; geri getirilemez. Gmail hesabın kalır.\nGoogle'ın silme sayfasını ben açarım; şifreni sen girersin ve son düğmeye sen basarsın. Silininceye kadar bu kanala video yüklenmez.", go)
+
+
+def _voice_hint() -> str:
+    from core import youtube_voices as yv
+    return "" if yv.local_ready() else "\nGemini'nin ücretsiz ses hakkı bu kadar videoya yetmeyebilir; YouTube ekranı → Kurulum'dan bilgisayar seslerini kur, hak bitince onlar konuşur."
+
+
+def _schedule(p: dict, a: dict) -> str:
+    """Two Shorts a day (or as many as he said) on every connected channel whose subject is known; one question for all of them."""
+    from core import confirm, youtube_channel as yc, youtube_fleet as fl, youtube_film as yf
+    from core.routines import desktop
+    eng = desktop.engine()
+    if eng is None:
+        return "Zamanlayıcı bu oturumda çalışmıyor."
+    try:
+        count = max(1, min(fl.MOST, int(p.get("count") or 2)))
+    except (TypeError, ValueError):
+        count = 2
+    try:
+        hours = fl.hours(p.get("time"), _book()["hours"])
+    except ValueError as exc:
+        return str(exc)
+    only, plans, rows, left = yc.channel_id() if p.get("channel") else "", _book()["plans"] or {}, [], []
+    for c in sorted(yc.channels(), key=lambda c: c["name"].casefold()):
+        if only and c["id"] != only:
+            continue
+        plan, r = dict(plans.get(c["id"]) or {}), _daily_routine(eng, c["id"])
+        old = (r.get("options") or {}) if r else {}
+        if only and a["topic"]:
+            question = _kids_question(p, a)
+            if question:
+                return question
+            plan.update(theme=a["topic"], format=a["format"] if p.get("format") else plan.get("format") or "anlatim", kids=a["kids"])
+        elif not plan.get("theme") and old.get("topic") and not old.get("clipper"):
+            plan = {"theme": old["topic"], "format": old.get("format"), "kids": old.get("kids") is True}
+        if not plan.get("theme"):
+            left.append(c["name"])
+            continue
+        rows.append((c["id"], c["name"], plan))
+    if not rows:
+        return ("Bağlı kanal yok; önce 'bütün hesaplarımda kanal aç' de." if not left else f"Konusunu bilmediğim kanallar var: {', '.join(left)}. 'X kanalına … konusunda günde {count} Shorts' dersen kurarım.")
+
+    def go():
+        _prove_again()
+        _change(lambda b: b.update(hours=list(hours)))                 # channels opened later get the same hours
+        for i, (cid, name, plan) in enumerate(rows):
+            _shorts_every_day(eng, cid, name, plan, i, count, hours)
+        return f"Kuruldu: {len(rows)} kanalın her birine günde {count}, haftada {7 * count} Shorts. Her videoyu saatinden önce üretip yüklerim, tam saatinde açılır; saati geçmişse bitince hemen açılır. Bugünkülere birkaç dakika içinde başlarım. Bilgisayar ve FRIDAY açık olmalı; kapalıysa aynı gün açılınca yaparım."
+    return confirm.request("youtube-schedule", f"{len(rows)} kanalın her birine günde {count} Shorts yüklensin mi?", "\n".join(f"{name}: {plan['theme'][:90]} ({yf.FORMATS.get(plan.get('format'), yf.FORMATS['anlatim'])['name']}); {', '.join(fl.slots(i, count, *hours))}; çocuklara özel: {'evet' if plan.get('kids') is True else 'hayır'}" for i, (_c, name, plan) in enumerate(rows))
+                           + "\nVideolar herkese açık olur ve tek tek sorulmadan yayımlanır; ilk video herkese açık kalmazsa ötekileri yüklemem, haber veririm. Bu kanalların şimdiki günlük ayarının yerine geçer." + (f"\nKonusu belli olmadığı için dışarıda kalan: {', '.join(left)}" if left else "") + _voice_hint(), go)
+
+
+def _open_all(p: dict, player, speak) -> str:
+    """A channel in every account that has none of FRIDAY's yet: all of them are thought up first, shown on one question, then opened one after the other."""
+    from core import confirm, youtube_brand as yb, youtube_channel as yc, youtube_fleet as fl, youtube_open as yo
+    busy = "Bir YouTube işi hâlâ sürüyor; bitince söylerim."
+    if not yc.has_client():
+        return "Kanalları açınca bağlayabilmem için önce Google istemci dosyası gerekli; 'YouTube'u bağla' de, adımları göstereyim."
+    old = _book()["batch"] or {}
+    if any(x.get("state") != "done" for x in old.get("rows") or []) and p.get("fresh") is not True:
+        n = sum(1 for x in old["rows"] if x.get("state") != "done")
+        return f"[STARTED] Kaldığım yerden sürdürüyorum: {n} hesap kaldı." if _begin(lambda: _batch(player, speak), player, speak, "youtube-all", "Bütün hesaplarda kanal açma") else busy
+    wish = " ".join(str(p.get("topic") or "").split())[:400]
+    try:
+        count = max(1, min(fl.MOST, int(p.get("count") or 2)))
+    except (TypeError, ValueError):
+        count = 2
+
+    def think():
+        tell = lambda t: _tell(player, speak, t)                                                                      # noqa: E731
+        rows = _seen(yo.look_in(tell))
+        inside, todo = {r["email"]: r.get("inside") or [] for r in rows}, fl.missing(_table())
+        own = _own(rows)
+        if not todo:
+            return "Yeni kanal açılacak hesap yok: " + (f"yalnız senin işaretli hesabın var ({', '.join(own)}). 'Gmail ekle'ye bas ya da o hesabın yanındaki işareti kaldır" if len(own) == len(rows) else "her hesapta açtığım bir kanal var")
+        made, names, subjects, wrong = [], [c["name"] for c in yc.channels()], [str(x.get("theme") or "") for x in (_book()["plans"] or {}).values()], []
+        mine = yb.words_of(rows, _owner())
+        for i, account in enumerate(todo):
+            if _stop.is_set():
+                raise yb.BrandError("Durdurdun; hiçbir kanal açılmadı")
+            _card(player, f"kanal: {i + 1}/{len(todo)} tasarlanıyor ({account})")
+            try:
+                brand = yb.design((wish or yb.CHILDREN) + (". Its subject must be clearly different from these channels of the same owner: " + " | ".join(t for t in subjects if t)[:1500] if any(subjects) else ""), others=names, mine=mine)
+                pics = yb.draw(brand, yb.folder_for(brand), stop=_stop)
+            except yb.BrandError as exc:                               # one that did not work out hides no other
+                wrong.append(f"{account}: {exc}")
+                continue
+            brand["banner"] = str(pics["banner"])
+            names.append(brand["name"])
+            subjects.append(brand["theme"])
+            made.append({"account": account, "brand": brand, "state": "planned", "id": "", "note": ""})
+        if not made:
+            raise yb.BrandError("Hiçbir kanal tasarlanamadı: " + "; ".join(wrong))
+        _content(player, "AÇILACAK KANALLAR", "\n\n────────\n\n".join(f"{x['account']}\n{yb.as_text(x['brand'])}" for x in made))
+        _picture(player, Path(made[0]["brand"]["banner"]))
+
+        def go():
+            _change(lambda b: b.update(batch={"rows": made, "count": count}))
+            return f"{len(made)} kanalı sırayla açıyorum. Google izin sayfaları gelecek; her birinde o kanalı seçip izin ver." if _begin(lambda: _batch(player, speak), player, speak, "youtube-all", "Bütün hesaplarda kanal açma") else busy
+        lines = [f"{x['account']} → {x['brand']['name']}: {x['brand']['theme'][:90]}" + (f" (hesapta zaten: {', '.join(inside.get(x['account']) or [])}; dokunulmaz)" if inside.get(x["account"]) else "") + f"; çocuklara özel: {'evet' if x['brand']['kids'] else 'hayır'}" for x in made]
+        threading.Timer(0.5, lambda: _ask_when_free(lambda: confirm.request("youtube-open-all", f"{len(made)} Gmail hesabında YouTube kanalı açılsın mı?", "\n".join(lines)
+            + (f"\nDokunulmayan kendi hesabın: {', '.join(own)}" if own else "") + (f"\nTasarlanamayan: {'; '.join(wrong)}" if wrong else "")
+            + f"\n\nHer kanal herkese görünür olur, FRIDAY'e bağlanır (Google izin sayfasında sen basarsın) ve günde {count} Shorts tek tek sorulmadan herkese açık yayımlanır."
+            + "\nYouTube'un formdaki 'yeni bir kanal oluşturuyorum' kutusunu ve kanal kurallarını senin adına kabul ederim. Telefon doğrulaması isterse sen tamamlarsın; bir numara yılda en çok 2 kanal doğrular." + _voice_hint(), go), player, speak)).start()
+        return f"{len(made)} kanalı tasarladım, ekranda; onaylarsan sırayla açacağım"
+    return "[STARTED] Bütün Gmail hesaplarına bakıyorum ve her biri için ayrı bir kanal tasarlıyorum; hepsi için tek onay isteyeceğim." if _begin(think, player, speak, "youtube-design", "Bütün hesaplara kanal") else busy
+
+
+def _batch(player, speak) -> str:
+    """The channels of the last yes, one after the other. What is done stays done: a second start goes on where it stopped, and a channel
+    whose opening nobody saw the end of is looked for before another one is opened."""
+    from core import hold, youtube_channel as yc, youtube_fleet as fl, youtube_open as yo
+    from core.routines import desktop
+    batch, eng, first, failed, why = dict(_book()["batch"]), desktop.engine(), yc.channel_id(), 0, ""
+    rows, tell = batch["rows"], lambda t: _tell(player, speak, t)
+
+    def keep():
+        _change(lambda b: b.update(batch={**batch, "rows": rows}))
+    for i, x in enumerate(rows):
+        if x["state"] == "done":
+            continue
+        if _stop.is_set() or hold.on():
+            why = "durduruldu"
+            break
+        brand, account = x["brand"], x["account"]
+        _job["topic"] = f"{i + 1}/{len(rows)}: {brand['name']} ({account})"
+        try:
+            if x["state"] == "unsure":
+                x["id"] = yo.find(account, brand["name"], tell)
+                x["state"] = "opened" if x["id"] else "planned"
+            if x["state"] == "planned":
+                x["state"] = "unsure"
+                keep()                                                 # should FRIDAY end now, the next start looks first
+                try:
+                    got = yo.open_channel(account, brand, Path(brand["banner"]).with_name("profil.png"), tell)
+                except Exception:
+                    if not yo.was_pressed():
+                        x["state"] = "planned"
+                    raise
+                x.update(state="opened", id=got["id"], note="" if got["picture"] else "profil resmi konamadı")
+            _plan(x["id"], brand, account)
+            keep()
+            if x["id"] not in [c["id"] for c in yc.channels()]:
+                for turn in range(2):
+                    _card(player, f"kanal: {brand['name']} için Google izni bekleniyor")
+                    try:
+                        yc.sign_in(yo.consent, expect=x["id"], account=account, trouble=yo.trouble)
+                        break
+                    except yc.WrongChannel:
+                        if turn:
+                            raise
+                        tell(f"Açtığım pencerede başka bir kanal seçildi; bu kez '{brand['name']}' kanalını seç")
+                    finally:
+                        yo.put_away()
+            with yc.on(x["id"]):
+                look = _put_look_on(player)
+                if "koyamadım" in look:
+                    x["note"] = look.strip()[:300]
+            if eng is not None:
+                _shorts_every_day(eng, x["id"], brand["name"], brand, i, int(batch.get("count") or 2))
+            x["state"], failed = "done", 0
+            _fault(x["id"], x["note"])
+        except Exception as exc:
+            print(f"[YouTube] {account}: {type(exc).__name__}: {str(exc)[:600]}")
+            x["note"], failed = " ".join(str(exc).split())[:300] or type(exc).__name__, failed + 1
+            if x["id"]:
+                _fault(x["id"], x["note"])
+            if failed > 1 or fl.reach(exc) == "all":                   # the same trouble waits in the next account too
+                why = "arka arkaya olmadı"
+                break
+        finally:
+            keep()
+    if first and first in [c["id"] for c in yc.channels()]:
+        yc.use(first)
+    done, left = [x for x in rows if x["state"] == "done"], [x for x in rows if x["state"] != "done"]
+    said = f"{len(done)}/{len(rows)} hesapta kanal hazır" + (": " + ", ".join(f"{x['brand']['name']} ({x['account']})" for x in done) if done else "")
+    if not left:
+        return said + f". Her birine günde {int(batch.get('count') or 2)} Shorts kuruldu"
+    return said + f". Kalan {len(left)}" + (f" ({why})" if why else "") + ": " + "; ".join(f"{x['account']}: {x['note'] or 'sırada'}" for x in left)[:900] + ". 'Hepsinde kanal aç'a yeniden basarsan kaldığım yerden sürdürürüm"
 
 
 def _tell(player, speak, text: str) -> None:
@@ -1067,13 +1510,35 @@ def _run(p: dict, player, speak) -> str:
         if said and isinstance(p.get("mine"), bool):
             _change(lambda b: b.update(mine=[m for m in b["mine"] if m and m != said] + ([said] if p["mine"] else [])))
             return f"{said} artık senin kendi hesabın olarak işaretli; ona dokunmam." if p["mine"] else f"{said} hesabını kanal açmak için kullanabilirim."
-        from core import youtube_open as yo
+        from core import youtube_fleet as fl, youtube_open as yo
 
         def work():
-            rows = _seen(yo.accounts(lambda t: _tell(player, speak, t)))
-            own = _own(rows)
-            return "Chrome'unda açık hesaplar: " + ", ".join(r["email"] + (" (senin, dokunmam)" if r["email"] in own else "") for r in rows) + ("" if len(rows) > len(own) else ". Kanal açmak için başka bir hesap yok; 'yeni kanal aç' dersen giriş penceresini açarım")
+            tell = lambda t: _tell(player, speak, t)                                                                  # noqa: E731
+            if p.get("add") is True:
+                _seen(yo.another([e for e in _book()["accounts"] if e], tell))
+            rows = _seen(yo.look_in(tell))
+            lost = _prune(rows)
+            text = fl.as_text(_table())
+            _content(player, "GMAIL HESAPLARIM VE KANALLARI", text)
+            return f"{len(rows)} Gmail hesabı ve kanalları listede" + (f". YouTube'da artık olmayan kanalları çıkardım: {', '.join(lost)}" if lost else "") + ("" if len(rows) > len(_own(rows)) else ". Kanal açmak için başka bir hesap yok; 'Gmail ekle' dersen giriş penceresini açarım")
         return "[STARTED] Chrome'undaki Google hesaplarına bakıyorum." if _begin(work, player, speak, "youtube-accounts", "Google hesapları") else busy
+    if action == "overview":
+        from core import youtube_fleet as fl
+        rows = _table()
+        if not rows:
+            return "Henüz bir Gmail hesabına bakmadım; 'YouTube hesaplarımı tara' de."
+        text = fl.as_text(rows)
+        _content(player, "GMAIL HESAPLARIM VE KANALLARI", text)
+        return text
+    if action == "open_all":
+        missing = _engine_first(player, speak, None)
+        return missing or _open_all(p, player, speak)
+    if action == "delete_channel":
+        return _delete(p, player, speak)
+    if action == "now":
+        return _engine_first(player, speak, None) or _now(player, speak)
+    if action == "schedule":
+        return _engine_first(player, speak, None) or _schedule(p, a)
     if action == "channels":
         rows = yc.channels()
         return "Bağlı kanalların: " + ", ".join(c["name"] + (" (seçili)" if c["chosen"] else "") for c in rows) + "." if rows else "Henüz bağlı kanal yok."
@@ -1298,80 +1763,6 @@ def _run(p: dict, player, speak) -> str:
         return ask("youtube-daily", f"YouTube videosu {when} {at}'de kendiliğinden " + ("hazırlansın mı?" if asks else "yapılıp yüklensin mi?"),
                                f"Kanal: {yc.channel_name()}\nKonu: {a['topic'][:200]}\nTür: {yf.FORMATS[a['format']]['name']}{' (Shorts)' if a['shorts'] else ''}\nGörünürlük: {yc.PRIVACY[a['privacy']]}\n"
                                f"Çocuklara özel: {'evet' if a['kids'] else 'hayır'}\n" + ("Her yüklemeden önce sana sorulur." if asks else "Onaylarsan videolar sana tek tek sorulmadan yayımlanır.") + " 'Günlük videoyu kapat' deyince durur.", go)
-    if action == "clip_links":
-        rows = [f for f in _book()["films"] if f.get("campaign") and f["id"]][-15:][::-1]
-        if not rows:
-            return "Henüz yüklenmiş kampanya klibi yok."
-        text = "\n".join(f"{f['title']}\nhttps://www.youtube.com/shorts/{f['id']}\n" for f in rows)
-        _content(player, "VYRO'YA EKLENECEK BAĞLANTILAR", text)
-        return "Kampanya kliplerinin bağlantıları ekranda; Vyro'da kampanyayı açıp yapıştır.\n" + text
-    if action == "clip_off":
-        r = _daily_routine(desktop.engine(), cid)
-        if not r or not r["enabled"] or (r.get("options") or {}).get("clipper") is not True:
-            return "Bu kanalda günlük klip zaten kapalı."
-        desktop.engine().update(r["id"], enabled=False)
-        return "Günlük klipleri kapattım; kaynak videolar ve yayınlananlar yerinde duruyor."
-    if action == "clip_next":
-        if cid not in _book()["clippers"]:
-            return "Bu kanalda klip ayarı yok; 'klip kanalı kur' de."
-        missing = _engine_first(player, speak, None)
-        if missing:
-            return missing
-
-        def work():
-            film = _next_clip(cid, player)
-            _show(player, film)
-            return f"'{film['title']}' klibi hazır, ekranda. Henüz yüklemedim"
-        return "[STARTED] En iyi anı arıyorum; bulunca keseceğim." if _begin(work, player, speak, "youtube-film", "Sıradaki klip") else busy
-    if action == "clip_channel":
-        from core.routines import rules
-        from core import youtube_clipper as cl
-        eng = desktop.engine()
-        if eng is None:
-            return "Zamanlayıcı bu oturumda çalışmıyor."
-        who = a["topic"][:60]
-        if not who:
-            return "Kimin videolarından klip yapalım?"
-        said = str(p.get("folder") or "").strip().strip('"')
-        folder = Path(said).expanduser() if said else cl.shelf() / vs.slug(who)
-        if said and not folder.is_dir():
-            return f"Bu klasörü bulamadım: {said[:120]}"
-        mode = str(p.get("mode") or "").strip().lower()
-        if mode not in cl.MODES:
-            return ("SORU: İki yol var. 'kampanya': Vyro gibi ücretli klip kampanyası; ses ve altyazı İngilizce kalır, para izlenme başına kampanyadan gelir. 'yorum': Türkçe altyazı ve araya giren kendi yorumumuz; YouTube reklam geliri için gereken budur. "
-                    "Kullanıcıya hangisini istediğini sor, mode ile yeniden çağır.")
-        missing = _engine_first(player, speak, None)
-        if missing:
-            return missing
-        try:
-            at = rules.hhmm(p.get("time") or "19:00")
-            count = max(1, min(3, int(p.get("count") or 1)))
-        except (TypeError, ValueError):
-            return "Saati ya da sayıyı anlayamadım; örneğin 19:00, günde 1."
-        text = a["text"][:600]
-        marks = [t for t in text.split() if t.startswith("#")] or (["#mrbeast", "#mrbeastpartner"] if mode == "kampanya" and "beast" in who.lower() else [])
-        if mode == "kampanya" and not marks:
-            return "Kampanyanın istediği etiketleri yaz (reklam açıklaması dahil), örneğin '#marka #markapartner'; eksik olursa kampanya klibi reddeder."
-
-        def go():
-            folder.mkdir(parents=True, exist_ok=True)
-            old = _book()["clippers"].get(cid) or {}
-            conf = {"who": who, "folder": str(folder), "mode": mode, "tags": " ".join(marks), "brief": " ".join(w for w in text.split() if not w.startswith("#"))[:400], "fill": p.get("fill") is True, "used": old.get("used") or {}}
-            _change(lambda b: b["clippers"].update({cid: conf}))
-            trigger = {"type": "time", "rule": {"type": "weekly", "time": at, "days": list(range(1, 8))}}
-            options = {"clipper": True, "agreed": True, "ask": p.get("ask") is True, "channel_id": cid, "topic": f"{who} klipleri", "count": count, "privacy": a["privacy"]}
-            r = _daily_routine(eng, cid)
-            if r:
-                eng.update(r["id"], enabled=True, trigger=trigger, options=options)
-            else:
-                eng.add(name=f"Günlük YouTube klibi ({yc.channel_name()})", kind="builtin", builtin="youtube_daily", trigger=trigger, options=options, quiet=False)
-            n = len(cl.films(folder))
-            if not n:
-                _open(folder.as_uri())
-            return f"Klip kanalı kuruldu: her gün {at}'de {count} klip. " + (f"Klasörde {n} kaynak video var." if n else f"Şimdi kaynak videoları şu klasöre koy, açtım: {folder}")
-        return ask("youtube-clipper", f"'{yc.channel_name()}' kanalında {who} klipleri başlasın mı?", f"Her gün {at}, {count} klip; tür: {cl.MODES[mode]}\nKaynak klasörü: {folder}\n" + (f"Etiketler: {' '.join(marks)}; YouTube'da 'ücretli tanıtım' işaretlenir\n" if mode == "kampanya" else "")
-                   + f"Görünürlük: {yc.PRIVACY[a['privacy']]}, çocuklara özel değil\nOnaylarsan klasöre yalnız kullanma iznin olan videoları koyacağını kabul ediyorsun" + ("; her yüklemeden önce sana sorulur." if p.get("ask") is True else " ve klipler tek tek sorulmadan yayımlanır.")
-                   + " Bu kanalın şimdiki günlük ayarının yerine geçer.", go)
     if action == "race" and (p.get("lanes") or not _book()["race"].get("lanes")):
         from core.routines import rules
         from core import youtube_race as rc
@@ -1405,13 +1796,10 @@ def _run(p: dict, player, speak) -> str:
                 except yc.ChannelError as exc:
                     _swallowed(exc)
                     x["subscribers"] = None
-                if x["format"] == "klip":
-                    r = _daily_routine(eng, c)
-                    if r:
-                        eng.update(r["id"], enabled=True)
-                    continue
                 mine = _args({**p, "topic": x["topic"], "format": x["format"], "shorts": p.get("shorts") is not False, "captions": p.get("captions") or "big", "seconds": 0, "text": "", "url": "", "series": ""})
-                options, trigger = {**mine, "agreed": True, "ask": asks, "channel_id": c}, {"type": "time", "rule": {"type": "weekly", "time": at, "days": list(range(1, 8))}}
+                options, trigger = {**mine, "agreed": True, "ask": asks, "channel_id": c, **{k: v for k, v in ((_daily_routine(eng, c) or {}).get("options") or {}).items() if k in ("per_day", "slots")}}, {"type": "time", "rule": {"type": "weekly", "time": at, "days": list(range(1, 8))}}
+                if options.get("slots"):
+                    trigger = _looks(options["slots"])
                 old = _daily_routine(eng, c)
                 if old:
                     eng.update(old["id"], enabled=True, trigger=trigger, options=options)
@@ -1419,7 +1807,7 @@ def _run(p: dict, player, speak) -> str:
                     eng.add(name=f"Günlük YouTube videosu ({x['name']})", kind="builtin", builtin="youtube_daily", trigger=trigger, options=options, quiet=False)
             _change(lambda b: b.update(race={"at": began, "days": rc.DAYS, "lanes": lanes, "told": ""}))
             return f"Yarış başladı: {len(rows)} kanal, her gün birer video, {rc.DAYS} gün. Öne çıkan olunca söylerim; 'yarış nasıl gidiyor' diye sorabilirsin."
-        return confirm.request("youtube-race", f"{len(rows)} kanal arasında yarış başlasın mı?", "\n".join(f"{x['name']}: {x['topic'][:90]} ({yf.FORMATS.get(x['format'], {}).get('name', 'klip')}), her gün {'kendi saatinde' if x['format'] == 'klip' else at}" for _c, x, at in rows)
+        return confirm.request("youtube-race", f"{len(rows)} kanal arasında yarış başlasın mı?", "\n".join(f"{x['name']}: {x['topic'][:90]} ({yf.FORMATS[x['format']]['name']}), her gün {at}" for _c, x, at in rows)
                                + f"\nGörünürlük: {yc.PRIVACY[a['privacy']]}\nÇocuklara özel: {'evet' if p.get('kids') is True or kids_only else 'hayır (çocuk türleri hariç)'}\n" + ("Her yüklemeden önce sana sorulur." if asks else "Onaylarsan videolar tek tek sorulmadan yayımlanır.")
                                + " Bu kanalların şimdiki günlük ayarlarının yerine geçer. 'Yarışı bitir' deyince durur.", go)
     if action == "race":

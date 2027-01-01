@@ -62,7 +62,7 @@ def _show(g: dict, player) -> None:
                 _swallowed(_swallowed_exc)
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core import sync_hub
         p = parameters or {}

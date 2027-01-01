@@ -20,7 +20,7 @@ class Obey(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir, self.held = Path(tmp.name), [False]
-        for p in (patch("core.gemini.text", return_value="Özet."), patch("core.whatsapp_chat._names", lambda m=(): ("FRIDAY", "Murat")),
+        for p in (patch("core.gemini.text", return_value="Özet."), patch("core.whatsapp_chat._names", lambda m=(): ("FRIDAY", "Deniz")),
                   patch.object(hold, "on", lambda: self.held[0]), patch.object(hold, "_set", lambda on, why="": self.held.__setitem__(0, on))):
             p.start()
             self.addCleanup(p.stop)

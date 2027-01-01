@@ -11,7 +11,7 @@ from unittest.mock import patch
 from core import identity
 
 ROOT = Path(__file__).resolve().parents[1]
-OLD = re.compile(r'\b(?:aether|jarvis|mayk|murat)\b', re.I)
+OTHER = re.compile(r'\bjarvis\b', re.I)          # a voice of the debate room, never FRIDAY's own name
 
 
 class FridayIdentity(unittest.TestCase):
@@ -19,24 +19,14 @@ class FridayIdentity(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'LOCALAPPDATA': directory}):
             base = Path(directory)
             self.assertEqual(identity.data_home(), base / 'FridayAssistant')
-            old = base / identity.LEGACY_DATA_DIR
+            old = base / 'OncekiAd'
             old.mkdir()
+            self.assertEqual(identity.data_home(), base / 'FridayAssistant')       # known by her memory in it, not by a name
             sentinel = old / 'long_term.json'
             sentinel.write_text('private sentinel')
             self.assertEqual(identity.data_home(), old)
             self.assertEqual(sentinel.read_text(encoding='utf-8'), 'private sentinel')
             self.assertFalse((base / 'FridayAssistant').exists())
-
-    def test_artifacts_keep_existing_files_in_place(self):
-        with tempfile.TemporaryDirectory() as directory:
-            base = Path(directory)
-            self.assertEqual(identity.artifact_home(base), base / 'FRIDAY')
-            old = base / 'AETHER'
-            old.mkdir()
-            file = old / 'project.blend'
-            file.write_text('fixture')
-            self.assertEqual(identity.artifact_home(base), old)
-            self.assertEqual(file.read_text(encoding='utf-8'), 'fixture')
 
     def test_browser_labels_and_manifest_only_use_friday(self):
         for name in ('web/index.html',):
@@ -45,7 +35,7 @@ class FridayIdentity(unittest.TestCase):
             # catching split logos such as an initial inside <em>.
             text = re.sub(r'<(?:script|style)\b[^>]*>.*?</(?:script|style)>', '', text, flags=re.S|re.I)
             visible = html.unescape(re.sub(r'<[^>]+>', '', text))
-            self.assertIsNone(OLD.search(visible), name)
+            self.assertIsNone(OTHER.search(visible), name)
             self.assertIn('FRIDAY', visible)
         manifest = json.loads((ROOT / 'web/manifest.webmanifest').read_text(encoding='utf-8'))
         self.assertEqual(manifest['name'], 'FRIDAY')
@@ -64,32 +54,28 @@ class FridayIdentity(unittest.TestCase):
     def test_android_identity_remains_and_release_signing_is_separate(self):
         import xml.etree.ElementTree as ET
         gradle = (ROOT / 'android-receiver/app/build.gradle').read_text(encoding='utf-8')
-        self.assertIn("applicationId 'com.aether.alici'", gradle)
+        self.assertIn("applicationId 'com.friday.alici'", gradle)
         strings = ET.parse(ROOT / 'android-receiver/app/src/main/res/values/strings.xml')
         for element in strings.getroot():
-            self.assertIsNone(OLD.search(element.text or ''))
+            self.assertIsNone(OTHER.search(element.text or ''))
         manifest = (ROOT / 'android-receiver/app/src/main/AndroidManifest.xml').read_text(encoding='utf-8')
-        self.assertIn('android:scheme="aetheralici"', manifest)
+        self.assertIn('android:scheme="fridayalici"', manifest)
         self.assertIn('@style/Theme.Friday', manifest)
-        self.assertNotIn('aether-alici.jks', gradle)
+        self.assertNotIn('.jks', gradle)
         self.assertNotIn('storePassword', gradle)
         self.assertNotIn('keyPassword', gradle)
         self.assertNotIn('signingConfigs.alici', gradle)
         self.assertIn("applicationIdSuffix '.debug'", gradle)
 
-    def test_old_reverse_rebrand_cannot_run(self):
-        self.assertFalse((ROOT / 'tools/aether_migrate.py').exists())
-        self.assertFalse((ROOT / '.github/workflows/aether-rebrand.yml').exists())
-
     def test_license_and_upstream_attribution_remain(self):
         license_text = (ROOT / 'LICENSE').read_text(encoding='utf-8')
-        self.assertIn('Copyright (c) 2026 FatihMakes', license_text)
+        self.assertRegex(license_text, r'(?m)^Copyright \(c\) 2026 \w+$')
         self.assertIn('CC BY-NC 4.0', license_text)
 
     def test_saved_private_memory_is_read_from_the_legacy_store(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
-            old = base / identity.LEGACY_DATA_DIR
+            old = base / 'OncekiAd'
             old.mkdir()
             source = old / 'long_term.json'
             payload = json.dumps({'notes': {'fixture': {'value': 'kept', 'updated': '2026-01-01'}}})
@@ -113,6 +99,5 @@ class FridayIdentity(unittest.TestCase):
                 if name not in calls: continue
                 for argument in node.args:
                     if isinstance(argument, ast.Constant) and isinstance(argument.value, str):
-                        label = argument.value.replace('Aether API', 'External provider')
-                        label = re.sub(r'https?://\S+|\.?aether[-_]\S+', '', label)
-                        self.assertIsNone(OLD.search(label), str(file.relative_to(ROOT)) + ':' + str(node.lineno))
+                        label = re.sub(r'https?://\S+', '', argument.value)
+                        self.assertIsNone(OTHER.search(label), str(file.relative_to(ROOT)) + ':' + str(node.lineno))

@@ -27,7 +27,7 @@ GROUPS = [
                              "focus_mode", "workspace_mode", "night_shift", "screen_time", "laptop_battery",
                              "network_check", "system_alerts", "browser_control", "show_me", "pc_security"]),
     ("Dosyalar", ["my_documents", "file_controller", "file_processor", "doc_compare", "disk_cleanup", "pdf_tools", "folder_backup", "file_tidy"]),
-    ("Mesajlar ve cihazlar", ["send_message", "send_to_device", "android_device",
+    ("Mesajlar ve cihazlar", ["send_message", "send_to_device", "android_device", "home_devices",
                               "wake_lan", "friday_everywhere"]),
     ("Bilgi ve araştırma", ["page_watch", "web_search", "weather_report", "currency", "flight_finder", "scan_research", "sources"]),
     ("Medya ve görsel", ["youtube_video", "video_player", "generate_image", "photo_touch", "web_studio", "video_studio", "youtube_studio", "gallery", "normal_map"]),
@@ -165,7 +165,7 @@ def overview(topic: str = "") -> str:
     return head + "\n" + "\n".join(lines)
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         text = overview(str((parameters or {}).get("topic") or ""))
         if player is not None and hasattr(player, "show_content"):

@@ -1,42 +1,79 @@
-"""background_tasks — hand long work to an agent while the conversation goes on.
-
-The tool is thin on purpose: everything that makes a task survive a restart,
-respect a budget, wait out a quota or stay away from the user's computer lives
-in core/tasks. This file turns what the model asked for into a call on the
-engine and turns the answer back into facts (core/outcome.py) for the model to
-say in the user's language.
-"""
+"""Longer work handed over in the background, plans of several steps and the personal agenda, by voice. The work itself is core/tasks."""
 from __future__ import annotations
+
+from core import outcome
 from core.swallowed import note as _swallowed
 
-import time
-
-
-def _when(at: str) -> float:
-    """'YYYY-MM-DD HH:MM', or 'HH:MM' meaning the next time the clock reads it."""
-    from core import turkish
-    got = turkish.when(at)                                         # also "yarın sabah 9", "yarım saat sonra"
-    if got is None:
-        raise ValueError("'at' must be 'YYYY-MM-DD HH:MM' or 'HH:MM'")
-    return got.timestamp()
+_ME = "background_tasks"
 
 
 def _minutes(task: dict) -> str:
-    return f"{task['used']['seconds'] / 60:.1f}/{task['budget']['minutes']} min"
+    spent, given = task["used"]["seconds"] / 60, task["budget"]["minutes"]
+    return f"{spent:.1f}/{given} min"
 
 
-def _row(t: dict) -> str:
-    return f"{t['id']} [{t['status']}] {t['agent']} · {t['title']} · {_minutes(t)}"
+def _start(eng, a: dict) -> str:
+    from core import turkish
+    text, begin = str(a.get("task") or "").strip(), None
+    if not text:
+        return outcome.failed(_ME, "start needs the whole task, in the user's words")
+    if a.get("at") and (begin := turkish.when(a["at"])) is None:       # also "yarın sabah 9", "yarım saat sonra"
+        return outcome.failed(_ME, "'at' is written 'YYYY-MM-DD HH:MM' or 'HH:MM'")
+    task = eng.start(text, agent=a.get("agent") or "general", minutes=a.get("minutes"), deliver=a.get("deliver") or "voice", not_before=begin.timestamp() if begin else 0.0,
+                     files=[a["file_path"]] if a.get("file_path") else None)
+    return outcome.started(_ME, task_id=task["id"], agent=task["agent"], minutes=task["budget"]["minutes"], starts=f"{begin:%Y-%m-%d %H:%M}" if begin else "now",
+                           note="it is told when it is done; the conversation goes on meanwhile")
+
+
+def _agents(eng, _a: dict) -> str:
+    return "\n".join(f"{agent.name}: {agent.description} (default {agent.minutes} min)" for agent in eng.agents(reload=True).values())
+
+
+def _list(eng, _a: dict) -> str:
+    return "\n".join(f"{t['id']} [{t['status']}] {t['agent']} · {t['title']} · {_minutes(t)}" for t in eng.list(10)) or "No background tasks yet."
+
+
+def _status(eng, task: dict, _a: dict) -> str:
+    lately = [event["text"] for event in task.get("events") or () if event["kind"] in ("progress", "tool")][-4:]
+    return outcome.done(_ME, task_id=task["id"], status=task["status"], agent=task["agent"], title=task["title"], time=_minutes(task),
+                        rounds=f"{task['used']['rounds']}/{task['budget']['rounds']}", recent=" | ".join(lately) or None, error=task.get("error") or None)
+
+
+def _result(eng, task: dict, _a: dict) -> str:
+    if task["status"] != "done":
+        return outcome.done(_ME, task_id=task["id"], status=task["status"], note="not finished yet")
+    return outcome.done(_ME, task_id=task["id"], report=task.get("report") or None) + "\n" + outcome.untrusted("task-result", (task.get("result") or "")[:12_000])
+
+
+def _finish(eng, task: dict, _a: dict) -> str:
+    if eng.cancel(task["id"], finish=True):
+        return outcome.started(_ME, task_id=task["id"], note="stopping and writing up what was found")
+    return outcome.failed(_ME, "that task is not running")
+
+
+def _cancel(eng, task: dict, _a: dict) -> str:
+    return outcome.done(_ME, task_id=task["id"], cancelled=True) if eng.cancel(task["id"]) else outcome.failed(_ME, "that task is not running")
+
+
+def _steer(eng, task: dict, a: dict) -> str:
+    return outcome.done(_ME, task_id=task["id"], note_added=True) if eng.steer(task["id"], a.get("note") or "") else outcome.failed(_ME, "needs a running task and a note")
+
+
+_WITHOUT_ONE = {"start": _start, "agents": _agents, "list": _list}
+_WITH_ONE = {"status": _status, "result": _result, "finish": _finish, "cancel": _cancel, "steer": _steer}
+
+
+def _meant(eng, tid: str, action: str):
+    """The task with this id; without one the last that still works, or for a result the last of all."""
+    from core.tasks import ACTIVE
+    return eng.get(tid) if tid else next((task for task in eng.list(50) if action == "result" or task["status"] in ACTIVE), None)
 
 
 def background_tasks(parameters: dict, player=None) -> str:
-    from core import outcome
-    from core.tasks import ACTIVE
-    from core.tasks import desktop
-
-    a = dict(parameters or {})
-    action = str(a.get("action") or "list").strip().lower()
-    eng = desktop.ensure(player)
+    """What the model may do with them: see TOOL."""
+    from core.tasks.desktop import ensure
+    eng, a = ensure(player), {**(parameters or {})}
+    action = str(a.get("action") or "").strip().lower() or "list"
 
     if action in ("agenda_add", "agenda_complete", "agenda_reschedule", "agenda_week_review", "agenda_week", "agenda_day"):
         try:
@@ -180,95 +217,28 @@ def background_tasks(parameters: dict, player=None) -> str:
             lines.append("error=" + str(doc["error"])[:300])
         return "\n".join(lines)
 
-    if action == "start":
-        task = str(a.get("task") or "").strip()
-        if not task:
-            return outcome.failed("background_tasks", "start needs the whole task, in the user's words")
-        not_before = 0.0
-        if a.get("at"):
-            try:
-                not_before = _when(a["at"])
-            except ValueError as e:
-                return outcome.failed("background_tasks", str(e))
-        files = [a["file_path"]] if a.get("file_path") else None
-        try:
-            t = eng.start(task, agent=a.get("agent") or "general", minutes=a.get("minutes"),
-                          deliver=a.get("deliver") or "voice", not_before=not_before, files=files)
-        except ValueError as e:
-            return outcome.failed("background_tasks", str(e))
-        starts = time.strftime("%Y-%m-%d %H:%M", time.localtime(not_before)) if not_before else "now"
-        return outcome.started("background_tasks", task_id=t["id"], agent=t["agent"],
-                               minutes=t["budget"]["minutes"], starts=starts,
-                               note="the result is announced when it is done; the conversation "
-                                    "carries on meanwhile")
-
-    if action == "agents":
-        return "\n".join(f"{p.name}: {p.description} (default {p.minutes} min)"
-                         for p in eng.agents(reload=True).values())
-
-    if action == "list":
-        rows = [_row(t) for t in eng.list(10)]
-        return "\n".join(rows) if rows else "No background tasks yet."
-
-    tid = str(a.get("task_id") or "").strip()
-    tasks = eng.list(50)
-    if tid:
-        task = eng.get(tid)
-    else:
-        # No id: the task this most plausibly means — the latest still running,
-        # or for a result, the latest at all.
-        pool = tasks if action == "result" else [t for t in tasks if t["status"] in ACTIVE]
-        task = pool[0] if pool else None
-    if task is None:
-        return outcome.failed("background_tasks", "no such task" if tid else "there is no task to act on")
-
-    if action == "status":
-        recent = [e["text"] for e in task.get("events") or [] if e["kind"] in ("progress", "tool")][-4:]
-        return outcome.done("background_tasks", task_id=task["id"], status=task["status"],
-                            agent=task["agent"], title=task["title"], time=_minutes(task),
-                            rounds=f"{task['used']['rounds']}/{task['budget']['rounds']}",
-                            recent=" | ".join(recent) or None, error=task.get("error") or None)
-    if action == "result":
-        if task["status"] != "done":
-            return outcome.done("background_tasks", task_id=task["id"], status=task["status"],
-                                note="not finished yet")
-        return (outcome.done("background_tasks", task_id=task["id"], report=task.get("report") or None)
-                + "\n" + outcome.untrusted("task-result", (task.get("result") or "")[:12_000]))
-    if action == "finish":
-        ok = eng.cancel(task["id"], finish=True)
-        return (outcome.started("background_tasks", task_id=task["id"],
-                                note="stopping and writing up what was found")
-                if ok else outcome.failed("background_tasks", "that task is not running"))
-    if action == "cancel":
-        ok = eng.cancel(task["id"])
-        return (outcome.done("background_tasks", task_id=task["id"], cancelled=True)
-                if ok else outcome.failed("background_tasks", "that task is not running"))
-    if action == "steer":
-        ok = eng.steer(task["id"], a.get("note") or "")
-        return (outcome.done("background_tasks", task_id=task["id"], note_added=True)
-                if ok else outcome.failed("background_tasks", "needs a running task and a note"))
-    return outcome.failed("background_tasks", f"unknown action '{action}'")
+    try:
+        if action in _WITHOUT_ONE:
+            return _WITHOUT_ONE[action](eng, a)
+        if action not in _WITH_ONE:
+            return outcome.failed(_ME, f"unknown action '{action}'")
+        tid = str(a.get("task_id") or "").strip()
+        task = _meant(eng, tid, action)
+        return _WITH_ONE[action](eng, task, a) if task else outcome.failed(_ME, "no such task" if tid else "there is no task to act on")
+    except ValueError as why:
+        return outcome.failed(_ME, str(why))
 
 
 TOOL = {
     "name": "background_tasks",
     "description": (
-        "Long work that runs in the background on this computer while the conversation carries on: "
-        "real research, reading and comparing many sources, writing a report, working through a "
-        "list. For a quick answer the user is waiting for, use web_search instead. "
-        "start = hand the task to an agent — agent 'researcher' for research (it plans, reads "
-        "sources in full, checks every quote against the page and writes a cited report), "
-        "'general' for other work and 'system_diagnostics' for read-only local system assessment; "
-        "task = the whole request, self-contained, in the user's words; "
-        "minutes = the time budget when the user gives one ('research this for 10 minutes' -> 10); "
-        "without one, 10 for research, more (20-40) when the user asks for something thorough or "
-        "in depth; at = start later, "
-        "'YYYY-MM-DD HH:MM' or 'HH:MM' local time ('tonight at 2' -> '02:00'); file_path = a file to "
-        "work from. After start, say in one short sentence that it is under way — the result is "
-        "announced by itself when done. "
-        "list = the tasks and their state; status = how one is going; result = a finished task's "
-        "result; finish = stop now and write up what was found; cancel = stop without a result; "
-        "steer = add an instruction to a running task (note); agents = the available agents. "
+        "Longer work done in the background on this computer while the talk goes on: real research, comparing many sources, a report, a list to work through. An answer the "
+        "user is waiting for now is web_search's. start = give it to an agent: researcher (plans, reads the sources in full, looks every quote up on its page, writes a report with "
+        "sources), general (everything else) or system_diagnostics (looks at the state of this computer, changes nothing). task: the whole request in the user's words, "
+        "understandable by itself. minutes: the time the user gives ('10 dakika araştır' → 10); if none, 10 for research and 20-40 when it should be thorough. at: begin later, "
+        "local time ('gece 2'de' → '02:00'). file_path: a file to work from. After start say in one short sentence that it is under way; the result is told by itself. "
+        "list = the tasks and their state; status = how one is going; result = what a finished one says; finish = stop now and write up what there is; cancel = stop without a "
+        "result; steer = tell a running one something more (note); agents = which there are. "
         "cognitive_start = actually run an explicitly requested multi-step goal, not merely draft a plan: give steps (1-12, done in "
         "that order, each waiting for the one before) or nodes with explicit depends_on ids, 1-12; model_tier fast only for "
         "simple extraction or formatting, smart for reasoning and all research. The user's "
@@ -293,10 +263,8 @@ TOOL = {
         "external reports are always excluded. task_checkpoint_history lists previous versions; checkpoint_version selects one for verify or recover. task_checkpoint_verify checks its integrity. "
         "task_checkpoint_recover asks the user before exporting plaintext into an isolated folder; "
         "it never restarts tasks or overwrites the active store. "
-        "The existing restricted background tools apply; no computer control, "
-        "external messaging or purchases. Results "
-        "are task reports, not proof that real-world actions succeeded. "
-        "task_id may be left empty to mean the latest task."),
+        "Background tasks have only their own few tools: they do not operate the computer, send messages or buy anything, and their results are reports, not proof that something "
+        "happened. Without a task_id the latest task is meant."),
     "parameters": {
         "type": "OBJECT",
         "properties": {
@@ -309,15 +277,15 @@ TOOL = {
             "limit_mib": {"type": "INTEGER", "description": "For task_checkpoint_limit, maximum total encrypted snapshot payload size in MiB, from 1 to 65536. No history is removed."},
             "include_artifacts": {"type": "BOOLEAN", "description": "For task_checkpoint only: include task workspace inputs and outputs when explicitly requested; default false"},
             "checkpoint_version": {"type": "INTEGER", "description": "historical checkpoint ID from task_checkpoint_history; omit for latest"},
-            "task": {"type": "STRING", "description": "for start: the whole task, self-contained"},
-            "agent": {"type": "STRING", "description": "for start: researcher | general | system_diagnostics"},
-            "minutes": {"type": "INTEGER", "description": "for start: time budget in minutes"},
-            "at": {"type": "STRING", "description": "for start: when to begin, local time"},
+            "task": {"type": "STRING", "description": "start: the whole task, understandable by itself"},
+            "agent": {"type": "STRING", "description": "start: researcher | general | system_diagnostics"},
+            "minutes": {"type": "INTEGER", "description": "start: how many minutes it may take"},
+            "at": {"type": "STRING", "description": "start: when to begin, in local time"},
             "deliver": {"type": "STRING", "enum": ["voice", "panel", "silent"],
-                        "description": "for start: how to announce the result (default voice)"},
-            "file_path": {"type": "STRING", "description": "for start: a file to work from"},
+                        "description": "start: how the result is told (voice)"},
+            "file_path": {"type": "STRING", "description": "start: a file it works from"},
             "task_id": {"type": "STRING"},
-            "note": {"type": "STRING", "description": "for steer: the new instruction"},
+            "note": {"type": "STRING", "description": "steer: what it should mind from now on"},
             "workflow_id": {"type": "STRING", "description": "for cognitive workflow actions"},
             "node_id": {"type": "STRING", "description": "for cognitive_revise: unstarted node; cognitive_review: completed node"},
             "max_replans": {"type": "INTEGER", "description": "0-2 automatic model replans; cognitive_auto defaults to 1, cognitive_start to 0"},

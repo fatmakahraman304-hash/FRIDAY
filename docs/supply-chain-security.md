@@ -21,4 +21,4 @@
 - Doğrulama yapılamıyorsa kurulum yapılmaz (kök kurulu bilgisayarlarda).
 - Kök kurulmamış bilgisayarda geçiş sessiz değildir: her güncelleme "DOĞRULANMAMIŞ" diye işaretlenir ve
   otomatik kurulum yapılmaz.
-- Paket kimliği `com.aether.alici` ve mevcut imzalar değiştirilmedi.
+- Paket kimliği `com.friday.alici`.

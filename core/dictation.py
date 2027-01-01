@@ -53,6 +53,11 @@ def turn_over(spoke: bool) -> None:
             _s.update(on=True, armed=False, last=time.monotonic())
 
 
+def steers(text: str) -> bool:
+    """One of the phrases that are an order to the dictation and not a text."""
+    return " ".join(re.findall(r"[^\W_]+", fold(text))).removeprefix("friday ").strip() in STOP | UNDO | ENDED
+
+
 def compose(text: str, tail: str = "") -> str:
     """Spoken punctuation made into marks, and the space or capital that what stands before asks for."""
     t = " ".join(str(text or "").split())

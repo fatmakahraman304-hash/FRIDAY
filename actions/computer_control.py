@@ -1,159 +1,59 @@
-from core.swallowed import note as _swallowed
-#computer_control.py
-import io
+"""Mouse, keyboard and clipboard one step at a time, a window to the front, a program closed, a place on the screen found by a picture.
+
+Whatever presses or writes goes to a window the owner has seen on the question and said yes to; if that window has changed since, nothing is
+pressed. Whole tasks on the screen are Skydive's and core/screen_agent.py's.
+"""
+from __future__ import annotations
+
 import copy
+import io
 import json
-import platform
+import random
 import re
+import secrets
 import string
 import subprocess
-import sys
-
-if platform.system() == "Windows":
-    _WIN_HIDE: dict = {"creationflags": subprocess.CREATE_NO_WINDOW}
-else:
-    _WIN_HIDE: dict = {}
 import time
-import random
 from pathlib import Path
-
-from core import appidentity, outcome
-from core.lazyimport import LazyModule, installed
-
-# pyautogui and pyperclip are imported on first USE, not at launch — see
-# core/lazyimport.py for why and for what stays the same. The flags still mean
-# "is it installed?" and still answer without importing anything.
-_PYAUTOGUI = installed("pyautogui")
-_PYPERCLIP = installed("pyperclip")
-
-
-def _configure_pyautogui(module) -> None:
-    """Settings that used to sit beside the import, run once when it happens."""
-    module.FAILSAFE = True
-    module.PAUSE    = 0.05
-
-
-pyautogui = LazyModule("pyautogui", _configure_pyautogui)
-pyperclip = LazyModule("pyperclip")
+from typing import Optional
 
 from config import get_os as _get_os
+from core import appidentity, outcome
+from core.lazyimport import LazyModule, installed
+from core.swallowed import note as _swallowed
+
+_PYAUTOGUI, _PYPERCLIP = installed("pyautogui"), installed("pyperclip")
 
 
-_SAFE_SCREENSHOT_ROOTS = (
-    Path.home(),
-)
+def _set_up(module) -> None:
+    module.FAILSAFE, module.PAUSE = True, 0.05
 
-def _safe_screenshot_path(requested: str | None) -> Path:
-    from core import places
-    fallback = places.known("desktop") / "friday_screenshot.png"
-    if not requested:
-        return fallback
-    try:
-        p = Path(requested).expanduser().resolve()
-        for root in _SAFE_SCREENSHOT_ROOTS:
-            if p.is_relative_to(root.resolve()):
-                p.parent.mkdir(parents=True, exist_ok=True)
-                return p
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
-    return fallback
 
-def _require_pyautogui():
-    """Refuse early, with the sentence that says what to install.
+pyautogui = LazyModule("pyautogui", _set_up)
+pyperclip = LazyModule("pyperclip")
 
-    The import itself is the module `__getattr__`'s job; this stays exactly
-    what it was — the check that turns a missing optional dependency into an
-    instruction rather than a traceback.
-    """
+
+def _require_pyautogui() -> None:
     if not _PYAUTOGUI:
-        raise RuntimeError("PyAutoGUI not installed. Run: pip install pyautogui")
+        raise RuntimeError("pyautogui is missing: pip install pyautogui")
 
 
 def _require_pyperclip() -> bool:
-    """Is the clipboard usable? Returns a bool rather than raising, because
-    every caller already has a hotkey fallback written for the case where it
-    is not — turning that into an exception would break the path built to
-    survive it."""
     return _PYPERCLIP
 
-_FIRST_NAMES = [
-    "Alex", "Jordan", "Taylor", "Morgan", "Casey", "Riley", "Drew", "Quinn",
-    "Avery", "Blake", "Cameron", "Dakota", "Emerson", "Finley", "Harper",
-]
-_LAST_NAMES = [
-    "Smith", "Johnson", "Williams", "Brown", "Jones", "Garcia", "Miller",
-    "Davis", "Wilson", "Moore", "Taylor", "Anderson", "Thomas", "Jackson",
-]
-_DOMAINS = ["gmail.com", "yahoo.com", "outlook.com", "proton.me", "mail.com"]
+
+def _short(text: str) -> str:
+    return text[:60] + "…" * (len(text) > 60)
 
 
-def _random_data(data_type: str) -> str:
-    dt = data_type.lower().strip()
+def _with_ctrl(key: str) -> None:
+    pyautogui.hotkey("command" if _get_os() == "mac" else "ctrl", key)
 
-    if dt == "first_name":
-        return random.choice(_FIRST_NAMES)
 
-    if dt == "last_name":
-        return random.choice(_LAST_NAMES)
-
-    if dt == "name":
-        return f"{random.choice(_FIRST_NAMES)} {random.choice(_LAST_NAMES)}"
-
-    if dt == "email":
-        first = random.choice(_FIRST_NAMES).lower()
-        last  = random.choice(_LAST_NAMES).lower()
-        num   = random.randint(10, 999)
-        return f"{first}.{last}{num}@{random.choice(_DOMAINS)}"
-
-    if dt == "username":
-        return f"{random.choice(_FIRST_NAMES).lower()}{random.randint(100, 9999)}"
-
-    if dt == "password":
-        chars = string.ascii_letters + string.digits + "!@#$%"
-        raw   = (
-            random.choice(string.ascii_uppercase)
-            + random.choice(string.digits)
-            + random.choice("!@#$%")
-            + "".join(random.choices(chars, k=9))
-        )
-        return "".join(random.sample(raw, len(raw)))
-
-    if dt == "phone":
-        return f"+1{random.randint(200,999)}{random.randint(1_000_000, 9_999_999)}"
-
-    if dt == "birthday":
-        y = random.randint(1980, 2000)
-        m = random.randint(1, 12)
-        d = random.randint(1, 28)
-        return f"{m:02d}/{d:02d}/{y}"
-
-    if dt == "address":
-        num    = random.randint(100, 9999)
-        street = random.choice(["Main St", "Oak Ave", "Park Blvd", "Elm St", "Cedar Ln"])
-        return f"{num} {street}"
-
-    if dt == "zip_code":
-        return str(random.randint(10000, 99999))
-
-    if dt == "city":
-        return random.choice(["New York", "Los Angeles", "Chicago", "Houston", "Phoenix"])
-
-    return f"random_{data_type}_{random.randint(1000, 9999)}"
-
-def _user_profile() -> dict:
-    """Read identity fields from long-term memory."""
-    try:
-        from memory.memory_manager import _entry_value, load_memory       # not a path of its own: the memory moved, this did not
-        return {k: _entry_value(v) for k, v in (load_memory().get("identity") or {}).items()}
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
-    return {}
-
+# ── writing ──────────────────────────────────────────────────────────────────
 def _typeable(text: str) -> bool:
-    """Can pyautogui.typewrite produce every character? It only knows US-keyboard
-    keys and silently DROPS the rest — "Merhaba dünya" came out "Merhaba dnya",
-    and every ç ş ğ ı ö ü with it. Anything else goes through the clipboard."""
-    return all(c in "\n\t" or (" " <= c <= "~") for c in text)
+    """pyautogui has only the keys of an American keyboard and leaves out the rest without a word: "dünya" became "dnya"."""
+    return re.fullmatch(r"[\n\t -~]*", text) is not None
 
 
 def _paste_text(text: str) -> bool:
@@ -161,525 +61,341 @@ def _paste_text(text: str) -> bool:
         return False
     pyperclip.copy(text)
     time.sleep(0.1)
-    paste_key = "command" if _get_os() == "mac" else "ctrl"
-    pyautogui.hotkey(paste_key, "v")
+    _with_ctrl("v")
     return True
 
 
-def _type(text: str, interval: float = 0.03) -> str:
-    _require_pyautogui()
-    text = str(text or "")
-    time.sleep(0.3)
-    if not _typeable(text) and _paste_text(text):
-        return f"Typed (clipboard): {text[:60]}{'…' if len(text) > 60 else ''}"
+def _write(text: str, by_clipboard: bool, interval: float) -> str:
+    if (by_clipboard or not _typeable(text)) and _paste_text(text):
+        return f" (clipboard): {_short(text)}"
     pyautogui.typewrite(text, interval=interval)
-    return f"Typed: {text[:60]}{'…' if len(text) > 60 else ''}"
+    return f": {_short(text)}"
 
 
-def _smart_type(text: str, clear_first: bool = True) -> str:
+def _type(text: str, interval: float = 0.03) -> str:
+    """Where the cursor is, letter by letter."""
     _require_pyautogui()
-    text = str(text or "")
-    if clear_first:
-        _clear_field()
-        time.sleep(0.1)
-
-    if (len(text) > 20 or not _typeable(text)) and _paste_text(text):
-        return f"Smart-typed (clipboard): {text[:60]}{'…' if len(text) > 60 else ''}"
-
-    pyautogui.typewrite(text, interval=0.04)
-    return f"Smart-typed: {text[:60]}{'…' if len(text) > 60 else ''}"
-
-
-def _click(x=None, y=None, button: str = "left", clicks: int = 1) -> str:
-    _require_pyautogui()
-    if x is not None and y is not None:
-        pyautogui.click(x, y, button=button, clicks=clicks)
-        return f"{'Double-c' if clicks == 2 else 'C'}licked ({x}, {y}) [{button}]"
-    pyautogui.click(button=button, clicks=clicks)
-    return f"Clicked at current position [{button}]"
-
-
-def _hotkey(*keys) -> str:
-    _require_pyautogui()
-    pyautogui.hotkey(*keys)
-    return f"Hotkey: {'+'.join(keys)}"
-
-
-def _press(key: str) -> str:
-    _require_pyautogui()
-    pyautogui.press(key)
-    return f"Pressed: {key}"
-
-
-def _scroll(direction: str = "down", amount: int = 3) -> str:
-    _require_pyautogui()
-    vertical   = direction in ("up", "down")
-    amount     = max(1, min(60, abs(int(amount))))
-    # `amount` is wheel notches. pyautogui counts 1/120 of a notch on Windows and
-    # whole notches elsewhere, so "scroll 3" moved the page by nothing on Windows.
-    units      = amount * 120 if sys.platform == "win32" else amount
-    clicks     = units if direction in ("up", "right") else -units
-    pyautogui.scroll(clicks) if vertical else pyautogui.hscroll(clicks)
-    return f"Scrolled {direction} ×{amount}"
-
-
-def _move(x: int, y: int, duration: float = 0.3) -> str:
-    _require_pyautogui()
-    pyautogui.moveTo(x, y, duration=duration)
-    return f"Mouse → ({x}, {y})"
-
-
-def _drag(x1: int, y1: int, x2: int, y2: int, duration: float = 0.5) -> str:
-    _require_pyautogui()
-    pyautogui.moveTo(x1, y1, duration=0.2)
-    pyautogui.dragTo(x2, y2, duration=duration, button="left")
-    return f"Dragged ({x1},{y1}) → ({x2},{y2})"
-
-
-def _clipboard_get() -> str:
-    if _require_pyperclip():
-        return pyperclip.paste()
-    _hotkey("ctrl", "c")
-    time.sleep(0.2)
-    return "(copied — pyperclip unavailable for read)"
-
-
-def _clipboard_paste(text: str) -> str:
-    if _require_pyperclip():
-        pyperclip.copy(text)
-        time.sleep(0.1)
-        _require_pyautogui()
-        paste_key = "command" if _get_os() == "mac" else "ctrl"
-        pyautogui.hotkey(paste_key, "v")
-        return f"Pasted: {text[:60]}{'…' if len(text) > 60 else ''}"
-    return "pyperclip not available"
-
-
-def _screenshot(save_path: str | None = None) -> str:
-    path = _safe_screenshot_path(save_path)
-    from core import this_pc
-    this_pc.picture().save(str(path))
-    return f"Screenshot saved: {path}"
+    time.sleep(0.3)                              # the window that was just brought forward gets its keyboard
+    return "Typed" + _write(str(text or ""), False, interval)
 
 
 def _clear_field() -> str:
     _require_pyautogui()
-    select_key = "command" if _get_os() == "mac" else "ctrl"
-    pyautogui.hotkey(select_key, "a")
+    _with_ctrl("a")
     time.sleep(0.1)
-    pyautogui.press("delete")
+    _press("delete")
     return "Field cleared"
 
-def _focus_window(title: str) -> str:
-    os_name = _get_os()
 
-    if os_name == "windows":
-        from core import this_pc
-        came = this_pc.show_window(title, "front")
-        if came is None:
-            return outcome.failed("focus_window", "no open window has that title", title=title)
-        return f"Focused window: {title}" if came else outcome.failed("focus_window", "Windows did not bring it to the front", title=title)
-
-    if os_name == "mac":
-        script = ('on run argv\n'
-                  'tell application "System Events" to set frontmost of '
-                  '(first process whose name contains (item 1 of argv)) to true\n'
-                  'end run')
-        try:
-            subprocess.run(
-                ["osascript", "-e", script, title],
-                capture_output=True, timeout=5,
-            )
-            time.sleep(0.3)
-            return f"Focused window: {title}"
-        except Exception as e:
-            return f"focus_window (macOS) failed: {e}"
-
-    if os_name == "linux":
-        try:
-            result = subprocess.run(
-                ["wmctrl", "-a", title],
-                capture_output=True, timeout=5,
-            )
-            if result.returncode == 0:
-                time.sleep(0.3)
-                return f"Focused window: {title}"
-        except FileNotFoundError as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        try:
-            result = subprocess.run(
-                ["xdotool", "search", "--name", title, "windowactivate"],
-                capture_output=True, timeout=5,
-            )
-            time.sleep(0.3)
-            return f"Focused window: {title}"
-        except FileNotFoundError:
-            return "focus_window (Linux) requires wmctrl or xdotool"
-        except Exception as e:
-            return f"focus_window (Linux) failed: {e}"
-
-    return f"focus_window: unknown OS '{os_name}'"
-
-def _close_app(app_name: str, confirmed_index: int | None = None) -> str:
-    """Close the application the user named — that one, and never this one.
-
-    THE BUG THIS REPLACES
-        `computer_settings.close_app` was two lines:
-
-            if _OS == "Darwin": pyautogui.hotkey("command", "q")
-            else:               pyautogui.hotkey("alt", "f4")
-
-        No target. It sent Alt+F4 to whatever window had focus, and while
-        somebody is talking to the assistant the window with focus is very
-        often the assistant — which is why people reported that asking it to
-        close an app closed FRIDAY itself. It also returned nothing at all, so
-        the model announced a success it had no information about.
-
-        The keystroke is not fixable by aiming it better. "The focused window"
-        is the wrong idea: the user named an application, so the application is
-        what should be found and asked to close.
-
-    HOW THIS ONE BEHAVES
-        * The name is matched against what is actually RUNNING — no list of
-          applications, so anything on any machine in any country works.
-        * The assistant's own process tree is never a candidate. When the only
-          thing matching is the assistant, that is said out loud rather than
-          obeyed.
-        * Two equally good matches is a question, not a coin toss. Closing the
-          wrong window loses somebody's unsaved work.
-        * It asks politely — WM_CLOSE on Windows, SIGTERM elsewhere — so an
-          application with unsaved changes gets to say so, and it NEVER
-          escalates to a kill.
-        * It then checks whether the process is gone, and answers `done` only
-          if it is.
-    """
-    app_name = (app_name or "").strip()
-    if not app_name:
-        return outcome.failed("close_app", "no application name was given")
-
-    if not appidentity._PSUTIL:
-        return outcome.failed(
-            "close_app",
-            "psutil is not installed, so running applications cannot be found "
-            "- run: pip install psutil",
-            app=app_name,
-        )
-
-    matches = appidentity.running(app_name)
-
-    if not matches:
-        # Nothing, or nothing that is not us. Telling those two apart matters:
-        # "it is not running" and "the only thing by that name is me" need
-        # completely different sentences.
-        including_self = appidentity.running(app_name, include_self=True)
-        if any(m.is_self for m in including_self):
-            return outcome.failed(
-                "close_app",
-                "the only thing matching that name is the assistant itself, "
-                "and it will not close itself - if the user really wants the "
-                "assistant closed they should close its window themselves",
-                app=app_name,
-            )
-        return outcome.failed(
-            "close_app",
-            "no running application matches that name - it may already be "
-            "closed, or be running under a different name",
-            app=app_name,
-        )
-
-    # Group by process NAME, because twenty `opera.exe` are one application
-    # with nineteen helpers, not twenty applications — and closing "Opera"
-    # means all of them. `matches` is already best-first, so insertion order
-    # here ranks the groups.
-    by_name: dict[str, list] = {}
-    for match in matches:
-        by_name.setdefault(match.label, []).append(match)
-
-    ranked = list(by_name.items())          # [(name, [matches...]), ...]
-    target_name, group = ranked[0]
-
-    # Two DIFFERENT applications that answer equally well is a question, not a
-    # coin toss. Only when they tie: "discord" beating "discordcanary" on an
-    # exact match is a clear winner and interrupting the user to confirm it
-    # would be the assistant refusing to do an unambiguous thing.
-    if len(ranked) > 1:
-        best_score = group[0].score
-        tied = [name for name, ms in ranked if ms[0].score == best_score]
-        if len(tied) > 1 and confirmed_index:
-            # The user answered the question. Their answer is in app_name; if
-            # it names exactly one of the tied applications, that one — never
-            # simply the first of the list, which would close the very app
-            # they just said they did NOT mean.
-            want = appidentity.fold(app_name)
-            exact = [n for n in tied if appidentity.fold(n) == want]
-            if len(exact) == 1:
-                target_name, group = exact[0], by_name[exact[0]]
-                tied = [exact[0]]
-        if len(tied) > 1:
-            return outcome.ask(
-                "close_app",
-                f"more than one application matches '{app_name}' equally well: "
-                f"{', '.join(tied[:4])} - which one should be closed?",
-                app=app_name, candidates=len(tied),
-            )
-        print(f"[ComputerControl] close_app: '{app_name}' -> {target_name} "
-              f"(also matched: {', '.join(n for n, _ in ranked[1:5])})")
-
-    closed, still_open, reason = 0, 0, ""
-    for match in group:
-        gone, detail = appidentity.request_close(match)
-        if gone:
-            closed += 1
-        else:
-            still_open += 1
-            reason = reason or detail
-
-    if closed and not still_open:
-        return outcome.done(
-            "close_app", app=app_name, closed=target_name,
-            processes=closed, verified=True,
-        )
-
-    if closed and still_open:
-        # Partly gone. Common and benign for multi-process applications: the
-        # window is shut and a background helper is taking its time. Said as
-        # `unverified` because that is exactly what it is.
-        return outcome.unverified(
-            "close_app",
-            f"{closed} of {closed + still_open} processes closed; the rest are "
-            f"still running - {reason}",
-            app=app_name, closed=target_name,
-        )
-
-    return outcome.failed(
-        "close_app", reason or "the application did not close",
-        app=app_name, matched=target_name,
-    )
+def _smart_type(text: str, clear_first: bool = True) -> str:
+    """The field emptied first, and more than a few words through the clipboard."""
+    _require_pyautogui()
+    text = str(text or "")
+    if clear_first and _clear_field():
+        time.sleep(0.1)
+    return "Smart-typed" + _write(text, len(text) > 20, 0.04)
 
 
-def _screen_find(description: str) -> tuple[int, int] | None:
+def _known(keys) -> list[str]:
+    """The keys by the names the keyboard library knows; one it does not know is said, never passed over."""
+    from core import screenact
+    keys = [screenact.normalise_key(key) for key in keys]
+    if bad := screenact.unknown_key(keys):
+        raise ValueError(f"'{bad}' diye bir tuş yok")
+    return keys
+
+
+def _hotkey(keys) -> str:
+    """"ctrl+c", "Ctrl + C", "ctrl,c" and ["ctrl", "c"] are the same."""
+    from core.screenact import split_keys
+    together = split_keys(keys.lower().replace(",", " ")) if isinstance(keys, str) else [str(key).strip().lower() for key in keys or [] if str(key).strip()]
+    if not together:
+        return outcome.failed("computer_control", "no keys given for hotkey")
+    _require_pyautogui()
+    together = _known(together)
+    pyautogui.hotkey(*together)
+    return f"Hotkey: {'+'.join(together)}"
+
+
+def _press(key: str) -> str:
+    """One key, down and up."""
+    _require_pyautogui()
+    key = _known([str(key).strip() or key])[0]
+    pyautogui.press(key)
+    return "Pressed: " + str(key)
+
+
+# ── mouse ────────────────────────────────────────────────────────────────────
+def _click(x=None, y=None, button: str = "left", clicks: int = 1) -> str:
+    _require_pyautogui()
+    here = x is None or y is None
+    pyautogui.click(*([] if here else [x, y]), button=button, clicks=clicks)
+    return f"{'Double-clicked' if clicks == 2 else 'Clicked'} {'at current position' if here else (x, y)} [{button}]"
+
+
+def _move(x: int, y: int) -> str:
+    _require_pyautogui()
+    pyautogui.moveTo(x, y, duration=0.3)
+    return f"Mouse → ({x}, {y})"
+
+
+def _drag(x1: int, y1: int, x2: int, y2: int) -> str:
+    _require_pyautogui()
+    pyautogui.moveTo(x1, y1, duration=0.2)
+    pyautogui.dragTo(x2, y2, duration=0.5, button="left")
+    return f"Dragged ({x1},{y1}) → ({x2},{y2})"
+
+
+def _scroll(direction: str = "down", amount: int = 3) -> str:
+    """`amount` in notches of the wheel; pyautogui counts one as 120 on Windows."""
+    _require_pyautogui()
+    notches = min(max(abs(int(amount)), 1), 60)
+    way = notches * (120 if _get_os() == "windows" else 1) * (1 if direction in ("up", "right") else -1)
+    (pyautogui.scroll if direction in ("up", "down") else pyautogui.hscroll)(way)
+    return f"Scrolled {direction} ×{notches}"
+
+
+# ── clipboard and picture ────────────────────────────────────────────────────
+def _clipboard_get() -> str:
+    """What was copied last."""
+    if _require_pyperclip():
+        return str(pyperclip.paste() or "")
+    _require_pyautogui()
+    _with_ctrl("c")
+    return "(copied; it cannot be read back without pyperclip)"
+
+
+def _clipboard_paste(text: str) -> str:
+    _require_pyautogui()
+    return f"Pasted: {_short(text)}" if _paste_text(text) else "pyperclip not available"
+
+
+_SAFE_SCREENSHOT_ROOTS = (Path.home(),)
+
+
+def _safe_screenshot_path(requested: Optional[str]) -> Path:
+    """Where it was asked for, as long as that is the user's own; else the desktop."""
+    from core import places
+    try:
+        path = Path(requested).expanduser().resolve() if requested else None
+        if path and any(path.is_relative_to(root.resolve()) for root in _SAFE_SCREENSHOT_ROOTS):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            return path
+    except (OSError, ValueError) as exc:
+        _swallowed(exc)
+    return places.known("desktop") / "friday_screenshot.png"
+
+
+def _screenshot(save_path: Optional[str] = None) -> str:
+    from core import this_pc
+    path = _safe_screenshot_path(save_path)
+    this_pc.picture().save(str(path))
+    return f"Screenshot saved: {path}"
+
+
+def _screen_find(description: str) -> Optional[tuple[int, int]]:
+    """Where a thing described in words stands, by showing the model a picture of the screen."""
     from core import gemini
     if not gemini.api_key():
-        print("[ComputerControl] ⚠️ No API key for screen_find")
+        print("[ComputerControl] ekranda aramak için API anahtarı yok")
+        return None
+    try:
+        from google.genai import types
+        _require_pyautogui()
+        width, height = pyautogui.size()
+        png = io.BytesIO()
+        pyautogui.screenshot().save(png, format="PNG")
+        asked = (f"The picture is a computer screen of {width}×{height} pixels. Where is the middle of this: '{description}'? "
+                 "Answer with nothing but x,y in pixels, or NOT_FOUND when it is not there.")
+        said = gemini.call([types.Part.from_bytes(data=png.getvalue(), mime_type="image/png"), asked], tier=gemini.FAST, timeout_ms=20_000)
+        place = re.search(r"(\d+)\s*,\s*(\d+)", (said.text if said else "") or "")
+        return (int(place[1]), int(place[2])) if place else None
+    except Exception as exc:                                   # noqa: BLE001 - then it was not found
+        print(f"[ComputerControl] ekranda aranamadı: {exc}")
         return None
 
+
+# ── what goes into a form ────────────────────────────────────────────────────
+_MADE_UP = {"first": "Deniz Umut Derya Ege Çınar Ada Toprak Güneş Yağmur Bulut Evren Özgür", "last": "Yılmaz Kaya Demir Çelik Şahin Aydın Arslan Doğan Kılıç Koç",
+            "street": "Çınar Sokak,Gül Sokak,Atatürk Caddesi,Okul Sokak,Bahçe Sokak", "city": "Ankara,İstanbul,İzmir,Antalya,Bursa"}
+
+
+def _random_data(data_type: str) -> str:
+    """Something made up for a form that is only being tried; the addresses belong to nobody."""
+    from core.turkish import fold
+    first, last = (random.choice(_MADE_UP[key].split()) for key in ("first", "last"))
+    street, city = (random.choice(_MADE_UP[key].split(",")) for key in ("street", "city"))
+    kind = data_type.lower().strip()
+    if kind == "password":
+        signs = "!@#$%"
+        letters = [secrets.choice(some) for some in (string.ascii_uppercase, string.ascii_lowercase, string.digits, signs)]
+        letters += [secrets.choice(string.ascii_letters + string.digits + signs) for _ in range(10)]
+        secrets.SystemRandom().shuffle(letters)
+        return "".join(letters)
+    made = {"first_name": first, "last_name": last, "name": f"{first} {last}", "city": city, "address": f"{street} No: {random.randint(1, 120)}",
+            "username": f"{fold(first)}{random.randint(100, 9999)}", "email": f"{fold(first)}.{fold(last)}{random.randint(10, 999)}@example.com",
+            "phone": f"+90 555 {random.randint(100, 999)} {random.randint(10, 99)} {random.randint(10, 99)}", "zip_code": f"{random.randint(1, 81):02d}{random.randint(0, 999):03d}",
+            "birthday": f"{random.randint(1, 28):02d}.{random.randint(1, 12):02d}.{random.randint(1980, 2000)}"}
+    return made.get(kind) or f"random_{data_type}_{random.randint(1000, 9999)}"
+
+
+def _user_profile() -> dict:
+    """What the memory knows of the user: name, city, address …"""
     try:
-        from google.genai import types as gtypes
+        from memory.memory_manager import _entry_value, load_memory
+        return {key: _entry_value(entry) for key, entry in (load_memory().get("identity") or {}).items()}
+    except Exception as exc:                                   # noqa: BLE001
+        _swallowed(exc)
+        return {}
 
-        _require_pyautogui()
-        w, h  = pyautogui.size()
-        img   = pyautogui.screenshot()
-        buf   = io.BytesIO()
-        img.save(buf, format="PNG")
-        image_bytes = buf.getvalue()
 
-        prompt = (
-            f"This is a screenshot of a {w}×{h} pixel screen. "
-            f"Locate the UI element described as: '{description}'. "
-            f"Reply with ONLY the center coordinates as: x,y "
-            f"If the element is not visible, reply: NOT_FOUND"
-        )
+def _user_data(field: str) -> str:
+    return _user_profile().get(field) or outcome.failed("computer_control", "requested user field is not recorded", field=field)
 
-        response = gemini.call(
-            [gtypes.Part.from_bytes(data=image_bytes, mime_type="image/png"), prompt],
-            tier=gemini.FAST, timeout_ms=20_000,
-        )
-        if response is None:
-            return None
 
-        text = (response.text or "").strip()
-        if "NOT_FOUND" in text.upper():
-            return None
+# ── windows and programs ─────────────────────────────────────────────────────
+def _focus_window(title: str) -> str:
+    """The window with this in its title. The title is only ever a word to compare, never part of a command."""
+    system, fine = _get_os(), f"Focused window: {title}"
+    if system == "windows":
+        from core import this_pc
+        came = this_pc.show_window(title, "front")
+        why = "no open window has that title" if came is None else "Windows did not bring it to the front"
+        return fine if came else outcome.failed("focus_window", why, title=title)
+    mac = 'on run argv\ntell application "System Events" to set frontmost of (first process whose name contains (item 1 of argv)) to true\nend run'
+    ways = [["osascript", "-e", mac, title]] if system == "mac" else [["wmctrl", "-a", title], ["xdotool", "search", "--name", title, "windowactivate"]]
+    why = "no open window has that title"
+    for way in ways:
+        try:
+            if subprocess.run(way, capture_output=True, timeout=5).returncode == 0:
+                time.sleep(0.3)
+                return fine
+        except FileNotFoundError:
+            why = f"{way[0]} is not installed"
+        except subprocess.TimeoutExpired:
+            why = f"{way[0]} did not answer"
+    return outcome.failed("focus_window", why, title=title)
 
-        match = re.search(r"(\d+)\s*,\s*(\d+)", text)
-        if match:
-            return int(match.group(1)), int(match.group(2))
 
-    except Exception as e:
-        print(f"[ComputerControl] ⚠️ screen_find failed: {e}")
+def _close_app(app_name: str, confirmed_index=None) -> str:
+    """Ask the named program to close, with all its processes, and see whether it did. FRIDAY herself never closes this way, a program that
+    wants to save first is left to ask, and of two that fit alike the user says which."""
+    name, me = (app_name or "").strip(), "close_app"
+    if not name:
+        return outcome.failed(me, "no application name was given")
+    if not appidentity._PSUTIL:
+        return outcome.failed(me, "psutil is not installed, so running applications cannot be found - run: pip install psutil", app=name)
+    found = appidentity.running(name)
+    if not found:
+        if any(match.is_self for match in appidentity.running(name, include_self=True)):
+            return outcome.failed(me, "the only thing matching that name is the assistant itself, and it will not close itself - if the user really wants the "
+                                  "assistant closed they should close its window themselves", app=name)
+        return outcome.failed(me, "no running application matches that name - it may already be closed, or be running under a different name", app=name)
 
-    return None
+    programs: dict[str, list] = {}                             # twenty processes of one name are one program; the best fit is first
+    for match in found:
+        programs.setdefault(match.label, []).append(match)
+    alike = [label for label, group in programs.items() if group[0].score == found[0].score]
+    if len(alike) > 1:
+        exactly = [label for label in alike if appidentity.fold(label) == appidentity.fold(name)] if confirmed_index else []
+        if len(exactly) != 1:
+            return outcome.ask(me, f"more than one application matches '{name}' equally well: {', '.join(alike[:4])} - which one should be closed?",
+                               app=name, candidates=len(alike))
+        alike = exactly
+    label = alike[0]
+    if len(programs) > 1:
+        print(f"[ComputerControl] close_app: '{name}' -> {label} (uyan ötekiler: {', '.join(other for other in list(programs)[:5] if other != label)})")
 
-def _computer_control(
-    parameters: dict,
-    response=None,
-    player=None,
-    session_memory=None,
-) -> str:
-    """
-    Dispatch table for all computer control actions.
+    answers = [appidentity.request_close(match) for match in programs[label]]
+    left = [why for gone, why in answers if not gone]
+    if not left:
+        return outcome.done(me, app=name, closed=label, processes=len(answers), verified=True)
+    why = next(filter(None, left), "the application did not close")
+    if len(left) < len(answers):
+        return outcome.unverified(me, f"{len(answers) - len(left)} of {len(answers)} processes closed; the rest are still running - {why}", app=name, closed=label)
+    return outcome.failed(me, why, app=name, matched=label)
 
-    parameters keys (all optional unless noted):
-      action        : (required) one of the actions listed below
-      text          : text to type or paste
-      x, y          : screen coordinates
-      button        : 'left' | 'right' (default: left)
-      keys          : hotkey string, e.g. 'ctrl+c'
-      key           : single key name, e.g. 'enter'
-      direction     : 'up' | 'down' | 'left' | 'right'
-      amount        : scroll amount (default: 3)
-      seconds       : wait duration
-      title         : window title fragment for focus_window
-      description   : natural-language element description for screen_find/click
-      type          : data type for random_data
-      field         : memory field name for user_data
-      clear_first   : bool, clear field before typing (default: true)
-      path          : save path for screenshot (must be inside home dir)
 
-    Actions:
-      type          — type text at cursor
-      smart_type    — clear field + type (clipboard-backed)
-      click         — left click
-      double_click  — double left click
-      right_click   — right click
-      move          — move mouse
-      drag          — click-drag between two points
-      hotkey        — key combination
-      press         — single key
-      scroll        — scroll the wheel
-      copy          — read clipboard
-      paste         — write + paste clipboard
-      screenshot    — capture screen (safe path only)
-      wait          — sleep N seconds
-      clear_field   — select-all + delete
-      focus_window  — bring window to foreground
-      screen_find   — AI element finder (returns x,y)
-      screen_click  — AI element finder + click
-      random_data   — generate fake form data
-      user_data     — pull real data from memory
-    """
+# ── one step by its name ─────────────────────────────────────────────────────
+def _copy(params: dict) -> str:
+    text = params.get("text")
+    if not text:
+        return _clipboard_get()
+    from core import this_pc
+    this_pc.clipboard_write(text)
+    return outcome.done("computer_control", operation="copy", on_clipboard=str(text)[:60])
+
+
+def _find(params: dict) -> str:
+    place = _screen_find(params.get("description", ""))
+    return "{},{}".format(*place) if place else "NOT_FOUND"
+
+
+def _find_and_click(params: dict) -> str:
+    what = params.get("description", "")
+    place = _screen_find(what)
+    if not place:
+        return f"Element not found on screen: '{what}'"
+    time.sleep(0.2)
+    _click(*place)
+    return f"Clicked '{what}' at {place}"
+
+
+def _wait(params: dict) -> str:
+    seconds = min(float(params.get("seconds", 1.0)), 30.0)
+    time.sleep(seconds)
+    return f"Waited {seconds}s"
+
+
+def _pc(name: str, *args) -> str:
+    from core import this_pc
+    return getattr(this_pc, name)(*args)
+
+
+def _numbers(params: dict, *names: str) -> list[int]:
+    return [int(params.get(name, 0)) for name in names]
+
+
+_STEPS = {
+    "type": lambda p: _type(p.get("text", "")),
+    "smart_type": lambda p: _smart_type(p.get("text", ""), clear_first=p.get("clear_first", True)),
+    "click": lambda p: _click(p.get("x"), p.get("y")),
+    "double_click": lambda p: _click(p.get("x"), p.get("y"), clicks=2),
+    "right_click": lambda p: _click(p.get("x"), p.get("y"), button="right"),
+    "move": lambda p: _move(*_numbers(p, "x", "y")),
+    "drag": lambda p: _drag(*_numbers(p, "x1", "y1", "x2", "y2")),
+    "hotkey": lambda p: _hotkey(p.get("keys", "")),
+    "press": lambda p: _press(p.get("key", "enter")),
+    "scroll": lambda p: _scroll(p.get("direction", "down"), p.get("amount", 3)),
+    "copy": _copy,
+    "paste": lambda p: _clipboard_paste(str(p.get("text") or "")),
+    "clear_field": lambda p: _clear_field(),
+    "screenshot": lambda p: _screenshot(p.get("path")),
+    "screen_find": _find,
+    "screen_click": _find_and_click,
+    "wait": _wait,
+    "focus_window": lambda p: _focus_window(p.get("title", "")),
+    "close_app": lambda p: _close_app(p.get("app_name") or p.get("text") or "", confirmed_index=p.get("confirmed")),
+    "end_program": lambda p: _pc("end_program", p.get("app_name") or ""),
+    "busiest": lambda p: _pc("busiest"),
+    "random_data": lambda p: _random_data(p.get("type", "name")),
+    "user_data": lambda p: _user_data(p.get("field", "name")),
+}
+_STEPS.update(left_click=_STEPS["click"], close_application=_STEPS["close_app"], quit_app=_STEPS["close_app"])
+
+
+def _computer_control(parameters: dict, player=None) -> str:
+    """The step itself, once it may be done. The log gets its name only: what is typed is the user's own."""
     params = parameters or {}
-    action = params.get("action", "").lower().strip()
-
-    if not action:
-        return outcome.failed("computer_control", "no action specified")
-
-    if player:
-        # Terminal, not the HUD: the activity log is for the conversation and
-        # for problems, not a receipt for every keystroke. See
-        # core/outcome.is_problem().
-        print(f"[ComputerControl] {action}")
-
+    action = str(params.get("action") or "").lower().strip()
+    if action not in _STEPS:
+        return outcome.failed("computer_control", "unknown action" if action else "no action specified", operation=action or None)
     print(f"[ComputerControl] ▶ {action}")
-
     try:
-
-        if action == "type":
-            return _type(params.get("text", ""))
-
-        if action == "smart_type":
-            return _smart_type(
-                params.get("text", ""),
-                clear_first=params.get("clear_first", True),
-            )
-
-        if action in ("click", "left_click"):
-            return _click(params.get("x"), params.get("y"), "left", 1)
-
-        if action == "double_click":
-            return _click(params.get("x"), params.get("y"), "left", 2)
-
-        if action == "right_click":
-            return _click(params.get("x"), params.get("y"), "right", 1)
-
-        if action == "move":
-            return _move(int(params.get("x", 0)), int(params.get("y", 0)))
-
-        if action == "drag":
-            return _drag(
-                int(params.get("x1", 0)), int(params.get("y1", 0)),
-                int(params.get("x2", 0)), int(params.get("y2", 0)),
-            )
-
-        if action == "hotkey":
-            raw  = params.get("keys", "")
-            # "ctrl+c", "ctrl + c", "ctrl,c" and ["ctrl","c"] all mean the same.
-            keys = ([k.strip().lower() for k in re.split(r"[+,\s]+", raw) if k.strip()]
-                    if isinstance(raw, str) else [str(k).strip().lower() for k in (raw or [])])
-            if not keys:
-                return outcome.failed("computer_control", "no keys given for hotkey")
-            return _hotkey(*keys)
-
-        if action == "press":
-            return _press(params.get("key", "enter"))
-
-        if action == "scroll":
-            return _scroll(
-                direction=params.get("direction", "down"),
-                amount=int(params.get("amount", 3)),
-            )
-
-        if action == "copy":
-            if params.get("text"):
-                from core import this_pc
-                this_pc.clipboard_write(params["text"])
-                return outcome.done("computer_control", operation="copy", on_clipboard=str(params["text"])[:60])
-            return _clipboard_get()
-
-        if action == "busiest":
-            from core import this_pc
-            return this_pc.busiest()
-
-        if action == "end_program":
-            from core import this_pc
-            return this_pc.end_program(params.get("app_name") or "")
-
-        if action == "paste":
-            return _clipboard_paste(params.get("text", ""))
-
-        if action == "screenshot":
-            return _screenshot(params.get("path"))
-
-        if action == "screen_find":
-            coords = _screen_find(params.get("description", ""))
-            return f"{coords[0]},{coords[1]}" if coords else "NOT_FOUND"
-
-        if action == "screen_click":
-            desc   = params.get("description", "")
-            coords = _screen_find(desc)
-            if coords:
-                time.sleep(0.2)
-                _click(x=coords[0], y=coords[1])
-                return f"Clicked '{desc}' at {coords}"
-            return f"Element not found on screen: '{desc}'"
-
-        if action == "wait":
-            secs = float(params.get("seconds", 1.0))
-            secs = min(secs, 30.0)
-            time.sleep(secs)
-            return f"Waited {secs}s"
-
-        if action == "clear_field":
-            return _clear_field()
-
-        if action == "focus_window":
-            return _focus_window(params.get("title", ""))
-
-        if action in ("close_app", "close_application", "quit_app"):
-            return _close_app(
-                params.get("app_name") or params.get("text") or "",
-                confirmed_index=params.get("confirmed"),
-            )
-
-        if action == "random_data":
-            dt     = params.get("type", "name")
-            result = _random_data(dt)
-            print(f"[ComputerControl] Generated synthetic field: {dt}")
-            return result
-
-        if action == "user_data":
-            field   = params.get("field", "name")
-            profile = _user_profile()
-            value   = profile.get(field, "")
-            if not value:
-                return outcome.failed("computer_control", "requested user field is not recorded", field=field)
-            return value
-
-        return outcome.failed("computer_control", "unknown action", operation=action)
-
-    except Exception as e:
-        print(f"[ComputerControl] ❌ {action}: {e}")
-        return outcome.failed("computer_control", str(e), operation=action)
+        return _STEPS[action](params)
+    except Exception as exc:                                   # noqa: BLE001 - told, never thrown at the voice
+        print(f"[ComputerControl] {action} olmadı: {exc}")
+        return outcome.failed("computer_control", str(exc), operation=action)
 
 
 # Generic input is not a reliable way to classify the effect of a UI action.
@@ -698,7 +414,7 @@ def _desktop_snapshot():
             tuple((element.rect, element.focused) for element in view.elements))
 
 
-def _request_desktop_input(params, response, player, session_memory):
+def _request_desktop_input(params, player):
     from core import confirm
     request = copy.deepcopy(params)
     before = _desktop_snapshot()
@@ -729,7 +445,7 @@ def _request_desktop_input(params, response, player, session_memory):
             _focus_window(before[2])
             if _desktop_snapshot() != before:
                 return outcome.failed("computer_control", "target changed after consent request; no input was delivered")
-            result = _computer_control(request, response, player, session_memory)
+            result = _computer_control(request, player)
             if str(result).startswith("status="):
                 return result
             return outcome.unverified("computer_control", "input delivered; inspect the application's actual result", operation=request["action"])
@@ -761,12 +477,12 @@ def _window_text() -> str:
         return ""
 
 
-def computer_control(parameters: dict = None, response=None, player=None, session_memory=None) -> str:
+def computer_control(parameters: dict = None, player=None) -> str:
     try:
         params = parameters or {}
         if params.get("action", "").lower().strip() in _INPUT_ACTIONS:
-            return _request_desktop_input(params, response, player, session_memory)
-        result = _computer_control(params, response, player, session_memory)
+            return _request_desktop_input(params, player)
+        result = _computer_control(params, player)
         action = params.get("action", "").lower().strip()
         if action == "copy" and not params.get("text"):
             return outcome.untrusted("clipboard", result)
@@ -776,109 +492,45 @@ def computer_control(parameters: dict = None, response=None, player=None, sessio
     except Exception as exc:
         return outcome.failed("computer_control", str(exc))
 
+def _field(kind: str, said: str) -> dict:
+    return {"type": kind, "description": said}
 
-# ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
+
 TOOL = {
     "name": "computer_control",
     "description": (
-        "Generic keyboard/mouse input requires a matching HUD approval bound to the observed window. Model flags cannot authorize it. "
-        "Direct computer control: type, click, hotkeys, scroll, move mouse, "
-        "screenshots, find elements on screen, the clipboard, and CLOSE an application. "
-        "Use action='close_app' with 'app_name' whenever the user asks to "
-        "close, quit or exit a program - 'close Spotify', 'quit Chrome'. "
-        "Always name the application in 'app_name'; there is no action that "
-        "closes 'whatever is in front', because that is usually the assistant. "
-        "end_program ends one that no longer answers (asked on the screen; unsaved work is lost); busiest tells which programs use "
-        "the processor and the memory most. copy tells what is on the clipboard; copy with text puts that text there. "
-        "To OPEN an application use the open_app tool instead. "
-        "Read the status the tool returns: 'done' means it was confirmed, "
-        "'unverified' means it was requested and could NOT be confirmed - say "
-        "so rather than claiming success - and 'ask' means nothing was done "
-        "and the question must go to the user first."
-    ),
+        "Mouse, keyboard, clipboard and screen, one step at a time, and closing a program. Typing, clicking and keys go only to the window the user "
+        "approves on the screen; no argument can approve it. To close or quit a program use close_app with its name in app_name ('Spotify'yi kapat'); "
+        "nothing closes 'whatever is in front', because that is mostly the assistant. end_program ends one that no longer answers (asked on the screen, "
+        "unsaved work is lost); busiest tells what uses the processor and memory most. copy reads the clipboard, copy with text puts that text on it. "
+        "Opening a program is open_app. Go by the status that comes back: done was seen to happen; unverified was sent but could not be seen, so say it "
+        "that way; ask means nothing was done and the user has to answer first."),
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {
-                "type": "STRING",
-                "description": "type | smart_type | click | double_click | right_click | hotkey | press | scroll | move | copy | paste | screenshot | wait | clear_field | focus_window | close_app | end_program | busiest | screen_find | screen_click | random_data | user_data"
-            },
-            "app_name": {
-                "type": "STRING",
-                "description": (
-                    "For close_app and end_program: the application to close, named as the "
-                    "user said it. Any application running on the machine "
-                    "works - there is no fixed list. Never leave this empty."
-                )
-            },
-            "confirmed": {
-                "type": "BOOLEAN",
-                "description": (
-                    "For close_app: set true only after the tool asked which "
-                    "application was meant AND the user answered. Pass their "
-                    "answer in 'app_name'."
-                )
-            },
-            "text": {
-                "type": "STRING",
-                "description": "Text to type, paste or put on the clipboard (copy)"
-            },
-            "x": {
-                "type": "INTEGER",
-                "description": "X coordinate"
-            },
-            "y": {
-                "type": "INTEGER",
-                "description": "Y coordinate"
-            },
-            "keys": {
-                "type": "STRING",
-                "description": "Key combination e.g. 'ctrl+c'"
-            },
-            "key": {
-                "type": "STRING",
-                "description": "Single key e.g. 'enter'"
-            },
-            "direction": {
-                "type": "STRING",
-                "description": "up | down | left | right"
-            },
-            "amount": {
-                "type": "INTEGER",
-                "description": "Scroll amount (default: 3)"
-            },
-            "seconds": {
-                "type": "NUMBER",
-                "description": "Seconds to wait"
-            },
-            "title": {
-                "type": "STRING",
-                "description": "Window title for focus_window"
-            },
-            "description": {
-                "type": "STRING",
-                "description": "Element description for screen_find/screen_click"
-            },
-            "type": {
-                "type": "STRING",
-                "description": "Data type for random_data"
-            },
-            "field": {
-                "type": "STRING",
-                "description": "Field for user_data: name|email|city"
-            },
-            "clear_first": {
-                "type": "BOOLEAN",
-                "description": "Clear field before typing (default: true)"
-            },
-            "path": {
-                "type": "STRING",
-                "description": "Save path for screenshot"
-            }
+            "action": _field("STRING", " | ".join(step for step in _STEPS if step not in ("left_click", "close_application", "quit_app"))),
+            "app_name": _field("STRING", "close_app, end_program: the program as the user called it; any that is running. Never empty."),
+            "confirmed": _field("BOOLEAN", "close_app: true only after the tool has asked which program was meant and the user has answered; their answer is app_name."),
+            "text": _field("STRING", "What to type, paste or put on the clipboard"),
+            "x": _field("INTEGER", "Across, in pixels"),
+            "y": _field("INTEGER", "Down, in pixels"),
+            "x1": _field("INTEGER", "drag: from here, across"),
+            "y1": _field("INTEGER", "drag: from here, down"),
+            "x2": _field("INTEGER", "drag: to here, across"),
+            "y2": _field("INTEGER", "drag: to here, down"),
+            "keys": _field("STRING", "hotkey: keys pressed together, 'ctrl+c'"),
+            "key": _field("STRING", "press: one key, 'enter'"),
+            "direction": _field("STRING", "scroll: up | down | left | right"),
+            "amount": _field("INTEGER", "scroll: notches of the wheel (3)"),
+            "seconds": _field("NUMBER", "wait: how long, at most 30"),
+            "title": _field("STRING", "focus_window: a word of the window's title"),
+            "description": _field("STRING", "screen_find, screen_click: what to look for"),
+            "type": _field("STRING", "random_data: name | first_name | last_name | email | username | password | phone | birthday | address | zip_code | city"),
+            "field": _field("STRING", "user_data: name | email | city …"),
+            "clear_first": _field("BOOLEAN", "smart_type: empty the field first (true)"),
+            "path": _field("STRING", "screenshot: where to save it"),
         },
-        "required": [
-            "action"
-        ]
+        "required": ["action"],
     },
     "handler": computer_control,
 }

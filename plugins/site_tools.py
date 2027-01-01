@@ -479,7 +479,7 @@ RUN = {"stairs": (_stairs, "Merdiven"), "zoning": (_zoning, "İmar hesabı"), "t
        "roof": (_roof, "Çatı"), "daylight": (_daylight, "Gün ışığı"), "pool": (_pool, "Havuz")}
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     p = parameters or {}
     action = str(p.get("action") or "").strip().lower()
     if action not in RUN:

@@ -166,7 +166,7 @@ def _research_full(tmp):
         if "Plan the research" in system:
             return {"text": json.dumps({"goal": "Ahşap cephe bakımı", "report_language": "Türkçe", "complete_answer": "aralık",
                                         "subquestions": [{"q": "Bakım aralığı?", "queries": ["ahşap cephe bakım"]}]})}
-        if "Write the research report" in system:
+        if "[PHASE: WRITE]" in system:
             return {"text": "## Özet\nAhşap cephe beş yılda bir bakım ister [1]. Uydurma [7]."}
         return {"text": '{"gaps": [], "unsupported": []}'}
     from core.tasks import web
@@ -909,6 +909,39 @@ def _receiver_update(_tmp):
     return True, "üç yoldan bulunan cihazlar ayrıldı; eski alıcı güncellendi, günceline dokunulmadı"
 
 
+@trial("projector_repair", "sahte projeksiyon")
+def _projector_repair(_tmp):
+    """Put on, tied to the phone and woken, from one sentence and without a step for the user."""
+    from core import adb_control as a, projector_link as pl, sync_hub
+    it = {"installed": 0, "linked": False, "asked": False, "line": False, "hands": False}
+
+    def shell(cmd, _name="", timeout=20):
+        if "setup?s=" in cmd:
+            it["asked"] = True
+        elif "force-stop" in cmd:
+            it["line"] = True
+        elif "settings delete" in cmd:
+            it["hands"] = True
+        elif "dumpsys accessibility" in cmd:
+            return True, "Bound services:{" + ("FRIDAY Alıcı" if it["hands"] else "") + "}"
+        elif "uiautomator" in cmd:
+            words = "BAĞLAN" if it["asked"] else f"Bağlantı: {'kurulu' if it['linked'] else 'kurulmadı'}&#10;FRIDAY HTTPS köprüsü: {'HTTPS bağlı' if it['line'] else 'kapalı'}"
+            return True, f'<?xml version="1.0"?><hierarchy><node package="{a.ALICI_PKG}" text="{words}" bounds="[0,0][20,20]"/></hierarchy>'
+        return True, ""
+    clock = [0.0]
+    scr = Screen()
+    with patch.object(a, "shell", shell), patch.object(a, "_target", lambda _n="": ("1:5555", "Salon")), patch.object(a, "resolve", lambda _n="": ("Salon", {"ip": "1"})), \
+            patch.object(a, "receiver_versions", lambda _n="": (it["installed"], 52)), patch.object(a, "press", lambda *_a, **_k: (True, "")), \
+            patch.object(a, "install_receiver", lambda _n="", **_k: it.update(installed=52) or (True, "")), \
+            patch.object(a, "tap", lambda *_a, **_k: it.update(asked=False, linked=True) or (True, "")), patch.object(sync_hub, "setup_code", lambda *_a: "kod"), \
+            patch.object(pl, "time", types.SimpleNamespace(sleep=lambda s: clock.__setitem__(0, clock[0] + s), monotonic=lambda: clock[0])):
+        use("android_device", {"action": "repair"}, scr)
+        need(_until(lambda: scr.said), "onarımın sonucu söylenmedi")
+    said = " ".join(map(str, scr.said))
+    need(it["installed"] and it["linked"] and it["line"] and it["hands"] and "READY" in said and "NOT READY" not in said, f"projeksiyon onarılmadı: {it} {said[:200]}")
+    return True, "kurdu, telefona bağladı, yeniden başlattı, tuş hizmetini uyandırdı; kullanıcıya adım kalmadı"
+
+
 @trial("update_manifest")
 def _manifest(_tmp):
     """The release paper: right signer and newer version pass; an older version, another product or a wrong file do not."""
@@ -1476,6 +1509,22 @@ def _arch_critic(tmp):
         need("Tamam" in use("architect", {"action": "accept", "request": "yatak odası 1 küçük kalsın"}), "bilerek yapılanı kabul etmedi")
         need(not room(folder) and room(), "kabul edilen not susmadı ya da her projede sustu")
     return True, "karanlık ve küçük odayı söyledi; 'bilerek yaptım' denince yalnız o projede sustu"
+
+
+@trial("arch_simple")
+def _arch_simple(_tmp):
+    """A room larger by the measure said, the pool put elsewhere, a part taken away: exact, and no model is asked."""
+    from core import verify
+    from plugins import _arch_templates as ready
+    from plugins import _blender_brain as brain
+    from plugins import architect as ar
+    plan = dict(ready.fallback_plan("3+1 iki katlı villa çiz, 12x10 metre, arkada havuz"), window_rule=3)
+    with patch("core.gemini.as_json", side_effect=AssertionError("model çağrıldı")):
+        for said in ("mutfağı 3 m² küçült", "yatak odası 1'i 50 cm sağa doğru büyüt", "havuzu sağa al", "havuzu kaldır"):
+            wrong = verify.edit_problems(said, plan, brain.edit_plan(plan, said))
+            need(not wrong, f"{said}: {'; '.join(wrong)}")
+    need(not [n for n in ar.check(plan) if "%0'i" in n], "penceresiz oda kaldı")
+    return True, "dört değişiklik modele sorulmadan, tam ölçüsüyle yapıldı; penceresiz oda yok"
 
 
 @trial("mcp_servers", "sahte sunucu")
@@ -2194,3 +2243,36 @@ def _blender_modern(tmp):
     need(-7 < x < 0 and -4 < y < 4 and 0.5 < z < 2.5, f"iç mekân kamerası salonda değil: {dusk['cam']}")
     need(dusk["lamps"] >= 4 and day["lamps"] == 0, f"akşam oda ışıkları yanmadı: {dusk['lamps']}")
     return True, f"gerçek Blender'da {len(day['names'])} parça; gündüz bahçeden, akşam salondan; istenen her parça yerinde"
+
+
+@trial("crash_record")
+def _crash_record(tmp):
+    """A program below Python is really brought down: its place must be in the record. On Windows the screen is then read from a thread that ends and from this one."""
+    import os
+    import subprocess
+    import sys
+    import threading
+    from core import com_home, screenview
+    code = ("import faulthandler, sys\nfrom pathlib import Path\nfrom core import logbook\nlogbook._watch_hard_crashes(Path(sys.argv[1]))\n"
+            "def burada_dustu(): faulthandler._sigsegv()\nburada_dustu()\n")
+    done = subprocess.run([sys.executable, "-c", code, str(tmp)], cwd=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), capture_output=True, timeout=60)
+    log = (tmp / "cokme.log").read_text(encoding="utf-8", errors="replace")
+    need(done.returncode != 0 and "burada_dustu" in log, f"çökmenin yeri kaydolmadı: {log[-200:]}")
+    com_home.ready()
+    if os.name != "nt":
+        return True, "düşen programın yeri kaydoldu; Windows'un pencere okuması yalnız Windows'ta denenir"
+    import ctypes
+    import time
+    rows, wrong = [], []
+
+    def look():
+        try:
+            rows.append(len(screenview._scan_at_once(ctypes.windll.user32.GetDesktopWindow(), 1.0, time.monotonic() + 5)))
+        except Exception as exc:
+            wrong.append(repr(exc))
+    first = threading.Thread(target=look)
+    first.start()
+    first.join(30)
+    look()
+    need(len(rows) == 2 and not wrong, f"ilk okuyan bitince pencere okunamadı: {wrong}")
+    return True, "düşen programın yeri kaydoldu; pencere, ilk okuyan iş bittikten sonra da okundu"

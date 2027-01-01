@@ -42,14 +42,8 @@ class EveryRung(unittest.TestCase):
         parts = gemini._to_live_parts(["Bu resmi anlat", photo()])
         self.assertTrue(any("inline_data" in p for p in parts))
 
-    def test_call_turns_pictures_into_parts_before_any_rung(self):
-        seen = {}
-
-        def fake_messages(contents, config):
-            seen["contents"] = contents
-            raise RuntimeError("stop")
-        with patch.object(gemini, "_to_openai_messages", side_effect=fake_messages):
-            norm = gemini.normalize_media(["anlat", photo()])
+    def test_pictures_become_parts_before_any_rung(self):
+        norm = gemini.normalize_media(["anlat", photo()])
         self.assertTrue(gemini.has_image(norm))
         self.assertTrue(all(not gemini._is_pil(x) for x in norm))
         self.assertEqual(norm[0], "anlat")

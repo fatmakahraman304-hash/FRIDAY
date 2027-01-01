@@ -211,6 +211,9 @@ def file(name: str, where: Path | None = None, depth: int = 4, seconds: float = 
             pool += [at / f for f in files if fits(words, _tokens(f) + above) and any(turkish.alike(w, t) for w in words for t in _tokens(f))]
         if newest and pool:
             pool = [max(pool, key=lambda q: q.stat().st_mtime if q.exists() else 0)]
+    if len(pool) > 1:                                     # "kat planı pdf" is "Kat Planı.pdf", not "kat planı v2.pdf"
+        whole = [p for p in pool if sorted(_tokens(p.name)) == sorted(_tokens(name))]
+        pool = whole if len(whole) == 1 else pool
     if len(pool) == 1:
         return pool[0], []
     return None, sorted(pool, key=lambda q: -q.stat().st_mtime if q.exists() else 0)[:6]

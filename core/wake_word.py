@@ -1,186 +1,125 @@
-"""Offline 'Hey FRIDAY' detection on 16 kHz microphone frames."""
+""""Hey FRIDAY", heard on this computer without the internet (Vosk's small English model, 16 kHz sound)."""
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
-from importlib.util import find_spec
 import json
 import os
 import queue
 import threading
+from importlib.util import find_spec
 from pathlib import Path
-from typing import Callable
+
+from core.swallowed import note as _swallowed
 
 MODEL_NAME = "vosk-model-small-en-us-0.15"
 KEYPHRASES = ("hey friday", "hello friday", "hey fry day")
-DEFAULT_THRESHOLD = 0.8
+DEFAULT_THRESHOLD = 0.8                          # how sure the ear must be of each word
 SAMPLE_RATE = 16000
+_PARTS = ("am/final.mdl", "conf/model.conf", "graph/Gr.fst")       # a model without one of these was not fully downloaded
 
 
-def _model_path():
-    # Match Vosk's search order without importing its native library on the UI thread.
-    for root in (os.getenv("VOSK_MODEL_PATH"), "/usr/share/vosk",
-                 Path.home() / "AppData/Local/vosk", Path.home() / ".cache/vosk"):
-        if root:
-            path = Path(root) / MODEL_NAME
-            if all((path / part).is_file() for part in ("am/final.mdl", "conf/model.conf", "graph/Gr.fst")):
-                return path
-    return None
+def _model_path() -> Path | None:
+    """Where Vosk itself would find the model; looked up here because loading Vosk just to ask takes long."""
+    homes = (os.getenv("VOSK_MODEL_PATH"), "/usr/share/vosk", Path.home() / "AppData/Local/vosk", Path.home() / ".cache/vosk")
+    return next((model for home in homes if home and all(((model := Path(home) / MODEL_NAME) / part).is_file() for part in _PARTS)), None)
 
 
 def is_ready() -> bool:
     return find_spec("vosk") is not None and _model_path() is not None
 
 
-def install_and_download(logger: Callable[[str], None] = print,
-                         notify: Callable[[str], None] | None = None) -> tuple[bool, str]:
-    """Install Vosk and its small acoustic model on explicit setup."""
+def install_and_download(logger=print, notify=None) -> tuple[bool, str]:
+    """When the user turns it on: the package and its model. (did it work, a sentence for the user)."""
     try:
         if find_spec("vosk") is None:
             from core.installer import _pip
             if not _pip("vosk", log=logger):
                 return False, "Çevrimdışı ses tanıyıcı kurulamadı."
         from vosk import Model
-        message = "Hey FRIDAY için çevrimdışı ses modeli hazırlanıyor…"
-        logger(message)
-        if notify:
-            notify(message)
+        for tell in filter(None, (logger, notify)):
+            tell("Hey FRIDAY için çevrimdışı ses modeli hazırlanıyor…")
         Model(model_name=MODEL_NAME)
-        if not is_ready():
-            return False, "Ses modeli bulunamadı."
-        return True, "Hazır. Uyandırmak için ‘Hey FRIDAY’ de."
-    except (Exception, SystemExit) as exc:
+    except (Exception, SystemExit) as exc:       # noqa: BLE001 - Vosk ends the program when its download fails
         return False, f"Ses modeli kurulamadı: {exc}"
+    return (True, "Hazır. Uyandırmak için ‘Hey FRIDAY’ de.") if is_ready() else (False, "Ses modeli bulunamadı.")
 
 
 class WakeWordDetector:
-    """
-    Runs the wake model in a dedicated thread. The mic thread calls feed() with
-    raw int16 frames; detections invoke on_detect() (called from this thread —
-    the callback must marshal to whatever loop/UI it needs).
-    """
+    """Listens on a thread of its own to what `feed` gives it and calls `on_detect` from there. What it still holds is of no worth once `reset` has been
+    called: every piece of sound carries the number of the listening it belongs to, and an old number is thrown away."""
 
-    def __init__(self, on_detect: Callable[[], None],
-                 threshold: float = DEFAULT_THRESHOLD,
-                 logger: Callable[[str], None] = print,
-                 notify: Callable[[str], None] | None = None):
-        self._on_detect = on_detect
-        self._threshold = threshold
-        self._logger    = logger
-        # See PluginRegistry: `logger` is the console and gets everything,
-        # `notify` is the activity log and gets only what the user must act on.
-        self._notify    = notify or (lambda _msg: None)
-        self._queue: queue.Queue = queue.Queue(maxsize=50)
-        self._thread: threading.Thread | None = None
-        self._running = False
-        self._model = None
-        self._ready = False
-        self._generation = 0
+    WAITING = 50                                 # pieces of sound that may wait; the microphone never does
 
-    def start(self) -> bool:
-        """Load the model and spawn the inference thread. Returns True on success.
-        Safe to call again — a no-op if already running. Never raises."""
-        if self._running:
-            return True
-        try:
-            from vosk import Model, KaldiRecognizer
-            model_path = _model_path()
-            if model_path is None:
-                raise FileNotFoundError(MODEL_NAME)
-            self._model = KaldiRecognizer(Model(str(model_path)), SAMPLE_RATE,
-                                          json.dumps([*KEYPHRASES, "[unk]"]))
-            self._model.SetWords(True)
-        except Exception as e:
-            self._logger(f"Wake word: could not load model — {e}")
-            self._notify("Wake word unavailable — use the WAKE NOW button.")
-            self._model = None
-            return False
-        self._running = True
-        self._ready = True
-        self._queue = queue.Queue(maxsize=50)
-        self._thread = threading.Thread(target=self._loop, args=(self._queue, self._model),
-                                        daemon=True, name="WakeWordThread")
-        self._thread.start()
-        self._logger("Wake word: listening for 'Hey FRIDAY'.")
-        return True
-
-    def stop(self) -> None:
-        self._running = False
-        self._generation += 1
-        # unblock the thread if it's waiting on the queue
-        try:
-            self._queue.put_nowait(None)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        self._model = None
-        self._ready = False
+    def __init__(self, on_detect, threshold: float = DEFAULT_THRESHOLD, logger=print, notify=None):
+        self._found, self._sure = on_detect, threshold
+        self._log, self._notify = logger, notify or (lambda _line: None)
+        self._queue: queue.Queue = queue.Queue(self.WAITING)
+        self._model, self._listening = None, 0
 
     @property
     def ready(self) -> bool:
-        return self._ready
+        return self._model is not None
+
+    def start(self) -> bool:
+        if self.ready:
+            return True
+        try:
+            from vosk import KaldiRecognizer, Model
+            if (path := _model_path()) is None:
+                raise FileNotFoundError(MODEL_NAME)
+            model = KaldiRecognizer(Model(str(path)), SAMPLE_RATE, json.dumps([*KEYPHRASES, "[unk]"]))
+            model.SetWords(True)
+        except Exception as exc:                 # noqa: BLE001
+            self._log(f"Uyandırma sözü: model açılamadı — {exc}")
+            self._notify('"Hey FRIDAY" dinlenemiyor; ekrandaki düğmeyle uyandırabilirsin.')
+            return False
+        self._model, self._queue = model, queue.Queue(self.WAITING)
+        threading.Thread(target=self._listen, args=(self._queue, model), name="friday-wake-word", daemon=True).start()
+        self._log("Uyandırma sözü: 'Hey FRIDAY' dinleniyor.")
+        return True
+
+    def stop(self) -> None:
+        """The thread ends, and the model is let go."""
+        self.reset()
+        self._model = None
+        try:
+            self._queue.put_nowait(None)         # wakes the thread, which then ends
+        except queue.Full as exc:                # it has enough to wake up to
+            _swallowed(exc)
 
     def reset(self) -> None:
-        """Forget what was heard so far — call it when the assistant goes to sleep.
-        Done on the detector's own thread, which is the only one that touches
-        the model."""
-        self._generation += 1
+        """Forget all that was heard: called when the assistant goes to sleep, so that words from before cannot wake her."""
+        self._listening += 1
 
-    @staticmethod
-    def _reset_model(model) -> None:
-        # The model keeps its recent audio features and scores. Left alone, one
-        # "Hey FRIDAY" fired a dozen times in a row (measured: 12), and audio
-        # from before the assistant woke was still in there when it went back
-        # to sleep — so it could wake again on words said minutes earlier.
-        try:
-            model.Reset()
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-
-    def feed(self, frame_int16) -> None:
-        """Called from the mic callback (real-time thread). Must stay cheap and
-        never block — the frame is copied and dropped if the queue is backed up."""
-        if not self._running:
+    def feed(self, frame) -> None:
+        """From the microphone's own thread: the sound is copied, or dropped when too much waits already."""
+        if not self.ready:
             return
         try:
-            frames, generation = self._queue, self._generation
-            # frame_int16 is a numpy int16 array (possibly 2-D mono) — flatten to 1-D
-            data = frame_int16[:, 0].copy() if getattr(frame_int16, "ndim", 1) > 1 else frame_int16.copy()
-            frames.put_nowait((generation, data))
-        except queue.Full as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
+            self._queue.put_nowait((self._listening, (frame[:, 0] if getattr(frame, "ndim", 1) > 1 else frame).copy()))
+        except queue.Full as exc:
+            _swallowed(exc)
 
-    def _loop(self, frames, model) -> None:
-        import numpy as np
-        active_generation = None
-        while self._running and frames is self._queue:
+    def _said_it(self, model) -> bool:
+        """The last words of what was understood are one of the phrases, each surely heard. What stands before them may be older talk."""
+        words = json.loads(model.Result()).get("result") or []
+        for phrase in KEYPHRASES:
+            last = words[-len(phrase.split()):]
+            if " ".join(word.get("word", "") for word in last) == phrase and all(word.get("conf", 0) >= self._sure for word in last):
+                return True
+        return False
+
+    def _listen(self, sounds: queue.Queue, model) -> None:
+        mine = None
+        while (piece := sounds.get()) is not None and self._model is model:
+            number, sound = piece
+            if number != self._listening:
+                continue
             try:
-                item = frames.get()
-                if item is None or not self._running or frames is not self._queue:
-                    break
-                generation, frame = item
-                if generation != self._generation:
-                    continue
-                if active_generation != generation:
-                    self._reset_model(model)
-                    active_generation = generation
-                pcm = np.asarray(frame, dtype=np.int16).tobytes()
-                if not model.AcceptWaveform(pcm):
-                    continue
-                result = json.loads(model.Result())
-                # Vosk may retain preceding unknown speech across a pause. Match
-                # the last two tokens and their confidence, ignoring that prefix.
-                words = (result.get("result") or [])[-2:]
-                if (" ".join(word.get("word", "") for word in words) in KEYPHRASES
-                        and all(word.get("conf", 0) >= self._threshold for word in words)):
-                    # drain any backlog and clear the model, so one utterance is one wake
-                    if generation != self._generation or frames is not self._queue or not self._running:
-                        continue
-                    self.reset()
-                    self._reset_model(model)
-                    try:
-                        self._on_detect()
-                    except Exception as e:
-                        self._logger(f"Wake word: on_detect error — {e}")
-            except Exception as e:
-                self._logger(f"Wake word: inference error — {e}")
+                if mine != number:               # the model keeps what it heard last, and would find the same words again and again
+                    model.Reset()
+                    mine = number
+                if model.AcceptWaveform(sound.astype("int16").tobytes()) and self._said_it(model) and number == self._listening and self._model is model:
+                    self.reset()                 # one call wakes once
+                    self._found()
+            except Exception as exc:             # noqa: BLE001
+                self._log(f"Uyandırma sözü: {type(exc).__name__}: {exc}")

@@ -11,6 +11,7 @@ written to a log or to the usage numbers.
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
 import threading
@@ -196,93 +197,40 @@ def spec_of(name: str):
 
 # ── asking ───────────────────────────────────────────────────────────────────
 
+def _picture(blob) -> dict:
+    """A picture as an address with its own bytes in it, which is how these services take one."""
+    get = blob.get if isinstance(blob, dict) else lambda name: getattr(blob, name, None)
+    data = get("data")
+    if isinstance(data, bytes):
+        data = base64.b64encode(data).decode("ascii")
+    return {"type": "image_url", "image_url": {"url": f"data:{get('mime_type') or 'image/png'};base64,{data}"}}
+
+
 def to_content(parts: list) -> Any:
-    """Gemini `parts` -> an OpenAI message `content`.
-
-    The app builds image payloads as `{"inline_data": {"mime_type", "data"}}`,
-    with the data already base64 — see `_flush_pending_vision` in main.py and
-    `_to_live_parts` in core/gemini.py. OpenAI wants the same bytes as a data
-    URI, so this is a reshape rather than a re-encode.
-
-    Text-only content is returned as a bare string, not a one-element list.
-    Several local servers accept only the string form for plain text, and every
-    server accepts it, so it is the safer of the two shapes.
-    """
-    out: list[dict] = []
-    texts: list[str] = []
-    for p in parts or []:
-        if isinstance(p, str):
-            texts.append(p)
-            out.append({"type": "text", "text": p})
-            continue
-        if not isinstance(p, dict):
-            mod = type(p).__module__ or ""
-            if mod.startswith("PIL.") and hasattr(p, "size"):      # a picture handed over unconverted
-                from core.gemini import image_part
-                p = image_part(p)
-            # An SDK Part object.
-            blob = getattr(p, "inline_data", None)
-            if blob is not None:
-                data = getattr(blob, "data", None)
-                mime = getattr(blob, "mime_type", None) or "image/png"
-                if isinstance(data, bytes):
-                    import base64
-                    data = base64.b64encode(data).decode("ascii")
-                out.append({"type": "image_url",
-                            "image_url": {"url": f"data:{mime};base64,{data}"}})
-                continue
-            txt = getattr(p, "text", None)
-            if txt:
-                texts.append(txt)
-                out.append({"type": "text", "text": txt})
-            continue
-        if "text" in p:
-            texts.append(p["text"])
-            out.append({"type": "text", "text": p["text"]})
-        elif "inline_data" in p:
-            blob = p["inline_data"]
-            data = blob.get("data")
-            mime = blob.get("mime_type") or "image/png"
-            if isinstance(data, bytes):
-                import base64
-                data = base64.b64encode(data).decode("ascii")
-            out.append({"type": "image_url",
-                        "image_url": {"url": f"data:{mime};base64,{data}"}})
-
-    if len(out) == len(texts):
-        return "\n".join(texts)
-    return out
+    """What Gemini is given (texts, pictures, its own Part objects) in OpenAI's form. Words alone go as one plain text: some small servers know nothing else."""
+    out = []
+    for part in parts or []:
+        if type(part).__module__.startswith("PIL.") and hasattr(part, "size"):          # a picture handed over as it was opened
+            from core.gemini import image_part
+            part = image_part(part)
+        get = part.get if isinstance(part, dict) else lambda name, part=part: getattr(part, name, None)
+        if isinstance(part, str):
+            out.append({"type": "text", "text": part})
+        elif get("inline_data") is not None:
+            out.append(_picture(get("inline_data")))
+        elif get("text"):
+            out.append({"type": "text", "text": get("text")})
+    return out if any(piece["type"] != "text" for piece in out) else "\n".join(piece["text"] for piece in out)
 
 
 def _json_schema(node: Any) -> Any:
-    """Gemini's schema -> plain JSON Schema.
-
-    Recursive because `properties`, `items` and the arrays inside them nest, and
-    a type left upper case three levels down fails exactly as loudly as one at
-    the top. Anything that is not a dict or list is returned untouched, so
-    enums, descriptions, defaults and numbers pass through as they are.
-    """
+    """Gemini's description of a tool's fields as plain JSON Schema: the types in small letters, however deep, and no object without its (even empty) fields."""
     if isinstance(node, list):
-        return [_json_schema(v) for v in node]
+        return [_json_schema(item) for item in node]
     if not isinstance(node, dict):
         return node
-
-    out: dict[str, Any] = {}
-    for k, v in node.items():
-        if k == "type" and isinstance(v, str):
-            out[k] = v.lower()
-        elif k in ("properties", "items", "any_of", "anyOf", "$defs"):
-            out[k] = _json_schema(v)
-        elif isinstance(v, (dict, list)):
-            out[k] = _json_schema(v)
-        else:
-            out[k] = v
-
-    # An OBJECT with no properties is legal in Gemini and several
-    # OpenAI-compatible servers reject it, so give it the empty map it wants.
-    if out.get("type") == "object" and "properties" not in out:
-        out["properties"] = {}
-    return out
+    out = {name: value.lower() if name == "type" and isinstance(value, str) else _json_schema(value) for name, value in node.items()}
+    return {**out, "properties": {}} if out.get("type") == "object" and "properties" not in out else out
 
 
 def to_tools(decls) -> list[dict]:
@@ -377,23 +325,16 @@ def stream_here(contents: list, timeout: float = 120.0):
 
 
 def _terse(text: str, limit: int = 160) -> str:
-    """A server's error body, reduced to something a person can read.
-
-    Local servers return HTML error pages and hosted ones return nested JSON;
-    both are hundreds of characters of nothing when they reach a log line.
-    """
-    text = " ".join((text or "").split())
+    """What a server complained about, on one short line: its own message out of the JSON, or the start of the page it sent."""
+    said = " ".join((text or "").split())
     try:
-        obj = json.loads(text)
-        if isinstance(obj, dict):
-            err = obj.get("error", obj)
-            if isinstance(err, dict):
-                text = str(err.get("message") or err)
-            else:
-                text = str(err)
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
-    return text[:limit] + ("..." if len(text) > limit else "")
+        got = json.loads(said)
+        if isinstance(got, dict):
+            got = got.get("error", got)
+            said = str(got.get("message") or got) if isinstance(got, dict) else str(got)
+    except ValueError:
+        return said[:limit]                                 # no JSON: the page as it came
+    return said if len(said) <= limit else f"{said[:limit]}..."
 
 
 # ── the Beyinler page: does it work ──────────────────────────────────────────

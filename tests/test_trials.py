@@ -40,7 +40,7 @@ class Runs(unittest.TestCase):
     def test_all_pass(self):
         bad = {n: r["detail"] for n, r in self.got.items() if r["ok"] is False}
         self.assertEqual(bad, {})
-        self.assertGreater(len(self.got), 90)
+        self.assertGreater(len(self.got), 400)
 
     def test_everything_there_is_was_tried(self):
         """A new tool, a new thing a tool can do or a new code file needs a trial (or an honest reason in audit_cover.NOT_HERE)."""
@@ -50,7 +50,7 @@ class Runs(unittest.TestCase):
         self.assertEqual(got["missing"], [], "no trial uses these")
         if got["measured"]:
             self.assertEqual(got["idle"], [], "no trial runs these files")
-            self.assertGreater(got["functions"] / got["functions_all"], 0.5)
+            self.assertGreater(got["functions"] / got["functions_all"], 0.68)
         ok, text = audit_cover.verdict(row)
         self.assertTrue(ok, text)
 

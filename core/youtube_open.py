@@ -172,6 +172,48 @@ class ChannelOpener(BgWindow):
             out.append({"n": n, **who})
         return out
 
+    async def _inside(self, rows: list[dict], say) -> list[dict]:
+        """Each account with the channels in it, as YouTube's own list shows them; "inside" is left out where the list did not come."""
+        if self.his is None:
+            now = await self._go(self.switcher)
+            if re.fullmatch(r"\d+", str(now.get("session") or "")):
+                self.his = (now["session"], str(now.get("brand") or ""))
+        for r in rows:
+            say(f"{r['email']} hesabının kanallarına bakılıyor")
+            try:
+                now = await self._go(self._as(r["n"], "", self.switcher))
+                await self._is(r["n"], r["email"])
+            except PageError as exc:                                   # one account that does not answer hides no other
+                _swallowed(exc)
+                continue
+            for _i in range(6):
+                if now.get("listed"):
+                    break
+                await self._rest(1)
+                now = await self._look()
+            if now.get("listed"):
+                r["inside"] = [str(x) for x in now.get("inside") or []]
+        return rows
+
+    async def look_in(self, say=lambda t: None) -> list[dict]:
+        """accounts, and the channels of each."""
+        return await self._inside(await self.accounts(say), say)
+
+    async def find(self, account: str, name: str, say=lambda t: None) -> str:
+        """The id of the channel of this name in this account, "" when there is none: after a creation whose end nobody saw."""
+        await self.ensure()
+        await self._enter(account, say)
+        if name.casefold() not in [str(x).casefold() for x in (await self._look()).get("inside") or []]:
+            return ""
+        if not await self._step("channel", text=name):
+            raise PageError(f"{account} hesabında '{name}' adında birden çok kanal var; hangisi olduğunu bilemedim")
+        await self._rest(4)
+        await self._go(self.switcher)
+        mine = str((await self._look()).get("channel") or "")
+        if _CID.fullmatch(mine) and (await self._shown(mine)).casefold() == name.casefold():
+            return mine
+        raise PageError(f"'{name}' kanalı {account} hesabında var ama numarasını okuyamadım")
+
     async def accounts(self, say=lambda t: None) -> list[dict]:
         await self.ensure()
         rows = await self._signed_in()
@@ -312,6 +354,10 @@ class ChannelOpener(BgWindow):
             await asyncio.sleep(0.5)
         end = time.monotonic() + max(1.0, 15 * self.pace)              # the window in which it is cut round
         while not await self._press("done") and time.monotonic() < end:
+            wrong = str((await self._look()).get("fault") or "")
+            if wrong:                                                  # waiting for "Yayınla" would be waiting for nothing
+                await self._press("cancel")
+                raise PageError(f"Studio profil resmini almadı: {wrong}. Yayınlanan bir şey yok")
             await asyncio.sleep(0.4)
         await self._rest(2)
         return True
@@ -319,6 +365,8 @@ class ChannelOpener(BgWindow):
     async def _fresh(self, before: set[str]) -> str:
         """The id of the channel that was not there before: from the address, else from the page's own account data."""
         now = await self._look()
+        if now.get("fault"):                                           # a limit of the day, too many channels: YouTube will not open it, waiting changes nothing
+            raise PageError(f"YouTube kanalı açmadı: {now['fault']}")
         if not now.get("ready") or now.get("refused"):
             return ""
         m = _CHANNEL.search(now["url"])
@@ -382,6 +430,35 @@ class ChannelOpener(BgWindow):
         return took
 
     # ── the owner's leave for FRIDAY ────────────────────────────────────────
+    async def leave(self, cid: str, name: str, account: str, say=lambda t: None) -> str:
+        """Google's page that deletes exactly this channel, in front of the owner; its id. Nothing is pressed there: the password and the last click are his."""
+        await self.ensure()
+        await self._enter(account, say)
+        inside = [str(x).casefold() for x in (await self._look()).get("inside") or []]
+        if inside.count(name.casefold()) != 1:
+            raise PageError(f"{account} hesabında '{name}' adında {'birden çok kanal var' if name.casefold() in inside else 'bir kanal göremedim'}; yanlış kanal silinmesin diye durdum")
+        if not await self._step("channel", text=name):
+            raise PageError(f"'{name}' kanalını seçemedim; hiçbir şey silinmedi")
+        await self._rest(4)
+        if not cid:
+            cid = str((await self._go(self.switcher)).get("channel") or "")
+        if not _CID.fullmatch(cid) or (await self._shown(cid)).casefold() != name.casefold():
+            raise PageError(f"Seçilen kanalın '{name}' olduğundan emin olamadım; hiçbir şey silinmedi")
+        await self._go(f"{self.studio}/channel/{cid}")
+
+        async def right():
+            now = await self._look()
+            return f"/channel/{cid}" in str(now.get("url") or "") and not now.get("denied")
+
+        async def link():
+            to = str((await self._step("leaving") or {}).get("href") or "")
+            return to if urlsplit(to).netloc in ("myaccount.google.com", urlsplit(self.studio).netloc) else ""
+        await self._until(right, say, "Studio bu kanalı açmadı; açtığım pencerede 'Hesap değiştir'e basıp bu kanalı seç.")
+        say("Kanalın silme sayfası açılıyor")
+        await self._go(await self._until(link, say, "Silme bağlantısını bulamadım; açtığım pencerede YouTube Studio'nun sol altındaki dişliye bas, 'Kanal' bölümünün 'Gelişmiş ayarlar' sekmesini aç; gerisini ben yaparım."))
+        await self.show()
+        return cid
+
     async def consent(self, url: str) -> None:
         """Google's permission page, where the new channel's account is signed in; the owner presses."""
         await self.ensure()
@@ -449,9 +526,23 @@ def accounts(say=lambda t: None) -> list[dict]:
     return _do(lambda o, told: o.accounts(told), 2 * WAIT, "Google hesaplarına bakma", say, turns=2)
 
 
+def look_in(say=lambda t: None) -> list[dict]:
+    """accounts, each with "inside": the names of its channels."""
+    return _do(lambda o, told: o.look_in(told), 3 * WAIT, "Google hesaplarının kanallarına bakma", say, turns=2)
+
+
+def find(account: str, name: str, say=lambda t: None) -> str:
+    return _do(lambda o, told: o.find(account, name, told), 2 * WAIT, "Açılan kanalı arama", say)
+
+
+def was_pressed() -> bool:
+    """Did the last piece of work press "Kanal oluştur"? Then the channel may be there although its end was not seen."""
+    return opener().pressed
+
+
 def another(known: list[str], say=lambda t: None) -> list[dict]:
     """The owner signs in to one more Gmail in the window that comes forward; all accounts then."""
-    why = "Chrome'unda yalnız senin kendi hesabın açık ve ona dokunmuyorum. Açtığım pencerede kanal için kullanacağım öteki Gmail'e giriş yap, ben beklerim."
+    why = "Açtığım pencerede kanal için kullanacağım öteki Gmail'e giriş yap, ben beklerim. Zaten açık olan hesaplarına dokunmuyorum."
     return _do(lambda o, told: o._more(known, told, why), 3 * WAIT, "Öteki Gmail'e giriş", say)
 
 
@@ -461,6 +552,10 @@ def open_channel(account: str, brand: dict, picture: Path | None, say=lambda t: 
 
 def dress(cid: str, *, name: str = "", picture: Path | None = None, account: str = "", say=lambda t: None) -> list[str]:
     return _do(lambda o, told: o.dress(cid, name=name, picture=picture, account=account, say=told), 5 * WAIT, "Studio'da görünümü değiştirme", say)
+
+
+def leave(cid: str, name: str, account: str, say=lambda t: None) -> str:
+    return _do(lambda o, told: o.leave(cid, name, account, told), 4 * WAIT, "Kanalın silme sayfasını açma", say)
 
 
 def consent(url: str) -> None:

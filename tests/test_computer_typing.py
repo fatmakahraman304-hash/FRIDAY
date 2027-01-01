@@ -35,7 +35,7 @@ class Typing(unittest.TestCase):
             self.calls.clear()
             cc._computer_control({"action": "hotkey", "keys": raw})
             self.assertEqual(self.calls, [("hotkey", ("ctrl", "c"))], raw)
-        self.assertIn("failed", cc._computer_control({"action": "hotkey", "keys": " + "}))
+        self.assertIn("failed", cc._computer_control({"action": "hotkey", "keys": " , "}))      # a lone "+" is the plus key
         # Through the registry a list for this STRING field arrives joined.
         from core.action_loader import coerce_parameters
         self.calls.clear()

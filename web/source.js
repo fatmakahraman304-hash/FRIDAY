@@ -20,12 +20,24 @@
   const REMEMBER = /(?:^|\W)(?:hatirla|kaydet|not al|not et|aklinda|unutma|ezberle|bundan sonra|artik|her zaman|remember|save|from now on)/;
   const CALL = new RegExp('(?:^|\\W)(?:ara|cagir|telefon et|telefon ac|cevir)' + END + '|(?:^|\\W)(?:call|dial|ring|phone)(?!\\w)');
   const ACK = /^(?:evet|tamam|olur|peki|tabii?|aynen|tesekkur\w*|sagol|hmm?|ok|okay|yes|sure|thanks?)(?: (?:evet|tamam|olur|patron|friday|ederim|lutfen|you))*$/;
+  // "Acil dur" and its end, the same words as core/hold.py: heard by the page itself, not left to the model
+  const HOLD = '(?:acil (?:olarak )?dur(?:dur)?|her ?seyi durdur|hepsini durdur|her ?seyi (?:kes|birak(?: dur)?)|hepsini (?:kes|birak)|ne yapiyorsan dur|butun isleri durdur|emergency stop|stop everything)';
+  const GO_ON = '(?:kilidi (?:kaldir|ac)|acil durdurmayi (?:kaldir|bitir|kapat)|acil duru (?:kaldir|bitir|kapat)|calismaya devam et|devam edebilirsin|tekrar calisabilirsin|resume work)';
+  const POLITE = '(?:(?:hey|hadi|tamam|peki|simdi|friday|jarvis) )*(?:dur )*', AFTER = '(?: (?:dur|friday|jarvis|lutfen|hemen|artik|simdi))*';
+  const whole = what => new RegExp(`^${POLITE}${what}${AFTER}(?: ${POLITE}${what}${AFTER})*$`), IS_HOLD = whole(HOLD), IS_GO_ON = whole(GO_ON);
+  let settle = 0;
   let said = '', saidAt = 0, readAt = 0, pageAt = 0;
   const KEEP = 30 * 60000;
 
   const Source = {
+    onHold: null,
+    /* 'on' (stop everything), 'off' (go on) or '' */
+    holdWords(text) { const w = wordsOf(text).join(' '); return IS_HOLD.test(w) ? 'on' : IS_GO_ON.test(w) ? 'off' : ''; },
     userSaid(text, now = Date.now()) {
       const w = String(text || '').trim();
+      clearTimeout(settle);
+      const how = Source.onHold ? Source.holdWords(w) : '';                 // words still coming in: "acil dur" may yet become "acil durum"
+      if (how) settle = setTimeout(() => Source.onHold(how), 600);
       if (!w || w[0] === '[' || ACK.test(wordsOf(w).join(' '))) return;     // "evet" is no new wish
       said = w; saidAt = now;
     },

@@ -58,6 +58,23 @@ class Processes(unittest.TestCase):
         self.assertEqual(first.stdout.readline().strip(), "CALLED")
         self.assertIsNone(first.poll())
 
+    def test_two_starts_asking_in_the_same_moment_open_no_second_one(self):
+        """Windows gives a file to one program at a time: the refused one took it for a broken disk and opened beside the first."""
+        from core import one_friday as o
+        call = self.dir / "goster"
+        call.write_text("1", encoding="utf-8")
+        real = Path.write_text
+
+        def refused(path, *a, **k):
+            if path == call:
+                raise PermissionError(13, "being used by another process")
+            return real(path, *a, **k)
+        with mock.patch.object(o, "_call", lambda: call), mock.patch.object(o, "_state", lambda: self.dir / "durum.json"), mock.patch.object(o, "_take", return_value=False), \
+                mock.patch.object(Path, "write_text", refused), mock.patch.object(o, "_holder", return_value={"stage": "opening", "at": time.time()}):
+            self.assertFalse(o.enter(self.dir))
+        with mock.patch.object(o, "_take", side_effect=OSError(30, "read-only")):              # a disk that cannot be written to still keeps nobody out
+            self.assertTrue(o.enter(self.dir))
+
     def test_a_double_click_while_it_opens_waits_for_no_answer(self):
         first = self.start("opening")
         first.stdout.readline()
@@ -185,8 +202,11 @@ class OneMouth(unittest.TestCase):
         live = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "FridayLive")
         direct = {f.name for f in live.body if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
                   for n in ast.walk(f) if isinstance(n, ast.Attribute) and n.attr == "send_client_content"}
-        self.assertEqual(direct, {"_drain_say", "_flush_outbox", "_on_text_command", "_flush_pending_vision", "_process_remote_commands",
-                                  "_send_startup_briefing", "run"})
+        self.assertEqual(direct, {"_drain_say", "_flush_outbox", "_owner_wrote", "_flush_pending_vision", "_process_remote_commands",
+                                  "_send_startup_briefing", "_tell_the_news", "_begin_conversation", "_join_devices"})
+        asks = {f.name for f in live.body if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
+                for n in ast.walk(f) if isinstance(n, ast.Attribute) and n.attr == "_owner_wrote"}
+        self.assertEqual(asks, {"_on_text_command"})                     # his own words, nothing she came up with
 
 
 class WhileAToolWorks(unittest.TestCase):
@@ -279,15 +299,14 @@ class TheWindow(unittest.TestCase):
         app = QApplication.instance() or QApplication([])
         from gui.window import MainWindow
         w, told = MainWindow(), []
-        w._on_video_close, w._video_player = mock.Mock(), object()
+        w._film.stop = mock.Mock()
         w.leaving.connect(lambda: told.append("leaving"))
         w.gone.connect(lambda: told.append("gone"))
         w.show()
         with mock.patch.object(QApplication, "platformName", return_value="windows"):
             w.close()
             self.assertEqual(told, ["leaving"])
-            w._on_video_close.assert_called()
-            w._video_player = None
+            w._film.stop.assert_called()
             end = time.monotonic() + 5
             while "gone" not in told and time.monotonic() < end:
                 app.processEvents()

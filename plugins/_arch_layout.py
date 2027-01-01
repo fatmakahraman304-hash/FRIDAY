@@ -1043,8 +1043,10 @@ class Building:
             self._windows_clear(walls, inner)
         if self.plan.get("module"):
             self._on_module(walls, inner, float(self.plan["module"]))
-        if self.plan.get("window_rule") == 2:
+        if self.plan.get("window_rule") in (2, 3):
             self._windows_by_room(walls, rooms)
+        if self.plan.get("window_rule") == 3:                 # a rule of its own: a project drawn before it keeps its windows
+            self._windows_for_all(walls, inner, rooms, blanks)
         if planned:
             self.door_notes += [f"{self.label(level)} · {n}" for n in DoorPlan(self, level, walls, inner, rooms).place()]
         return Floor(level, self.base + level * self.fh + self.ts, poly, walls, rooms, self.goes_up(level))
@@ -1147,6 +1149,49 @@ class Building:
                 head = min(self.wall_h - 0.3, 2.3)
                 o.width, o.height = min(o.width, small[0]), min(small[1], head - 0.4)
                 o.bottom = round(head - o.height, 3)
+
+    def _windows_for_all(self, walls, inner, rooms, blanks):
+        """No bedroom, living room or kitchen on an outer wall without a window: evenly spaced ones can all miss a room between two others.
+        A bathroom or a WC gets its small high one."""
+        sides = set(self.win.get("sides") or [])
+        for r in (_Room(r) for r in rooms if isinstance(r, dict) and r.get("rect")):
+            plain, size = _plain(r.name), (float(self.win["width"]), float(self.win["sill"]), float(self.win["height"]))
+            if r.kind == "bath":
+                wide, head = 0.6 if re.search(r"\bwc\b|tuvalet|hela", plain) else 1.0, min(self.wall_h - 0.3, 2.3)
+                size = (wide, round(head - 0.6, 3), 0.6)
+            elif r.kind in ("hub", "stair", "void") or not re.search(r"yatak|cocuk|misafir|ebeveyn|salon|oturma|mutfak|yemek|calisma|ofis|toplanti", plain):
+                continue
+            best = None
+            for w in walls:
+                if not w.side or w.side == "angled":
+                    continue
+                k = 0 if w.side in ("front", "back") else 1
+                edge = {"front": r.box[1], "back": r.box[3], "left": r.box[0], "right": r.box[2]}[w.side]
+                lo, hi = max(r.box[k], min(w.a[k], w.b[k])), min(r.box[k + 2], max(w.a[k], w.b[k]))
+                if abs(w.a[1 - k] - edge) > w.t + 0.05 or hi - lo < 0.9:
+                    continue
+                own = lambda u: lo - 0.05 <= w.point(u)[k] <= hi + 0.05                                                     # noqa: B023, E731 - used at once
+                if any(own(o.u) and o.kind in ("window", "balcony") for o in w.openings):
+                    best = None
+                    break
+                if w.side not in sides:
+                    continue
+                spans, need = [(lo + 0.25, hi - 0.25)], 0.2
+                for o in [*w.openings, *blanks]:              # where a blank was asked for it stays blank
+                    at, half = w.point(o.u)[k], o.width / 2 + need
+                    spans = [s for a, b in spans for s in ((a, min(b, at - half)), (max(a, at + half), b)) if s[1] - s[0] > 0.6]
+                if spans:
+                    a, b = max(spans, key=lambda s: s[1] - s[0])
+                    if best is None or b - a > best[0]:
+                        best = (b - a, w, (a + b) / 2, k)
+            else:
+                if best:
+                    free, w, at, k = best
+                    step = float(self.plan.get("module") or 0.05)
+                    width = max(0.6, math.floor(min(size[0], free) / step + 1e-6) * step)
+                    p = (at, w.a[1]) if k == 0 else (w.a[0], at)
+                    u = round((w.u_of(p) - width / 2) / step) * step + width / 2
+                    w.add(u, width, size[1], size[2], "window", self.wall_h)
 
     def _on_module(self, walls, inner, step):
         """The windows FRIDAY spaced out itself stand on whole steps from the corner (123.8 → 125), so a chain reads like an

@@ -32,7 +32,7 @@ def _too_wide(p) -> bool:
     return p == Path(p.anchor) or p == Path.home().resolve() or Path.home().resolve().is_relative_to(p)
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from pathlib import Path
 

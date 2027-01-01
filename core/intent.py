@@ -152,6 +152,7 @@ _TOLD_NOT = {"simdi", "kendi", "hadi", "pardi", "yedi", "kedi", "cadi", "hindi",
              "altti", "gunduz", "ustu", "ortu", "kutu", "kotu", "odti", "sinirti", "dortu", "gumus", "yumus", "yemis", "gecmis", "gelecek", "icecek",
              "yiyecek", "dilim", "bolum", "resmi", "ismi", "cami", "yatirim", "tasarim", "cizim", "urum", "verim", "durum", "yarim"}
 _ABOUT = re.compile(r"\b\w*(gunum|yogunum|yorgunum|hastayim|mutluyum|uzgunum|acim)$|^hos bulduk|\b\w+(deyim|dayim|teyim|tayim|deyiz|dayiz)\b|^(ben|biz|hava|bugun hava|canim|karnim|basim)\b|^(sen|siz)\b.*\b(iyisin|guzelsin|harikasin|\w+sin|\w+sun)\b")
+_HAVE = re.compile(r"\b\w{2,}(?:[iu]m|[ae]m|[iu]m[iu]z|[ae]m[iu]z) (?:var|yok)$")                     # "yarın sınavım var": told, nothing ordered
 _EN_ORDER = re.compile(r"\b(make|build|create|install|open|close|delete|remove|add|change|show|send|save|render|start|stop|"
                        r"fix|move|paint|draw|turn|set|play)\b")
 
@@ -327,7 +328,7 @@ def kind(text: str) -> str:
         if _told(" ".join(last)) and not _order(last) and not _NEED.search(t2):
             return "chat"
         return "task"
-    if _told(t2) or _ABOUT.search(t2) or len(words) <= 2:
+    if _told(t2) or _ABOUT.search(t2) or len(words) <= 2 or _HAVE.search(t2):
         return "chat"
     return "task"                                        # "iki katlı, havuzlu bir villa": what is wanted, unsaid verb
 
@@ -378,7 +379,7 @@ _LOOKS = {
     "file_processor": {"summarize", "analyze", "stats", "word_count", "ocr", "extract_text", "review", "transcribe", "validate", "filter", "translate_hint"},
     "desktop_control": {"current_wallpaper", "stats"}, "awareness": {"recent"}, "mcp_servers": {"tools"}, "architect": {"areas", "cost", "schedule", "versions", "rules", "acad", "env"},
     "model_check": {"status", "news"}, "hearing": {"status", "mic", "words"}, "dev_agent": {"status", "open", "changes"}, "game_updater": {"download_status", "schedule_status"}, "photoshop": {"shortcuts"}, "survey": {"brief", "materials"}, "folder_backup": {"changes"}, "focus_mode": {"stats"}, "blender_studio": {"shadows"}, "self_check": {"full"},
-    "flashcards": {"review", "aloud"}, "android_device": {"look", "apps"}, "apps": {"connected"}, "wiz_light": {"discover"}, "studio_utilities": "*",
+    "flashcards": {"review", "aloud"}, "android_device": {"look", "apps"}, "apps": {"connected"}, "wiz_light": {"discover"}, "home_devices": {"scan", "clients"}, "studio_utilities": "*",
 }
 _LOOK_OPS = {"", "list", "top", "read", "status"}
 _APP_LOOKS = re.compile(r"(?:^|_)(FETCH|GET|LIST|SEARCH|FIND|READ|QUERY|LOOKUP)(?:_|$)")

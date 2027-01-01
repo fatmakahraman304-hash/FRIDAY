@@ -26,7 +26,7 @@ IN_SESSION = {"save_memory": "live_session", "recall_memory": "live_session", "s
 _BLENDER = "Blender'ın kendi içinde çalışır; Blender kuruluysa Blender denemeleri kullanır"
 _AUDIT = "denetimin kendi parçası; denetim çalışırken çalışır"
 NOT_HERE: dict[str, str] = {
-    "core/audit_cover.py": _AUDIT, "core/audit_apart.py": _AUDIT, "core/feature_checks.py": _AUDIT, "core/function_tests_real.py": _AUDIT,
+    "core/audit_cover.py": _AUDIT, "core/everything.py": _AUDIT, "core/audit_apart.py": _AUDIT, "core/feature_checks.py": _AUDIT, "core/function_tests_real.py": _AUDIT,
     "core/function_tests_session.py": _AUDIT, "core/self_tests.py": _AUDIT, "core/testing.py": _AUDIT,
     "core/sandbox/windows.py": "yalnız Windows'ta ayrı süreçte çalışır",
     **({"core/sandbox/posix.py": "yalnız Linux ve macOS'ta çalışır"} if sys.platform == "win32" else {}), "core/sandbox/worker.py": "yalıtılmış ayrı süreçte çalışır",
@@ -106,13 +106,13 @@ def functions() -> dict[str, frozenset]:
 
 
 # ── the trial process's side ─────────────────────────────────────────────────
-def watch_code(root: Path, ran: dict) -> bool:
+def watch_code(root: Path, ran: dict, number: int | None = None) -> bool:
     """Write down each function of ours the first time it starts: {file: {names}}. Costs next to nothing, because
     Python stops reporting a function after its first start. False where this Python cannot do it (before 3.12)."""
     mon = getattr(sys, "monitoring", None)
     if mon is None:
         return False
-    base, tool = str(root.resolve()), mon.PROFILER_ID
+    base, tool = str(root.resolve()), mon.PROFILER_ID if number is None else number
 
     def started(code, _offset):
         name = code.co_filename
@@ -173,3 +173,56 @@ def verdict(row: dict) -> tuple[bool | None, str]:
     if NOT_HERE:
         text += f" · burada denenemeyen {len(NOT_HERE)} parça: " + ", ".join(sorted(NOT_HERE)[:8])
     return not left, text
+
+
+# ── FRIDAY's own process ─────────────────────────────────────────────────────
+_LIVE = 4                                                    # its number among Python's watchers
+_live: dict[str, set] = {}
+
+
+def begin_live() -> None:
+    """The audit's real work (the sound turned, the screen read, a page opened) runs in FRIDAY herself: what starts while it does counts too."""
+    _live.clear()
+    if watch_code(ROOT, _live, _LIVE):
+        sys.monitoring.restart_events()                      # else what ran before the audit would stay unreported
+
+
+def end_live() -> None:
+    mon = getattr(sys, "monitoring", None)
+    if mon is not None and mon.get_tool(_LIVE):
+        mon.set_events(_LIVE, 0)
+        mon.free_tool_id(_LIVE)
+
+
+def live() -> dict[str, set]:
+    return {f: set(names) for f, names in dict(_live).items()}
+
+
+# ── the self-tests' side ─────────────────────────────────────────────────────
+REACHED = "FRIDAY_REACHED"                                    # a folder: each process of tests leaves there what it ran
+
+
+def watch_tests() -> None:
+    """Called when the tests are loaded (tests/__init__.py): in a run that asks for it, each process leaves what it started."""
+    import atexit
+    import os
+    room, ran = os.environ.get(REACHED), {}
+    if not room or not watch_code(ROOT, ran, 5):              # another number than the trials' watcher, which the tests try too
+        return
+
+    def leave():
+        Path(room, f"{os.getpid()}.json").write_text(json.dumps({k: sorted(v) for k, v in dict(ran).items()}), encoding="utf-8")
+    atexit.register(leave)
+
+
+def gathered(room: Path) -> dict[str, list[str]]:
+    """What all the processes of tests ran."""
+    out: dict[str, set] = {}
+    for path in Path(room).glob("*.json"):
+        try:
+            for file, names in json.loads(path.read_text(encoding="utf-8")).items():
+                out.setdefault(file, set()).update(names)
+        except (OSError, ValueError) as exc:                  # a process that was stopped while writing
+            print(f"[Denetim] {path.name} okunamadı: {type(exc).__name__}")
+    return {k: sorted(v) for k, v in sorted(out.items())}
+

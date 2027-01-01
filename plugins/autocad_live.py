@@ -608,7 +608,7 @@ def _latest_plan():
     return json.loads((folder / "plan.json").read_text(encoding="utf-8"))
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from core.com_apps import with_app
         p = parameters or {}

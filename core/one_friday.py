@@ -74,14 +74,32 @@ def called() -> bool:
         return False
 
 
+def _touch_call(write: bool) -> None:
+    """Ask, or take the question away. Several starts do this in the same moment, and Windows gives the file to one of them only: that is no
+    reason to open a second FRIDAY (it was taken for a disk that cannot be written to, and one more opened, 31.12.2026)."""
+    for i in range(12):
+        try:
+            _call().write_text(str(os.getpid()), encoding="utf-8") if write else _call().unlink(missing_ok=True)
+            return
+        except PermissionError as exc:
+            if write and _call().exists():
+                return                                         # another start is asking just now: one question is enough
+            if i == 11:
+                _swallowed(exc)
+            time.sleep(0.05)
+        except OSError as exc:
+            _swallowed(exc)
+            return
+
+
 def enter(root) -> bool:
     """True: this is the only FRIDAY. False: another one runs and has been asked to come forward; this one goes."""
     try:
         if _take():
-            _call().unlink(missing_ok=True)
+            _touch_call(False)
             stage("opening")
             return True
-        _call().write_text(str(os.getpid()), encoding="utf-8")
+        _touch_call(True)
         if sys.platform == "win32" and _holder().get("pid"):   # only the program the owner just started may hand the front to another
             import ctypes
             ctypes.windll.user32.AllowSetForegroundWindow(int(_holder()["pid"]))
@@ -89,7 +107,7 @@ def enter(root) -> bool:
         while True:
             time.sleep(0.2)
             if _take():                                        # it was closing: this is the one now
-                _call().unlink(missing_ok=True)
+                _touch_call(False)
                 stage("opening")
                 return True
             if not _call().exists():
@@ -99,13 +117,13 @@ def enter(root) -> bool:
                 return False                                   # its window is on its way
             if time.monotonic() - began >= ANSWER:
                 break
-        if (Path(root) / ".aether-update.lock").exists():
+        if (Path(root) / ".friday-update.lock").exists():
             return False                                       # it is replacing its own files: never cut short
         print("[FRIDAY] Açık görünen FRIDAY cevap vermiyor; kapatılıp yenisi açılıyor.")
         _end(int(it.get("pid") or 0))
         for _ in range(50):
             if _take():
-                _call().unlink(missing_ok=True)
+                _touch_call(False)
                 stage("opening")
                 return True
             time.sleep(0.2)

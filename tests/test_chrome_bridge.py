@@ -111,13 +111,13 @@ class LiveTests(unittest.TestCase):
         with mock.patch.object(chrome_bridge.Bridge, "get", return_value=self.bridge), mock.patch.object(chrome_bridge, "ready", return_value=""), \
                 mock.patch("core.confirm.request", lambda _k, _t, detail, run, **_kw: asked.append(detail) or run()):
             self.assertIn("yalnız senin Chrome'un", bc.browser_control({"action": "get_text", "browser": "firefox"}))
-            self.assertIn("status=done", bc.browser_control({"action": "smart_type", "description": "Ad", "text": "Murat"}))
+            self.assertIn("status=done", bc.browser_control({"action": "smart_type", "description": "Ad", "text": "Deniz"}))
             self.assertIn("bulunamadı", bc.browser_control({"action": "smart_click", "description": "Böyle bir düğme yok"}))
             self.assertIn("Yükle", bc.browser_control({"action": "smart_click", "description": "Yükle"}))
             text = bc.browser_control({"action": "get_text"})
         self.assertEqual(len(asked), 2)
         self.assertIn("/form", asked[0])                               # he sees which page it is about
-        self.assertIn("Gönderildi: Murat", text)
+        self.assertIn("Gönderildi: Deniz", text)
         self.assertIn("Ödev", text)
         page.close()
 
@@ -199,11 +199,11 @@ class LiveTests(unittest.TestCase):
         def decide(goal, obs, history, smart=False):
             seen.append(obs)
             els = obs.get("elements") or []
-            if "Gönderildi: Murat" in obs.get("text", ""):
+            if "Gönderildi: Deniz" in obs.get("text", ""):
                 return {"action": "done", "answer": "Ödev yüklendi."}
             box = next(e for e in els if e["tag"] == "input")
             btn = next(e for e in els if "Yükle" in e["text"])
-            return {"steps": [{"action": "type", "index": box["i"], "text": "Murat", "note": "adı yazdım"},
+            return {"steps": [{"action": "type", "index": box["i"], "text": "Deniz", "note": "adı yazdım"},
                               {"action": "click", "index": btn["i"], "note": "Yükle'ye bastım"}]}
         sess = wa.BridgeSession(bridge=self.bridge)
         out = wa.run_task("ödevi yükle", self.home + "/form", None, session=sess, decide_fn=decide,

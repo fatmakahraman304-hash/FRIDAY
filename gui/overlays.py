@@ -1,281 +1,268 @@
-"""gui/overlays.py — Panels that open over the HUD: setup, customise, plugins, confirm, audio, memory, remote.
-
-Split out of ui.py; behaviour unchanged."""
+"""The plates that open over the window: the first key, the plugins and their settings, the sound devices, the question before something that cannot be taken back,
+and what may be done with copied words.
+"""
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
+import math
 import threading
 from pathlib import Path
 
-from core import open_page
-
-from PyQt6.QtCore import (
-    QEvent, QPointF,
-    QRectF, Qt, QTimer,
-    pyqtSignal,
-)
-from PyQt6.QtGui import (
-    QColor, QFont,
-    QLinearGradient, QPainter, QPainterPath,
-    QPen,
-)
+from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainterPath, QPen
 from PyQt6.QtWidgets import (
-    QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QScrollArea, QSizePolicy, QTextEdit, QVBoxLayout, QWidget, QProgressBar, QSlider,
-)
+    QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QTextEdit, QVBoxLayout, QWidget)
 
+from core import open_page
+from core.swallowed import note as _swallowed
 from core.turkish import upper
-from gui.theme import (
-    C,
-    _OS,
-)
+from gui.style import at_least, blend, chamfer, hud_font, smooth, with_alpha
+from gui.theme import _OS, C
 
-from gui.style import at_least, hud_font
+BOLD, PLAIN = QFont.Weight.Bold, QFont.Weight.Normal
 
+
+# ── what they are made of ────────────────────────────────────────────────────
+def _words(text: str, size: float = 9, colour: str = "", bold: bool = False, middle: bool = False) -> QLabel:
+    label = QLabel(text)
+    label.setWordWrap(True)
+    label.setFont(hud_font(size, BOLD if bold else PLAIN))
+    if middle:
+        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    _ink(label, colour or C.PRI)
+    return label
+
+
+def _ink(label: QWidget, colour: str) -> None:
+    label.setStyleSheet(f"color: {colour}; background: transparent;")
+
+
+def _line() -> QFrame:
+    line = QFrame()
+    line.setFrameShape(QFrame.Shape.HLine)
+    _ink(line, C.BORDER)
+    return line
+
+
+def _frame_css(kind: str, ink: str, edge: str, over: str, ground: str = "transparent") -> str:
+    return f"{kind} {{ background: {ground}; color: {ink}; border: 1px solid {edge}; border-radius: 3px; }} {kind}:hover {{ {over} }} {kind}:disabled {{ color: {C.TEXT_DIM}; }}"
+
+
+def _button(text: str, then=None, main: bool = False, tall: int = 32, size: float = 9) -> QPushButton:
+    """`main`: the one that is meant to be pressed."""
+    button = QPushButton(text)
+    button.setFixedHeight(tall)
+    button.setFont(hud_font(size, BOLD if main else PLAIN))
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setStyleSheet(_frame_css("QPushButton", C.PRI, C.PRI_DIM, f"background: {C.PRI_GHO}; border-color: {C.PRI};") if main
+                         else _frame_css("QPushButton", C.TEXT_MED, C.BORDER, f"color: {C.TEXT}; border-color: {C.BORDER_B};"))
+    if then is not None:
+        button.clicked.connect(lambda _checked=False: then())
+    return button
+
+
+def _switch(button: QPushButton, on: bool) -> None:
+    button.setText("AÇIK" if on else "KAPALI")
+    button.setStyleSheet(_frame_css("QPushButton", C.GREEN, C.GREEN_D, f"border-color: {C.GREEN};", C.DARK) if on
+                         else _frame_css("QPushButton", C.TEXT_DIM, C.BORDER, f"color: {C.TEXT}; border-color: {C.BORDER_B};"))
+
+
+def _field(text: str = "", hidden: bool = False, hint: str = "") -> QLineEdit:
+    field = QLineEdit(text)
+    field.setFixedHeight(32)
+    field.setFont(hud_font(10))
+    field.setPlaceholderText(hint)
+    field.setEchoMode(QLineEdit.EchoMode.Password if hidden else QLineEdit.EchoMode.Normal)
+    field.setStyleSheet(f"QLineEdit {{ background: {C.DARK}; color: {C.TEXT}; border: 1px solid {C.BORDER}; border-radius: 3px; padding: 4px 8px; }} QLineEdit:focus {{ border-color: {C.PRI}; }}")
+    return field
+
+
+def _choice(rows, chosen) -> QComboBox:
+    """A list to choose one from; rows are (what is shown, what it stands for)."""
+    box = QComboBox()
+    box.setFixedHeight(30)
+    box.setFont(hud_font(9))
+    box.setStyleSheet(f"QComboBox {{ background: {C.DARK}; color: {C.TEXT}; border: 1px solid {C.BORDER}; border-radius: 3px; padding: 3px 8px; }} QComboBox:hover {{ border-color: {C.BORDER_B}; }} "
+                      f"QComboBox QAbstractItemView {{ background: {C.DARK}; color: {C.TEXT}; border: 1px solid {C.BORDER}; selection-background-color: {C.PRI_GHO}; }}")
+    for shown, value in rows:
+        box.addItem(shown, value)
+    box.setCurrentIndex(max(0, box.findData(chosen)))
+    return box
+
+
+def _side_by_side(*widgets, space: int = 8) -> QHBoxLayout:
+    row = QHBoxLayout()
+    row.setSpacing(space)
+    for widget in widgets:
+        row.addWidget(widget)
+    return row
+
+
+def _plate(r: QRectF, cut: float) -> QPainterPath:
+    path = QPainterPath()
+    path.addPolygon(chamfer(r, cut))
+    path.closeSubpath()
+    return path
 
 
 class HudFramed:
-    """Mixin: paints a widget as a HUD hologram instead of a rounded box —
-    chamfered glass, a glowing edge, brighter corner brackets and a thin scan
-    line along the top. Put it FIRST in the bases so its paintEvent wins; the
-    widget's own stylesheet must leave its background and border transparent."""
+    """For a plate that opens over the window: dark glass with two corners cut, a glowing edge, bright marks at the corners and a line of light near the top. It
+    stands FIRST among a class's bases."""
 
-    _hud_cut = 16.0
+    CUT = 16.0
 
-    def paintEvent(self, _e):
-        p = QPainter(self)
-        if not p.isActive():
+    def paintEvent(self, _):
+        if (p := smooth(self)) is None:
             return
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
-        cut = self._hud_cut
-        path = QPainterPath()
-        path.moveTo(r.left() + cut, r.top())
-        path.lineTo(r.right(), r.top())
-        path.lineTo(r.right(), r.bottom() - cut)
-        path.lineTo(r.right() - cut, r.bottom())
-        path.lineTo(r.left(), r.bottom())
-        path.lineTo(r.left(), r.top() + cut)
-        path.closeSubpath()
-        bg = QLinearGradient(r.topLeft(), r.bottomLeft())
-        a, b = QColor(C.PANEL2), QColor(C.BG)
-        a.setAlpha(240)
-        b.setAlpha(248)
-        bg.setColorAt(0, a)
-        bg.setColorAt(0.35, b)
-        bg.setColorAt(1, b)
-        p.fillPath(path, bg)
-        glow = QColor(C.PRI)
-        glow.setAlpha(60)
-        p.setPen(QPen(glow, 5))
-        p.drawPath(path)
-        p.setPen(QPen(QColor(C.BORDER_B), 1.2))
-        p.drawPath(path)
-        # corner brackets
+        path = _plate(r, self.CUT)
+        glass = QLinearGradient(r.topLeft(), r.bottomLeft())
+        for at, colour in ((0.0, with_alpha(C.PANEL2, 0.94)), (0.35, with_alpha(C.BG, 0.97)), (1.0, with_alpha(C.BG, 0.97))):
+            glass.setColorAt(at, colour)
+        p.fillPath(path, glass)
+        for colour, wide in ((with_alpha(C.PRI, 0.235), 5), (QColor(C.BORDER_B), 1.2)):
+            p.setPen(QPen(colour, wide))
+            p.drawPath(path)
         arm = min(28.0, r.width() / 6, r.height() / 6)
         p.setPen(QPen(QColor(C.PRI), 2.2))
-        for x, y, dx, dy in ((r.right(), r.top(), -1, 1), (r.left(), r.bottom(), 1, -1)):
-            p.drawLine(QPointF(x, y), QPointF(x + dx * arm, y))
-            p.drawLine(QPointF(x, y), QPointF(x, y + dy * arm))
-        p.drawLine(QPointF(r.left() + cut, r.top()), QPointF(r.left() + cut + arm, r.top()))
-        p.drawLine(QPointF(r.right() - cut, r.bottom()), QPointF(r.right() - cut - arm, r.bottom()))
-        # scan line under the top edge
-        line = QLinearGradient(r.topLeft(), r.topRight())
-        c0, c1 = QColor(C.PRI), QColor(C.PRI)
-        c0.setAlpha(0)
-        c1.setAlpha(140)
-        line.setColorAt(0, c0)
-        line.setColorAt(0.5, c1)
-        line.setColorAt(1, c0)
-        p.fillRect(QRectF(r.left() + cut, r.top() + 4, r.width() - 2 * cut, 1.2), line)
+        for corner, across, down in ((r.topRight(), -arm, arm), (r.bottomLeft(), arm, -arm)):
+            p.drawLine(corner, corner + QPointF(across, 0))
+            p.drawLine(corner, corner + QPointF(0, down))
+        for start, across in ((r.topLeft() + QPointF(self.CUT, 0), arm), (r.bottomRight() - QPointF(self.CUT, 0), -arm)):
+            p.drawLine(start, start + QPointF(across, 0))
+        light = QLinearGradient(r.topLeft(), r.topRight())
+        for at, strength in ((0.0, 0.0), (0.5, 0.55), (1.0, 0.0)):
+            light.setColorAt(at, with_alpha(C.PRI, strength))
+        p.fillRect(QRectF(r.left() + self.CUT, r.top() + 4, r.width() - 2 * self.CUT, 1.2), light)
         p.end()
 
+
+class _HudOverlay(QWidget):
+    """For a plate that is put in its place by hand. It stands in no layout, so Qt does not know that something else has to be drawn where it was, and its last
+    picture would stay on the screen."""
+
+    def _uncover(self) -> None:
+        if (under := self.parentWidget()) is not None:
+            under.update(self.geometry())
+
+    def hideEvent(self, e):
+        self._uncover()
+        super().hideEvent(e)
+
+    def closeEvent(self, e):
+        self._uncover()
+        super().closeEvent(e)
+
+
+def _column(widget: QWidget, edges=(20, 16, 20, 16), space: int = 6) -> QVBoxLayout:
+    widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+    widget.setStyleSheet(f"{type(widget).__name__} {{ background: transparent; border: none; }}")
+    column = QVBoxLayout(widget)
+    column.setContentsMargins(*edges)
+    column.setSpacing(space)
+    return column
+
+
+def _scroll(inside: QWidget) -> QScrollArea:
+    area = QScrollArea()
+    area.setWidgetResizable(True)
+    area.setFrameShape(QFrame.Shape.NoFrame)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    area.setStyleSheet("QScrollArea { background: transparent; }")
+    area.setWidget(inside)
+    return area
+
+
+# ── the first key ────────────────────────────────────────────────────────────
 class SetupOverlay(HudFramed, QWidget):
-    done = pyqtSignal(str, str)
+    done = pyqtSignal(str, str)                  # the key, the system
     cancelled = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet("""
-            SetupOverlay {
-                background: transparent;
-                border: none;
-                border-radius: 3px;
-            }
-        """)
-
-        self._sel_os = {"darwin": "mac", "windows": "windows"}.get(_OS.lower(), "linux")
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(30, 22, 30, 22)
-        layout.setSpacing(8)
-
-        def _lbl(txt, font_size=9, bold=False, color=C.PRI,
-                 align=Qt.AlignmentFlag.AlignCenter):
-            w = QLabel(txt)
-            w.setAlignment(align)
-            w.setFont(hud_font(font_size,
-                            QFont.Weight.Bold if bold else QFont.Weight.Normal))
-            w.setStyleSheet(f"color: {color}; background: transparent;")
-            return w
-
-        layout.addWidget(_lbl("Gemini anahtarı", 15, True))
-        layout.addWidget(_lbl("FRIDAY seninle bu anahtarla konuşur. Ücretsizdir.", 9, color=C.TEXT_MED))
-        layout.addSpacing(6)
-
-        sep = QFrame(); sep.setFrameShape(QFrame.Shape.HLine)
-        sep.setStyleSheet(f"color: {C.BORDER};"); layout.addWidget(sep)
-        layout.addSpacing(4)
-
-        layout.addWidget(_lbl("Anahtarı buraya yapıştır", 9, color=C.TEXT_DIM,
-                               align=Qt.AlignmentFlag.AlignLeft))
-        self._key_input = QLineEdit()
-        self._key_input.setEchoMode(QLineEdit.EchoMode.Password)
-        self._key_input.setPlaceholderText("AIza…")
-        self._key_input.setFont(hud_font(10))
-        self._key_input.setFixedHeight(32)
-        self._key_input.setStyleSheet(f"""
-            QLineEdit {{
-                background: {C.DARK}; color: {C.TEXT};
-                border: 1px solid {C.BORDER}; border-radius: 3px; padding: 4px 8px;
-            }}
-            QLineEdit:focus {{ border: 1px solid {C.PRI}; }}
-        """)
-        layout.addWidget(self._key_input)
-        layout.addSpacing(12)
-
-        init_btn = QPushButton("Kaydet ve başla")
-        init_btn.setFont(hud_font(10, QFont.Weight.Bold))
-        init_btn.setFixedHeight(36)
-        init_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        init_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: transparent; color: {C.PRI};
-                border: 1px solid {C.PRI_DIM}; border-radius: 3px;
-            }}
-            QPushButton:hover {{
-                background: {C.PRI_GHO}; border: 1px solid {C.PRI};
-            }}
-        """)
-        init_btn.clicked.connect(self._submit)
-        layout.addWidget(init_btn)
-
-        row = QHBoxLayout()
-        row.setSpacing(6)
-        self.cancel_btn = QPushButton("Vazgeç")
-        get_btn = QPushButton("Ücretsiz anahtar al")
-        for btn, then in ((get_btn, lambda: open_page.page_soon("https://aistudio.google.com/apikey")),
-                          (self.cancel_btn, self.cancelled.emit)):
-            btn.setFont(hud_font(9, QFont.Weight.Bold))
-            btn.setFixedHeight(30)
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setStyleSheet(f"""
-                QPushButton {{
-                    background: transparent; color: {C.TEXT_DIM};
-                    border: 1px solid {C.BORDER}; border-radius: 3px;
-                }}
-                QPushButton:hover {{ color: {C.TEXT}; border: 1px solid {C.BORDER_B}; }}
-            """)
-            btn.clicked.connect(lambda _=False, f=then: f())
-            row.addWidget(btn)
-        layout.addLayout(row)
+        column = _column(self, (30, 22, 30, 22), 8)
+        column.addWidget(_words("Gemini anahtarı", 15, bold=True, middle=True))
+        column.addWidget(_words("FRIDAY seninle bu anahtarla konuşur. Ücretsizdir.", 9, C.TEXT_MED, middle=True))
+        column.addSpacing(6)
+        column.addWidget(_line())
+        column.addSpacing(4)
+        column.addWidget(_words("Anahtarı buraya yapıştır", 9, C.TEXT_DIM))
+        self._key_input = _field(hidden=True, hint="AIza…")
+        column.addWidget(self._key_input)
+        column.addSpacing(12)
+        column.addWidget(_button("Kaydet ve başla", self._submit, main=True, tall=36, size=10))
+        self.cancel_btn = _button("Vazgeç", self.cancelled.emit, tall=30)
+        column.addLayout(_side_by_side(_button("Ücretsiz anahtar al", lambda: open_page.page_soon("https://aistudio.google.com/apikey"), tall=30), self.cancel_btn, space=6))
 
     def _submit(self):
         key = self._key_input.text().strip()
-        if not key:
-            self._key_input.setStyleSheet(
-                self._key_input.styleSheet() +
-                f" QLineEdit {{ border: 1px solid {C.RED}; }}"
-            )
-            return
-        self.done.emit(key, self._sel_os)
+        if key:
+            self.done.emit(key, {"darwin": "mac", "windows": "windows"}.get(_OS.lower(), "linux"))
+        else:
+            self._key_input.setStyleSheet(f"{self._key_input.styleSheet()} QLineEdit {{ border-color: {C.RED}; }}")
 
 
+# ── the plugins ──────────────────────────────────────────────────────────────
 class PluginManagerOverlay(HudFramed, QWidget):
-    """Window-filling plugin grid with persistent per-plugin toggles."""
+    """All plugins as cards over the whole window, each with its switch; the user's own ones are approved and taken away here."""
 
     def __init__(self, plugins: list[dict], parent=None):
         super().__init__(parent)
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet("""
-            PluginManagerOverlay {
-                background: transparent;
-                border: none;
-                border-radius: 3px;
-            }
-        """)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
-
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 16, 20, 16)
-        lay.setSpacing(6)
-
-        hdr = QLabel("EKLENTİLER")
-        hdr.setFont(hud_font(12, QFont.Weight.Bold))
-        hdr.setStyleSheet(f"color: {C.PRI}; background: transparent;")
-        lay.addWidget(hdr)
-        sep = QFrame(); sep.setFrameShape(QFrame.Shape.HLine)
-        sep.setStyleSheet(f"color: {C.BORDER}; margin: 2px 0;")
-        lay.addWidget(sep)
-
-        if not plugins:
-            empty = QLabel("Eklenti bulunamadı.")
-            empty.setFont(hud_font(8))
-            empty.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-            lay.addWidget(empty)
-
-        self._scroll = QScrollArea()
-        self._scroll.setWidgetResizable(True)
-        self._scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        content = QWidget()
-        content.setObjectName("pluginGrid")
-        content.setStyleSheet(f"QWidget#pluginGrid {{ background: {C.PANEL}; }}")
-        self._grid = QGridLayout(content)
+        self._reserved_plugins = {plugin["name"] for plugin in plugins if not plugin.get("external")}
+        column = _column(self)
+        column.addWidget(_words("EKLENTİLER" if plugins else "EKLENTİLER — eklenti bulunamadı", 12, bold=True))
+        column.addWidget(_line())
+        inside = QWidget()
+        inside.setObjectName("pluginGrid")
+        inside.setStyleSheet(f"QWidget#pluginGrid {{ background: {C.PANEL}; }}")
+        self._grid = QGridLayout(inside)
         self._grid.setAlignment(Qt.AlignmentFlag.AlignTop)
         self._grid.setContentsMargins(0, 0, 0, 0)
         self._grid.setSpacing(10)
-        self._reserved_plugins = {p["name"] for p in plugins if not p.get("external")}
-        self._cards = [self._build_row(p) for p in plugins]
-        self._columns = 0
-        self._scroll.setWidget(content)
-        lay.addWidget(self._scroll, 1)
-        self._scroll.viewport().installEventFilter(self)
-        if parent is not None:
-            parent.installEventFilter(self)
+        self._cards, self._columns = [self._card(plugin) for plugin in plugins], 0
+        self._scroll = _scroll(inside)
+        column.addWidget(self._scroll, 1)
+        for watched in (self._scroll.viewport(), parent):
+            if watched is not None:
+                watched.installEventFilter(self)
         self._reflow()
+        column.addSpacing(4)
+        column.addWidget(_button("+ PYTHON EKLENTİSİ ONAYLA", self._approve_local_plugin))
+        column.addLayout(_side_by_side(_button("ONAYI GERİ ÇEK", lambda: self._manage_local_plugin(False)), _button("KULLANICI EKLENTİSİNİ KALDIR", lambda: self._manage_local_plugin(True))))
+        column.addWidget(_button("KAPAT", self.close, tall=30))        # Esc belongs to the window: it closes whatever is on top; a second one here kept both from working
 
-        lay.addSpacing(4)
-        add_btn = QPushButton("+ PYTHON EKLENTİSİ ONAYLA")
-        add_btn.clicked.connect(self._approve_local_plugin)
-        lay.addWidget(add_btn)
-        manage_row = QHBoxLayout()
-        revoke_btn = QPushButton("ONAYI GERİ ÇEK")
-        revoke_btn.clicked.connect(lambda: self._manage_local_plugin(False))
-        manage_row.addWidget(revoke_btn)
-        remove_btn = QPushButton("KULLANICI EKLENTİSİNİ KALDIR")
-        remove_btn.clicked.connect(lambda: self._manage_local_plugin(True))
-        manage_row.addWidget(remove_btn)
-        lay.addLayout(manage_row)
-        close_btn = QPushButton("KAPAT")
-        close_btn.setFixedHeight(30)
-        close_btn.setFont(hud_font(9))
-        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        close_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: transparent; color: {C.TEXT_MED};
-                border: 1px solid {C.BORDER}; border-radius: 3px;
-            }}
-            QPushButton:hover {{ color: {C.TEXT}; border-color: {C.BORDER_B}; }}
-        """)
-        close_btn.clicked.connect(self.close)
-        lay.addWidget(close_btn)
-        # Esc is the main window's: it closes the top-most open thing, this included.
-        # A second Escape shortcut here made the key ambiguous, so neither fired.
+    def _card(self, plugin: dict) -> QFrame:
+        card, fine = QFrame(), plugin["valid"]
+        card.setObjectName("pluginCard")
+        card.setStyleSheet(f"QFrame#pluginCard {{ background: {C.PANEL2}; border: 1px solid {C.BORDER}; border-radius: 4px; }}")
+        name = _words(plugin["name"] if fine else f"{plugin['name']}  (⚠ {plugin['file']})", 8, C.TEXT if fine else C.TEXT_DIM)
+        waits = " — yeniden başlatma/onay gerekli" if plugin.get("external") and not plugin.get("loaded") else ""
+        name.setToolTip(plugin["description"] + waits if fine else plugin["error"])
+        name.setWordWrap(False)
+        name.setMinimumWidth(0)
+        name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        switch = _button("HATALI", tall=24, size=7)
+        switch.setFixedWidth(72)
+        switch.setEnabled(fine)
+        if fine:
+            _switch(switch, plugin["enabled"])
+            switch.clicked.connect(lambda _checked=False: self._toggle(plugin["name"], switch))
+        row = QHBoxLayout(card)
+        row.setContentsMargins(12, 8, 12, 8)
+        row.addWidget(name, 1)
+        row.addWidget(switch)
+        return card
+
+    @staticmethod
+    def _toggle(name: str, switch: QPushButton):
+        from memory.config_manager import get_plugin_enabled, save_plugin_enabled
+        on = not get_plugin_enabled(name)
+        save_plugin_enabled(name, on)
+        _switch(switch, on)
 
     def _approve_local_plugin(self):
         from PyQt6.QtWidgets import QMessageBox
+
         from core.user_plugin_approval import read_source
         from core.sandbox import manager
 
@@ -382,922 +369,356 @@ class PluginManagerOverlay(HudFramed, QWidget):
             self._grid.addWidget(card, *divmod(index, columns))
         self._columns = columns
 
-    def _build_row(self, p: dict) -> QFrame:
-        card = QFrame()
-        card.setObjectName("pluginCard")
-        card.setStyleSheet(f"QFrame#pluginCard {{ background: {C.PANEL2}; border: 1px solid {C.BORDER}; border-radius: 4px; }}")
-        row = QHBoxLayout(card)
-        row.setContentsMargins(12, 8, 12, 8)
-        row.setSpacing(6)
 
-        label_text = p["name"] if p["valid"] else f"{p['name']}  (⚠ {p['file']})"
-        lbl = QLabel(label_text)
-        lbl.setFont(hud_font(8))
-        lbl.setStyleSheet(f"color: {C.TEXT if p['valid'] else C.TEXT_DIM}; background: transparent;")
-        lbl.setToolTip((p["description"] + (" — yeniden başlatma/onay gerekli" if p.get("external") and not p.get("loaded") else "")) if p["valid"] else p["error"])
-        lbl.setMinimumWidth(0)
-        lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        lbl.setWordWrap(False)
-        row.addWidget(lbl, stretch=1)
+class PluginSettingsOverlay(HudFramed, QWidget):
+    """A form for every plugin that has settings of its own (its PLUGIN_SETTINGS). It knows none of them: what it shows is what they say."""
 
-        btn = QPushButton()
-        btn.setFixedSize(72, 24)
-        btn.setFont(hud_font(7, QFont.Weight.Bold))
-        if not p["valid"]:
-            btn.setText("HATALI")
-            btn.setEnabled(False)
-            btn.setStyleSheet(f"""
-                QPushButton {{
-                    background: transparent; color: {C.TEXT_DIM};
-                    border: 1px solid {C.BORDER}; border-radius: 3px;
-                }}
-            """)
-        else:
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            self._style_toggle(btn, p["enabled"])
-            btn.clicked.connect(lambda _, name=p["name"], b=btn: self._toggle(name, b))
-        row.addWidget(btn)
-        return card
+    _OW = 460
+    _tried = pyqtSignal(str, bool, str)          # whose, did it work, what it said
 
-    def _style_toggle(self, btn: QPushButton, enabled: bool):
-        if enabled:
-            btn.setText("AÇIK")
-            btn.setStyleSheet(f"""
-                QPushButton {{
-                    background: {C.DARK}; color: {C.GREEN};
-                    border: 1px solid {C.GREEN_D}; border-radius: 3px;
-                }}
-                QPushButton:hover {{ background: {C.DARK}; }}
-            """)
-        else:
-            btn.setText("KAPALI")
-            btn.setStyleSheet(f"""
-                QPushButton {{
-                    background: transparent; color: {C.TEXT_DIM};
-                    border: 1px solid {C.BORDER}; border-radius: 3px;
-                }}
-                QPushButton:hover {{ color: {C.TEXT}; border-color: {C.BORDER_B}; }}
-            """)
+    def __init__(self, sections: list[dict], parent=None):
+        super().__init__(parent)
+        self._sections = {section.get("namespace") or section.get("plugin") or "plugin": section for section in sections or []}
+        self._read: dict[str, dict] = {}         # whose -> {field: what gives its value}
+        self._status_labels: dict[str, QLabel] = {}
+        self._tried.connect(self._tell)
+        column = _column(self, (22, 16, 22, 16), 8)
+        column.addWidget(_words("⚙  EKLENTİ AYARLARI", 12, bold=True))
+        column.addWidget(_line())
+        if not self._sections:
+            column.addWidget(_words("Ayarı olan bir eklenti kurulu değil. Eklenti klasörüne öyle bir eklenti koyduğunda burada görünür.", 9, C.TEXT_DIM))
+            column.addWidget(_button("KAPAT", self.hide, tall=34))
+            return
+        inside = QWidget()
+        inside.setStyleSheet("background: transparent;")
+        form = QVBoxLayout(inside)
+        form.setContentsMargins(0, 0, 6, 0)
+        form.setSpacing(6)
+        for whose, section in self._sections.items():
+            self._add(form, whose, section)
+        form.addStretch(1)
+        column.addWidget(_scroll(inside), 1)
+        column.addLayout(_side_by_side(_button("▸  KAYDET", self._save_all, main=True, tall=34), _button("KAPAT", self.hide, tall=34)))
 
-    def _toggle(self, name: str, btn: QPushButton):
-        from memory.config_manager import get_plugin_enabled, save_plugin_enabled
-        new_val = not get_plugin_enabled(name)
-        save_plugin_enabled(name, new_val)
-        self._style_toggle(btn, new_val)
+    def _add(self, form: QVBoxLayout, whose: str, section: dict) -> None:
+        form.addSpacing(4)
+        form.addWidget(_words(section.get("title") or whose, 10, bold=True))
+        saved, self._read[whose] = section.get("values") or {}, {}
+        for field in section.get("fields") or []:
+            if isinstance(field, dict) and (key := field.get("key")):
+                form.addWidget(_words(upper(field.get("label") or key), 8, C.TEXT_DIM))
+                widget, self._read[whose][key] = self._input(field, saved.get(key, field.get("default")))
+                form.addWidget(widget)
+        action = section.get("action")
+        if isinstance(action, dict) and callable(action.get("run")):
+            form.addSpacing(2)
+            form.addWidget(_button(str(action.get("label") or "TEST ET"), lambda: self._run_action(whose), main=True, tall=30, size=8))
+        self._status_labels[whose] = _words("", 8, C.TEXT_DIM)
+        form.addWidget(self._status_labels[whose])
+        form.addWidget(_line())
+
+    @staticmethod
+    def _input(field: dict, value):
+        """(what is shown, what gives its value)"""
+        kind = str(field.get("type") or "text").lower()
+        if kind == "choice":
+            box = _choice([(str(option), str(option)) for option in field.get("options", [])], str(value))
+            return box, box.currentText
+        if kind == "toggle":
+            switch = _button("", tall=28, size=8)
+            switch.setCheckable(True)
+            switch.setChecked(bool(value))
+            _switch(switch, switch.isChecked())
+            switch.toggled.connect(lambda on: _switch(switch, on))
+            return switch, switch.isChecked
+        text = _field("" if value is None else str(value), kind == "password", str(field.get("placeholder") or ""))
+        return text, lambda: text.text().strip()
+
+    def _say(self, whose: str, text: str, colour: str) -> None:
+        if (label := self._status_labels.get(whose)) is not None:
+            label.setText(text)
+            _ink(label, colour)
+
+    def _save(self, whose: str) -> dict:
+        from memory.config_manager import save_plugin_config
+        values = {key: read() for key, read in self._read[whose].items()}
+        save_plugin_config(whose, values)
+        return values
+
+    def _save_all(self):
+        for whose in self._sections:
+            self._save(whose)
+            self._say(whose, "Kaydedildi ✓", C.PRI)
+
+    def _run_action(self, whose: str):
+        """The plugin's own try, with what stands in the fields now, off the window's thread."""
+        run, values = self._sections[whose]["action"]["run"], self._save(whose)
+        self._say(whose, "Test ediliyor…", C.TEXT_DIM)
+
+        def work():
+            try:
+                said = run(values)
+                fine, words = said if isinstance(said, tuple) and len(said) == 2 else (said, said)
+            except Exception as exc:             # noqa: BLE001 - shown under the button
+                fine, words = False, exc
+            self._tried.emit(whose, bool(fine), str(words))
+        threading.Thread(target=work, name="friday-plugin-try", daemon=True).start()
+
+    def _tell(self, whose: str, fine: bool, words: str):
+        self._say(whose, words, C.PRI if fine else C.RED)
 
 
-class _HudOverlay(QWidget):
-    """Base for the floating panels placed by hand over the HUD.
-
-    They are children of the central widget but sit in no layout, so Qt never
-    invalidates the region they occupy when they hide or shrink: the HUD keeps
-    painting around them and their last frame stays on screen as a ghost. Any
-    overlay positioned with _centre_overlay needs this."""
-
-    def hideEvent(self, e):
-        p = self.parentWidget()
-        if p is not None:
-            # Repaint exactly what we were covering, before we stop covering it.
-            p.update(self.geometry())
-        super().hideEvent(e)
-
-    def closeEvent(self, e):
-        p = self.parentWidget()
-        if p is not None:
-            p.update(self.geometry())
-        super().closeEvent(e)
-
-
+# ── before what cannot be taken back ─────────────────────────────────────────
 class ConfirmBanner(_HudOverlay):
-    """The gate in front of an action that cannot be taken back.
-
-    The old confirmation was a tool parameter the model filled in itself, which
-    means it confirmed its own shutdown requests. This is the interface asking,
-    and the answer travels from a human finger to core/confirm.py without the
-    model in the loop. Nothing blocks while it is up: the assistant keeps
-    talking, so this costs no latency — unlike the old gate, which spent two
-    tool round trips on every power command."""
+    """The question itself (core/confirm.py), in the colour of warning, with a slow glow. The answer comes from the user's finger, and nothing waits for it."""
 
     answered = pyqtSignal(bool)
-    _OW = 430
+    WIDE, CUT = 430, 14.0
 
     def __init__(self, title: str, detail: str, parent=None):
         super().__init__(parent)
-        # Drawn, not styled: a chamfered amber hologram with hazard stripes
-        # and a slow pulse, so an irreversible question looks like one.
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setFixedWidth(self._OW)
-        self._pulse = 0.0
+        self.setFixedWidth(self.WIDE)
+        self._glow = 0.0
         self._pulse_timer = QTimer(self)
         self._pulse_timer.setInterval(50)
-        self._pulse_timer.timeout.connect(self._step_pulse)
+        self._pulse_timer.timeout.connect(self._breathe)
         self._pulse_timer.start()
-
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(22, 26, 22, 18)
-        lay.setSpacing(8)
-
-        hdr = QLabel("⚠  ONAY")
-        hdr.setFont(hud_font(11, QFont.Weight.Bold))
-        hdr.setStyleSheet(f"color: {C.ACC}; background: transparent;")
-        lay.addWidget(hdr)
-
-        ttl = QLabel(title)
-        ttl.setTextFormat(Qt.TextFormat.PlainText)
-        ttl.setWordWrap(True)
-        ttl.setFont(hud_font(10, QFont.Weight.Bold))
-        ttl.setStyleSheet(f"color: {C.TEXT}; background: transparent;")
-        lay.addWidget(ttl)
-
+        column = QVBoxLayout(self)
+        column.setContentsMargins(22, 26, 22, 18)
+        column.setSpacing(8)
+        column.addWidget(_words("⚠  ONAY", 11, C.ACC, bold=True))
+        question = _words("", 10, C.TEXT, bold=True)
+        question.setTextFormat(Qt.TextFormat.PlainText)        # what is asked about may be a file's name with < in it
+        question.setText(title)
+        column.addWidget(question)
         if detail:
-            dtl = QTextEdit()
-            dtl.setReadOnly(True)
-            dtl.setPlainText(detail)
-            dtl.setFrameShape(QTextEdit.Shape.NoFrame)
-            # As tall as the text, up to 120 px: a one-line warning no longer
-            # sits in a box of empty space.
-            dtl.document().setTextWidth(self._OW - 50)
-            dtl.setFixedHeight(int(max(28, min(120, dtl.document().size().height() + 8))))
-            dtl.setFont(hud_font(8))
-            dtl.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
-            lay.addWidget(dtl)
-
-        row = QHBoxLayout(); row.setSpacing(8)
-
-        yes = QPushButton("▸  ONAYLA")
-        yes.setFixedHeight(32)
-        yes.setFont(hud_font(9, QFont.Weight.Bold))
-        yes.setCursor(Qt.CursorShape.PointingHandCursor)
-        yes.setStyleSheet(f"""
-            QPushButton {{ background: transparent; color: {C.ACC};
-                border: 1px solid {C.ACC}; border-radius: 3px; }}
-            QPushButton:hover {{ background: rgba(255,107,0,40); }}
-        """)
-        yes.clicked.connect(lambda: self.answered.emit(True))
-        row.addWidget(yes)
-
-        no = QPushButton("İPTAL")
-        no.setFixedHeight(32)
-        no.setFont(hud_font(9))
-        no.setCursor(Qt.CursorShape.PointingHandCursor)
-        no.setStyleSheet(f"""
-            QPushButton {{ background: transparent; color: {C.TEXT_MED};
-                border: 1px solid {C.BORDER}; border-radius: 3px; }}
-            QPushButton:hover {{ color: {C.TEXT}; border-color: {C.BORDER_B}; }}
-        """)
-        no.clicked.connect(lambda: self.answered.emit(False))
-        row.addWidget(no)
-        lay.addLayout(row)
-
-        # Default focus on CANCEL: if someone hits Enter without reading, the
-        # safe answer wins.
-        no.setDefault(True)
+            column.addWidget(self._details(detail))
+        yes, no = _button("▸  ONAYLA", lambda: self.answered.emit(True), main=True), _button("İPTAL", lambda: self.answered.emit(False))
+        yes.setStyleSheet(_frame_css("QPushButton", C.ACC, C.ACC, f"background: {C.PANEL2};"))
+        column.addLayout(_side_by_side(yes, no))
+        no.setDefault(True)                      # whoever presses Enter without reading has said no
         no.setFocus()
 
-    def _step_pulse(self):
-        self._pulse = (self._pulse + 0.05) % 1.0
+    def _details(self, text: str) -> QTextEdit:
+        """As tall as its words, and with a bar at the side when they are many."""
+        box = QTextEdit()
+        box.setReadOnly(True)
+        box.setFrameShape(QFrame.Shape.NoFrame)
+        box.setFont(hud_font(8))
+        box.setPlainText(text)
+        _ink(box, C.TEXT_MED)
+        box.document().setTextWidth(self.WIDE - 50)
+        box.setFixedHeight(min(120, max(28, int(box.document().size().height()) + 8)))
+        return box
+
+    def _breathe(self):
+        self._glow = (self._glow + 0.05) % 1.0
         self.update()
 
     def hideEvent(self, e):
         self._pulse_timer.stop()
         super().hideEvent(e)
 
-    def paintEvent(self, _e):
-        import math as _m
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    def paintEvent(self, _):
+        if (p := smooth(self)) is None:
+            return
         r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
-        cut = 14.0
-        path = QPainterPath()
-        path.moveTo(r.left() + cut, r.top())
-        path.lineTo(r.right(), r.top())
-        path.lineTo(r.right(), r.bottom() - cut)
-        path.lineTo(r.right() - cut, r.bottom())
-        path.lineTo(r.left(), r.bottom())
-        path.lineTo(r.left(), r.top() + cut)
-        path.closeSubpath()
-        bg = QColor(C.BG)
-        bg.setAlpha(245)
-        p.fillPath(path, bg)
-        tint = QColor(C.ACC)
-        tint.setAlpha(16)
-        p.fillPath(path, tint)
-        # hazard stripes along the top edge
+        path = _plate(r, self.CUT)
+        p.fillPath(path, blend(C.ACC, 0.06))
         p.save()
         p.setClipPath(path)
-        stripe = QColor(C.ACC)
-        stripe.setAlpha(150)
-        p.setPen(QPen(stripe, 5))
-        for x in range(-20, int(r.width()) + 20, 16):
-            p.drawLine(QPointF(r.left() + x, r.top() + 10), QPointF(r.left() + x + 10, r.top()))
+        p.setPen(QPen(with_alpha(C.ACC, 0.6), 5))
+        for x in range(int(r.left()) - 20, int(r.right()) + 20, 16):          # the slanted stripes of a warning along the top
+            p.drawLine(QPointF(x, r.top() + 10), QPointF(x + 10, r.top()))
         p.restore()
-        glow = QColor(C.ACC)
-        glow.setAlphaF(0.25 + 0.3 * (0.5 + 0.5 * _m.sin(self._pulse * 2 * _m.pi)))
-        p.setPen(QPen(glow, 5))
-        p.drawPath(path)
-        p.setPen(QPen(QColor(C.ACC), 1.4))
-        p.drawPath(path)
+        for colour, wide in ((with_alpha(C.ACC, 0.40 + 0.15 * math.sin(self._glow * math.tau)), 5), (QColor(C.ACC), 1.4)):
+            p.setPen(QPen(colour, wide))
+            p.drawPath(path)
         p.end()
 
 
+# ── microphone and speaker ───────────────────────────────────────────────────
 class AudioDeviceOverlay(HudFramed, _HudOverlay):
-    """Choose which microphone FRIDAY listens to and which speakers it uses.
+    """Which microphone FRIDAY hears and which speaker she uses, each with a try of its own: whether a microphone is muted or its slider down, only somebody who
+    speaks into it can tell. What the threads find comes back by signals, since a timer made on such a thread never rings."""
 
-    Both audio streams used to open with no `device=` at all, so they always
-    took the OS default — which on Windows moves by itself the moment a headset
-    is plugged in. 'FRIDAY can't hear me' is usually 'FRIDAY is listening to the
-    webcam'."""
-
-    picked = pyqtSignal()      # emitted after Apply, when something changed
-
-    # THESE EXIST BECAUSE QTimer.singleShot FROM A WORKER THREAD NEVER FIRES.
-    #
-    # The first version posted results back with `QTimer.singleShot(0, fn)` from
-    # inside the audio thread. A QTimer belongs to the thread that creates it,
-    # and that thread has no event loop — so the timer was created, never ran,
-    # and the panel sat on "Şimdi konuşun…" for ever while the recording finished
-    # silently behind it. Reported as "I saw no sign of anything at all", which
-    # is precisely what it looked like.
-    #
-    # A signal is the thread-safe way across: Qt queues it onto the receiving
-    # object's thread, which for a widget is the GUI thread. Both carry only
-    # plain values — never a widget — because the widgets belong to the GUI
-    # thread and the worker must not touch them even to pass them along.
-    _level_seen = pyqtSignal(int)          # 0-100, while recording
-    _test_result = pyqtSignal(str, bool)   # sentence, was it good
-
-    _OW = 460
+    picked = pyqtSignal()                        # another device was chosen
+    _level_seen = pyqtSignal(int)                # 0-100, while it listens
+    _test_result = pyqtSignal(str, bool)         # what came out, was it good
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        from core.audio_devices import list_devices, DEFAULT_LABEL
         from memory.config_manager import get_input_device, get_output_device
-
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet("""
-            AudioDeviceOverlay {
-                background: transparent;
-                border: none;
-                border-radius: 3px;
-            }
-        """)
-        self.setFixedWidth(self._OW)
-
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 16, 20, 16)
-        lay.setSpacing(6)
-
-        hdr = QLabel("🎧  SES CİHAZLARI")
-        hdr.setFont(hud_font(12, QFont.Weight.Bold))
-        hdr.setStyleSheet(f"color: {C.PRI}; background: transparent;")
-        lay.addWidget(hdr)
-
-        sep = QFrame(); sep.setFrameShape(QFrame.Shape.HLine)
-        sep.setStyleSheet(f"color: {C.BORDER}; margin: 2px 0;")
-        lay.addWidget(sep)
-
-        _combo_css = (
-            f"QComboBox {{ background: {C.DARK}; color: {C.TEXT}; "
-            f"border: 1px solid {C.BORDER}; border-radius: 3px; padding: 4px 8px; }}"
-            f"QComboBox:hover {{ border-color: {C.BORDER_B}; }}"
-            f"QComboBox QAbstractItemView {{ background: {C.DARK}; color: {C.TEXT}; "
-            f"selection-background-color: {C.PRI_GHO}; border: 1px solid {C.BORDER}; }}"
-        )
-
-        _test_css = (
-            f"QPushButton {{ background: transparent; color: {C.TEXT_DIM}; "
-            f"border: 1px solid {C.BORDER}; border-radius: 3px; }}"
-            f"QPushButton:hover {{ color: {C.PRI}; border-color: {C.PRI_DIM}; }}"
-            f"QPushButton:disabled {{ color: {C.BORDER}; }}"
-        )
-
-        def _row(label: str, kind: str, current: str) -> QComboBox:
-            cap = QLabel(label)
-            cap.setFont(hud_font(8))
-            cap.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-            lay.addWidget(cap)
-
-            box = QComboBox()
-            box.setFont(hud_font(9))
-            box.setFixedHeight(30)
-            box.setStyleSheet(_combo_css)
-            # The list is served from a cache warmed on a background thread at
-            # startup, so opening this panel never blocks the Qt thread on the
-            # host audio API.
-            box.addItem(DEFAULT_LABEL, "")
-            for name in list_devices(kind):
-                box.addItem(name, name)
-            idx = box.findData(current) if current else 0
-            box.setCurrentIndex(idx if idx >= 0 else 0)
-            if current and idx < 0:
-                # Saved device is not plugged in right now. Show it rather than
-                # silently resetting the user's choice to default.
-                box.addItem(f"{current}  (bağlı değil)", current)
-                box.setCurrentIndex(box.count() - 1)
-
-            # THE ONE CHECK THE STARTUP PROBE CANNOT MAKE.
-            #
-            # core/audio_devices decides at launch whether a device opens and
-            # whether it moves audio, and it does that with silence. A muted
-            # microphone, a level slider at zero and a privacy shutter all pass
-            # every one of those tests and still deliver a flat line — the only
-            # thing that separates them from a working microphone is a person
-            # speaking into it.
-            #
-            # So the button is here, beside the dropdown, in the panel somebody
-            # opens when FRIDAY cannot hear them. It replaces a loose
-            # `ses_testi.py` in the project root that nobody would ever find.
-            btn_row = QHBoxLayout(); btn_row.setSpacing(6)
-            btn_row.addWidget(box, 1)
-            test = QPushButton("TEST ET")
-            test.setFont(hud_font(8, QFont.Weight.Bold))
-            test.setCursor(Qt.CursorShape.PointingHandCursor)
-            test.setStyleSheet(_test_css)
-            at_least(test, 64, 30)
-            btn_row.addWidget(test)
-            lay.addLayout(btn_row)
-
-            # A meter, because a static label is indistinguishable from a hang.
-            # Three seconds of "Speak now" with nothing moving was reported as
-            # "I saw no sign of anything" — correctly, since nothing on screen
-            # responded to the user's voice.
-            meter = QProgressBar()
-            meter.setRange(0, 100)
-            meter.setValue(0)
-            meter.setTextVisible(False)
-            meter.setFixedHeight(6)
-            meter.setStyleSheet(
-                f"QProgressBar {{ background: {C.DARK}; border: 1px solid {C.BORDER}; "
-                f"border-radius: 3px; }}"
-                f"QProgressBar::chunk {{ background: {C.PRI}; border-radius: 2px; }}")
-            meter.hide()
-            lay.addWidget(meter)
-
-            result = QLabel("")
-            result.setWordWrap(True)
-            result.setFont(hud_font(7))
-            result.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-            lay.addWidget(result)
-
-            test.clicked.connect(
-                lambda _=False, k=kind, b=box, t=test, r=result, m=meter:
-                    self._run_test(k, b, t, r, m))
-            return box
-
-        # Which row is being tested right now. One at a time — the button is
-        # disabled for the duration — so a single slot is enough, and it keeps
-        # widgets off the signal payload.
-        self._active = None                # (button, label, meter)
+        self.setFixedWidth(460)
+        self._active = None                      # the row that is being tried: (its button, its words, its meter)
         self._level_seen.connect(self._on_level)
         self._test_result.connect(self._on_result)
+        column = self._column = _column(self)
+        column.addWidget(_words("🎧  SES CİHAZLARI", 12, bold=True))
+        column.addWidget(_line())
+        self._in_box = self._device("MİKROFON — FRIDAY’ın seni dinlediği cihaz", "input", get_input_device())
+        column.addSpacing(4)
+        self._out_box = self._device("HOPARLÖR — FRIDAY’ın ses verdiği cihaz", "output", get_output_device())
+        self._add_volume()
+        column.addSpacing(6)
+        column.addWidget(_words("Uygulandığında bağlantı yenilenir; sohbetin korunur.", 7, C.TEXT_DIM))
+        column.addLayout(_side_by_side(_button("▸  UYGULA", self._apply, main=True), _button("KAPAT", self.hide)))
 
-        self._in_box  = _row("MİKROFON — FRIDAY’ın seni dinlediği cihaz",
-                             "input", get_input_device())
-        lay.addSpacing(4)
-        self._out_box = _row("HOPARLÖR — FRIDAY’ın ses verdiği cihaz",
-                             "output", get_output_device())
+    def _device(self, title: str, kind: str, chosen: str) -> QComboBox:
+        from core.audio_devices import DEFAULT_LABEL, list_devices
+        self._column.addWidget(_words(title, 8, C.TEXT_DIM))
+        rows = [(DEFAULT_LABEL, ""), *((name, name) for name in list_devices(kind))]
+        if chosen and chosen not in dict(rows).values():       # it is not plugged in now; that is no reason to forget it
+            rows.append((f"{chosen}  (bağlı değil)", chosen))
+        box, test, meter, said = _choice(rows, chosen), _button("TEST ET", size=8), QProgressBar(), _words("", 7, C.TEXT_DIM)
+        at_least(test, 64, 30)
+        line = _side_by_side(box, test, space=6)
+        line.setStretch(0, 1)
+        self._column.addLayout(line)
+        meter.setFixedHeight(6)
+        meter.setTextVisible(False)
+        meter.setRange(0, 100)
+        meter.setStyleSheet(f"QProgressBar {{ background: {C.DARK}; border: 1px solid {C.BORDER}; border-radius: 3px; }} QProgressBar::chunk {{ background: {C.PRI}; border-radius: 2px; }}")
+        meter.hide()
+        self._column.addWidget(meter)
+        self._column.addWidget(said)
+        test.clicked.connect(lambda _checked=False: self._run_test(kind, box.currentData() or "", test, said, meter))
+        return box
 
-        # ── Output volume, beside the output device ──────────────────────────
-        #
-        # Choosing "Realtek(R) Audio" here and finding it far too quiet used to
-        # mean leaving this panel, opening the system sound settings, finding
-        # the same endpoint again and moving a slider there. The volume belongs
-        # next to the device it applies to.
-        _vol_now = None
-        try:
-            from core.audio_devices import get_output_volume
-            # The SELECTED output, not the system default. Somebody puts the
-            # assistant on their speakers and keeps everything else in their
-            # headphones; a slider labelled with one device that moves the
-            # other is worse than no slider at all.
-            _vol_now = get_output_volume(self._out_box.currentData() or "")
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-
-        if _vol_now is not None:
-            vcap = QLabel("ÇIKIŞ SES DÜZEYİ")
-            vcap.setFont(hud_font(8))
-            vcap.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-            lay.addSpacing(4)
-            lay.addWidget(vcap)
-
-            vrow = QHBoxLayout(); vrow.setSpacing(8)
-            self._vol = QSlider(Qt.Orientation.Horizontal)
-            self._vol.setRange(0, 100)
-            self._vol.setValue(int(_vol_now))
-            self._vol.setFixedHeight(22)
-            self._vol.setStyleSheet(
-                f"QSlider::groove:horizontal {{ background: {C.DARK}; height: 4px; "
-                f"border: 1px solid {C.BORDER}; border-radius: 2px; }}"
-                f"QSlider::sub-page:horizontal {{ background: {C.PRI_DIM}; "
-                f"border-radius: 2px; }}"
-                f"QSlider::handle:horizontal {{ background: {C.PRI}; width: 10px; "
-                f"margin: -5px 0; border-radius: 3px; }}")
-            self._vol_lbl = QLabel(f"{int(_vol_now)}%")
-            self._vol_lbl.setFont(hud_font(8))
-            self._vol_lbl.setFixedWidth(40)
-            self._vol_lbl.setStyleSheet(f"color: {C.TEXT}; background: transparent;")
-            vrow.addWidget(self._vol, 1)
-            vrow.addWidget(self._vol_lbl)
-            lay.addLayout(vrow)
-
-            # valueChanged fires for every pixel of a drag, and each one is a
-            # COM call into the audio endpoint. sliderReleased fires once, when
-            # the user has decided — the label still follows the handle so the
-            # number moves while they drag.
-            self._vol.valueChanged.connect(
-                lambda v: self._vol_lbl.setText(f"{v}%"))
-            self._vol.sliderReleased.connect(self._apply_volume)
-            self._out_box.currentIndexChanged.connect(
-                lambda _i: self._volume_follows_device())
-
-        note = QLabel("Uygulandığında bağlantı yenilenir; sohbetin korunur.")
-        note.setWordWrap(True)
-        note.setFont(hud_font(7))
-        note.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-        lay.addSpacing(6)
-        lay.addWidget(note)
-
-        row = QHBoxLayout(); row.setSpacing(8)
-        ok = QPushButton("▸  UYGULA")
-        ok.setFixedHeight(32)
-        ok.setFont(hud_font(9, QFont.Weight.Bold))
-        ok.setCursor(Qt.CursorShape.PointingHandCursor)
-        ok.setStyleSheet(f"""
-            QPushButton {{ background: transparent; color: {C.PRI};
-                border: 1px solid {C.PRI_DIM}; border-radius: 3px; }}
-            QPushButton:hover {{ background: {C.PRI_GHO}; border-color: {C.PRI}; }}
-        """)
-        ok.clicked.connect(self._apply)
-        row.addWidget(ok)
-
-        cancel = QPushButton("KAPAT")
-        cancel.setFixedHeight(32)
-        cancel.setFont(hud_font(9))
-        cancel.setCursor(Qt.CursorShape.PointingHandCursor)
-        cancel.setStyleSheet(f"""
-            QPushButton {{ background: transparent; color: {C.TEXT_MED};
-                border: 1px solid {C.BORDER}; border-radius: 3px; }}
-            QPushButton:hover {{ color: {C.TEXT}; border-color: {C.BORDER_B}; }}
-        """)
-        cancel.clicked.connect(self.hide)
-        row.addWidget(cancel)
-        lay.addLayout(row)
-
-    def _apply_volume(self):
-        """Set the system output volume from the slider, off the Qt thread.
-
-        The Windows path goes through COM, which can block for tens of
-        milliseconds; that is not long enough to see but is long enough to
-        stutter a drag, and there is no reason to make the interface wait for
-        it.
-        """
-        import threading
-        value = self._vol.value()
-        device = self._out_box.currentData() or ""
-
-        def _work():
-            from core import audio_devices
-            if not audio_devices.set_output_volume(value, device):
-                print(f"[Audio] the volume of '{device}' could not be set "
-                      f"to {value}%")
-
-        threading.Thread(target=_work, daemon=True, name="audio-volume").start()
-
-    def _volume_follows_device(self):
-        """Re-read the slider when the chosen output changes.
-
-        Each device keeps its own level, so leaving the handle where it was
-        would show the previous device's volume against the new device's name —
-        and the next drag would then jump it there.
-        """
-        if not hasattr(self, "_vol"):
-            return
+    # how loud
+    def _loudness(self) -> int | None:
+        """Of the chosen speaker, which need not be the one everything else uses."""
         try:
             from core.audio_devices import get_output_volume
             now = get_output_volume(self._out_box.currentData() or "")
-        except Exception:
-            now = None
+            return None if now is None else int(now)
+        except Exception as exc:                 # noqa: BLE001 - then there is no slider
+            _swallowed(exc)
+            return None
+
+    def _add_volume(self) -> None:
+        self._vol, now = None, self._loudness()
         if now is None:
             return
-        self._vol.blockSignals(True)
-        self._vol.setValue(int(now))
-        self._vol.blockSignals(False)
-        self._vol_lbl.setText(f"{int(now)}%")
+        self._column.addSpacing(4)
+        self._column.addWidget(_words("ÇIKIŞ SES DÜZEYİ", 8, C.TEXT_DIM))
+        self._vol, shown = QSlider(Qt.Orientation.Horizontal), _words(f"{now}%", 8, C.TEXT)
+        self._vol.setRange(0, 100)
+        self._vol.setValue(now)
+        self._vol.setFixedHeight(22)
+        self._vol.setStyleSheet(f"QSlider::groove:horizontal {{ height: 4px; background: {C.DARK}; border: 1px solid {C.BORDER}; border-radius: 2px; }} QSlider::sub-page:horizontal {{ background: {C.PRI_DIM}; "
+                                f"border-radius: 2px; }} QSlider::handle:horizontal {{ width: 10px; margin: -5px 0; background: {C.PRI}; border-radius: 3px; }}")
+        shown.setFixedWidth(40)
+        self._column.addLayout(_side_by_side(self._vol, shown))
+        self._vol.valueChanged.connect(lambda value: shown.setText(f"{value}%"))
+        self._vol.sliderReleased.connect(self._apply_volume)   # once, when it is let go, and not at every step of the way
+        self._out_box.currentIndexChanged.connect(lambda _row: self._volume_follows_device())
 
-    def _run_test(self, kind, box, button, label, meter=None):
-        """Record or play for real, off the Qt thread.
+    def _volume_follows_device(self):
+        if self._vol is not None and (now := self._loudness()) is not None:
+            self._vol.setValue(now)
 
-        Both calls block for seconds — recording waits for the user to speak,
-        the tone waits for itself — and doing that on the Qt thread freezes the
-        HUD, which is a mistake made in an earlier release with a 2.1
-        second wake-word import in the settings drawer.
+    def _apply_volume(self):
+        value, device = self._vol.value(), self._out_box.currentData() or ""
 
-        Results come back by signal, not by timer. See the note on
-        `_level_seen` above for why that distinction is the whole feature.
-        """
-        import threading
+        def work():                              # Windows may take its time over it
+            from core import audio_devices
+            if not audio_devices.set_output_volume(value, device):
+                print(f"[Ses] '{device}' cihazının sesi %{value} yapılamadı")
+        threading.Thread(target=work, name="friday-volume", daemon=True).start()
 
-        name = box.currentData() or ""
-        self._active = (button, label, meter)
+    # the try
+    def _run_test(self, kind: str, device: str, button: QPushButton, said: QLabel, meter: QProgressBar):
+        self._active = button, said, meter
         button.setEnabled(False)
-        label.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-        label.setText("Şimdi konuşun…" if kind == "input" else "Test sesi çalınıyor…")
-        if meter is not None and kind == "input":
-            meter.setValue(0)
-            meter.show()
+        _ink(said, C.TEXT_DIM)
+        said.setText("Şimdi konuşun…" if kind == "input" else "Test sesi çalınıyor…")
+        meter.setValue(0)
+        meter.setVisible(kind == "input")
 
-        def _work():
+        def work():
             from core import audio_devices
             try:
                 if kind == "input":
-                    res = audio_devices.measure_input(
-                        name,
-                        on_level=lambda f: self._level_seen.emit(int(f * 100)))
-                    text = f"En yüksek seviye: {res['peak']}  —  {res['verdict']}"
+                    got = audio_devices.measure_input(device, on_level=lambda level: self._level_seen.emit(int(100 * level)))
+                    words = f"En yüksek seviye: {got['peak']}  —  {got['verdict']}"
                 else:
-                    res = audio_devices.play_tone(name)
-                    text = res["verdict"]
-                good = bool(res.get("ok", False))
-            except Exception as e:
-                text, good = f"Ses testi başarısız: {e}", False
-            self._test_result.emit(text, good)
+                    got = audio_devices.play_tone(device)
+                    words = got["verdict"]
+                self._test_result.emit(words, bool(got.get("ok")))
+            except Exception as exc:             # noqa: BLE001 - shown under the device
+                self._test_result.emit(f"Ses testi başarısız: {exc}", False)
+        threading.Thread(target=work, name=f"friday-sound-try-{kind}", daemon=True).start()
 
-        threading.Thread(target=_work, daemon=True, name=f"audio-test-{kind}").start()
+    def _on_level(self, level: int):
+        if self._active:
+            self._active[2].setValue(max(0, min(100, level)))
 
-    def _on_level(self, value: int):
-        """A live level, already on the GUI thread thanks to the signal."""
-        if self._active and self._active[2] is not None:
-            self._active[2].setValue(max(0, min(100, value)))
-
-    def _on_result(self, text: str, good: bool):
-        if not self._active:
-            return
-        button, label, meter = self._active
-        self._active = None
-        button.setEnabled(True)
-        if meter is not None:
-            meter.setValue(0)
+    def _on_result(self, words: str, good: bool):
+        if self._active:
+            (button, said, meter), self._active = self._active, None
+            button.setEnabled(True)
             meter.hide()
-        label.setStyleSheet(
-            f"color: {C.PRI if good else C.TEXT_DIM}; background: transparent;")
-        label.setText(text)
+            _ink(said, C.PRI if good else C.TEXT_DIM)
+            said.setText(words)
 
     def _apply(self):
-        from memory.config_manager import (
-            get_input_device, get_output_device,
-            save_input_device, save_output_device,
-        )
-        new_in  = self._in_box.currentData()  or ""
-        new_out = self._out_box.currentData() or ""
-        changed = (new_in != get_input_device()) or (new_out != get_output_device())
-        save_input_device(new_in)
-        save_output_device(new_out)
+        from memory import config_manager as cm
+        chosen = self._in_box.currentData() or "", self._out_box.currentData() or ""
+        changed = chosen != (cm.get_input_device(), cm.get_output_device())
+        cm.save_input_device(chosen[0])
+        cm.save_output_device(chosen[1])
         self.hide()
-        # Only rebuild the session if something actually moved — a no-op Apply
-        # should not cost a reconnect.
-        if changed:
+        if changed:                              # the voice connection is made anew only for this
             self.picked.emit()
 
 
+# ── copied words ─────────────────────────────────────────────────────────────
 class ClipboardPanel(QWidget):
-    """Floating panel shown when text is copied — offers quick FRIDAY actions."""
+    """Comes up for eight seconds when something was copied, and offers to do something with it."""
 
     action_requested = pyqtSignal(str)
     _W, _H = 326, 112
+    _OFFERS = (("ÇEVİR", "Aşağıdaki metni doğal Türkçeye çevir. Yalnızca çeviriyi yaz: "), ("ÖZETLE", "Aşağıdaki metni Türkçe ve kısa biçimde özetle: "),
+               ("AÇIKLA", "Aşağıdaki metni Türkçe açıkla: "), ("DÜZELT", "Aşağıdaki metnin yazım ve dil bilgisi hatalarını düzelt; anlamını koru ve yalnızca düzeltilmiş metni yaz: "))
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet(f"""
-            ClipboardPanel {{
-                background: rgba(0, 8, 14, 248);
-                border: 1px solid {C.BORDER_B};
-                border-radius: 3px;
-            }}
-        """)
         self.setFixedWidth(self._W)
-        self._clip_text = ""
-
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(8, 6, 8, 7)
-        lay.setSpacing(4)
-
-        hdr = QHBoxLayout(); hdr.setSpacing(4)
-        icon_lbl = QLabel("◈  PANODAKİ METİN ALGILANDI")
-        icon_lbl.setFont(hud_font(7, QFont.Weight.Bold))
-        icon_lbl.setStyleSheet(f"color: {C.ACC2}; background: transparent;")
-        hdr.addWidget(icon_lbl); hdr.addStretch()
-        x_btn = QPushButton("✕")
-        x_btn.setFixedSize(16, 16)
-        x_btn.setFont(hud_font(8))
-        x_btn.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent; border: none;")
-        x_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        x_btn.clicked.connect(self.hide)
-        hdr.addWidget(x_btn)
-        lay.addLayout(hdr)
-
-        self._preview = QLabel()
-        self._preview.setFont(hud_font(8))
-        self._preview.setStyleSheet(f"""
-            color: {C.TEXT}; background: {C.PANEL2};
-            border: 1px solid {C.BORDER}; border-radius: 3px; padding: 4px 6px;
-        """)
-        self._preview.setWordWrap(False)
-        self._preview.setFixedHeight(28)
-        lay.addWidget(self._preview)
-
-        btn_row = QHBoxLayout(); btn_row.setSpacing(4)
-        _bs = (f"QPushButton {{ background: {C.PANEL2}; color: {C.TEXT_MED}; "
-               f"border: 1px solid {C.BORDER}; border-radius: 2px; }}"
-               f"QPushButton:hover {{ color: {C.PRI}; border-color: {C.BORDER_B}; }}")
-        for label, cmd_fmt in [
-            ("ÇEVİR", "Aşağıdaki metni doğal Türkçeye çevir. Yalnızca çeviriyi yaz: {text}"),
-            ("ÖZETLE", "Aşağıdaki metni Türkçe ve kısa biçimde özetle: {text}"),
-            ("AÇIKLA",   "Aşağıdaki metni Türkçe açıkla: {text}"),
-            ("DÜZELT",  "Aşağıdaki metnin yazım ve dil bilgisi hatalarını düzelt; anlamını koru ve yalnızca düzeltilmiş metni yaz: {text}"),
-        ]:
-            b = QPushButton(label)
-            b.setFixedHeight(22)
-            b.setFont(hud_font(7, QFont.Weight.Bold))
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setStyleSheet(_bs)
-            b.clicked.connect(lambda _, c=cmd_fmt: self._trigger(c))
-            btn_row.addWidget(b)
-        lay.addLayout(btn_row)
-
-        self._dismiss_timer = QTimer(self)
-        self._dismiss_timer.setSingleShot(True)
-        self._dismiss_timer.timeout.connect(self.hide)
+        self._copied = ""
+        column = _column(self, (8, 6, 8, 7), 4)
+        self.setStyleSheet(f"ClipboardPanel {{ background: {C.DARK}; border: 1px solid {C.BORDER_B}; border-radius: 3px; }}")
+        away = QPushButton("✕")
+        away.setFixedSize(16, 16)
+        away.setFont(hud_font(8))
+        away.setCursor(Qt.CursorShape.PointingHandCursor)
+        away.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent; border: none;")
+        away.clicked.connect(self.hide)
+        top = _side_by_side(_words("◈  PANODAKİ METİN ALGILANDI", 7, C.ACC2, bold=True), away, space=4)
+        top.setStretch(0, 1)
+        column.addLayout(top)
+        self._shown = _words("", 8, C.TEXT)
+        self._shown.setWordWrap(False)
+        self._shown.setTextFormat(Qt.TextFormat.PlainText)
+        self._shown.setFixedHeight(28)
+        self._shown.setStyleSheet(f"color: {C.TEXT}; background: {C.PANEL2}; border: 1px solid {C.BORDER}; border-radius: 3px; padding: 4px 6px;")
+        column.addWidget(self._shown)
+        column.addLayout(_side_by_side(*(_button(name, lambda order=order: self._ask(order), tall=22, size=7) for name, order in self._OFFERS), space=4))
+        self._goes = QTimer(self)
+        self._goes.setSingleShot(True)
+        self._goes.setInterval(8000)
+        self._goes.timeout.connect(self.hide)
         self.hide()
 
-    def _trigger(self, cmd_fmt: str):
-        if self._clip_text:
-            self.action_requested.emit(cmd_fmt.format(text=self._clip_text[:800]))
+    def _ask(self, order: str):
+        if self._copied:
+            self.action_requested.emit(order + self._copied[:800])
         self.hide()
 
     def show_clipboard(self, text: str):
-        self._clip_text = text
-        preview = text[:58].replace('\n', ' ')
-        if len(text) > 58:
-            preview += "…"
-        self._preview.setText(f'"{preview}"')
-        self.show(); self.raise_()
-        self._dismiss_timer.start(8000)
-
-
-class PluginSettingsOverlay(HudFramed, QWidget):
-    """Floating overlay — renders per-plugin settings forms.
-
-    Fully generic: it iterates the settings schemas a plugin declared via its
-    PLUGIN_SETTINGS constant (delivered by PluginRegistry.settings_schemas) and
-    builds a form for each. It knows NOTHING about any specific plugin, so the
-    core stays clean and plugins remain pure drop-in — install a plugin that
-    declares fields (e.g. the 3D-printer suite) and its section appears here;
-    install none and this panel simply says there's nothing to configure.
-    """
-
-    _test_done = pyqtSignal(str, bool, str)   # namespace, ok, message
-    _OW = 460
-
-    def __init__(self, sections: list[dict], parent=None):
-        super().__init__(parent)
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet("""
-            PluginSettingsOverlay {
-                background: transparent;
-                border: none;
-                border-radius: 3px;
-            }
-        """)
-        self._sections = sections or []
-        self._widgets: dict[tuple, object] = {}    # (namespace, key) -> input widget
-        self._types:   dict[tuple, str]    = {}     # (namespace, key) -> field type
-        self._status_labels: dict[str, QLabel] = {} # namespace -> status QLabel
-        self._test_done.connect(self._on_test_done)
-
-        self._fs = (f"QLineEdit {{ background: {C.DARK}; color: {C.TEXT}; "
-                    f"border: 1px solid {C.BORDER}; border-radius: 3px; padding: 4px 8px; }}"
-                    f"QLineEdit:focus {{ border: 1px solid {C.PRI}; }}")
-
-        root = QVBoxLayout(self)
-        root.setContentsMargins(22, 16, 22, 16)
-        root.setSpacing(8)
-
-        root.addWidget(self._lbl("⚙  EKLENTİ AYARLARI", 12, True))
-        sep = QFrame(); sep.setFrameShape(QFrame.Shape.HLine)
-        sep.setStyleSheet(f"color: {C.BORDER}; margin: 2px 0;")
-        root.addWidget(sep)
-
-        if not self._sections:
-            root.addWidget(self._lbl(
-                "Yapılandırılabilir bir eklenti kurulu değil.\nAyar gerektiren bir eklentiyi "
-                "eklenti klasörüne yerleştirdiğinde "
-                "burada görünecektir.", 9, color=C.TEXT_DIM))
-        else:
-            scroll = QScrollArea()
-            scroll.setWidgetResizable(True)
-            scroll.setFrameShape(QFrame.Shape.NoFrame)
-            scroll.setStyleSheet("QScrollArea { background: transparent; }")
-            inner = QWidget()
-            inner.setStyleSheet("background: transparent;")
-            form = QVBoxLayout(inner)
-            form.setContentsMargins(0, 0, 6, 0)
-            form.setSpacing(6)
-            for sec in self._sections:
-                self._build_section(form, sec)
-            form.addStretch(1)
-            scroll.setWidget(inner)
-            root.addWidget(scroll, 1)
-
-        # ── bottom buttons ───────────────────────────────────────────────────
-        btn_row = QHBoxLayout(); btn_row.setSpacing(8)
-        if self._sections:
-            save_btn = QPushButton("▸  KAYDET")
-            save_btn.setFixedHeight(34)
-            save_btn.setFont(hud_font(9, QFont.Weight.Bold))
-            save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            save_btn.setStyleSheet(f"""
-                QPushButton {{ background: transparent; color: {C.PRI};
-                    border: 1px solid {C.PRI_DIM}; border-radius: 3px; }}
-                QPushButton:hover {{ background: {C.PRI_GHO}; border: 1px solid {C.PRI}; }}
-            """)
-            save_btn.clicked.connect(self._save_all)
-            btn_row.addWidget(save_btn)
-
-        close_btn = QPushButton("KAPAT")
-        close_btn.setFixedHeight(34)
-        close_btn.setFont(hud_font(9))
-        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        close_btn.setStyleSheet(f"""
-            QPushButton {{ background: transparent; color: {C.TEXT_MED};
-                border: 1px solid {C.BORDER}; border-radius: 3px; }}
-            QPushButton:hover {{ color: {C.TEXT}; border-color: {C.BORDER_B}; }}
-        """)
-        close_btn.clicked.connect(self.hide)
-        btn_row.addWidget(close_btn)
-        root.addLayout(btn_row)
-
-    # ── helpers ───────────────────────────────────────────────────────────────
-    def _lbl(self, txt, fs=9, bold=False, color=C.PRI,
-             align=Qt.AlignmentFlag.AlignLeft):
-        w = QLabel(txt); w.setAlignment(align); w.setWordWrap(True)
-        w.setFont(hud_font(fs,
-                        QFont.Weight.Bold if bold else QFont.Weight.Normal))
-        w.setStyleSheet(f"color: {color}; background: transparent;")
-        return w
-
-    def _build_section(self, form: QVBoxLayout, sec: dict):
-        ns     = sec.get("namespace") or sec.get("plugin") or "plugin"
-        title  = sec.get("title") or ns
-        fields = sec.get("fields") or []
-        values = sec.get("values") or {}
-
-        form.addSpacing(4)
-        form.addWidget(self._lbl(title, 10, True, C.PRI))
-
-        for field in fields:
-            if not isinstance(field, dict) or not field.get("key"):
-                continue
-            key   = field["key"]
-            ftype = (field.get("type") or "text").lower()
-            label = field.get("label") or key
-            default = field.get("default")
-            stored  = values.get(key, default)
-
-            form.addWidget(self._lbl(upper(label), 8, color=C.TEXT_DIM))
-
-            if ftype == "choice":
-                w = QComboBox()
-                w.addItems([str(o) for o in field.get("options", [])])
-                w.setFont(hud_font(9))
-                w.setFixedHeight(30)
-                w.setStyleSheet(
-                    f"QComboBox {{ background: {C.DARK}; color: {C.TEXT}; "
-                    f"border: 1px solid {C.BORDER}; border-radius: 3px; padding: 2px 8px; }}"
-                    f"QComboBox QAbstractItemView {{ background: {C.DARK}; color: {C.TEXT}; "
-                    f"selection-background-color: {C.PRI_GHO}; }}")
-                if stored is not None:
-                    w.setCurrentText(str(stored))
-            elif ftype == "toggle":
-                w = QPushButton()
-                w.setCheckable(True)
-                w.setChecked(bool(stored))
-                w.setFixedHeight(28)
-                w.setFont(hud_font(8, QFont.Weight.Bold))
-                w.setCursor(Qt.CursorShape.PointingHandCursor)
-                self._style_toggle(w)
-                w.toggled.connect(lambda _=False, b=w: self._style_toggle(b))
-            else:  # text / password
-                w = QLineEdit("" if stored is None else str(stored))
-                w.setFont(hud_font(10))
-                w.setFixedHeight(30)
-                w.setStyleSheet(self._fs)
-                if field.get("placeholder"):
-                    w.setPlaceholderText(str(field["placeholder"]))
-                if ftype == "password":
-                    w.setEchoMode(QLineEdit.EchoMode.Password)
-
-            self._widgets[(ns, key)] = w
-            self._types[(ns, key)]   = ftype
-            form.addWidget(w)
-
-        # optional test/connect action button + status line
-        action = sec.get("action")
-        if isinstance(action, dict) and callable(action.get("run")):
-            form.addSpacing(2)
-            ab = QPushButton(str(action.get("label") or "TEST ET"))
-            ab.setFixedHeight(30)
-            ab.setFont(hud_font(8, QFont.Weight.Bold))
-            ab.setCursor(Qt.CursorShape.PointingHandCursor)
-            ab.setStyleSheet(f"""
-                QPushButton {{ background: {C.DARK}; color: {C.PRI};
-                    border: 1px solid {C.PRI_DIM}; border-radius: 3px; }}
-                QPushButton:hover {{ background: {C.PRI_GHO}; border-color: {C.PRI}; }}
-            """)
-            ab.clicked.connect(lambda _=False, n=ns: self._run_action(n))
-            form.addWidget(ab)
-
-        status = self._lbl("", 8, color=C.TEXT_DIM)
-        self._status_labels[ns] = status
-        form.addWidget(status)
-
-        line = QFrame(); line.setFrameShape(QFrame.Shape.HLine)
-        line.setStyleSheet(f"color: {C.BORDER}; margin: 4px 0;")
-        form.addWidget(line)
-
-    def _style_toggle(self, btn: QPushButton):
-        on = btn.isChecked()
-        btn.setText("AÇIK" if on else "KAPALI")
-        if on:
-            btn.setStyleSheet(f"QPushButton {{ background: {C.PRI_GHO}; color: {C.PRI}; "
-                              f"border: 1px solid {C.PRI}; border-radius: 3px; }}")
-        else:
-            btn.setStyleSheet(f"QPushButton {{ background: transparent; color: {C.TEXT_MED}; "
-                              f"border: 1px solid {C.BORDER}; border-radius: 3px; }}")
-
-    # ── data ──────────────────────────────────────────────────────────────────
-    def _gather(self, ns: str) -> dict:
-        out = {}
-        for (n, key), w in self._widgets.items():
-            if n != ns:
-                continue
-            t = self._types.get((n, key), "text")
-            if t == "choice":
-                out[key] = w.currentText()
-            elif t == "toggle":
-                out[key] = w.isChecked()
-            else:
-                out[key] = w.text().strip()
-        return out
-
-    def _save_ns(self, ns: str):
-        from memory.config_manager import save_plugin_config
-        save_plugin_config(ns, self._gather(ns))
-
-    def _save_all(self):
-        for sec in self._sections:
-            ns = sec.get("namespace") or sec.get("plugin")
-            if ns:
-                self._save_ns(ns)
-                lbl = self._status_labels.get(ns)
-                if lbl:
-                    lbl.setText("Kaydedildi ✓")
-                    lbl.setStyleSheet(f"color: {C.PRI}; background: transparent;")
-
-    def _run_action(self, ns: str):
-        sec = next((s for s in self._sections
-                    if (s.get("namespace") or s.get("plugin")) == ns), None)
-        if not sec:
-            return
-        run_fn = (sec.get("action") or {}).get("run")
-        if not callable(run_fn):
-            return
-        self._save_ns(ns)                 # persist what the user typed before testing
-        values = self._gather(ns)
-        lbl = self._status_labels.get(ns)
-        if lbl:
-            lbl.setText("Test ediliyor…")
-            lbl.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-
-        def worker():
-            try:
-                res = run_fn(values)
-                if isinstance(res, tuple) and len(res) == 2:
-                    ok, msg = bool(res[0]), str(res[1])
-                else:
-                    ok, msg = bool(res), str(res)
-            except Exception as e:
-                ok, msg = False, str(e)
-            self._test_done.emit(ns, ok, msg)
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _on_test_done(self, ns: str, ok: bool, msg: str):
-        lbl = self._status_labels.get(ns)
-        if not lbl:
-            return
-        lbl.setText(msg)
-        color = C.PRI if ok else C.RED
-        lbl.setStyleSheet(f"color: {color}; background: transparent;")
-
+        self._copied, line = text, " ".join(text[:58].split())
+        self._shown.setText(f'"{line}{"…" if len(text) > 58 else ""}"')
+        self.show()
+        self.raise_()
+        self._goes.start()

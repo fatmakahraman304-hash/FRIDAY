@@ -19,7 +19,7 @@ class InputTranscriptTests(unittest.TestCase):
             parts = merge_input_chunk(parts, new)
         self.assertEqual(combined_text(parts), "FRIDAY ışığı aç")
 
-    def test_short_aether_partial_then_full_phrase(self):
+    def test_short_name_partial_then_full_phrase(self):
         parts = merge_input_chunk(["FRIDAY"], "FRIDAY sesi biraz kıs")
         self.assertEqual(combined_text(parts), "FRIDAY sesi biraz kıs")
 
@@ -63,6 +63,7 @@ class LiveIntegrationTests(unittest.TestCase):
         src = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
         self.assertIn("in_buf = merge_input_chunk(in_buf, txt)", src)
         self.assertIn("self._last_user_text = my_words.fix(combined_text(in_buf))", src)
+        src = (Path(__file__).resolve().parents[1] / "core/live_prompt.py").read_text(encoding="utf-8")
         self.assertIn("[TURKISH SPEECH UNDERSTANDING]", src)
         self.assertIn("Do not invent words, commands", src)
 

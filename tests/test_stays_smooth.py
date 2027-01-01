@@ -364,11 +364,11 @@ class AuditApart(unittest.TestCase):
     def test_what_computes_long_does_not_run_inside_friday(self):
         from core import audit_apart, audit_mode
         audit_mode.begin()
-        used = time.process_time()
+        used = time.thread_time()                          # this thread's own: what other tests left running is not the audit's work
         with audit_mode.running():
             status, detail, _fix = audit_apart.run("core.system_audit", "chat_lines")
         self.assertEqual(status, "ok", detail)
-        self.assertLess(time.process_time() - used, 0.6)
+        self.assertLess(time.thread_time() - used, 0.6)
         with self.assertRaises(ValueError):
             audit_apart.run("os", "system")
         self.assertEqual(audit_apart.main(["os", "getcwd"]), 2)

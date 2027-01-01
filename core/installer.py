@@ -10,25 +10,18 @@ from core.swallowed import note as _swallowed
 
 
 def _pip(package: str, log: Callable | None = None, extra_packages: tuple[str, ...] = ()) -> bool:
-    if log:
-        log(f"SYS: pip install {package} …")
+    say = log or (lambda _line: None)
+    say(f"SYS: {package} kuruluyor…")
+    command = [sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check", package, *extra_packages]
     try:
-        result = subprocess.run(
-            [
-                sys.executable, "-m", "pip", "install", package, *extra_packages,
-                "--quiet", "--disable-pip-version-check",
-            ],
-            capture_output=True, timeout=300,
-        )
+        done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+        why = done.stderr.strip()[:140] if done.returncode else ""
+        failed = done.returncode != 0
     except (OSError, subprocess.TimeoutExpired) as exc:
-        if log:
-            log(f"ERR: {package} install failed ({type(exc).__name__}).")
-        return False
-    ok = result.returncode == 0
-    if not ok and log:
-        stderr = result.stderr.decode(errors="replace").strip()
-        log(f"ERR: {package} install failed — {stderr[:140]}")
-    return ok
+        failed, why = True, type(exc).__name__
+    if failed:
+        say(f"ERR: {package} kurulamadı: {why}")
+    return not failed
 
 
 # ── Missing packages found while working ──────────────────────────────────

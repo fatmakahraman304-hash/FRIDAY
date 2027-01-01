@@ -1,211 +1,179 @@
-"""core/routines/rules.py — when a time rule next fires.
-
-Every rule is data and every answer is "the first moment strictly after this
-one", so a scheduler that was not running at 08:00 still knows at 08:20 that an
-08:00 routine is due, and how late it is.
+"""When does a routine's time come? A rule is plain data, and the answer is always the first moment after a given one: a scheduler that was off at
+08:00 sees at 08:20 that 08:00 has been, and by how much.
 
     {"type": "once",     "at_ts": 1800000000.0}
-    {"type": "weekly",   "time": "08:30", "days": [1, 2, 3, 4, 5]}
-    {"type": "monthly",  "day": 31, "time": "09:00"}      31 = the month's last day
+    {"type": "weekly",   "time": "08:30", "days": [1, 2, 3, 4, 5]}                       1 = Monday … 7 = Sunday
+    {"type": "monthly",  "day": 31, "time": "09:00"}                                     31 = the month's last day
     {"type": "monthly",  "day": 5, "time": "09:00", "months": 3, "from": "2027-01"}      every third month, counted from January
-    {"type": "nth",      "week": 1, "weekday": 1, "time": "09:00"}      the first Monday of every month; week -1 = the last one
-    {"type": "every",    "n": 14, "from": "2027-01-05", "time": "09:00"}      every 14 days, counted from that day
-    {"type": "yearly",   "month": 5, "day": 4, "time": "09:00"}      29 February is the 28th in the other years
+    {"type": "nth",      "week": 1, "weekday": 1, "time": "09:00"}                       the first Monday of every month; week -1 = the last one
+    {"type": "every",    "n": 14, "from": "2027-01-05", "time": "09:00"}                 every 14 days, counted from that day
+    {"type": "yearly",   "month": 5, "day": 4, "time": "09:00"}                          29 February is the 28th in the other years
     {"type": "interval", "minutes": 30, "start": "08:00", "end": "23:00", "days": [...]}
-
-Days are ISO numbers, 1 = Monday — numbers, because a day name is a word in
-exactly one language.
 """
 from __future__ import annotations
 
 import calendar
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
+from typing import Callable, Optional
 
-# These come seldom: a reminder missed because the computer was off is said late, not left for next month or next year.
-SELDOM = ("monthly", "nth", "every", "yearly")
+from core import turkish
+
 ALL_DAYS = [1, 2, 3, 4, 5, 6, 7]
+SELDOM = ("monthly", "nth", "every", "yearly")                 # missed because the computer was off, these are told late and not only next month
 
 
+# ── reading what was said ────────────────────────────────────────────────────
 def parse_hhmm(value) -> tuple[int, int]:
-    from core import turkish
-    text = (turkish.clock(value) or str(value or "")).strip().replace(".", ":")          # "sabah 8", "akşam yedi buçuk"
-    hour, _, minute = text.partition(":")
-    try:
-        hour, minute = int(hour), int(minute or 0)
-    except ValueError:
-        raise ValueError(f"'{value}' is not a time of day (HH:MM)") from None
-    if not (0 <= hour <= 23 and 0 <= minute <= 59):
-        raise ValueError(f"'{value}' is not a time of day (HH:MM)")
-    return hour, minute
+    """(hour, minute) of "08:30", "8.30", "8" or "akşam yedi buçuk"."""
+    said = re.fullmatch(r"(\d{1,2})(?:[:.](\d{1,2}))?", (turkish.clock(value) or str(value if value is not None else "")).strip())
+    hour, minute = (int(said[1]), int(said[2] or 0)) if said else (24, 0)
+    if hour <= 23 and minute <= 59:
+        return hour, minute
+    raise ValueError(f"'{value}' is not a time of day (HH:MM)")
 
 
 def hhmm(value) -> str:
-    return "%02d:%02d" % parse_hhmm(value)
+    """The same as it is written in a rule: "19:30"."""
+    return "{:02d}:{:02d}".format(*parse_hhmm(value))
 
 
 def parse_days(value) -> list[int]:
-    if value in (None, "", []):
+    """[1, 3], "1,3", "hafta içi", "salı ve perşembe"; nothing is every day."""
+    if not value:
         return list(ALL_DAYS)
-    from core import turkish
-    said = turkish.weekdays(value if isinstance(value, str) else ", ".join(map(str, value))) if value else None         # "hafta içi", "salı ve perşembe"
-    if said:
-        return said
-    items = value if isinstance(value, (list, tuple)) else re.split(r"[^\d]+", str(value))
-    days = sorted({int(x) for x in items if str(x).strip().isdigit() and 1 <= int(x) <= 7})
+    said = value if isinstance(value, str) else ", ".join(map(str, value))
+    days = turkish.weekdays(said) or sorted({int(n) for n in re.findall(r"\d+", said) if 1 <= int(n) <= 7})
     if not days:
-        raise ValueError("days are numbers 1-7, where 1 is Monday")
+        raise ValueError("days are written as 1-7, Monday is 1")
     return days
 
 
-def _month_no(text: str) -> int:
+# ── the next time ────────────────────────────────────────────────────────────
+def _month_no(text) -> int:
     year, month = str(text).split("-")[:2]
-    return int(year) * 12 + int(month) - 1
+    return 12 * int(year) + int(month) - 1
 
 
-def next_fire(rule: dict, after: datetime) -> datetime | None:
-    """The first moment strictly after `after` that `rule` fires, or None."""
+def _last_day(day: date) -> int:
+    return calendar.monthrange(day.year, day.month)[1]
+
+
+def _is_its_day(rule: dict) -> Callable[[date], bool]:
+    """Is this day one of the rule's? For the rules that name days and one time."""
+    kind = rule["type"]
+    if kind == "weekly":
+        days = set(rule.get("days") or ALL_DAYS)
+        return lambda d: d.isoweekday() in days
+    if kind == "monthly":
+        want, step = int(rule["day"]), max(int(rule.get("months") or 1), 1)
+        first = _month_no(rule["from"]) if rule.get("from") else 0
+
+        def its_month(d: date) -> bool:
+            months = 12 * d.year + d.month - 1 - first
+            return months >= 0 and (step == 1 or months % step == 0)
+        return lambda d: d.day == min(want, _last_day(d)) and its_month(d)
+    if kind == "nth":
+        week, weekday = int(rule["week"]), int(rule["weekday"])
+        if week not in (-1, 1, 2, 3, 4, 5) or weekday not in ALL_DAYS:
+            raise ValueError("week is 1-5 or -1 (the last), weekday 1-7")
+        return lambda d: d.isoweekday() == weekday and (d.day + 7 > _last_day(d) if week == -1 else (d.day - 1) // 7 + 1 == week)
+    if kind == "every":
+        first, n = date.fromisoformat(rule["from"]), max(int(rule["n"]), 1)
+        return lambda d: d >= first and (d - first).days % n == 0
+    month, day = int(rule["month"]), int(rule["day"])
+    date(2024, month, day)                                     # there is no 31st of June: said now, not in summer
+    return lambda d: d.month == month and d.day == min(day, _last_day(d))
+
+
+def next_fire(rule: dict, after: datetime) -> Optional[datetime]:
+    """The first moment after `after`, or None when there is none any more."""
     kind = rule.get("type")
     if kind == "once":
-        at = datetime.fromtimestamp(float(rule["at_ts"]), after.tzinfo)
-        return at if at > after else None
-    days = set(rule.get("days") or ALL_DAYS)
-    if kind == "weekly":
-        hour, minute = parse_hhmm(rule["time"])
-        for i in range(8):
-            cand = (after + timedelta(days=i)).replace(hour=hour, minute=minute, second=0, microsecond=0)
-            if cand > after and cand.isoweekday() in days:
-                return cand
-        return None
-    if kind == "monthly":
-        hour, minute = parse_hhmm(rule["time"])
-        want, step = int(rule["day"]), max(1, int(rule.get("months") or 1))
-        first = _month_no(rule["from"]) if rule.get("from") else after.year * 12 + after.month - 1
-        for no in range(max(first, after.year * 12 + after.month - 1), max(first, after.year * 12 + after.month) + 14 * step):
-            if (no - first) % step:
-                continue
-            year, month = no // 12, no % 12 + 1
-            cand = datetime(year, month, min(want, calendar.monthrange(year, month)[1]), hour, minute, tzinfo=after.tzinfo)
-            if cand > after:
-                return cand
-        return None
-    if kind == "nth":
-        hour, minute = parse_hhmm(rule["time"])
-        week, weekday = int(rule["week"]), int(rule["weekday"])
-        if not (week == -1 or 1 <= week <= 5) or not 1 <= weekday <= 7:
-            raise ValueError("week is 1-5 or -1 (the last), weekday 1-7")
-        for no in range(after.year * 12 + after.month - 1, after.year * 12 + after.month + 14):
-            year, month = no // 12, no % 12 + 1
-            hits = [d for d in range(1, calendar.monthrange(year, month)[1] + 1) if date(year, month, d).isoweekday() == weekday]
-            if week <= len(hits):                                  # not every month has a fifth Monday
-                cand = datetime(year, month, hits[week - 1 if week > 0 else -1], hour, minute, tzinfo=after.tzinfo)
-                if cand > after:
-                    return cand
-        return None
-    if kind == "every":
-        hour, minute = parse_hhmm(rule["time"])
-        step, first = max(1, int(rule["n"])), date.fromisoformat(rule["from"])
-        k = max(0, (after.date() - first).days // step)
-        for i in range(k, k + 3):
-            d = first + timedelta(days=i * step)
-            cand = datetime(d.year, d.month, d.day, hour, minute, tzinfo=after.tzinfo)
-            if cand > after:
-                return cand
-        return None
-    if kind == "yearly":
-        hour, minute = parse_hhmm(rule["time"])
-        month, day = int(rule["month"]), int(rule["day"])
-        date(2024, month, day)                                     # raises on the 31st of June
-        for year in range(after.year, after.year + 3):
-            cand = datetime(year, month, min(day, calendar.monthrange(year, month)[1]), hour, minute, tzinfo=after.tzinfo)
-            if cand > after:
-                return cand
-        return None
+        moment = datetime.fromtimestamp(float(rule["at_ts"]), after.tzinfo)
+        return None if moment <= after else moment
     if kind == "interval":
-        step = max(5, int(rule["minutes"]))
-        sh, sm = parse_hhmm(rule.get("start") or "00:00")
-        eh, em = parse_hhmm(rule.get("end") or "23:59")
-        night = (eh, em) < (sh, sm)                       # 22:00-02:00 goes on into the next day, which is still that evening
-        for i in range(-1 if night else 0, 9):
-            base = (after + timedelta(days=i)).replace(hour=0, minute=0, second=0, microsecond=0)
-            if base.isoweekday() not in days:
-                continue
-            start = base.replace(hour=sh, minute=sm)
-            end = (base + timedelta(days=1) if night else base).replace(hour=eh, minute=em)
-            cand = start
-            if after >= start:
-                done = int((after - start).total_seconds() // (step * 60)) + 1
-                cand = start + timedelta(minutes=step * done)
-            if start <= cand <= end and cand > after:
-                return cand
+        return _next_interval(rule, after)
+    if kind not in ("weekly", *SELDOM):
         return None
+    clock, its_day = time(*parse_hhmm(rule["time"])), _is_its_day(rule)
+    far = 3700 + 32 * int(rule.get("months") or 0) + int(rule.get("n") or 0)      # days: ten years, and a turn of the rule beyond
+    for i in range(far):
+        day = after.date() + timedelta(days=i)
+        if its_day(day) and (at := datetime.combine(day, clock, after.tzinfo)) > after:
+            return at
     return None
 
 
+def _next_interval(rule: dict, after: datetime) -> Optional[datetime]:
+    """Every so many minutes between two times. From 22:00 to 02:00 is one evening, counted to the day it began."""
+    step, days = timedelta(minutes=max(int(rule["minutes"]), 5)), set(rule.get("days") or ALL_DAYS)
+    first, last = (time(*parse_hhmm(rule.get(key) or usual)) for key, usual in (("start", "00:00"), ("end", "23:59")))
+    for i in range(-1, 9):
+        day = after.date() + timedelta(days=i)
+        begin, end = datetime.combine(day, first, after.tzinfo), datetime.combine(day + timedelta(days=last < first), last, after.tzinfo)
+        at = begin if after < begin else begin + ((after - begin) // step + 1) * step
+        if day.isoweekday() in days and at <= end:
+            return at
+    return None
+
+
+# ── saying it ────────────────────────────────────────────────────────────────
 def describe_rule(rule: dict) -> str:
-    kind = rule.get("type")
-    days = list(rule.get("days") or ALL_DAYS)
-    on = "" if days == ALL_DAYS else " on days " + ",".join(map(str, days)) + " (1=Mon)"
+    kind, at, days = str(rule.get("type")), f"at {rule.get('time')}", list(rule.get("days") or ALL_DAYS)
+    on = "" if days == ALL_DAYS else f" on days {','.join(map(str, days))} (1=Mon)"
     if kind == "once":
-        return "once at " + datetime.fromtimestamp(float(rule["at_ts"])).strftime("%Y-%m-%d %H:%M")
+        return f"once at {datetime.fromtimestamp(float(rule['at_ts'])):%Y-%m-%d %H:%M}"
     if kind == "weekly":
-        return f"at {rule['time']}" + (on or " every day")
+        return at + (on or " every day")
     if kind == "monthly":
-        return f"on day {rule['day']} of every {'month' if int(rule.get('months') or 1) == 1 else str(rule['months']) + ' months'} at {rule['time']}" + (" (31 = the last day)" if int(rule["day"]) > 28 else "")
+        months = int(rule.get("months") or 1)
+        return f"on day {rule['day']} of every {f'{months} months' if months > 1 else 'month'} {at}" + " (31 = the last day)" * (int(rule["day"]) > 28)
     if kind == "nth":
-        return f"on the {'last' if int(rule['week']) == -1 else ('first', 'second', 'third', 'fourth', 'fifth')[int(rule['week']) - 1]} {calendar.day_name[int(rule['weekday']) - 1]} of every month at {rule['time']}"
+        which = {-1: "last", 1: "first", 2: "second", 3: "third", 4: "fourth", 5: "fifth"}[int(rule["week"])]
+        return f"on the {which} {calendar.day_name[int(rule['weekday']) - 1]} of every month {at}"
     if kind == "every":
-        return f"every {rule['n']} days at {rule['time']}, counted from {rule['from']}"
+        return f"every {rule['n']} days {at}, counted from {rule['from']}"
     if kind == "yearly":
-        return f"every year on {int(rule['day'])} {calendar.month_name[int(rule['month'])]} at {rule['time']}"
+        return f"every year on {int(rule['day'])} {calendar.month_name[int(rule['month'])]} {at}"
     if kind == "interval":
         return f"every {rule['minutes']} min, {rule.get('start', '00:00')}-{rule.get('end', '23:59')}{on}"
-    return str(kind)
+    return kind
 
 
+# ── making one ───────────────────────────────────────────────────────────────
 def rule_from_args(a: dict, tz) -> dict:
-    """A tool call's WHEN fields as a rule. Raises ValueError with a sentence the
-    model can pass on."""
+    """What a tool was told about the time, as a rule; ValueError is a sentence for the model."""
+    at = a.get("time") or a.get("daily")
     if a.get("repeat"):
         return _repeating(a, tz)
-    days = parse_days(a.get("days"))
-    time_of_day = a.get("time") or a.get("daily")
     if a.get("every_minutes"):
-        minutes = int(a["every_minutes"])
+        minutes, span = int(a["every_minutes"]), turkish.span(a["between"]) if a.get("between") else ("00:00", "23:59")
         if minutes < 5:
-            raise ValueError("every_minutes must be at least 5")
-        start, end = "00:00", "23:59"
-        if a.get("between"):
-            from core import turkish
-            two = turkish.span(a["between"])
-            if two is None:
-                raise ValueError("between must be 'HH:MM-HH:MM'")
-            start, end = two
-        return {"type": "interval", "minutes": minutes, "start": start, "end": end, "days": days}
+            raise ValueError("every_minutes: no less than 5")
+        if span is None:
+            raise ValueError("between must be 'HH:MM-HH:MM'")
+        return {"type": "interval", "minutes": minutes, "start": span[0], "end": span[1], "days": parse_days(a.get("days"))}
     if a.get("monthly_day"):
-        day = int(a["monthly_day"])
-        if not 1 <= day <= 31:
+        if (day := int(a["monthly_day"])) not in range(1, 32):
             raise ValueError("monthly_day is 1-31")
-        if not time_of_day:
-            raise ValueError("a monthly routine needs a time (HH:MM)")
-        return {"type": "monthly", "day": day, "time": hhmm(time_of_day)}
-    if time_of_day:
-        return {"type": "weekly", "time": hhmm(time_of_day), "days": days}
-    if a.get("at"):
-        from core import turkish
-        text = turkish.moment(a["at"], datetime.now(tz)) or str(a["at"]).strip().replace("T", " ")          # "yarın akşam 8"
-        try:
-            when = datetime.strptime(text, "%Y-%m-%d %H:%M").replace(tzinfo=tz)
-        except ValueError:
-            raise ValueError("'at' must be 'YYYY-MM-DD HH:MM'") from None
-        return {"type": "once", "at_ts": when.timestamp()}
-    raise ValueError("say when: 'at' for once, 'time' (+ 'days') to repeat, 'monthly_day' + 'time', 'repeat' + 'time', "
-                     "'every_minutes' (+ 'between'), or on = startup | idle")
+        if not at:
+            raise ValueError("a monthly routine needs its hour (HH:MM)")
+        return {"type": "monthly", "day": day, "time": hhmm(at)}
+    if at:
+        return {"type": "weekly", "time": hhmm(at), "days": parse_days(a.get("days"))}
+    if not a.get("at"):
+        raise ValueError("say when: 'at' for once, 'time' (+ 'days') to repeat, 'monthly_day' + 'time', 'repeat' + 'time', 'every_minutes' (+ 'between'), "
+                         "or on = startup | idle")
+    said = turkish.moment(a["at"], datetime.now(tz)) or str(a["at"]).strip().replace("T", " ")               # "yarın akşam 8"
+    try:
+        return {"type": "once", "at_ts": datetime.strptime(said, "%Y-%m-%d %H:%M").replace(tzinfo=tz).timestamp()}
+    except ValueError:
+        raise ValueError("'at' is written 'YYYY-MM-DD HH:MM'") from None
 
 
 def _repeating(a: dict, tz) -> dict:
     """`repeat` as it was said ("iki haftada bir salı", "her ayın ilk pazartesi", "her yıl 4 mayıs") + `time`."""
-    from core import turkish
     got = turkish.repeat(a["repeat"])
     if got is None:
         raise ValueError(f"repeat '{a['repeat']}' was not understood; say it like 'iki günde bir', 'iki haftada bir salı', 'her ayın ilk pazartesi', 'üç ayda bir ayın 5', 'her yıl 4 mayıs'")

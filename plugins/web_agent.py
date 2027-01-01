@@ -365,7 +365,7 @@ def run_task(goal: str, url: str, player, *, session=None, decide_fn=None,
     return result
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         p = dict(parameters or {})
         action = str(p.get("action") or "start").strip().lower()

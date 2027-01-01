@@ -74,7 +74,7 @@ class UserPluginApprovalTests(unittest.TestCase):
         self.assertFalse(self.marker.exists())
         with patch("core.plugin_loader.get_plugin_enabled", return_value=False):
             self.assertEqual(registry.get_tool_declarations(), [])
-            self.assertIn("disabled", registry.run("demo", {}) if registry.has("demo") else "disabled")
+            self.assertIn("switched off", registry.run("demo", {}) if registry.has("demo") else "switched off")
 
     def test_reserved_names_block_before_import(self):
         _, digest = approvals.inspect_bytes(self.source)

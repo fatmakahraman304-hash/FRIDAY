@@ -1111,7 +1111,7 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
         raise
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     global _status
     p = parameters or {}
     action = p.get("action")

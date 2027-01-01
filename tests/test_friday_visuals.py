@@ -9,7 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parents[1]
 
 
-class AetherVisuals(unittest.TestCase):
+class FridayVisuals(unittest.TestCase):
     def test_the_web_core_is_drawn(self):
         web = (ROOT / "web/reactor.js").read_text(encoding="utf8")
         for part in ("prefers-reduced-motion", "api.paused", "api.level",

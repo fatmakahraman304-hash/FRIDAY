@@ -54,15 +54,15 @@ class WakeAudioTests(unittest.TestCase):
         detected = Mock()
         detector = WakeWordDetector(detected)
         model = Mock()
-        detector._running = True
+        detector._model = model
         def recognize(_pcm):
             detector.reset()
             return True
         model.AcceptWaveform.side_effect = recognize
-        model.Result.return_value = json.dumps({"result": [{"word": w, "conf": 1} for w in ("hey", "mike")]})
+        model.Result.return_value = json.dumps({"result": [{"word": w, "conf": 1} for w in ("hey", "friday")]})
         detector.feed(np.zeros(64, dtype=np.int16))
         detector.feed(np.zeros(64, dtype=np.int16))
         detector._queue.put_nowait(None)
-        detector._loop(detector._queue, model)
+        detector._listen(detector._queue, model)
         detected.assert_not_called()
         model.AcceptWaveform.assert_called_once()

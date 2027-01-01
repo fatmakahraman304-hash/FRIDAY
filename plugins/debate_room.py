@@ -1,11 +1,10 @@
-"""Tartışma Odası: open a room where JARVIS and ULTRON — two different free
-brains — debate with the user (core/debate.py, gui/debate_room.py)."""
+"""Tartışma Odası: open a room where JARVIS and ULTRON debate with the user (core/debate.py, gui/debate_room.py)."""
 from __future__ import annotations
 
 PLUGIN = {
     "name": "debate_room",
     "description": (
-        "The debate room (Tartışma Odası): JARVIS and ULTRON, each on a DIFFERENT model, argue a question WITH the user, out loud; "
+        "The debate room (Tartışma Odası): JARVIS and ULTRON, two different characters, argue a question WITH the user, out loud; "
         "FRIDAY is not one of them. Open it when the user says 'tartışma odasını aç', 'odayı aç', 'Jarvis'le tartışalım', "
         "'Ultron'la tartışalım', 'Jarvis ve Ultron X'i tartışsın' (action=open, topic=X) and then say nothing yourself. WHILE THE "
         "ROOM IS OPEN it hears the user by itself: do not call this tool for what he says there. Only when he begins with your name "
@@ -37,7 +36,7 @@ REPLIES = {
 }
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         p = dict(parameters or {})
         action = str(p.get("action") or "open").strip().lower()

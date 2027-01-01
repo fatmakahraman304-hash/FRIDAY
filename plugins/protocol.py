@@ -104,7 +104,7 @@ def find(name: str) -> tuple[str, list[str]] | None:
     return None
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from memory import memory_manager as mm
         p = parameters or {}

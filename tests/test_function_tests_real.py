@@ -19,19 +19,19 @@ class Message(unittest.TestCase):
         call.assert_not_called()
 
     def test_only_the_users_own_chat_receives_it(self):
-        with mock.patch.object(fr, "_settings", return_value={"self_contact": "Murat (Ben)", "self_platform": "WhatsApp"}), \
+        with mock.patch.object(fr, "_settings", return_value={"self_contact": "Deniz (Ben)", "self_platform": "WhatsApp"}), \
                 mock.patch.object(fr, "call", return_value="status=done action=send_message verified=True") as call:
             self.assertEqual(fr.t_message()[0], fr.OK)
         args = call.call_args[0][1]
-        self.assertEqual(args["receiver"], "Murat (Ben)")
+        self.assertEqual(args["receiver"], "Deniz (Ben)")
         self.assertIn("denetimi", args["message_text"])
 
     def test_self_check_saves_the_own_chat(self):
         from plugins import self_check
         from memory import config_manager as cm
         with mock.patch.object(cm, "save_plugin_config") as save:
-            out = self_check.run({"self_contact": "Murat", "self_platform": "Telegram"})
-        save.assert_called_once_with("system_audit", {"self_contact": "Murat", "self_platform": "Telegram"})
+            out = self_check.run({"self_contact": "Deniz", "self_platform": "Telegram"})
+        save.assert_called_once_with("system_audit", {"self_contact": "Deniz", "self_platform": "Telegram"})
         self.assertIn("kendi sohbetine", out)
 
 

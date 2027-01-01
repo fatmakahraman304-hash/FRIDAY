@@ -40,7 +40,7 @@ def _on_screen(player):
     return Path(last) if last and Path(last).is_file() else None
 
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
+def run(parameters: dict, player=None) -> str:
     try:
         from actions.file_controller import _undo_create
         from core import photo_touch as pt, pictures

@@ -1,29 +1,9 @@
-"""core/tasks/web.py — reading a web page or a PDF in full.
+"""A web page or a PDF read in full, as text; a search result is only a line of it.
 
-A search result is a snippet, and a report written from snippets is a report
-about headlines. This fetches the page itself and reduces it to its text: the
-title, the headings and the paragraphs, without scripts, menus or footers.
-
-fetch_document() returns the text itself — the research runner keeps it, so a
-quote a model attributes to a page can be checked against what the page said.
-fetch_page() is the tool's answer: the same text, cut to size and wrapped as
-untrusted content (core/outcome.py).
-
-PUBLIC ADDRESSES ONLY
-    The URL comes from a model that has been reading pages written by strangers.
-    A page can tell it to "fetch http://192.168.1.1/admin" — the user's router —
-    or a service on the user's own machine, and the result would land in the
-    agent's context. So every address, and every redirect along the way, is
-    resolved first and refused if it points at a loopback, private, link-local
-    or otherwise non-public network. Redirects are followed by hand for exactly
-    that reason: a public page that redirects inward is still inward.
-
-    It is a boundary, not a sandbox: a hostname that resolves differently the
-    second time it is looked up could still slip through. It closes the easy
-    and the accidental case, which is the one that happens.
+The address comes from a model that reads what strangers have written, and a page may well say "open http://192.168.1.1/admin". So an address is looked
+up first and refused when it leads into the user's own network or computer, and so is every address a page sends on to.
 """
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
 import ipaddress
 import re
@@ -31,60 +11,49 @@ import socket
 import tempfile
 import threading
 from pathlib import Path
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin, urlsplit
 
 from core import outcome
+from core.swallowed import note as _swallowed
 
-_MAX_BYTES = 6_000_000          # a page larger than this is not an article
-_MAX_PDF_BYTES = 20_000_000
-_MAX_REDIRECTS = 4
-_TIMEOUT = 20
-_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-       "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+_MAX_BYTES, _MAX_PDF_BYTES = 6_000_000, 20_000_000
+_MAX_REDIRECTS, _TIMEOUT = 4, 20
+_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36", "Accept-Language": "*"}
 
 
 class Refused(ValueError):
-    """The address may not be fetched."""
+    """This address is not opened."""
 
 
 class FetchError(RuntimeError):
-    """The address was allowed, but nothing readable came back."""
+    """It was opened, and nothing readable came."""
 
 
 def check_url(url: str) -> str:
-    """The URL if it may be fetched; raises Refused with a reason otherwise."""
+    """The address, if it is one of the public web's."""
     url = str(url or "").strip()
-    parts = urlparse(url)
+    parts = urlsplit(url)
     if parts.scheme not in ("http", "https"):
-        raise Refused("only http and https addresses can be read")
-    host = parts.hostname
-    if not host:
-        raise Refused("the address has no host")
+        raise Refused("only a web address (http, https) can be read")
+    if not parts.hostname:
+        raise Refused("the address names no site")
     try:
-        infos = socket.getaddrinfo(host, parts.port or (443 if parts.scheme == "https" else 80))
+        found = socket.getaddrinfo(parts.hostname, parts.port or parts.scheme)
     except socket.gaierror:
-        raise Refused(f"'{host}' adresi bulunamadı (does not resolve)") from None
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0].split("%")[0])
-        if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
-                or ip.is_multicast or ip.is_unspecified):
-            raise Refused(f"'{host}' points at a local or private network address")
+        raise Refused(f"'{parts.hostname}' adresi bulunamadı (does not resolve)") from None
+    for *_kind, place in found:
+        ip = ipaddress.ip_address(place[0].partition("%")[0])
+        if ip.is_multicast or not ip.is_global:
+            raise Refused(f"'{parts.hostname}' points at a local or private network address")
     return url
 
 
 def _text_from_pdf(data: bytes) -> str:
     from core import pdf_text
-
-    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as fh:
-        fh.write(data)
-        tmp = Path(fh.name)
-    try:
-        return "\n\n".join(pdf_text.pages(tmp, 40)).strip()
-    finally:
-        try:
-            tmp.unlink()
-        except OSError as _swallowed_exc:
-            _swallowed(_swallowed_exc)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        file = Path(folder) / "sayfa.pdf"
+        file.write_bytes(data)
+        return "\n\n".join(pdf_text.pages(file, 40)).strip()
 
 
 _WHOLE = 60                                         # seconds for the whole body; _TIMEOUT is only for one silence
@@ -98,98 +67,87 @@ def _cut(resp, late: list) -> None:
     except Exception as exc:
         _swallowed(exc)
 
+def _open(url: str):
+    """(where it ended, the answer whose body is still to come). Every step of the way is checked."""
+    import requests
+    at = check_url(url)
+    for _ in range(_MAX_REDIRECTS + 1):
+        try:
+            answer = requests.get(at, headers=_HEADERS, timeout=_TIMEOUT, allow_redirects=False, stream=True)
+        except Exception as exc:                               # noqa: BLE001
+            raise FetchError(f"could not load the page ({type(exc).__name__})") from None
+        onward = answer.headers.get("Location") if answer.status_code in (301, 302, 303, 307, 308) else ""
+        if answer.status_code < 400 and not onward:
+            return at, answer
+        answer.close()
+        if not onward:
+            raise FetchError(f"the site answered {answer.status_code}")
+        at = check_url(urljoin(at, onward))
+    raise FetchError("the address leads on and on")
+
+
+def _body(answer, most: int) -> bytes:
+    got, late = bytearray(), []
+    watch = threading.Timer(_WHOLE, _cut, (answer, late))      # a site that sends a letter a second never times out by itself
+    watch.daemon = True
+    watch.start()
+    try:
+        for piece in answer.iter_content(65536):
+            if len(got) + len(piece) > most:
+                break
+            got += piece
+    except Exception as exc:                                   # noqa: BLE001
+        if not late:
+            raise FetchError(f"the download broke off ({type(exc).__name__})") from None
+    finally:
+        watch.cancel()
+        answer.close()
+    if late:
+        raise FetchError(f"the site was too slow; given up after {_WHOLE} seconds")
+    return bytes(got)
+
 
 def fetch_document(url: str) -> dict:
     """{"url": final address, "title", "text"}, of a web page also "published" and "author" as it says them and "whole", every line on it.
     Raises Refused or FetchError."""
-    import requests
-
-    current = check_url(url)
-    resp = None
+    from core import page_text
+    at, answer = _open(url)
+    kind = (answer.headers.get("Content-Type") or "").lower()
+    data = _body(answer, _MAX_PDF_BYTES if "pdf" in kind or at.lower().endswith(".pdf") else _MAX_BYTES)
+    said = re.search(r"charset=[\"']?([\w.:-]+)", kind)           # only what the server said: where it says nothing the library assumes Latin-1, and "ş" becomes "ÅŸ"
+    letters, doc = said[1] if said else "", {"url": at, "title": ""}
     try:
-        for _ in range(_MAX_REDIRECTS + 1):
-            resp = requests.get(current, headers={"User-Agent": _UA, "Accept-Language": "*"},
-                                timeout=_TIMEOUT, allow_redirects=False, stream=True)
-            if resp.is_redirect or resp.status_code in (301, 302, 303, 307, 308):
-                nxt = resp.headers.get("Location")
-                resp.close()
-                if not nxt:
-                    break
-                current = check_url(urljoin(current, nxt))
-                continue
-            break
+        if "pdf" in kind or data.startswith(b"%PDF-"):
+            doc["text"] = _text_from_pdf(data)
+        elif "html" in kind or b"<html" in data[:2000].lower():
+            page = page_text.read(data, letters)
+            doc.update(title=page.title, text=page.text, published=page.published, author=page.author, whole=page_text.whole(data, letters))
+        elif kind.startswith("text/") or "json" in kind or "xml" in kind:
+            doc["text"] = page_text.letters(data, letters)
         else:
-            raise FetchError("too many redirects")
-    except (Refused, FetchError):
-        raise
-    except Exception as e:
-        raise FetchError(f"could not load the page ({type(e).__name__})") from None
-
-    if resp.status_code >= 400:
-        resp.close()
-        raise FetchError(f"the site answered {resp.status_code}")
-
-    ctype = (resp.headers.get("Content-Type") or "").lower()
-    limit = _MAX_PDF_BYTES if "pdf" in ctype or current.lower().endswith(".pdf") else _MAX_BYTES
-    chunks, size, late = [], 0, []
-    watch = threading.Timer(_WHOLE, _cut, (resp, late))       # a site that sends a letter a second never times out by itself
-    watch.daemon = True
-    watch.start()
-    try:
-        for chunk in resp.iter_content(65536):
-            size += len(chunk)
-            if size > limit:
-                break
-            chunks.append(chunk)
-    except Exception as e:
-        if late:
-            raise FetchError(f"the site was too slow; given up after {_WHOLE} seconds") from None
-        raise FetchError(f"the download broke off ({type(e).__name__})") from None
-    finally:
-        watch.cancel()
-        resp.close()
-    if late:
-        raise FetchError(f"the site was too slow; given up after {_WHOLE} seconds")
-    data = b"".join(chunks)
-    named = re.search(r"charset=[\"']?([\w.:-]+)", ctype)           # only what the server said: where it says nothing the library assumes Latin-1, and "ş" becomes "ÅŸ"
-    charset, more = named[1] if named else "", {}
-
-    try:
-        if "pdf" in ctype or data[:5] == b"%PDF-":
-            title, body = "", _text_from_pdf(data)
-        elif "html" in ctype or b"<html" in data[:2000].lower():
-            from core import page_text
-            page = page_text.read(data, charset)
-            title, body = page.title, page.text
-            more = {"published": page.published, "author": page.author, "whole": page_text.whole(data, charset)}
-        elif ctype.startswith("text/") or "json" in ctype or "xml" in ctype:
-            from core.page_text import letters
-            title, body = "", letters(data, charset)
-        else:
-            raise FetchError(f"not a readable page ({ctype or 'unknown type'})")
+            raise FetchError(f"not a readable page ({kind or 'unknown type'})")
     except FetchError:
         raise
-    except Exception as e:
-        raise FetchError(f"could not read the content ({type(e).__name__})") from None
-
-    body = body.strip()
-    if not body:
-        raise FetchError("the page has no readable text (it may need a browser)")
-    return {"url": current, "title": title, "text": body, **more}
+    except Exception as exc:                                   # noqa: BLE001
+        raise FetchError(f"could not read the content ({type(exc).__name__})") from None
+    doc["text"] = doc["text"].strip()
+    if not doc["text"]:
+        raise FetchError("there is no text on the page; it may only show in a browser")
+    return doc
 
 
 def format_page(doc: dict, max_chars: int = 15_000) -> str:
-    max_chars = max(2_000, min(40_000, int(max_chars or 15_000)))
-    body = doc["text"]
-    dated = "".join(f"{k}: {doc[v]}\n" for k, v in (("PUBLISHED", "published"), ("AUTHOR", "author")) if doc.get(v))
-    text = f"URL: {doc['url']}\nTITLE: {doc.get('title') or ''}\n{dated}\n{body[:max_chars]}"
-    if len(body) > max_chars:
-        text += f"\n\n[page truncated at {max_chars} of {len(body)} characters]"
-    return outcome.untrusted("web", text)
+    """The page for a model: marked as somebody else's words, and no more than it asked for."""
+    most, text = min(max(int(max_chars or 15_000), 2_000), 40_000), doc["text"]
+    head = "".join(f"{name}: {doc.get(key) or ''}\n" for name, key in (("URL", "url"), ("TITLE", "title"), ("PUBLISHED", "published"), ("AUTHOR", "author"))
+                   if doc.get(key) or key == "title")
+    cut = f"\n\n[page truncated at {most} of {len(text)} characters]" if len(text) > most else ""
+    return outcome.untrusted("web", f"{head}\n{text[:most]}{cut}")
 
 
 def fetch_page(url: str, max_chars: int = 15_000) -> str:
+    """Read and laid out for a model, or why not."""
     try:
         return format_page(fetch_document(url), max_chars)
-    except (Refused, FetchError) as e:
-        return outcome.failed("fetch_page", str(e), url=url)
+    except (FetchError, Refused) as why:
+        return outcome.failed("fetch_page", str(why), url=url)

@@ -71,14 +71,14 @@ class Topics(unittest.TestCase):
         keys = [bm._slug(t) for t in ("ışık", "Αθήνα", "Москва", "ofis")]
         self.assertEqual(len(set(keys)), 4)
         self.assertNotIn("", keys)
-        self.assertEqual(bm._key({"eski": {"topic": "Işık Tasarımı"}}, "ışık tasarımı"), "eski")
+        self.assertEqual(bm._find({"eski": {"topic": "Işık Tasarımı"}}, "ışık tasarımı"), "eski")
 
 
 class Trending(unittest.TestCase):
     def test_the_front_page_is_not_a_trending_list(self):
         from actions import youtube_video as yt
         page = types.SimpleNamespace(url="https://www.youtube.com/", status_code=200, text='"title":{"runs":[{"text":"Rastgele video"}]')
-        with mock.patch.object(yt, "_REQUESTS_OK", True), mock.patch.object(yt.requests, "get", return_value=page):
+        with mock.patch.object(yt.requests, "get", return_value=page):
             said = yt._handle_trending({"region": "TR"}, None, None)
         self.assertNotIn("Rastgele", said)
         self.assertIn("status=failed", said)

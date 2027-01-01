@@ -23,6 +23,14 @@ class Numbers(unittest.TestCase):
         self.assertEqual({p["name"]: p["phone"] for p in kept}, {"Ana": "5351234567", "Berk": "905351234567"})
 
 
+class Names(unittest.TestCase):
+    def test_a_name_with_a_picture_in_it(self):
+        people = [{"name": n, "phone": f"90533000{i:04d}", "saved": True} for i, n in enumerate(("Kerem❤️", "🏗️ Usta Veli", "Deniz (Lefkoşa)"))]
+        with mock.patch.object(book, "load", lambda: {"people": people, "groups": []}):
+            for said, want in (("Kerem'e", "Kerem❤️"), ("kereme", "Kerem❤️"), ("Kerem", "Kerem❤️"), ("Usta Veli", "🏗️ Usta Veli"), ("Deniz", "Deniz (Lefkoşa)")):
+                self.assertEqual([p["name"] for p in book.find(said)], [want], said)
+
+
 class Files(unittest.TestCase):
     def bring(self, name, data):
         with tempfile.TemporaryDirectory() as box, mock.patch.object(book, "FILE", Path(box) / "book.json"):
