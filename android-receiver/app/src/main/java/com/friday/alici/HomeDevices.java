@@ -107,14 +107,14 @@ final class HomeDevices {
         store.save(all.toString());
     }
 
-    /** For the device list the phone and the computer read: no keys in it. */
-    JSONArray list() {
+    /** For the device list the phone and the computer read. A device's own key only where that list is sealed: then the computer need not ask the television again. */
+    JSONArray list(boolean sealed) {
         JSONArray out = new JSONArray();
         JSONObject all = devices();
         for (String name : names(all)) {
             JSONObject r = all.optJSONObject(name);
             try {
-                out.put(new JSONObject().put("name", name).put("kind", r.optString("kind")).put("ip", r.optString("ip")).put("type", r.optString("type", "tv")).put("model", r.optString("model")));
+                out.put(new JSONObject().put("name", name).put("kind", r.optString("kind")).put("ip", r.optString("ip")).put("type", r.optString("type", "tv")).put("model", r.optString("model")).put("mac", r.optString("mac")).put("tls", r.optBoolean("tls", true)).put("token", sealed ? r.optString("token") : ""));
             } catch (Exception ignored) { /* a name that cannot be written */ }
         }
         return out;

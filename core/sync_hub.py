@@ -50,6 +50,7 @@ BUSY_WINDOW = 120.0                    # stay quick this long after the last act
 RATE_LIMIT_PAUSE = 600.0
 MEMORY_EVERY = 120.0
 HEARTBEAT_EVERY = 60.0
+PRESENCE_EVERY = 600.0                 # ntfy.sh takes 250 messages a day from one address, and every device at home shares it
 ALIVE_SECONDS = 210.0                  # a device not heard from for this long is away
 CLAIM_SECONDS = 300.0                  # "I'm talking to THIS device" lasts this long
 
@@ -1739,7 +1740,7 @@ def _loop() -> None:
     next_cycle = 0.0
     while not _state["stop"].is_set():
         # presence keeps beating even when GitHub is slow or rate-limited
-        if time.time() - float(_state.get("presence_beat") or 0) > HEARTBEAT_EVERY:
+        if time.time() - float(_state.get("presence_beat") or 0) > PRESENCE_EVERY:
             _state["presence_beat"] = time.time()
             _apart("varlık", lambda: _presence_send(_presence_msg()))
         if time.time() >= next_cycle:
@@ -2253,16 +2254,24 @@ def _run_command(cid: str, text: str, sender: str, own: bool = False) -> None:
             try:
                 from core import adb_control as A
                 _, kind, arg = (text.split(":", 2) + ["", ""])[:3]
-                dev = ""                        # the projector/TV used last
-                fn = {"key": lambda: A.press(arg, dev), "app": lambda: A.open_app(arg, dev),
-                      "type": lambda: A.type_text(arg, dev, True), "url": lambda: A.open_url(arg, dev),
-                      "search": lambda: A.search(arg, "youtube", dev), "repair": lambda: _repair_projector(dev)}.get(kind)
-                ok, msg = fn() if fn else (False, "bilinmeyen kumanda komutu")
+                _ok, msg = A.order(kind, arg)          # on the projector or TV used last
             except Exception as exc:
                 msg = f"Kumanda: {exc}"
             with _state["lock"]:
                 _reply_locked(cid, msg)
         threading.Thread(target=go, daemon=True, name="sync-adb").start()
+        return
+    if text.startswith("home:"):                       # the phone's order for a television or the modem: 'home:{"action": "off", …}'
+        def at_home():
+            from core import phone_panel
+            try:
+                said = phone_panel.handle("home.do", json.loads(text[5:]))
+                msg = (said.get("got") or {}).get("said") or str(said.get("why") or "Cihaz kontrolü başarısız.")
+            except Exception as exc:                   # noqa: BLE001 - told on the phone
+                msg = f"Cihaz kontrolü başarısız: {str(exc)[:160]}"
+            with _state["lock"]:
+                _reply_locked(cid, msg)
+        threading.Thread(target=at_home, daemon=True, name="sync-home").start()
         return
     if text.startswith("quick:"):
         from core import remote_control
@@ -2335,11 +2344,6 @@ def github_login(token: str = "") -> str:
     if login:
         save_settings(github_login=login, github_login_for=token[-6:])
     return login
-
-
-def _repair_projector(name: str) -> tuple[bool, str]:
-    from core import projector_link
-    return projector_link.repair(name)
 
 
 def setup_code(gemini_key: str, device: str = "") -> str:

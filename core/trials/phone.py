@@ -873,14 +873,48 @@ def _phone_line(tmp):
             how = f"{ {k: len(v) if k == 'jpeg' else v for k, v in camera._state.items()} }, hat {line.is_open()}/{page.evaluate('window.FridayLine.up')}, {len(sent)} gönderildi, {sent[-1:]}"
             ok, frame = open_camera().read()
             wrong = page.evaluate("window.FridayLine.ask('screen.key', {name: 'format'}).then(() => '', e => e.message)")
+            from core import adb_control
+            with patch.object(adb_control, "press", lambda key, _n="", _t=1: (True, f"{key} basıldı")):
+                key = page.evaluate("window.FridayLine.ask('tv.do', {kind: 'key', arg: 'volume_up'}).then(r => r.got.said)")
     finally:
         camera.stop()
         line.stop()
         line._line["ice"] = before
     need(ok and frame.shape == (240, 320, 3), f"telefonun kamerası laptopa gelmedi: {how}")
     need(size == big.stat().st_size, f"dosya eksik geldi: {size}")
+    need(key == "volume_up basıldı", f"projeksiyon tuşu hattan gitmedi: {key}")
     need("tuş yok" in wrong or "kullanılamıyor" in wrong, f"olmayan tuşa basıldı: {wrong}")
     return True, f"hat açıldı; bir soru {took:.0f} ms, 3 MB dosya eksiksiz, telefonun kamerası laptopun kamerası oldu; " + (f"ekran görüntüsü geldi ({seen[1] // 1024} KB)" if seen[1] else f"ekran burada görülemedi ({seen[0][:80]})")
+
+
+@trial("phone_projector", "sahte projeksiyon, sayfa gerçek Chrome'da")
+def _phone_projector(_tmp):
+    """The remote's buttons on the phone: over the line at once, without it through the shared memory, and nothing to a service that refuses web pages."""
+    from core import adb_control, phone_panel
+    pressed = []
+    cloud = Cloud()
+    with chrome() as (browser, address), patch.object(adb_control, "press", lambda key, _n="", _t=1: pressed.append(key) or (True, f"{key} basıldı")):
+        if browser is None:
+            return None, "Chrome ya da playwright bu bilgisayarda yok"
+        ctx, page, errors, _refused = open_page(browser, address, "phone", cloud)
+        posted = []
+        page.on("request", lambda r: posted.append(r.url) if "ntfy" in r.url and r.method != "GET" else None)
+        page.evaluate("document.getElementById('t-remote').click()")
+        page.click("#s-remote [data-k=volume_up]")
+        until = time.monotonic() + 30
+        while not any("adb:key:volume_up" in str(v) for v in cloud.files.values()) and time.monotonic() < until:
+            page.wait_for_timeout(200)
+        by_memory = any("adb:key:volume_up" in str(v) for v in cloud.files.values())
+        page.expose_function("onPc", lambda op, a: phone_panel.handle(op, a))
+        page.evaluate("window.FridayLine = {up: true, open: async () => true, say() {}, ask: async (op, a) => { const r = await window.onPc(op, a); if (!r.ok) throw new Error(r.why); return r; }}")
+        page.click("#s-remote [data-k=volume_down]")
+        _seen(page, "/volume_down basıldı/.test(document.getElementById('rm-lan-result').textContent)", 20)
+        way = page.inner_text("#rm-lan-state")
+        ctx.close()
+    need(by_memory, "hat yokken komut ortak hafızaya yazılmadı")
+    need(pressed == ["volume_down"] and "anında" in way, f"hattan gitmedi: {pressed} {way}")
+    need(not posted and not errors, f"kapalı servise gönderildi ya da sayfa hata verdi: {posted[:2]} {errors[:2]}")
+    return True, "tuş hattan anında gitti, hat yokken ortak hafızadan; kapalı servise hiçbir şey gönderilmedi"
 
 
 @trial("phone_wall", "sahte beyinle Chrome'da")

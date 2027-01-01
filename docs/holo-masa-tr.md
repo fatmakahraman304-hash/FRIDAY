@@ -56,6 +56,22 @@ Bir parçaya tıklayıp **İçini aç** dersen (ya da “klavyenin içini aç”
 Yol haritasını yapay zekâ yazar: kesmeden, bağlamadan ve satın almadan önce ölçü ve değerleri kontrol et. Gerçekte
 yapılamayan şeyi (uçan zırh gibi) “Genel” sayfasında açıkça söyler. Silah ve patlayıcı yapımını anlatmaz.
 
+## Atölye: önce masada yap ve dene, sonra gerçeğini üret
+
+Sol üstteki **Atölye** düğmesi ya da söz. Sırası: tarif et → kurdur → dene → değiştir → Mark olarak sakla → üretim dosyalarını al.
+
+- **Robotlar kursun** (“montajını göster”): üç robot kol parçaları sırayla üretip yerine koyar; kabuk, içindekilerden sonra takılır.
+- **Yük** (“80 kilo taşır mı”, “en çok ne taşır”): üstüne o ağırlıkta gerçek boyda bir çelik kütle konur. Model ısı haritasına döner:
+  mavi rahat, kırmızı kırılır. Sürgüyü oynattıkça sonuç hemen değişir. Bir parça seçiliyse yük onun üstüne konur.
+- **Yere bırak** (“1,5 metreden düşse”) ve **Devir** (“devrilir mi”): kırılan parçaları, dayandığı yüksekliği, kaç derecede devrildiğini söyler.
+- **Mark 1, 2, 3…** (“bunu Mark olarak sakla”, “Mark 2'ye dön”): her sürüm ağırlığı ve deneme sonucuyla durur.
+- **Üretim dosyalarını hazırla**: her parça ayrı STL (milimetre) ve malzemesi, ağırlığı, nasıl yapılacağı yazan bir liste; `Resimler` içinde yeni klasör.
+- **Parçayı fırlat**: “Parça tut” ile (fare ya da çimdik) tutup hızla bırakırsan masadan atılır; listeden Göster ile geri gelir.
+
+Hesap gerçektir ama kabadır: model küçük küplere bölünür, kuvvetler sonlu eleman yöntemiyle çözülür (`web/holo/strength.js`; ders kitabı
+formülleriyle karşılaştırılır). Parçalar birbirine kaynamış sayılır; vida, yapıştırıcı, burkulma ve yorulma yoktur. Düşmede bütün darbeyi
+nesnenin kendisi alır, zemin sert sayılır. Malzeme değerleri sıradan cinslerinindir. Yalnız parça parça çizilmiş ve gerçek boyu belli modelde çalışır.
+
 ## Motorlar
 
 Sol üstteki **Motorlar** düğmesi ücretsiz 3D araçlarını gösterir: ne işe yarar, lisansı ne, ne kadar süre harcar, şu an
@@ -112,7 +128,8 @@ bölüme ayrılır ve bunların gerçek parça olmadığı söylenir. “Bu ne?�
 için masanın resmi seçili yapay zekâya gider (kamera görüntüsü açıksa arkada o da görünür).
 
 Görüntü `web/holo` içindedir (three.js, MIT) ve bilgisayarın ekran kartıyla çizilir; zayıf kartta kendiliğinden
-hafifler. Sayfanın internete ve FRIDAY'in dosyalarına erişimi yoktur; yalnız masaya konan modeli okur.
+hafifler. Yalnız bir şey hareket ederken çizer; dururken bilgisayarı hiç yormaz. Kartsız çizerken hareket sırasında
+bulanık, durunca keskindir. Sayfanın internete ve FRIDAY'in dosyalarına erişimi yoktur; yalnız masaya konan modeli okur.
 
 Sayfa FRIDAY'in yanında, kendi sürecinde çalışır (`gui/holo_page.py`); çökerse FRIDAY'e bir şey olmaz. Üç çizim yolu
 vardır: ekran kartıyla, kartsız, en sonda da kartsız ve penceresiz. Biri çökünce masa ötekiyle kendiliğinden açılır,

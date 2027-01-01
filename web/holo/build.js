@@ -161,6 +161,12 @@ return t*b;}`;
     }
     return out;
   }
+  function outward(g) {                                                        // 1 when its faces look outwards, -1 when inwards (web/holo/strength.js has to know what is inside)
+    const p = g.attributes.position.array, [a, b, c] = p; let v = 0;
+    for (let i = 0; i < p.length; i += 9) { const x = p[i] - a, y = p[i + 1] - b, z = p[i + 2] - c, X = p[i + 3] - a, Y = p[i + 4] - b, Z = p[i + 5] - c, u = p[i + 6] - a, w = p[i + 7] - b, t = p[i + 8] - c; v += x * (Y * t - Z * w) - y * (X * t - Z * u) + z * (X * w - Y * u); }
+    return v < 0 ? -1 : 1;
+  }
+  const like = d => d?.base || ({ brushed: 'aluminium', grass: 'earth' })[d?.tex] || d?.tex || (d?.glass > .3 ? 'glass' : d?.metal > .5 ? 'steel' : 'plastic');    // what an own material is made of
   /* → [{name, info, group, explode, spin, move, meshes}] with one mesh for each material of a part */
   window.holoBuild = function (plan) {
     const mu = { value: 1 }, cache = {}, get = name => cache[name] ||= material((plan.materials || {})[name] || LOOK[name] || LOOK.steel, mu), all = new T.Box3(), box = new T.Box3();
@@ -176,8 +182,8 @@ return t*b;}`;
         g.dispose();
       }
       const meshes = [...byLook].map(([look, list]) => {
-        const g = T.mergeVertices(T.mergeGeometries(list), 1e-5); list.forEach(x => x.dispose());
-        return new T.Mesh(g, get(look));
+        const runs = list.map(x => [x.attributes.position.count / 3, outward(x)]), g = T.mergeVertices(T.mergeGeometries(list), 1e-5); list.forEach(x => x.dispose());
+        const m = new T.Mesh(g, get(look)); m.userData.runs = runs; m.userData.look = LOOK[look] ? look : like((plan.materials || {})[look]); return m;
       });
       tools.forEach(t => t.dispose());
       const own = new T.Box3(); for (const m of meshes) { m.geometry.computeBoundingBox(); own.union(m.geometry.boundingBox); }

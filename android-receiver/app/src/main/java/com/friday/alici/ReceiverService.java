@@ -49,6 +49,9 @@ public class ReceiverService extends Service {
     static final String WEB = "https://" + HOST + "/" + REPO + "/";
     static final String DOWNLOADS = "https://github.com/fatmakahraman304-hash/" + REPO + "/releases/download/alici/";
     static volatile String status = "kapalı";
+    /** How often the box is looked into. What has not changed is answered with 304, which GitHub does not count; web pages have no quicker way
+     *  here while the computer is off, for ntfy.sh takes nothing from them. */
+    private static final long LOOK_MS = 6000;
     private volatile boolean running;
     private DeviceOps ops;
     private LanRemote lanRemote;
@@ -150,7 +153,7 @@ public class ReceiverService extends Service {
         Gist gist = null;                      // made below, once the memory key could be read
         String me = deviceId(this);
         long lastBeat = 0;
-        long delayMs = 15000;   // commands mostly come over the HTTPS relay now; spare GitHub's allowance
+        long delayMs = LOOK_MS;
         String phase = "okuma";
         while (running) {
             SelfHeal.ensure(this);
@@ -227,7 +230,7 @@ public class ReceiverService extends Service {
                 }
                 if (writes.containsKey("device-" + me + ".json")) lastBeat = SystemClock.elapsedRealtime();
                 status = "bağlı · cihaz kimliği: " + me;
-                delayMs = 15000;
+                delayMs = LOOK_MS;
             } catch (Exception e) {
                 status = phase + " hatası: " + e.getMessage();
                 // Back off on API errors; do not hammer GitHub with retries.
@@ -283,7 +286,7 @@ public class ReceiverService extends Service {
                 .put("model", Build.MANUFACTURER + " " + Build.MODEL).put("android", Build.VERSION.RELEASE)
                 .put("a11y", RemoteAccessibility.instance != null).put("apps", apps)
                 .put("caps", caps())
-                .put("home", home().list())
+                .put("home", home().list(!ReceiverTokenStore.getMemoryKey(this).isEmpty()))
                 // The phone's home-screen app picks this up by itself (Safari and the home-screen
                 // app keep separate storage on iOS, so a QR scan alone cannot reach it).
                 .put("lan", lanAddress != null && lanAddress.startsWith("http") ? lanAddress : "");

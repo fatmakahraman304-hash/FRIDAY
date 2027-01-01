@@ -29,6 +29,6 @@ public final class HomeCli {
             @Override public String own() { return ""; }
         });
         for (String line; (line = in.readLine()) != null; )
-            say("", "?".equals(line) ? kept : "#".equals(line) ? home.list().toString() : home.run(line, t -> say("+", t)));
+            say("", "?".equals(line) ? kept : "#".equals(line) ? home.list(false).toString() : home.run(line, t -> say("+", t)));
     }
 }

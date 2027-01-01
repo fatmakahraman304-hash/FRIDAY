@@ -1,33 +1,22 @@
-/* FRIDAY HTTPS projector control — encrypted relay, no new page or GitHub API.
+/* What the projector tells the phone by itself ("done"), the moment it says it.
  *
- * Android FRIDAY Alıcı subscribes to an opaque topic on ntfy.sh; this HTTPS
- * page publishes AES-256-GCM encrypted commands and receives encrypted replies.
- * The existing local pairing secret is held only in browser localStorage and
- * on the projector; it is never sent to the relay.
+ * The Alıcı puts its words, encrypted, under an unguessable name on ntfy.sh, and this page listens there. It only listens: ntfy.sh takes no
+ * messages from web pages (403 "blocked", measured 1.1.2027). The remote's keys go through the computer or the shared memory, web/app.js carry().
  */
 (() => {
   'use strict';
   const ROOT = 'https://ntfy.sh/';
   const enc = new TextEncoder(), dec = new TextDecoder();
-  const state = { secret: '', cmd: '', res: '', key: null, stream: null, ready: null,
-    status: 'kapalı', pending: new Map() };
+  const state = { secret: '', res: '', key: null, stream: null, ready: null,
+    status: 'kapalı' };
 
   const hex = bytes => [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
   const hash = async text => new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(text)));
-  const base64Url = b => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const fromBase64Url = text => {
     const raw = atob(text.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - text.length % 4) % 4));
     return Uint8Array.from(raw, c => c.charCodeAt(0));
   };
 
-  async function seal(obj) {
-    const nonce = crypto.getRandomValues(new Uint8Array(12));
-    const ct = new Uint8Array(await crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv: nonce }, state.key, enc.encode(JSON.stringify(obj))));
-    const packed = new Uint8Array(nonce.length + ct.length);
-    packed.set(nonce); packed.set(ct, nonce.length);
-    return base64Url(packed);
-  }
   async function open(packed) {
     const bytes = fromBase64Url(packed);
     if (bytes.length < 29 || bytes.length > 6000) throw new Error('bad ciphertext');
@@ -37,27 +26,21 @@
   }
   function reset() {
     if (state.stream) { state.stream.close(); state.stream = null; }
-    for (const item of state.pending.values()) {
-      clearTimeout(item.timer);
-      item.resolve('Bağlantı değişti, komut iptal edildi.');
-    }
-    state.pending.clear();
     state.ready = null; state.secret = ''; state.status = 'kapalı'; state.key = null;
   }
   async function configure(url) {
     const u = new URL(url);
     const secret = u.pathname.replace(/^\//, '').replace(/\/$/, '');
     if (!/^[a-f0-9]{32,64}$/i.test(secret) || !crypto?.subtle || !window.EventSource)
-      throw new Error('Bu cihazda şifreli HTTPS kontrolü desteklenmiyor.');
+      throw new Error('Bu cihaz şifreli haber yolunu desteklemiyor.');
     if (secret === state.secret && state.stream) return state.ready;
     reset();
     state.secret = secret;
-    const [cmd, res, keyBytes] = await Promise.all([
-      hash('friday-v1-cmd:' + secret), hash('friday-v1-res:' + secret), hash('friday-v1-key:' + secret)
+    const [res, keyBytes] = await Promise.all([
+      hash('friday-v1-res:' + secret), hash('friday-v1-key:' + secret)
     ]);
-    state.cmd = 'friday-' + hex(cmd).slice(0, 40);
     state.res = 'friday-' + hex(res).slice(0, 40);
-    state.key = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+    state.key = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['decrypt']);
     state.status = 'bağlanıyor';
     let readyResolve, readyReject;
     state.ready = new Promise((resolve, reject) => {
@@ -74,7 +57,7 @@
         state.status = 'bağlantı kurulamadı';
         stream.close();
         if (state.stream === stream) { state.stream = null; state.secret = ''; }
-        readyReject(new Error('HTTPS köprüsü yanıt vermedi.'));
+        readyReject(new Error('Projeksiyonun haber yolu açılmadı.'));
       }
     }, 9000);
     stream.onopen = () => {
@@ -90,69 +73,12 @@
         const message = await open(event.message);
         if (message.v !== 1 || typeof message.id !== 'string'
             || Math.abs(Date.now() - Number(message.ts)) > 120000) return;
-        const item = state.pending.get(message.id);
-        if (!item) {
-          if (message.note && typeof api.onNote === 'function') { try { api.onNote(String(message.reply || '').slice(0, 400)); } catch {} }
-          return;
-        }
-        state.pending.delete(message.id);
-        clearTimeout(item.timer);
-        item.resolve(String(message.reply || 'Komut tamamlandı.').slice(0, 400));
+        if (message.note && typeof api.onNote === 'function') api.onNote(String(message.reply || '').slice(0, 400));
       } catch { /* Ignore unauthenticated or unrelated topic messages. */ }
     };
     return state.ready;
   }
 
-  /* A phone that changes its network loses what it is sending at that moment. The same message may go out again: the receiver
-   * does a message id once. */
-  async function post(body) {
-    for (const pause of [700, 2000, 0]) {
-      let why;
-      try {
-        const response = await fetch(ROOT + state.cmd, {
-          method: 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store',
-          referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'text/plain' }, body
-        });
-        if (response.ok) return;
-        why = new Error('ileti servisi HTTP ' + response.status);
-        if (response.status < 500) throw Object.assign(why, { final: true });
-      } catch (e) { if (e.final) throw e; why = why || e; }
-      if (!pause) throw why instanceof TypeError ? new Error('telefonun interneti koptu, üç kez denedim. Biraz sonra yeniden bas.') : why;
-      await new Promise(go => setTimeout(go, pause));
-    }
-  }
-
-  async function send(url, op, arg, options = {}) {
-    if (!['key', 'app', 'search', 'url', 'type', 'do', 'stop', 'home'].includes(op)) {
-      return 'Bu işlem için yerel HTTPS komut köprüsü desteklenmiyor.';
-    }
-    if (!navigator.onLine) return 'İnternet yok. Wi-Fi kumandasını doğrudan açıp kullanabilirsin.';
-    try {
-      await configure(url);
-      const id = hex(crypto.getRandomValues(new Uint8Array(16)));
-      const where = ['youtube', 'chrome', 'google'].includes(options.where) ? options.where : 'youtube';
-      const msg = { v: 1, id, ts: Date.now(), op, arg: String(arg || '').slice(0, 1000), where };
-      // The projector's own agent needs the phone's Gemini key for this run; the message is end-to-end encrypted.
-      if (op === 'do' && options.key) msg.key = String(options.key).slice(0, 200);
-      if (op === 'do' && options.model) msg.model = String(options.model).slice(0, 60);
-      const payload = await seal(msg);
-      const result = new Promise(resolve => {
-        const timer = setTimeout(() => {
-          state.pending.delete(id);
-          resolve('Projeksiyon HTTPS komutuna yanıt vermedi. FRIDAY Alıcı içindeki HTTPS köprü durumunu kontrol et.');
-        }, 16000);
-        state.pending.set(id, { resolve, timer });
-      });
-      try { await post(payload); } catch (e) {
-        const item = state.pending.get(id);
-        if (item) { clearTimeout(item.timer); state.pending.delete(id); item.resolve('Komut gönderimi başarısız: ' + (e.message || e)); }
-      }
-      return await result;
-    } catch (e) {
-      return 'HTTPS kumanda bağlantısı kurulamadı: ' + (e.message || e) + '. Yerel kumanda düğmesi çalışmaya devam eder.';
-    }
-  }
-
-  const api = { send, configure, get status() { return state.status; }, reset, onNote: null };
+  const api = { configure, get status() { return state.status; }, reset, onNote: null };
   window.FridayRelay = api;
 })();

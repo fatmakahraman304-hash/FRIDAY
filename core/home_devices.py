@@ -320,7 +320,8 @@ def catch_up() -> str:
             if name in mine or name in _gone() or any(m.get("ip") == r.get("ip") for m in mine.values()):
                 continue
             try:
-                mine[name] = {"kind": r["kind"], "ip": private(r.get("ip")), "type": "projector" if r.get("type") == "projector" else "tv", "model": _clean(r.get("model"))}
+                mine[name] = {"kind": r["kind"], "ip": private(r.get("ip")), "type": "projector" if r.get("type") == "projector" else "tv", "model": _clean(r.get("model")),
+                              **{k: str(r[k])[:600] for k in ("mac", "token") if r.get(k)}, **({"tls": False} if r.get("tls") is False else {})}
             except Trouble:
                 continue
             new.append(name)

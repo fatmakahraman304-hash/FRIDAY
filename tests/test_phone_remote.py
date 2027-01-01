@@ -1,4 +1,4 @@
-"""The phone's remote: a command survives a moment without network, and a receiver that was put on anew is found again."""
+"""The phone's projector remote: which way a key goes, and a receiver that was put on anew is found again."""
 import re
 import shutil
 import subprocess
@@ -16,30 +16,11 @@ class PhoneRemote(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr[-1500:])
         return r.stdout.split("\n")
 
-    def relay(self, answers):
-        """What the page is told when the message service answers like this, one after the other; and how often, with how many different messages, it was asked."""
-        return self.js("""
-globalThis.window = globalThis; window.EventSource = class { constructor() { setTimeout(() => this.onopen(), 1); } close() {} };
-Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
-const real = setTimeout; globalThis.setTimeout = (f, ms, ...a) => real(f, ms / 50, ...a);
-const answers = %s, sent = [];
-globalThis.fetch = async (_u, o) => { sent.push(o.body); const a = answers[Math.min(sent.length, answers.length) - 1]; if (a === 0) throw new TypeError('Load failed'); return { ok: a === 200, status: a }; };
-%s
-FridayRelay.send('http://192.168.1.5:18765/' + 'a'.repeat(32), 'key', 'up').then(said => { console.log(said); console.log(sent.length, new Set(sent).size); process.exit(0); });
-""" % (answers, (ROOT / "web/relay.js").read_text(encoding="utf-8")))
-
-    def test_a_dropped_line_is_tried_again_with_the_same_message(self):
-        said, times, *_ = self.relay([0, 0, 200])
-        self.assertIn("yanıt vermedi", said)                             # it went out; nobody is at the other end here
-        self.assertEqual(times, "3 1")
-        said, times, *_ = self.relay([0])
-        self.assertIn("interneti koptu", said)
-        self.assertEqual(times, "3 1")
-
-    def test_a_refusal_is_not_repeated(self):
-        said, times, *_ = self.relay([429])
-        self.assertIn("429", said)
-        self.assertEqual(times, "1 1")
+    def test_nothing_is_sent_to_a_service_that_takes_nothing_from_web_pages(self):
+        """ntfy.sh answers a page with 403 "blocked"; the phone said "Load failed" at every key (1.1.2027)."""
+        self.assertNotIn("fetch(", (ROOT / "web/relay.js").read_text(encoding="utf-8"))
+        for file in (ROOT / "web").glob("*.js"):
+            self.assertIsNone(re.search(r"fetch\([^)]*ntfy", file.read_text(encoding="utf-8")), file.name)
 
     def test_a_new_receivers_key_takes_the_old_ones_place(self):
         app = (ROOT / "web/app.js").read_text(encoding="utf-8")
@@ -55,59 +36,95 @@ see('old', [R('new', false)]); see('old', [R('old', true), R('other', true)]); s
 """ % adopt)
         self.assertEqual(out[:6], ["new", "new", "new", "old", "old", "old"])
 
-    def test_a_silent_projector_is_repaired_by_the_computer_and_the_key_goes_out_again(self):
+    def test_a_key_takes_the_quickest_way_there_is(self):
         app = (ROOT / "web/app.js").read_text(encoding="utf-8")
-        part = app[app.index("  function adoptReceiverLan() {"):app.index("  let lanPopup = null;")] + app[app.index("  /** Has the receiver another key"):app.index("  async function sendToReceiver(")]
+        part = app[app.index("  /** The computer's FRIDAY puts the projector right"):app.index("  async function sendToReceiver(")]
         out = self.js("""
-const real = setTimeout; globalThis.setTimeout = (f, ms, ...a) => real(f, ms / 1000, ...a);
-const boxes = {}; const $ = id => boxes[id] ||= {}; const toast = () => {}, save = () => {}, sys = () => {}, tellBrain = () => {}, warmRelay = () => {}, newId = () => '';
-const parseLanUrl = v => v || '', online = d => d.on, location = { origin: '' }, lanAsked = [], pcAsked = [];
-const S = {}; let devices = [], works = '', later = null, pcOn = true;
-const receiver = () => devices.filter(d => d.kind === 'receiver').sort((a, b) => b.on - a.on)[0] || null;
-const findPc = () => ({ name: 'PC', on: pcOn });
-const syncNow = async () => { if (later) { devices = later; later = null; } };
-const sendToPc = async (_n, t) => { pcAsked.push(t); works = 'http://new'; later = [{ kind: 'receiver', lan: 'http://new', on: true }]; return 'PC: Projeksiyon hazır; …'; };
-globalThis.window = { FridayRelay: { send: async to => { lanAsked.push(to); return to === works ? 'Tamam.' : 'Projeksiyon HTTPS komutuna yanıt vermedi.'; } } };
+const toast = () => {}, online = d => d.on, syncNow = async () => {}, Cloud = { ok: () => true };
+let pc, rx, line, mail, went; const findPc = () => pc, receiver = () => rx;
+const sendToPc = async (_n, t) => { went.push(t); return mail; }, sendToReceiver = async (_d, c) => { went.push('alici:' + c.op); return 'Alıcı yaptı.'; };
+globalThis.window = { get FridayLine() { return line; } };
 %s
+const L = (up, said, wrong) => ({ up, open() { went.push('ara'); }, ask: async (op, a) => { went.push(op + ':' + a.kind + ':' + a.arg); if (wrong) throw new Error(wrong); return { got: { said } }; } });
+const go = async (name, kind, arg, extra) => { went = []; console.log(name + '|' + await carry(kind, arg, extra) + '|' + went.join(' ')); };
 (async () => {
-  S.lanRemote = 'http://old'; console.log(await sendLanCommand('key', 'up'), lanAsked.join(), pcAsked.join(), S.lanRemote);
-  works = ''; console.log(await sendLanCommand('key', 'up'), pcAsked.length);                 // straight after a repair: not again at every key
-  repairedAt = 0; pcOn = false; console.log(await sendLanCommand('key', 'up'));
-  process.exit(0);
+  pc = { name: 'PC', on: true }; rx = { on: true }; mail = 'PC: home gönderildi.';
+  line = L(true, 'Tamam.'); await go('hat', 'key', 'up');
+  await go('chrome', 'search', 'ev planı', { where: 'chrome' });
+  line = L(false); await go('hafıza', 'key', 'up');
+  line = L(true, '', 'Bilgisayardaki FRIDAY bunu bilmiyor; güncellenmesi gerekebilir.'); await go('eski', 'key', 'up');
+  line = L(true, '', 'Projeksiyon bağlanamadı: kapalı'); await go('ulaşamadı', 'key', 'up');
+  line = undefined; pc = { name: 'PC', on: false }; await go('kapalı', 'key', 'up');
+  rx = null; await go('yok', 'key', 'up');
+  pc = { name: 'PC', on: true }; mail = 'PC: Projeksiyon bağlanamadı: kapalı'; await go('olmadı', 'key', 'up');
+  mail = 'PC: Projeksiyon hazır; …'; went = []; console.log('onarım|' + await repairProjector() + '|' + went.join(' '));
 })();
 """ % part)
-        self.assertEqual(out[0], "Tamam. http://old,http://new adb:repair: http://new")
-        self.assertEqual(out[1], "Projeksiyon yanıt vermedi. 1")
-        self.assertIn("bilgisayarı da açarsan", out[2])
+        rows = {r.split("|")[0]: r.split("|")[1:] for r in out if r}
+        self.assertEqual(rows["hat"], ["Tamam.", "tv.do:key:up"])
+        self.assertEqual(rows["chrome"][1], "tv.do:url:https://www.google.com/search?q=ev%20plan%C4%B1")
+        self.assertEqual(rows["hafıza"], ["home gönderildi.", "ara adb:key:up"])
+        self.assertEqual(rows["eski"][1], "tv.do:key:up ara adb:key:up")                      # a computer not updated yet still does it
+        self.assertEqual(rows["ulaşamadı"], ["Alıcı yaptı.", "tv.do:key:up alici:key"])       # away from home the projector does it itself
+        self.assertEqual(rows["kapalı"], ["Alıcı yaptı.", "alici:key"])
+        self.assertIn("bir yol yok", rows["yok"][0])
+        self.assertIn("başarısız: Projeksiyon bağlanamadı", rows["olmadı"][0])
+        self.assertEqual(rows["onarım"], ["", "adb:repair:"])
 
-    def test_a_television_is_driven_through_the_projector_while_the_computer_is_off(self):
+    def test_a_television_is_driven_by_the_computer_and_by_the_projector_while_that_is_off(self):
         app = (ROOT / "web/app.js").read_text(encoding="utf-8")
         part = app[app.index("  const homeHub = () =>"):app.index("  function renderLanSettings() {")]
         out = self.js("""
-const online = d => d.on, parseLanUrl = v => v || '', Cloud = { ok: () => true }, syncNow = async () => {}, S = {}, went = [], opened = [];
-let devices = [], answer = 'Salon TV: ses 20 (cihazdan okundu).', pcOn = false;
-const findPc = () => ({ on: pcOn }), sendToPc = async (_n, t) => { went.push('pc ' + t); return 'PC: yapıldı'; }, sendToReceiver = async (_d, c) => { went.push('gist ' + c.op); return answer; }, openAway = u => opened.push(u);
-globalThis.window = { FridayRelay: { send: async (to, op, arg) => { went.push(op + ' ' + to + ' ' + arg); return answer; } } };
+const online = d => d.on, Cloud = { ok: () => true }, syncNow = async () => {}, went = [], opened = [], bare = t => t.replace(/^PC: /, '');
+let devices = [], answer = 'Salon TV: ses 20.', mail = 'PC: yapıldı', pcOn = false, line;
+const findPc = () => ({ on: pcOn }), sendToPc = async (_n, t) => { went.push('pc ' + t); return mail; }, sendToReceiver = async (_d, c) => { went.push('alici ' + c.op + c.arg); return answer; }, openAway = u => opened.push(u);
+globalThis.window = { get FridayLine() { return line; } };
 %s
+const go = async (name, a) => { went.length = 0; console.log(name + '|' + await homeDevices(a) + '|' + went.join(' ')); };
 (async () => {
-  const hub = { kind: 'receiver', on: true, caps: ['devices'], lan: 'http://hub', home: [{ name: 'Salon TV', type: 'tv' }] };
+  const hub = { kind: 'receiver', on: true, caps: ['devices'], home: [{ name: 'Salon TV', type: 'tv' }] };
   devices = [hub];
-  console.log(await homeDevices({ action: 'volume', value: 20 }), '|', went.pop());
-  console.log(await homeDevices({ action: 'youtube', value: 'boğaz' }), '|', went.length);
-  answer = 'Modem yönetim sayfası: http://192.168.1.1/'; await homeDevices({ action: 'page' }); console.log(opened.join()); went.length = 0;
-  answer = 'KURULAMADI — cevap vermiyor'; console.log(await homeDevices({ action: 'add', ip: '192.168.1.20' })); went.length = 0;
-  answer = 'Projeksiyon HTTPS komutuna yanıt vermedi.'; pcOn = true; console.log(await homeDevices({ action: 'off', device: 'tv' }), '|', went.pop());
-  pcOn = false; hub.caps = []; console.log(await homeDevices({ action: 'off' }));
-  hub.on = false; console.log(await homeDevices({ action: 'off' }));
+  await go('kapalı', { action: 'volume', value: 20 });
+  await go('video', { action: 'youtube', value: 'boğaz' });
+  answer = 'Modem yönetim sayfası: http://192.168.1.1/'; await homeDevices({ action: 'page' }); console.log('sayfa|' + opened.join());
+  pcOn = true; await go('posta', { action: 'off' });
+  line = { up: true, ask: async (op, a) => { went.push(op + ' ' + a.action); return { got: { said: 'Tamam.' } }; } }; await go('hat', { action: 'off' });
+  line = { up: true, ask: async () => ({ got: { said: 'TV izin vermedi' } }) }; answer = 'Alıcı yaptı'; await go('öteki', { action: 'off' });
+  answer = 'KURULAMADI — cevap vermiyor'; await go('kur', { action: 'add', ip: '192.168.1.20' });
+  line = undefined; pcOn = false; hub.caps = []; await go('eski', { action: 'off' });
+  hub.on = false; await go('yok', { action: 'off' });
 })();
 """ % part)
-        self.assertEqual(out[0], 'Salon TV: ses 20 (cihazdan okundu). | home http://hub {"action":"volume","value":20}')
-        self.assertIn("kullanıcıya sorma. | 0", out[1])
-        self.assertEqual(out[2], "http://192.168.1.1/")
-        self.assertIn("marka ya da model sorma", out[3])
-        self.assertEqual(out[4], "PC: yapıldı | pc Evdeki cihaz (home_devices aracı): action=off, device=tv")
-        self.assertIn("kendiliğinden güncellenir", out[5])
-        self.assertIn("bilgisayar da projeksiyon da kapalı", out[6])
+        rows = {r.split("|")[0]: r.split("|")[1:] for r in out if r}
+        self.assertEqual(rows["kapalı"], ["Salon TV: ses 20.", 'alici home{"action":"volume","value":20}'])
+        self.assertIn("kullanıcıya sorma", rows["video"][0])
+        self.assertEqual(rows["sayfa"], ["http://192.168.1.1/"])
+        self.assertEqual(rows["posta"], ["yapıldı", 'pc home:{"action":"off"}'])
+        self.assertEqual(rows["hat"], ["Tamam.", "home.do off"])
+        self.assertEqual(rows["öteki"][0], "Alıcı yaptı")
+        self.assertIn("marka ya da model sorma", rows["kur"][0])
+        self.assertTrue(rows["kur"][1].startswith("alici home"))
+        self.assertIn("kendiliğinden güncellenir", rows["eski"][0])
+        self.assertIn("bilgisayar da projeksiyon da kapalı", rows["yok"][0])
+
+
+class OnTheComputer(unittest.TestCase):
+    def test_the_line_presses_the_key(self):
+        from unittest import mock
+        from core import adb_control, phone_panel, sync_hub
+        with mock.patch.object(adb_control, "press", return_value=(True, "up gönderildi.")) as press:
+            self.assertEqual(phone_panel.handle("tv.do", {"kind": "key", "arg": "up"}), {"ok": True, "got": {"said": "up gönderildi."}})
+        press.assert_called_once_with("up", "")
+        with mock.patch.object(adb_control, "press", return_value=(False, "Projeksiyon bağlanamadı")):
+            self.assertEqual(phone_panel.handle("tv.do", {"kind": "key", "arg": "up"}), {"ok": False, "why": "Projeksiyon bağlanamadı"})
+        self.assertFalse(phone_panel.handle("tv.do", {"kind": "shell", "arg": "rm"})["ok"])
+        with mock.patch("plugins.home_devices.run", return_value="Salon TV kapandı.") as run, mock.patch("core.hold.on", return_value=False):
+            self.assertEqual(phone_panel.handle("home.do", {"action": "off", "device": "tv", "code": "1"}), {"ok": True, "got": {"said": "Salon TV kapandı."}})
+            run.assert_called_once_with({"action": "off", "device": "tv"})
+            self.assertFalse(phone_panel.handle("home.do", {"action": "add", "ip": "192.168.1.5"})["ok"])
+        with mock.patch.object(sync_hub, "_presence_seen") as seen:
+            phone_panel.handle("here", {"v": 1, "id": "tel"})
+        seen.assert_called_once_with({"v": 1, "id": "tel"})
 
 
 if __name__ == "__main__":

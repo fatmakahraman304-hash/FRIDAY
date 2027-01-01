@@ -477,7 +477,35 @@ def _eye_show():
             return
 
 
+def _tv_do(a):
+    """A key of the phone's projector remote: pressed from here, over the home network."""
+    from core import adb_control
+    ok, said = adb_control.order(_t(a, "kind", 20), _t(a, "arg", 1000))
+    if not ok:
+        raise Refused(said or "Projeksiyona ulaşılamadı.")
+    return {"said": said}
+
+
+def _home_do(a):
+    """An order of the phone's for a television, a projector or the modem of the house; setting one up takes too long for the line."""
+    from core import hold
+    from plugins import home_devices
+    if hold.on():
+        raise Refused("Acil dur açık; önce onu kaldır.")
+    if _t(a, "action", 20) in ("", "add", "scan"):
+        raise Refused("Kurulum bu hattan yapılmaz.")
+    return {"said": home_devices.run({k: a[k] for k in ("action", "device", "value", "key", "times") if isinstance(a.get(k), (str, int))})}
+
+
+def _here(a):
+    """The phone says whether it is the one being talked to, so that only one device answers aloud."""
+    from core import sync_hub
+    sync_hub._presence_seen(a)
+    return {}
+
+
 _OPS = {
+    "tv.do": _tv_do, "home.do": _home_do, "here": _here,
     "job.start": _job_start, "job.list": _job_list, "job.pic": _job_pic, "job.file": _job_file, "job.page": _job_page, "job.show": _job_show, "eye": _eye,
     "hello": lambda _a: {"v": 1},
     "code.list": _code_list, "code.open": _code_open, "code.send": _code_send, "code.stop": _code_stop, "code.answer": _code_answer, "code.verdict": _code_verdict,

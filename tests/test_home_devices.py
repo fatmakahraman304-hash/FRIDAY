@@ -204,12 +204,13 @@ class Shared(unittest.TestCase):
         self.assertEqual(self.told("anahtar", {"kind": "android", "ip": "192.168.1.9"}), [])                       # ADB is the computer's alone
 
     def test_what_the_phone_set_up_is_known_here_and_the_forgotten_stays_forgotten(self):
-        theirs = [{"id": "rx1", "home": [{"name": "Mutfak TV", "kind": "roku", "ip": "192.168.1.7", "model": "Roku"}, {"name": "Eski", "kind": "lg", "ip": "192.168.1.8"},
+        theirs = [{"id": "rx1", "home": [{"name": "Mutfak TV", "kind": "roku", "ip": "192.168.1.7", "model": "Roku", "token": "k7", "mac": ""}, {"name": "Eski", "kind": "lg", "ip": "192.168.1.8"},
                                          {"name": "Kötü", "kind": "lg", "ip": "8.8.8.8"}]}]
         with net.house({}, receivers=theirs) as saved, mock.patch("core.sync_hub.send_home", lambda *_a: None), mock.patch.object(H, "private", self.private):
             saved["gone"] = ["Eski"]
             self.assertIn("Mutfak TV", H.catch_up())
             self.assertEqual(list(saved["devices"]), ["Mutfak TV"])
+            self.assertEqual(saved["devices"]["Mutfak TV"]["token"], "k7")            # the television is not asked a second time
             self.assertEqual(H.catch_up(), "")
 
     private = staticmethod(H.private)
