@@ -80,7 +80,7 @@ os._exit(33)
         script = '''import sys\nfrom pathlib import Path\nfrom core.neural_journal import NeuralJournal\nNeuralJournal(Path(sys.argv[1]), "gist")'''
         proc = subprocess.run([sys.executable, "-c", script, str(self.root)], capture_output=True, timeout=30)
         self.assertNotEqual(proc.returncode, 0)
-        self.assertIn(b"JournalError", proc.stderr)
+        self.assertIn(b"JournalBusy", proc.stderr)
 
     def test_tampered_ciphertext_is_not_overwritten(self):
         journal = NeuralJournal(self.root, "gist")

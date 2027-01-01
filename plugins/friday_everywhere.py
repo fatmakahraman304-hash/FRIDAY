@@ -19,7 +19,7 @@ PLUGIN = {
         "smart watch) so they work on their own even when this computer is off, with the "
         "same memory. action='setup' with the user's GitHub token (gist permission) creates "
         "the shared memory and shows the one-tap setup link and QR code; action='link' shows "
-        "the link/QR again; action='status' tells whether syncing works; action='update_all' "
+        "the link/QR again; action='status' tells whether syncing works; action='repair' when another device does not see this computer or cannot reach it ('telefon laptopu görmüyor', 'telefona bağlan', 'laptop kapalı görünüyor'): connects it again and says what is really so; action='update_all' "
         "updates FRIDAY on every device at once (phones, tablets, TVs, watches reload, other "
         "computers press GÜNCELLE, then this one); action='encrypt' encrypts the shared memory on the device "
         "('ortak hafızayı şifrele'); action='recovery' shows the recovery code on screen "
@@ -30,7 +30,7 @@ PLUGIN = {
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {"type": "STRING", "description": "setup | link | status | update_all | remove_devices | encrypt | recovery | restore"},
+            "action": {"type": "STRING", "description": "setup | link | status | repair | update_all | remove_devices | encrypt | recovery | restore"},
             "devices": {"type": "ARRAY", "items": {"type": "STRING"},
                         "description": "For remove_devices: device names, kinds or ids. Empty = every device that is not connected now."},
             "github_token": {"type": "STRING",
@@ -119,6 +119,12 @@ def run(parameters: dict, player=None) -> str:
             return (f"Ortak hafıza durumu: {sync_hub.status()}; "
                     + ("cihazda şifreleniyor." if sync_hub.memory_key() else
                        "şifresiz — 'ortak hafızayı şifrele' dersen şifrelerim."))
+
+        if action == "repair":
+            ok, said = sync_hub.reconnect()
+            if player and hasattr(player, "write_log"):
+                player.write_log("SYS: " + said)
+            return said if ok else "status=failed: " + said
 
         if action == "encrypt":
             if not sync_hub.settings().get("gist_id"):

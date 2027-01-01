@@ -78,7 +78,7 @@ class OneBrain(unittest.TestCase):
         caps = sync_hub.capabilities()
         for c in ("computer", "files", "code", "sync"):
             self.assertIn(c, caps)
-        self.assertIn('"caps": capabilities(), "ver": app_version()', (ROOT / "core/sync_hub.py").read_text(encoding="utf-8"))
+        self.assertIn('"caps": _apart("yetenekler", capabilities, default=[]), "ver": _apart("sürüm", app_version, default="")', (ROOT / "core/sync_hub.py").read_text(encoding="utf-8"))
 
     def test_audit_checks_each_device_by_what_it_can_do(self):
         now = time.time()

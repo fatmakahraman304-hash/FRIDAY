@@ -301,8 +301,9 @@ def _write_sealed(token: str, gist_id: str, files: dict, key: str) -> bool:
     except Exception as exc:                       # never fall back to readable text
         _log(f"[Sync] Ortak hafıza şifrelenemedi, yazılmadı: {exc}")
         return False
-    st, _js, _ = _req("PATCH", f"/gists/{gist_id}", token,
+    st, js, _ = _req("PATCH", f"/gists/{gist_id}", token,
                       {"files": {k: (None if v is None else {"content": v}) for k, v in ready.items()}})
+    _state["write_said"] = "" if st == 200 else f"GitHub {st} {(js or {}).get('message', '') if isinstance(js, dict) else ''}".strip()[:80]
     return st == 200
 
 
@@ -1669,9 +1670,11 @@ def _start_locked(inject) -> bool:
                     journal.close()
                     raise
     except Exception as exc:
+        _state["start_error"] = exc
         _state["status"] = f"hata: cihaz kaydı açılamadı: {exc}"[:160]
         _log(f"[Sync] {_state['status']}")
         return False
+    _state["start_error"] = None
     _state["stop"].clear()
     _state["goodbye_sent"] = False
     import atexit
@@ -1681,6 +1684,140 @@ def _start_locked(inject) -> bool:
     t.start()
     threading.Thread(target=_presence_loop, daemon=True, name="friday-presence").start()
     return True
+
+
+# ── staying connected ────────────────────────────────────────────────────────
+# Starting was tried once. When another FRIDAY was still closing, or the record would not open, this computer was missing on the
+# phone until the next start ("5 gün önce"), and nobody was told why.
+KEEP_EVERY = 10.0
+SILENT_TOO_LONG = 180.0
+_keeper = {"thread": None, "since": 0.0, "broken": 0, "told": "", "tell": None}
+
+
+def connected(now: float | None = None) -> bool:
+    """Has this computer's own line in the shared memory been written lately? Only then do the others see it."""
+    return (time.time() if now is None else now) - float(_state.get("beat_ok") or 0) < SILENT_TOO_LONG
+
+
+def _words(reason: str) -> str:
+    """Why the other devices cannot see this computer, and what is to be done, if anything."""
+    low = reason.lower()
+    if "kurulmadı" in low:
+        return "bu bilgisayarda ortak hafızanın bağlantısı kayıtlı değil. Kurtarma kodunu kopyalayıp 'ortak hafızayı geri getir' de"
+    if "bad credentials" in low or "401" in low:
+        return "GitHub anahtarının süresi dolmuş ya da silinmiş. Yeni anahtarı bana verince hepsini yeniden bağlarım"
+    if "not found" in low or "404" in low:
+        return "ortak hafıza GitHub'da bulunamadı: bu bilgisayardaki adres eskimiş ya da anahtarın ona izni yok"
+    if "taşındı" in low or "şifre" in low or "anahtar" in low:
+        return reason.removeprefix("hata: ")
+    if "urlopen" in low or "timed out" in low or "getaddrinfo" in low:
+        return "internete ulaşamıyorum; gelince kendim bağlanırım"
+    return reason.removeprefix("hata: ") or "nedeni henüz belli değil"
+
+
+def _find_gist(token: str) -> str:
+    """The shared memory of this account, when only its address was lost. '' unless it is certain which one."""
+    st, js, _ = _req("GET", "/gists?per_page=100", token)
+    if st != 200 or not isinstance(js, list):
+        return ""
+    fit_ = [g for g in js if isinstance(g, dict) and str(g.get("description") or "").startswith("FRIDAY — ortak hafıza")
+            and "moved.json" not in (g.get("files") or {}) and any(n.startswith("device-") for n in g.get("files") or {})]
+    if len(fit_) != 1:
+        return ""
+    _files, _tag, err = read_gist(token, fit_[0]["id"])
+    return "" if err else fit_[0]["id"]
+
+
+def mend(now: float | None = None) -> str:
+    """One look: is this computer connected, and if not, what can be put right by itself is. → '' or why it still is not."""
+    now = time.time() if now is None else now
+    s = settings()
+    if s.get("github_token") and not s.get("gist_id"):
+        found = _find_gist(s["github_token"])
+        if found:
+            save_settings(gist_id=found)
+            _log("[Sync] Ortak hafızanın adresi yeniden bulundu.")
+            s = settings()
+    if not (s.get("github_token") and s.get("gist_id")):
+        _state["status"] = "kurulmadı"
+        return "kurulmadı"
+    alive = _state["thread"] is not None and _state["thread"].is_alive()
+    if not alive and not _state["stop"].is_set():
+        if start(_state["inject"]):
+            _keeper["broken"] = 0
+            return ""
+        from core.neural_journal import JournalBusy, set_aside
+        if isinstance(_state.get("start_error"), JournalBusy):
+            return _state["status"]                          # the other one is closing: again in a moment
+        _keeper["broken"] += 1
+        if _keeper["broken"] < 3:
+            return _state["status"]
+        from memory.config_manager import CONFIG_DIR
+        with _start_lock:
+            aside = set_aside(CONFIG_DIR)
+        _state["fresh_record"] = True                        # what was done already is not known any more: old commands are not run again
+        _log(f"[Sync] Açılmayan cihaz kaydı kenara alındı: {aside}")
+        return "" if start(_state["inject"]) else _state["status"]
+    return "" if connected(now) else str(_state.get("status") or "")
+
+
+def keep(inject, tell=None) -> None:
+    """Connect, and stay so as long as FRIDAY runs. tell(text, ok): said once when the others cannot see this computer, and once when they can again."""
+    _state["inject"] = inject
+    _keeper["tell"] = tell
+    if _keeper["thread"] and _keeper["thread"].is_alive():
+        return
+    _keeper.update(since=time.time(), told="", broken=0)
+    _keeper["thread"] = threading.Thread(target=_keep_loop, daemon=True, name="friday-sync-keeper")
+    _keeper["thread"].start()
+
+
+def _report(why: str, now: float) -> None:
+    tell = _keeper["tell"] or (lambda _t, _ok: None)
+    if connected(now):
+        if _keeper["told"]:
+            _keeper["told"] = ""
+            tell("Telefon bu bilgisayarı yeniden görüyor.", True)
+        _keeper["since"] = now
+    elif why and now - _keeper["since"] > SILENT_TOO_LONG and not _limited():
+        words = _words(why)
+        if words != _keeper["told"] and not (why == "kurulmadı" and not _was_connected()):
+            _keeper["told"] = words
+            tell(f"Telefon bu bilgisayarı göremiyor: {words}.", False)
+
+
+def _was_connected() -> bool:
+    """Somebody who never set it up is not told that it is missing."""
+    try:
+        from memory.config_manager import CONFIG_DIR
+        return bool(settings().get("github_token")) or (Path(CONFIG_DIR) / "neural_sync.sqlite3").exists()
+    except Exception as exc:
+        _swallowed(exc)
+        return False
+
+
+def _keep_loop() -> None:
+    while not _state["stop"].is_set():
+        try:
+            _report(mend(), time.time())
+        except Exception as exc:
+            _log(f"[Sync] bağlı tutma: {type(exc).__name__}: {exc}")
+        _state["stop"].wait(KEEP_EVERY)
+
+
+def reconnect(wait: float = 25.0) -> tuple[bool, str]:
+    """'telefon laptopu görmüyor': looks now, puts right what it can, and says what is really so."""
+    _state["last_beat"], _state["etag"], _state["poke"] = 0.0, "", True
+    asked, end = time.time(), time.time() + wait
+    why = ""
+    while time.time() < end:
+        why = mend()
+        if float(_state.get("beat_ok") or 0) >= asked:
+            return True, "Bağlı: telefon bu bilgisayarı şimdi görüyor."
+        if why == "kurulmadı":
+            break
+        time.sleep(0.5)
+    return False, f"Telefon bu bilgisayarı göremiyor: {_words(why or status())}."
 
 
 def stop() -> None:
@@ -1839,6 +1976,12 @@ def _cycle_locked() -> None:
     cmd_files = _cmd_files_for(files, me)
     if cmd_files:
         _state["busy_at"] = time.time()
+    if _state.pop("fresh_record", None):             # a new record does not know what was done: waiting commands are answered, not run
+        for cmd in [*inbox, *(c for _n, c in cmd_files)]:
+            cid = str(cmd.get("id") or "")
+            if cid and cid not in _state["done"]:
+                _state["done"].add(cid)
+                _reply(cid, "Bu komut FRIDAY'in kaydı yenilenmeden önce gelmişti; yapılıp yapılmadığı bilinmiyor, yeniden iste.")
     handled_files = [name for name, cmd in cmd_files if str(cmd.get("id")) in _state["done"]]
     for name, cmd in cmd_files:
         if str(cmd.get("id")) not in {str(c.get("id")) for c in inbox}:
@@ -2013,10 +2156,15 @@ def _cycle_locked() -> None:
         _state["last_beat"] = now
         info = {"id": me, "name": device_name(), "kind": "pc", "os": platform.system(),
                 "seen": _now(), "commands": True, "active": _state["active"],
-                "claim": _state["claim"], "caps": capabilities(), "ver": app_version(), **health()}
+                "claim": _state["claim"], "caps": _apart("yetenekler", capabilities, default=[]), "ver": _apart("sürüm", app_version, default=""), **health()}
         writes[f"device-{me}.json"] = json.dumps(info, ensure_ascii=False)
 
-    if not writes or write_files(token, gid, writes):
+    beat = writes.get(f"device-{me}.json")
+    sent = not writes or write_files(token, gid, writes)
+    refused = _state.get("write_said") or "yanıt yok"
+    if beat and (sent or (len(writes) > 1 and write_files(token, gid, {f"device-{me}.json": beat}))):
+        _state["beat_ok"] = now                       # one file GitHub refuses must not make this computer look switched off
+    if sent:
         with _state["lock"]:
             batches = {"pending": answered, "turns": turns, "out_cmds": outgoing,
                        "img_new": new_g, "rem_new": reminders}
@@ -2032,7 +2180,7 @@ def _cycle_locked() -> None:
         # Force a fresh snapshot after a failed or ambiguous write. Queues stay
         # intact; identifiers prevent a retry from appending the same item.
         _state["etag"] = ""
-        _state["status"] = "hata: eşitleme yazılamadı; yeniden denenecek"
+        _state["status"] = f"hata: eşitleme yazılamadı ({refused}); yeniden denenecek"
         _state["last_memory"] = _state["last_beat"] = 0.0
         _state["last_projects"] = 0.0
 

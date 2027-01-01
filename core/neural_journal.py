@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import time
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -24,6 +25,25 @@ _ENTROPY = b"FRIDAY/neural-sync/key/v1"
 
 class JournalError(RuntimeError):
     pass
+
+
+class JournalBusy(JournalError):
+    """Another FRIDAY still holds it: one that is just closing, after an update. Nothing is wrong with the record itself."""
+
+
+def set_aside(directory: Path) -> Path | None:
+    """A record that does not open any more makes room for a new one. Nothing is deleted: it lies in a folder beside it."""
+    directory = Path(directory)
+    with (directory / "neural_sync.lock").open("a+b"):
+        names = [n for n in ("neural_sync.key", "neural_sync.sqlite3", "neural_sync.sqlite3-journal", "neural_sync.sqlite3-wal", "neural_sync.sqlite3-shm")
+                 if os.path.lexists(directory / n)]
+        if not names:
+            return None
+        aside = directory / f"neural_sync-acilmayan-{time.strftime('%Y%m%d-%H%M%S')}"
+        aside.mkdir()
+        for name in names:
+            os.replace(directory / name, aside / name)
+    return aside
 
 
 class NeuralJournal:
@@ -63,7 +83,7 @@ class NeuralJournal:
                 import fcntl
                 fcntl.flock(self._guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
-            raise JournalError("Cihaz eşitleme kaydı başka bir süreç tarafından kullanılıyor.") from exc
+            raise JournalBusy("Cihaz eşitleme kaydı başka bir süreç tarafından kullanılıyor.") from exc
 
     def _load_key(self):
         if self.key_path.is_symlink():
