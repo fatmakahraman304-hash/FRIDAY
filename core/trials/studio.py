@@ -1208,7 +1208,7 @@ def _youtube_film(tmp):
         k["cover"].write_bytes(b"jpg")
         return True, ""
     say = lambda text, _who: (0.4 * np.sin(np.arange(12000 * len(text.split()) // 2) / 20)).astype(np.float32)          # noqa: E731
-    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", _film_script), patch.object(snd, "say_gemini", lambda t, w, *_a: say(t, w)), \
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.multiple(yf, _ask=_film_script, _ask_script=_film_script), patch.object(snd, "say_gemini", lambda t, w, *_a: say(t, w)), \
             patch.object(vs, "engine_dir", lambda *_a: engine), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), \
             patch.object(vs, "render", render), patch.object(ys, "_open", seen.append):
         need("çocuklar için mi" in use("youtube_studio", {"action": "create", "topic": "tilki"}, scr), "kitle sorulmadan başladı")
@@ -1256,7 +1256,7 @@ def _youtube_voices(tmp):
         out.write_bytes(b"x" * 4000)
         return True, ""
     over = lambda: _until(lambda: ys._job["state"] != "running", 60)                                                  # noqa: E731
-    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(snd, "say_gemini", say), \
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.multiple(yf, _ask=model, _ask_script=model), patch.object(snd, "say_gemini", say), \
             patch.object(yv, "Local", Engine), patch.object(yv, "local_ready", lambda: on[0]), patch.object(yv, "refresh", lambda *_a: 0), patch.object(yv, "install_local", lambda **_k: (on.__setitem__(0, True), (True, "hazır"))[1]), \
             patch.object(confirm, "request", lambda _k, _t, detail, run, **_o: need("OpenRAIL" in detail and "400 MB" in detail, "ne kurulacağı yazmıyor") or run()), \
             patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
@@ -1310,7 +1310,7 @@ def _youtube_watch(tmp):
     over = lambda: _until(lambda: ys._job["state"] != "running", 60) and ys._job["state"] == "done"                   # noqa: E731
     tone = (0.4 * np.sin(np.arange(24000 * 5) / 20)).astype(np.float32)
     with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yw, "shelf", lambda: tmp / "izlenen"), patch.object(yw, "_see", see), patch.object(yc, "_call", call), patch.object(yc, "connected", lambda: True), patch.object(yc, "channel_name", lambda: "Deneme"), \
-            patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(snd, "say_gemini", lambda *_a: tone), patch.object(yv, "local_ready", lambda: False), \
+            patch.object(yf, "HOME", tmp / "YouTube"), patch.multiple(yf, _ask=model, _ask_script=model), patch.object(snd, "say_gemini", lambda *_a: tone), patch.object(yv, "local_ready", lambda: False), \
             patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
         need("bağlantısını ver" in use("youtube_studio", {"action": "watch", "url": "https://example.com/x"}, scr), "YouTube olmayan adresi kabul etti")
         use("youtube_studio", {"action": "watch", "url": "https://youtube.com/shorts/bbbbbbbbbb1?x=1"}, scr)
@@ -1442,7 +1442,7 @@ def _youtube_new_channel(tmp):
     over = lambda: _until(lambda: ys._job["state"] != "running")                                                      # noqa: E731
     with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch("memory.config_manager.get_plugin_config", lambda _n: dict(cfg)), patch("memory.config_manager.save_plugin_config", lambda _n, v: cfg.update(v)), \
             patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "refresh_engine", lambda *_a: None), patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "node_exe", lambda: "node"), \
-            patch.object(vs, "render", render), patch.object(yf, "_ask", model), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yb, "_taken", lambda _n: False), patch.object(yo, "_one", window), patch.object(yo, "dress", lambda *_a, **_k: ["profil resmi"]), \
+            patch.object(vs, "render", render), patch.multiple(yf, _ask=model, _ask_script=model), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yb, "_taken", lambda _n: False), patch.object(yo, "_one", window), patch.object(yo, "dress", lambda *_a, **_k: ["profil resmi"]), \
             patch.object(yc, "branding", lambda: {"title": "Deneme", "handle": "@deneme", "channel": {}}), patch.object(yc, "films", lambda *_a: []), patch.object(yc, "dress", lambda **k: dressed.append(k) or ["hakkında", "banner"]), \
             patch.object(confirm, "request", lambda *a, **_k: asked.append(a) or "SORULDU"):
         use("youtube_studio", {"action": "new_channel", "topic": "tarih"}, scr)
@@ -1487,7 +1487,7 @@ def _youtube_manage(tmp):
     pic = tmp / "resim.png"
     Image.new("RGB", (900, 900), "red").save(pic)
     with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch("memory.config_manager.get_plugin_config", lambda _n: dict(cfg)), patch("memory.config_manager.save_plugin_config", lambda _n, v: cfg.update(v)), \
-            patch.object(confirm, "request", yes), patch.object(yf, "_ask", model), patch.object(yc, "_call", call), patch.object(yc, "films", lambda *_a: [film]), \
+            patch.object(confirm, "request", yes), patch.multiple(yf, _ask=model, _ask_script=model), patch.object(yc, "_call", call), patch.object(yc, "films", lambda *_a: [film]), \
             patch.object(yn, "ask", lambda metrics, **k: [{"views": 40, "estimatedMinutesWatched": 600, "country": "TR"}] if k.get("by", "") in ("", "country") and metrics != yn.MONEY else []), \
             patch.object(yc, "stats", lambda **_k: {"channel": yc.channel_name(), "subscribers": 12, "views": 400, "videos": []}), patch.object(yc, "goal", lambda *_a: {"subscribers": 1000, "hours": 4000, "shorts": 10_000_000, "watched": 1.0}), \
             patch.object(yc, "edit", lambda v, **k: did.append(("edit", v)) or {"title": k["title"], "description": k["description"], "tags": k["tags"]}), patch.object(yc, "delete", lambda v: did.append(("delete", v)) or True), \
@@ -1524,7 +1524,7 @@ def _youtube_fields(tmp):
         out.write_bytes(b"x" * 4000)
         return True, ""
     over = lambda: _until(lambda: ys._job["state"] != "running", 60)                                                  # noqa: E731
-    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(yf, "research", lambda *_a, **_k: found[0]), patch.object(yc, "connected", lambda: False), \
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.multiple(yf, _ask=model, _ask_script=model), patch.object(yf, "research", lambda *_a, **_k: found[0]), patch.object(yc, "connected", lambda: False), \
             patch.object(snd, "say_gemini", lambda *_a: (0.4 * np.sin(np.arange(24000 * 5) / 20)).astype(np.float32)), patch.object(yv, "local_ready", lambda: False), patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), \
             patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
         ask = {"action": "create", "topic": "kara delik", "format": "tarih", "kids": False, "drawn": False}
@@ -1598,7 +1598,7 @@ def _youtube_styles(tmp):
         out.write_bytes(b"x" * 4000)
         return True, ""
     over = lambda: _until(lambda: ys._job["state"] != "running", 60) and ys._job["state"] == "done"                   # noqa: E731
-    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(yf, "research", lambda *_a, **_k: {"text": "bilgi", "sources": []}), patch.object(yc, "connected", lambda: False), \
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.multiple(yf, _ask=model, _ask_script=model), patch.object(yf, "research", lambda *_a, **_k: {"text": "bilgi", "sources": []}), patch.object(yc, "connected", lambda: False), \
             patch.object(image_studio, "make", paint), patch.object(yp, "_see", lambda *_a: {"wrong": "", "places": [{"name": "slot", "box": [300, 600, 400, 700]}]}), patch.object(snd, "say_gemini", lambda *_a: (0.4 * np.sin(np.arange(24000 * 3) / 20)).astype(np.float32)), \
             patch.object(yv, "local_ready", lambda: False), patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
         use("youtube_studio", {"action": "create", "topic": "otomat sahte parayı nasıl anlar", "format": "çizgi adam", "kids": False, "shorts": True}, scr)
@@ -1732,7 +1732,7 @@ def _youtube_kids(tmp):
         out.write_bytes(b"x" * 4000)
         return True, ""
     over = lambda: _until(lambda: ys._job["state"] != "running", 60)                                                  # noqa: E731
-    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(snd, "say_gemini", say), \
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.multiple(yf, _ask=model, _ask_script=model), patch.object(snd, "say_gemini", say), \
             patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
         need("Fenerli Tepe" in use("youtube_studio", {"action": "series", "topic": "fener"}, Screen()), "dizi kurulmadı")
         use("youtube_studio", {"action": "create", "topic": "kayıp fener", "format": "cocuk_dizi", "seconds": 180}, Screen())
@@ -1791,7 +1791,7 @@ def _youtube_again(tmp):
         out.write_bytes(b"x" * 4000)
         return True, ""
     over = lambda: _until(lambda: ys._job["state"] != "running", 60)                                                  # noqa: E731
-    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), \
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.multiple(yf, _ask=model, _ask_script=model), \
             patch.object(snd, "say_gemini", lambda *_a: (0.4 * np.sin(np.arange(24000) / 20)).astype(np.float32)), patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), \
             patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render), patch.object(confirm, "request", lambda *_a, **_k: "SORULDU"), \
             patch.object(yc, "connected", lambda: True), patch.object(yc, "stats", lambda *_a: {"channel": "D", "subscribers": 1, "views": 5, "videos": []}):
@@ -1840,7 +1840,7 @@ def _youtube_footage(tmp):
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(b"v" * 3000)
         return out
-    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(snd, "say_gemini", lambda *_a: (0.4 * np.sin(np.arange(24000) / 20)).astype(np.float32)), \
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.multiple(yf, _ask=model, _ask_script=model), patch.object(snd, "say_gemini", lambda *_a: (0.4 * np.sin(np.arange(24000) / 20)).astype(np.float32)), \
             patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render), \
             patch.object(pdf_tools, "folder_named", lambda _s: own), patch.object(yk, "keys", lambda: {"pexels": "k"}), patch.object(yk, "_search", seen), patch.object(yk, "_fetch", fetch), \
             patch.object(yk, "_pick", lambda rows, *_a: {i: f[:1] for i, (_s, f) in enumerate(rows)}):
