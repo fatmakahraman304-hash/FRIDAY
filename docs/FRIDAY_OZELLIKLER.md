@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-478 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
+479 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -254,6 +254,7 @@
 - Dokunma, kaydırma, yazı, ekran görüntüsü
 - Çok adımlı projeksiyon görevleri
 - TV ekranında video / görsel / yazı — `send_to_device/video, send_to_device/image, send_to_device/screen`
+- Telefondaki projeksiyon kumandası: bilgisayardan anında, bilgisayar kapalıyken Alıcı'dan
 - IP adresinden televizyon, projeksiyon ve modem: cihazı tanır, kendini kurar, hazır olunca söyler — `home_devices/add, home_devices/scan`
 - Kurulu televizyon ve projeksiyonda ses, uygulama, HDMI, kumanda tuşu, açma kapama — `home_devices/volume, home_devices/app, home_devices/on`
 - Modem: internet durumu, ağdaki cihazlar, yönetim sayfası — `home_devices/clients, home_devices/page`
