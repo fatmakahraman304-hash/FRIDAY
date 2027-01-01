@@ -350,8 +350,8 @@ class Live(Base):
         self.assertEqual(len(voice.played), 2)
 
     def test_written_down_from_the_recording(self):
-        from core import debate_live
-        ear = debate_live.Sentence()
+        from core import write_down
+        ear = write_down.Sentence()
         for i in range(20):
             ear.feed(bytes([i, 0]) * 1024, False)
         for i in range(250):                                                               # longer than Skydive keeps, and with pauses
@@ -365,12 +365,12 @@ class Live(Base):
             yield from answer
         with mock.patch("core.gemini.stream", stream):
             answer = ("Saklıkent'te ", "ahşap ev.\n")
-            self.assertEqual(debate_live.write_down(clip, "Ahşap", "JARVIS: Evet.", "sıklıkente ahşap"), "Saklıkent'te ahşap ev.")
+            self.assertEqual(write_down.write_down(clip, "Ahşap", "JARVIS: Evet.", "sıklıkente ahşap"), "Saklıkent'te ahşap ev.")
             self.assertEqual(asked[0][1].inline_data.mime_type, "audio/wav")
             answer = ("[YOK]",)
-            self.assertEqual(debate_live.write_down(clip), "")
+            self.assertEqual(write_down.write_down(clip), "")
             answer = ("uzun " * 400,)
-            self.assertEqual(debate_live.write_down(clip), "")
+            self.assertEqual(write_down.write_down(clip), "")
 
     def test_the_real_speaker_plays_it_as_it_comes(self):
         room, voice = self.live(lambda: Session(), turns=1)
@@ -909,7 +909,7 @@ class VoiceSession(unittest.TestCase):
             return turn
         for _ in range(5):
             debate.microphone(b"\5\0" * 1024, True)
-        with mock.patch("core.debate_live.write_down", side_effect=well if isinstance(well, Exception) else None, return_value=well):
+        with mock.patch("core.write_down.write_down", side_effect=well if isinstance(well, Exception) else None, return_value=well):
             by_ear = asyncio.run(go())
         return live, told, by_ear
 

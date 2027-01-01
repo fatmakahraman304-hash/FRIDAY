@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-472 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
+473 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU). Sonda, koddan kendiliğinden çıkan tam liste var.
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -17,6 +17,7 @@
 - Ne yapabildiğini anlatma — `capabilities, assistant_help`
 
 ## B. Sesli asistan ve konuşma
+- Sohbette ve diktede söylediğin, sesinin kaydından doğru yazılır; parça parça gelen kelimeler bölünmez
 - Gerçek zamanlı sesli konuşma (Gemini Live)
 - 'Hey FRIDAY' uyandırma kelimesi
 - Bas-konuş kısayolu (Ctrl+Space)
