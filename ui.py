@@ -24,10 +24,11 @@ from gui.window import MainWindow
 def _screen_scale() -> float:
     """The window was drawn for a screen 900 points high. Windows enlarges nothing by itself on a 1440p monitor, and there all of it came out too small to read.
     Asked in a way that does not touch how Windows treats this program, since Qt sets that later. Elsewhere the system's own scale is right."""
+    usual = 1.0
     if sys.platform != "win32":
-        return 1.0
+        return usual
+    import ctypes
     try:
-        import ctypes
         screen = ctypes.windll.user32.GetDC(0)
         try:
             pixels = ctypes.windll.gdi32.GetDeviceCaps(screen, 117)          # DESKTOPVERTRES: the real ones
@@ -36,8 +37,8 @@ def _screen_scale() -> float:
         points = pixels * 100 / (ctypes.windll.shcore.GetScaleFactorForDevice(0) or 100)
     except Exception as exc:                     # noqa: BLE001 - then as it was drawn
         _swallowed(exc)
-        return 1.0
-    return max(1.0, min(2.0, round(points / 45) / 20))
+        return usual
+    return max(usual, min(2.0, round(points / 45) / 20))
 
 
 def _set_scale() -> None:
@@ -113,6 +114,7 @@ class FridayUI:
     # ── what the window knows ────────────────────────────────────────────────
     @property
     def muted(self) -> bool:
+        """Is the microphone off?"""
         return self._win._muted
 
     @muted.setter
@@ -120,17 +122,21 @@ class FridayUI:
         if wanted != self._win._muted:
             self._win._toggle_mute()
 
+    assistant_name = property(lambda ui: ui._win._assistant_name)
+
     @property
     def current_file(self) -> str | None:
+        """The file or folder that lies on the drop zone."""
         return self._win._drop_zone.current_file()
 
     @property
-    def assistant_name(self) -> str:
-        return self._win._assistant_name
+    def ready(self) -> bool:
+        """Is there a key to work with?"""
+        return self._win._ready
 
     def wait_for_api_key(self):
         """Holds the thread it is called on until there is a key."""
-        while not self._win._ready:
+        while not self.ready:
             time.sleep(0.1)
 
     # ── a question before something is done ──────────────────────────────────
@@ -164,6 +170,7 @@ class FridayUI:
         self._win.hud.glance(dx, dy, hold)
 
     def set_state(self, state: str):
+        """LISTENING, THINKING, SPEAKING, SLEEPING … for her face and the chip. Any thread."""
         self._win._state_sig.emit(state)
 
     def set_engine_status(self, phase: str) -> None:
@@ -235,19 +242,19 @@ class FridayUI:
         self._win._video_mute_sig.emit(bool(muted))
 
     def video_is_playing(self) -> bool:
-        return bool(self._win.video_is_playing())
+        """Does a film or a picture stand in the middle?"""
+        return self._win.video_is_playing()
 
     def video_speed(self, rate: float) -> None:
         """The video on the display plays at this rate (1.0 = as it was made)."""
         self._win._video_speed_sig.emit(float(rate))
 
     def seek_video(self, seconds: float, relative: bool = True) -> None:
-        """Thread-safe: move the video on the display — by `seconds` (negative is
-        back) when relative, or to `seconds` from the start."""
+        """Thread-safe: on or back in the film by so many seconds (a minus goes back); with relative=False to that second of it."""
         self._win._video_seek_sig.emit(float(seconds), bool(relative))
 
     def pause_video(self, paused: bool = True) -> None:
-        """Thread-safe: pause or resume the video on the display."""
+        """Thread-safe: hold the film where it is, or let it go on."""
         self._win._video_pause_sig.emit(bool(paused))
 
     def video_state(self) -> dict:

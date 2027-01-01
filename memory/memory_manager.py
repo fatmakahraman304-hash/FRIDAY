@@ -61,6 +61,7 @@ _trim_notifier = None
 
 
 def set_trim_notifier(fn) -> None:
+    """`fn(line)`; None: nobody is told."""
     global _trim_notifier
     _trim_notifier = fn
 
@@ -151,7 +152,7 @@ def load_memory() -> dict:
     with _lock:
         if not MEMORY_PATH.exists() and not BACKUP_PATH.exists():
             _from_before()
-            if not MEMORY_PATH.exists():
+            if not MEMORY_PATH.exists():         # nothing was ever kept
                 return _empty_memory()
         try:
             data = _read(MEMORY_PATH)

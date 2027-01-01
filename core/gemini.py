@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import io
 import json
 import re
@@ -74,14 +75,14 @@ def ears(model: str):
 
 # ── the key ──────────────────────────────────────────────────────────────────
 MIN_TIMEOUT_MS = DEFAULT_TIMEOUT_MS = 10_000     # Google takes no shorter one
-_key_lock = threading.Lock()
-_cached_key: str | None = None
+_cached_key: str | None = None                   # None: not read yet
+_reading_key = threading.Lock()
 
 
 def api_key(refresh: bool = False) -> str:
     """The user's Gemini key, "" when there is none. Read once; `refresh` after it was changed."""
     global _cached_key
-    with _key_lock:
+    with _reading_key:
         if _cached_key is None or refresh:
             try:
                 from memory.config_manager import read_config
@@ -92,8 +93,8 @@ def api_key(refresh: bool = False) -> str:
             if _cached_key not in (None, now):   # what a model answered to the old key says nothing about the new one
                 from core import model_watch
                 with _cool_lock:
-                    _cooldown.clear()
-                    _gone.clear()
+                    for known in (_cooldown, _gone):
+                        known.clear()
                 model_watch.new_key(now)
             _cached_key = now
         return _cached_key
@@ -115,7 +116,8 @@ def is_key_error(err: str) -> bool:
 
 
 def is_quota_error(err: str) -> bool:
-    return "429" in err or "RESOURCE_EXHAUSTED" in err
+    """The free questions of this minute, or of the day, are used up."""
+    return any(sign in err for sign in ("RESOURCE_EXHAUSTED", "429"))
 
 
 def is_gone_error(err: str) -> bool:
@@ -146,11 +148,11 @@ def _cool(model: str, seconds: float = _COOLDOWN_SECONDS, *, gone: bool = False,
 
 def _cooling(model: str) -> bool:
     with _cool_lock:
-        if time.monotonic() < _cooldown.get(model, 0.0):
-            return True
-        _cooldown.pop(model, None)
-        _gone.discard(model)
-        return False
+        rests = _cooldown.get(model, 0.0) > time.monotonic()
+        if not rests:
+            _gone.discard(model)
+            _cooldown.pop(model, None)
+        return rests
 
 
 def _soonest(models) -> list:
@@ -368,7 +370,7 @@ async def _live_turn(parts: list, system: str, key: str, seconds: float) -> str:
 def _live_call(contents, config, timeout_ms: int, key: str):
     """The same for a caller that waits. On a thread with a loop of its own: the caller may be on one that has a loop already."""
     parts, seconds, got = _to_live_parts(contents), timeout_ms / 1000, {}
-    if not parts:
+    if not parts:                                # something that cannot be said over that line
         return None
     if not _LIVE_SLOTS.acquire(timeout=_LIVE_SLOT_WAIT):
         raise RuntimeError("the Live lines are kept for the conversation")
@@ -662,11 +664,9 @@ def parse_json(raw: str, default=None):
         for n, start in enumerate(re.finditer(r"[\[{]", piece)):
             if n > 200:                          # an answer made of braces
                 break
-            try:
+            with contextlib.suppress(ValueError):
                 return read(piece, start.start())[0]
-            except ValueError:
-                continue
-    return default
+    return default                               # not one that is whole
 
 
 def as_json(contents, tier: str = FAST, config=None, timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", default=None):

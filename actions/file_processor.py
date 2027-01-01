@@ -223,50 +223,47 @@ def _resize(path: Path, params: dict) -> str:
 
 
 def _process_image(path: Path, action: str, params: dict, speak=None) -> str:
-    from core import pictures
-
     action = action or "describe"
-    if action in _LOOK or action == "resize":
-        try:
-            return _resize(path, params) if action == "resize" else _look_at(path, action, params)
-        except Exception as exc:                               # noqa: BLE001
-            return f"{'Resize' if action == 'resize' else 'AI image analysis'} failed: {exc}"
+    ways = {"resize": ("Resize", _resize), "convert": ("Convert", _convert), "compress": ("Compress", _compress), "info": ("Info", _about_picture)}
+    if action not in ways and action not in _LOOK:
+        action, params = "describe", {"instruction": f"{action}: {params}"}      # asked for in words of their own: the model looks
+    name, way = ways.get(action) or ("AI image analysis", lambda picture, how: _look_at(picture, action, how))
+    try:
+        return way(path, params)
+    except Exception as exc:                                   # noqa: BLE001
+        return f"{name} failed: {exc}"
 
-    if action == "convert":
-        fmt = str(params.get("format") or "png").lower().strip(". ")
-        try:
-            out = _output_path(path, "converted", f".{fmt}")
-            pictures.save(pictures.load(path), out)
-            return f"Converted to {fmt.upper()}. Saved: {out.name}"
-        except Exception as e:
-            return f"Convert failed: {e}"
 
-    if action == "compress":
-        quality = int(params.get("quality", 70))
-        try:
-            img = pictures.flat(pictures.load(path))
-            out = _output_path(path, f"compressed_q{quality}", ".jpg")
-            pictures.save(img, out, quality=max(5, min(95, quality)))
-            before = _file_size_str(path)
-            after  = _file_size_str(out)
-            if out.stat().st_size >= path.stat().st_size:
-                out.unlink()
-                return f"Not compressed: as JPEG at quality {quality} it would be {after}, no smaller than now ({before}). No file was written; a lower quality or a smaller size (resize) would help."
-            return f"Compressed: {before} → {after}. Saved: {out.name}"
-        except Exception as e:
-            return f"Compress failed: {e}"
+def _convert(path: Path, params: dict) -> str:
+    from core import pictures
+    kind = str(params.get("format") or "png").lower().strip(". ")
+    out = _output_path(path, "converted", "." + kind)
+    pictures.save(pictures.load(path), out)
+    return f"Converted to {kind.upper()}. Saved: {out.name}"
 
-    if action == "info":
-        try:
-            it = pictures.about(path)
-            more = [said.format(it[k]) for k, said in (("dpi", "{} dpi"), ("taken", "taken {}"), ("camera", "camera {}"), ("place", "taken at {0[0]}, {0[1]}")) if k in it]
-            if it["frames"] > 1:
-                more.append(f"{it['frames']} frames/pages")
-            return f"Image info: {it['format']}, {it['width']}x{it['height']}px, mode: {it['mode']}, size: {_file_size_str(path)}" + "".join(f", {m}" for m in more)
-        except Exception as e:
-            return f"Info failed: {e}"
 
-    return _process_image(path, "describe", {"instruction": f"{action}: {params}"})
+def _compress(path: Path, params: dict) -> str:
+    """As a JPEG. One that came out no smaller is thrown away again."""
+    from core import pictures
+    quality = int(params.get("quality", 70))
+    out = _output_path(path, f"compressed_q{quality}", ".jpg")
+    pictures.save(pictures.flat(pictures.load(path)), out, quality=max(5, min(95, quality)))
+    was, now = _file_size_str(path), _file_size_str(out)
+    if out.stat().st_size < path.stat().st_size:
+        return f"Compressed: {was} → {now}. Saved: {out.name}"
+    out.unlink()
+    return f"Not compressed: as JPEG at quality {quality} it would be {now}, no smaller than now ({was}). No file was written; a lower quality or a smaller size (resize) would help."
+
+
+def _about_picture(path: Path, _params: dict) -> str:
+    from core import pictures
+    it = pictures.about(path)
+    told = [it["format"], f"{it['width']}x{it['height']}px", f"mode: {it['mode']}", f"size: {_file_size_str(path)}"]
+    told += [said.format(it[key]) for key, said in (("dpi", "{} dpi"), ("taken", "taken {}"), ("camera", "camera {}"), ("place", "taken at {0[0]}, {0[1]}")) if key in it]
+    if it["frames"] > 1:
+        told.append(f"{it['frames']} frames/pages")
+    return "Image info: " + ", ".join(map(str, told))
+
 
 def _with_tables(path: Path, text: str) -> list:
     """The PDF's text with its tables in their places; the text alone where the tables cannot be read (a scan, a long file)."""
@@ -367,9 +364,9 @@ def _process_pdf(path: Path, action: str, params: dict, speak=None) -> str:
                         doc.add_paragraph(para[2:], style="List Bullet")
                     else:
                         doc.add_paragraph(para)
-            out = _output_path(path, "converted", ".docx")
-            doc.save(out)
-            return f"Converted to Word document. Saved: {out.name}"
+            word = _output_path(path, "converted", ".docx")
+            doc.save(word)
+            return "Converted to Word document. Saved: " + word.name
         except ImportError:
             return "python-docx is missing: pip install python-docx"
 
@@ -452,7 +449,7 @@ def _process_json(path: Path, action: str, params: dict, speak=None) -> str:
     except Exception as exc:                                   # noqa: BLE001
         return f"Invalid JSON: {exc}"
     if action == "validate":
-        return f"Valid JSON. Type: {type(data).__name__}, size: {_file_size_str(path)}"
+        return "Valid JSON. Type: {}, size: {}".format(type(data).__name__, _file_size_str(path))
     if action == "format":
         return "The JSON, laid out: " + _kept(path, "formatted", ".json", json.dumps(data, indent=2, ensure_ascii=False))
     if action == "to_csv":

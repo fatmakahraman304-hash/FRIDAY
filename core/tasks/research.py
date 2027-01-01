@@ -11,6 +11,7 @@ The state is on the task after every step: a restart goes on in the middle, and 
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
@@ -123,9 +124,11 @@ class ResearchRunner:
 
     # ── the task and its clock ───────────────────────────────────────────────
     def _task(self) -> dict:
+        """As it is on the disk now: the user may have added to it."""
         return self.store.get(self.tid)
 
     def _state(self) -> dict:
+        """How far the research is: its phase, and the plan."""
         return self._task().get("research") or {}
 
     def _set(self, **fields) -> None:
@@ -154,9 +157,11 @@ class ResearchRunner:
         self.e._account(self.tid, self.used_s, self.rounds)
 
     def _check(self) -> None:
-        if self.flags["cancel"] and not self.flags["halt"]:
+        """Ends the work here when it is to end. A halt is no cancelling: the task goes on at the next start."""
+        halted, cancelled = self.flags["halt"], self.flags["cancel"]
+        if cancelled and not halted:
             self.e._finish(self.tid, "cancelled")
-        if self.flags["cancel"] or self.flags["halt"]:
+        if halted or cancelled:
             raise _Stop()
 
     def _to_the_end(self) -> bool:
@@ -247,7 +252,7 @@ class ResearchRunner:
         if not page and "fetch_page" in self.tools.names and _url_key(url) not in self._opened_to_check:
             self._opened_to_check.add(_url_key(url))
             self.e._event(self.tid, "tool", f"fetch_page {url[:120]} (to check a quote)")
-            self.tools.execute("fetch_page", {"url": url})
+            self.tools.execute("fetch_page", dict(url=url))    # kept by _on_page
             page = self._page_text(url)
         source = self._source(url, title=args.get("source_title"))
         support = "unread" if not page else quote_support(quote, page) if quote else "no-quote"
@@ -275,16 +280,16 @@ class ResearchRunner:
     def run(self) -> None:
         self.e._begin(self.tid, self._task())
         steps = {"plan": self._plan, "investigate": self._investigate, "review": self._review}
-        try:
-            while True:
-                self._check()
-                phase = self._state().get("phase") or "plan"
-                if phase not in steps or self.flags["finish"] or self._task().get("wrap_up"):
-                    self._write()
-                    return
-                steps[phase]()
-        except _Stop:
-            return
+
+        def next_step():
+            self._check()
+            if self.flags["finish"] or self._task().get("wrap_up"):
+                return None
+            return steps.get(self._state().get("phase") or "plan")
+        with contextlib.suppress(_Stop):
+            while step := next_step():
+                step()
+            self._write()
 
     def _plan(self) -> None:
         task = self._task()
@@ -361,11 +366,12 @@ Look into ONE question of the plan.
                 return
             if text:
                 self._say(text)
-            results, closed = [], False
+            results: list[dict] = []
+            closed = False
             for call in calls:
-                if self.flags["cancel"] or self.flags["halt"]:
+                if self.flags["halt"] or self.flags["cancel"]:
                     break
-                name, args = call["name"], call.get("args") or {}
+                name, args = call["name"], dict(call.get("args") or {})
                 if name == "record_finding":
                     result = self._record(number, args)
                 elif name == "subquestion_done":
@@ -379,10 +385,10 @@ Look into ONE question of the plan.
                     result = done[asked]
                 results.append({"id": call["id"], "name": name, "result": result})
             if len(results) < len(calls):                      # stopped in the middle: this round is as if it had not been
-                self.store.save_turns(self.tid, turns[:-1], key)
-                turns.pop()
+                del turns[-1]
+                self.store.save_turns(self.tid, turns, key)
                 continue
-            turns.append({"role": "tool", "results": results})
+            turns.append(dict(role="tool", results=results))
             self.store.save_turns(self.tid, turns, key)
             self._mark(number, rounds=int(self._subq(number)["rounds"]) + 1)
             self._spend(began, 1)

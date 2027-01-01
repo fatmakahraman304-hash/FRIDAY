@@ -139,23 +139,25 @@ def _is_steam_running() -> bool:
 
 
 def _ensure_steam_running(steam_path: Path) -> bool:
+    """Started when it is not open yet; twenty seconds are enough for it."""
     if _is_steam_running():
         return True
-    exe = _steam_exe(steam_path)
-    if not exe.exists():
-        print(f"[GameUpdater] Steam bulunamadı: {exe}")
+    program = _steam_exe(steam_path)
+    if not program.exists():
+        print(f"[GameUpdater] Steam bulunamadı: {program}")
         return False
     print("[GameUpdater] Steam başlatılıyor")
-    subprocess.Popen(["open", "-a", "Steam"] if is_mac() else [str(exe)])
-    for _ in range(20):
+    subprocess.Popen(["open", "-a", "Steam"] if is_mac() else [str(program)])
+    until = time.monotonic() + 20
+    while not _is_steam_running():
+        if time.monotonic() >= until:
+            print("[GameUpdater] Steam başlamadı")
+            return False
         time.sleep(1)
-        if _is_steam_running():
-            time.sleep(4)                                      # its window comes a little later
-            if is_windows() and _choose_first_player():
-                time.sleep(2)
-            return True
-    print("[GameUpdater] Steam başlamadı")
-    return False
+    time.sleep(4)                                              # its window comes a little later
+    if is_windows() and _choose_first_player():
+        time.sleep(2)
+    return True
 
 
 def _choose_first_player() -> bool:
@@ -303,14 +305,14 @@ def _select_drive_in_dialog(dialog, drive_letter: str) -> bool:
 
 def _click_button(window, keywords: list[str]) -> bool:
     for button in _controls(window, "Button"):
-        text = button.window_text().lower().strip()
-        if text and any(re.search(rf"\b{re.escape(word)}\b", text) for word in keywords):
+        if re.search(rf"\b(?:{'|'.join(map(re.escape, keywords))})\b", button.window_text().lower()):
             button.click_input()
             return True
     return False
 
 
 def _handle_install_dialog(game_name: str) -> str:
+    """Steam asks where a game is to go: the disk with the most room, and Install."""
     by_hand = f"Please choose the disk and click Install in Steam for '{game_name}'."
     try:
         from pywinauto import Desktop
@@ -322,9 +324,8 @@ def _handle_install_dialog(game_name: str) -> str:
                 if window.rectangle().width() > 300 and re.search(r"\b[C-Z]:|INSTALL|YÜKLE", words):
                     dialog = window
                     break
-        if dialog is None:
-            said = by_hand
-        else:
+        said = by_hand
+        if dialog is not None:
             dialog.set_focus()
             time.sleep(0.4)
             disk = _roomiest_disk()
@@ -350,11 +351,11 @@ def _watch_and_shutdown(steam_path: Path, speak=None, check_interval: int = 30, 
 
     def loading() -> list[dict]:
         return [game for game in _get_steam_games(steam_path) if game["state"] in LOADING]
-    for _ in range(24):
+    now, patience = [], 24
+    while not now and patience:
         time.sleep(5)
-        if now := loading():
-            break
-    else:
+        now, patience = loading(), patience - 1
+    if not now:
         return
     say(f"Download started for {_names(now, 5)}. I'll shut down when done.")
     until = time.monotonic() + timeout_hours * 3600

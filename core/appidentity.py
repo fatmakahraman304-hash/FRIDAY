@@ -242,7 +242,7 @@ class Match:
     name: str
     score: int
     is_self: bool
-    titles: list[str] = field(default_factory=list)
+    titles: list[str] = field(default_factory=list)          # of its windows; for us, never for the model
 
     @property
     def label(self) -> str:
@@ -304,14 +304,20 @@ def snapshot() -> set[int]:
         return set()
 
 
+def _until(timeout: float, pause: float):
+    """Once now and once after every pause, as long as there is time."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        yield
+        time.sleep(pause)
+
+
 def wait_for_launch(spoken: str, before: set[int], timeout: float = 12.0, poll: float = 0.25) -> Optional[Match]:
     """The program that has appeared since `before`, or None. It is FRIDAY's own child here, so only what runs in her own program is passed over."""
-    until = time.monotonic() + timeout
-    while time.monotonic() < until:
+    for _ in _until(timeout, poll):
         for match in running(spoken, include_self=True):
             if match.pid not in before and fold(_stem(match.name)) != _own_stem():
                 return match
-        time.sleep(poll)
     return None
 
 
@@ -350,11 +356,8 @@ def request_close(match: Match, timeout: float = 6.0) -> tuple[bool, str]:
         return False, "the system refused - it is running with higher privileges than the assistant"
     except Exception as exc:                                   # noqa: BLE001
         return False, f"it could not be asked to close ({exc})"
-    until = time.monotonic() + timeout
-    while time.monotonic() < until:
-        if not is_running(match.pid):
-            return True, ""
-        time.sleep(0.15)
+    if any(not is_running(match.pid) for _ in _until(timeout, 0.15)):
+        return True, ""
     return False, "it is still running after being asked to close - it may be showing a dialog, such as asking whether to save changes"
 
 

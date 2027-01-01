@@ -43,8 +43,7 @@ def load(module_name: str, path: Path, reload_changed: bool = True):
             spec = importlib.util.spec_from_file_location(module_name, path)
             if spec is None or spec.loader is None:
                 raise ImportError("Python cannot load it")
-            module = importlib.util.module_from_spec(spec)
-            sys.modules[module_name] = module
+            module = sys.modules[module_name] = importlib.util.module_from_spec(spec)      # known before it runs: it may ask for itself
             try:
                 spec.loader.exec_module(module)
             except BaseException:

@@ -45,8 +45,10 @@ def write_json(path: Path, data) -> None:
 
 
 def read_json(path: Path, default):
+    """What stands in the file; `default` when it is not there or is no JSON."""
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        written = path.read_bytes()
+        return json.loads(written.decode("utf-8"))
     except (OSError, ValueError):
         return default
 
