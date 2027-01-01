@@ -596,14 +596,15 @@ def _holo_shop(tmp):
     return True, "iki Mark saklandı, ilkine dönüldü; üretim klasörü yazıldı; denemeler sesle istendi, sonuç uydurulmadı"
 
 
-@trial("holo_real_parts", "sahte Hugging Face")
+@trial("holo_real_parts", "kendi ayırıcısı, sahte Hugging Face")
 def _holo_real_parts(tmp):
-    """One skin is divided where a parts finder says so; the user's own triangles stay, names come only for what was recognised."""
+    """One skin is divided on this computer, without a key; the user's own triangles stay, names come only for what was recognised."""
     import numpy as np
 
     from core import holo_engine as he, holo_glb, holo_model, holo_parts
-    rng = np.random.default_rng(3)
-    corners = np.concatenate([rng.random((60, 1, 3)) + rng.random((60, 3, 3)) * .2 + (4 * i, 0, 0) for i in range(2)])
+    ring = np.array([[np.cos(a), np.sin(a), 0] for a in np.linspace(0, 2 * np.pi, 31)])
+    spindle = np.concatenate([[(ring[i], ring[i + 1], (0, 0, z)) for i in range(30)] for z in (1, -1)])
+    corners = np.concatenate([spindle + (4 * i, 0, 0) for i in range(2)])
     pos = corners.reshape(-1, 3).astype("<f4")
 
     def file(name, colour):
@@ -617,12 +618,12 @@ def _holo_real_parts(tmp):
     client, asked = Mock(), []
     client.view_api.return_value = {"named_endpoints": {k: {"parameters": [{"parameter_name": n} for n in v]} for k, v in ends.items()}}
     client.predict.side_effect = lambda **_k: {"path": str(theirs)}
-    with patch.dict("sys.modules", {"gradio_client": Mock(handle_file=lambda p: p)}), patch.object(holo_model, "token", lambda: "hf_x"), patch.object(holo_model, "ask_owner", lambda *_: (True, "x")), patch.object(holo_model, "_client", lambda s, _t: asked.append(s) or client), \
+    with patch.dict("sys.modules", {"gradio_client": Mock(handle_file=lambda p: p)}), patch.object(holo_model, "token", lambda: ""), patch.object(holo_model, "_client", lambda s, _t: asked.append(s) or client), \
             patch.object(he, "folder", lambda: tmp), patch.object(holo_model, "tencent_allowed", lambda: False), patch("core.gemini.as_json", lambda *_a, **_k: {"parts": [{"n": 2, "name": "Mil"}]}):
         thing = he.find_parts(str(ours), "Pompa", log=lambda *_: None)
         doc, binary = holo_glb._chunks(Path(thing["file"]).read_bytes())
-        need([len(p["faces"]) for p in holo_parts._pieces(doc, binary)] == [60, 60] and "SegviGen" in thing["credit"], "parçalar yanlış bölündü")
-        need(asked == ["fenghora/SegviGen"], "izin verilmeden Tencent'e gidildi")
+        need([len(p["faces"]) for p in holo_parts._pieces(doc, binary)] == [60, 60] and "FRIDAY" in thing["credit"], "parçalar yanlış bölündü")
+        need(not asked, "bilgisayarda yapılacak iş için internete gidildi")
         from PIL import Image
         import io
         pic = io.BytesIO()
@@ -631,17 +632,17 @@ def _holo_real_parts(tmp):
         need(he.craft("pompa", "pump", lambda *_: None, picture="a.png")["bare"] is True, "parçalı üretim olmadı")
         client.predict.side_effect = RuntimeError("GPU quota exceeded")
         try:
-            he.find_parts(str(ours), "Pompa", log=lambda *_: None)
+            holo_parts.find(ours, tmp / "x.glb", lambda *_: None, ask=True)
             need(False, "yapamadığını yaptım dedi")
         except RuntimeError as exc:
-            need("yarın" in str(exc), "neden olmadığı söylenmedi")
+            need("yarın" in str(exc) and asked[-1] == "fenghora/SegviGen", "neden olmadığı söylenmedi")
 
     class W(Screen):
         def holo_desk_command(self, c):
             return {"status": "started", "mode": c["mode"]}
     for mode in ("find_parts", "name_parts"):
         need("Not done yet" in use("holo_desk", {"mode": mode}, W()), f"{mode} bitmeden bitti dedi")
-    return True, "iki gerçek parça bulundu, üçgenler korundu; ad rafta kaldı; süre dolunca açıkça söylendi"
+    return True, "iki gerçek parça anahtarsız, bilgisayarda bulundu, üçgenler korundu; ad rafta kaldı; süre dolunca açıkça söylendi"
 
 
 @trial("holo_engines", "sahte Hugging Face")

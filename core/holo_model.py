@@ -96,10 +96,19 @@ def ask_owner(tok: str, seconds: float = 12) -> tuple[bool | None, str]:
         return None, "Hugging Face'in yanıtı anlaşılmadı"
 
 
+def working_token() -> str:
+    """The user's key when it works; "" when there is none or it is refused: the public pages answer without one too, for 2 minutes of
+    graphics card time a day instead of 5."""
+    tok = token()
+    return "" if tok and ask_owner(tok)[0] is False else tok
+
+
 def why(exc: Exception) -> str:
     """A Space's error in words that say what to do; whether it is the key, the free time or the Space itself."""
     text = str(exc).strip().splitlines()[0][:160] if str(exc).strip() else type(exc).__name__
     low = text.lower()
+    if "quota" in low and ("unlogged" in low or not token()):
+        return "anahtarsız günlük 2 dakikalık ücretsiz süre dolmuş ya da bu iş için yetmiyor; yarın yenilenir, ücretsiz Hugging Face anahtarı eklersen 5 dakika olur"
     if "quota" in low:
         return "bugünkü ücretsiz ekran kartı süren dolmuş ya da bu iş için yetmiyor, yarın yenilenir (anahtarın çalışıyor)"
     if "401" in low or "invalid user token" in low or "invalid username or password" in low or "unauthorized" in low:
@@ -248,13 +257,7 @@ def _recipe(space: str):
 
 
 def _key() -> str:
-    tok = token()
-    if not tok:
-        raise RuntimeError("Hugging Face anahtarı kayıtlı değil. Holo Masa'da 'Hugging Face anahtarı' düğmesiyle ekle.")
-    good, said = ask_owner(tok)
-    if good is False:
-        raise RuntimeError(f"{said}. huggingface.co/settings/tokens adresinden yeni bir anahtar al (türü: Read) ve yeniden ekle.")
-    return tok
+    return working_token()
 
 
 def _taken(result) -> Path:
@@ -307,18 +310,16 @@ def check(timeout: float = 15.0) -> tuple[str, str]:
     """('ok'|'warn'|'fail', detail) — token present and a Space answers. No GPU time is used."""
     import concurrent.futures as cf
     tok = token()
-    if not tok:
-        return "fail", "Hugging Face anahtarı FRIDAY'da kayıtlı değil"
     try:
         import gradio_client  # noqa: F401
     except Exception:
         return "fail", "gradio_client paketi kurulu değil (pip install gradio_client)"
-    good, said = ask_owner(tok, 8)
-    if good is False:
-        return "fail", said
+    good, said = ask_owner(tok, 8) if tok else (False, "")
     if good is None:
         return "warn", said
-    owner = f"Anahtar çalışıyor ({said})"
+    if good is False:
+        tok = ""
+    owner = f"Anahtar çalışıyor ({said})" if good else "Anahtarsız çalışıyor, günde 2 dakika" + (f" ({said})" if said else "")
 
     def probe():
         errors = []

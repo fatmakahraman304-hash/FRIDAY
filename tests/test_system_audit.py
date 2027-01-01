@@ -90,11 +90,13 @@ class HoloModel(unittest.TestCase):
              mock.patch.object(holo_model, "_config", return_value={"plugin_config": {"x": {"huggingface_token": tok}}}):
             self.assertEqual(holo_model.token(), tok)
 
-    def test_no_token_is_a_clear_failure(self):
-        with mock.patch.object(holo_model, "token", return_value=""):
-            with self.assertRaisesRegex(RuntimeError, "Hugging Face anahtarı"):
+    def test_without_a_key_it_is_still_asked(self):
+        keys = []
+        with mock.patch.object(holo_model, "token", return_value=""), mock.patch.object(holo_model, "spaces", return_value=["a/one"]), \
+             mock.patch.object(holo_model, "_client", side_effect=lambda _s, tok: keys.append(tok) or (_ for _ in ()).throw(RuntimeError("Unlogged user is runnning out of daily ZeroGPU quotas"))):
+            with self.assertRaisesRegex(RuntimeError, "anahtarsız günlük 2 dakika"):
                 holo_model.build(["x.png"], log=lambda m: None)
-            self.assertEqual(holo_model.check()[0], "fail")
+        self.assertEqual(keys, [""])
 
     def test_spaces_are_tried_in_order_and_reasons_reported(self):
         calls = []

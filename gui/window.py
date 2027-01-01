@@ -1493,10 +1493,6 @@ class MainWindow(QMainWindow):
                 if not (desk and desk.camera.isChecked() and desk._last_rgb is not None):
                     request["result"]={"status":"failed","error":"Önce Holo Masa'da kamerayı aç (ekrandaki düğme) ve nesneyi göster."}
                     return
-                from core import holo_model
-                if not holo_model.token():
-                    request["result"]={"status":"failed","error":"Hugging Face anahtarı kayıtlı değil; Holo Masa'da Anahtarlar → Hugging Face anahtarı'ndan ekle."}
-                    return
                 desk.model_from_camera()
                 request["result"]={"status":"done","mode":mode}
                 return

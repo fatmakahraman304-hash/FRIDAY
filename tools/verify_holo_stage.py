@@ -143,7 +143,7 @@ def main() -> int:
         # the model of one skin gets its real parts and their names (the Space and the language model are played here)
         from core import holo_parts
 
-        def found(path, out_file, log):
+        def found(path, out_file, log, *_n):
             log("Bakıyorum…")
             import numpy as np
             doc, binary = holo_glb._chunks(Path(path).read_bytes())
