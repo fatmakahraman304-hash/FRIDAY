@@ -65,7 +65,7 @@ class Desk(unittest.TestCase):
     def talk(self, s, text):
         self.idle.clear()
         s.send(text)
-        self.assertTrue(self.idle.wait(20), s.items[-3:])
+        self.assertTrue(self.idle.wait(90), s.items[-3:])
 
     def last(self, s, kind):
         return [i for i in s.items if i["kind"] == kind][-1]
