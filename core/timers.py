@@ -17,6 +17,7 @@ _lock = threading.RLock()
 _wake = threading.Condition(_lock)
 _say = None
 _running = False
+_waiter = None
 
 
 def _path():
@@ -155,12 +156,13 @@ def ring() -> None:
 
 def bind(say) -> None:
     """main.py: how a finished timer is said. Starts the one thread that waits for them."""
-    global _say, _running
+    global _say, _running, _waiter
     with _wake:
         _say = say
         if not _running:
             _running = True
-            threading.Thread(target=_loop, daemon=True, name="friday-timers").start()
+            _waiter = threading.Thread(target=_loop, daemon=True, name="friday-timers")
+            _waiter.start()
         _wake.notify_all()
 
 
@@ -180,7 +182,7 @@ def _ring_safely() -> None:
 
 
 def _loop() -> None:
-    while True:
+    while _waiter in (None, threading.current_thread()):     # one waits: two would tell them out of order
         try:
             for t in take_due():
                 _tell(t)
