@@ -384,9 +384,9 @@ def wish_debate():
     from core import debate
     brain = debate.jarvis_brain()
     if getattr(brain, "stand_in", False):
-        return _r(WARN, "Tartışma odası çalışır ama JARVIS de ULTRON gibi Gemini'yle konuşuyor (farklı model yok)",
+        return _r(WARN, "Tartışma odası çalışır; yazarken JARVIS de ULTRON gibi Gemini'yi kullanıyor (farklı model yok)",
                   "Ücretsiz NVIDIA Build anahtarını Ayarlar → Zekâ → Beyinler'e gir: JARVIS farklı bir modelle tartışır.")
-    return _r(OK, f"Tartışma odası: ULTRON Gemini'yle, JARVIS farklı bir modelle ({brain.label}) tartışıyor")
+    return _r(OK, f"Tartışma odası: sesliyken ikisi de FRIDAY gibi canlı hattan konuşur; yazarken ULTRON Gemini'yle, JARVIS farklı bir modelle ({brain.label}) tartışır")
 
 
 def _chrome_installed() -> str:

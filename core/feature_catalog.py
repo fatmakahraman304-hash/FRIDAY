@@ -578,6 +578,7 @@ CATALOG = [
     ("AA", "Medya ve eğlence", [
         ("Tartışma odası (JARVIS + ULTRON)", ["tool:debate_room/open", "tool:debate_room/summary"]),
         ("Tartışma odası üç sütun: JARVIS, sen, ULTRON; söz söylendikçe aydınlanır, birine söz verme, birini haklı bulma", ["code:gui/debate_room.py:your_name", "code:core/debate.py:other"]),
+        ("Tartışma odasında FRIDAY gibi canlı ve hızlı konuşma; söylediğin, sesinin kaydından doğru yazılır", ["code:core/debate_live.py:Lines", "code:core/debate_live.py:write_down"]),
         ("Akıcı ekran: çekirdek ve yüz ayrı süreçte çizilir, sayfa açıkken durur, takılma olursa yeri yazılır", ["code:gui/drawn_apart.py:painter", "code:gui/pulse.py:worst"]),
         ("Tartışma masası: plan, resim, belge koyma; iddiayı kaynağıyla araştırma; eski tartışmaya dönme",
          ["tool:debate_room/show", "tool:debate_room/proof", "tool:debate_room/last", "code:core/debate_table.py:proof"]),
@@ -1036,6 +1037,7 @@ TRIED_BY = {
     "Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince": ["try:arena_only", "try:site_engine"],
     "Tartışma odası (JARVIS + ULTRON)": ["try:debate", "try:screen_rest"],
     "Tartışma odası üç sütun: JARVIS, sen, ULTRON; söz söylendikçe aydınlanır, birine söz verme, birini haklı bulma": ["try:debate"],
+    "Tartışma odasında FRIDAY gibi canlı ve hızlı konuşma; söylediğin, sesinin kaydından doğru yazılır": ["try:debate_live"],
     "Akıcı ekran: çekirdek ve yüz ayrı süreçte çizilir, sayfa açıkken durur, takılma olursa yeri yazılır": ["try:drawn_apart"],
     "Tartışma masası: plan, resim, belge koyma; iddiayı kaynağıyla araştırma; eski tartışmaya dönme": ["try:debate_table"],
     "Odak modu, gece vardiyası": ["try:focus_night"],

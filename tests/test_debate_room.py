@@ -214,6 +214,177 @@ class Flow(Base):
         self.assertLessEqual(len(voice.made), 2)                          # not asked again at every sentence
 
 
+class Session:
+    """A Live line without a server: after `first` seconds its sound comes faster than it is played, the words beside it."""
+    opened, busy, most = 0, 0, 0
+
+    def __init__(self, first=0.0, words=("Bence ", "ahşap ", "daha iyi."), sound=0.2, broken=False, silent=False):
+        self.first, self.words, self.sound, self.broken, self.silent, self.asked = first, words, sound, broken, silent, []
+
+    async def __aenter__(self):
+        cls = type(self)
+        if self.broken:
+            raise RuntimeError("1008 refused")
+        cls.opened, cls.busy = cls.opened + 1, cls.busy + 1
+        cls.most = max(cls.most, cls.busy)
+        return self
+
+    async def __aexit__(self, *_a):
+        type(self).busy -= 1
+
+    async def send_client_content(self, turns, turn_complete):
+        self.asked.append(turns["parts"][0]["text"])
+
+    async def receive(self):
+        S = types.SimpleNamespace
+        await asyncio.sleep(30 if self.silent else self.first)
+        for text in self.words:
+            yield S(data=b"\1\0" * int(24000 * self.sound), server_content=S(output_transcription=S(text=text)))
+            await asyncio.sleep(0.01)
+
+
+class LiveVoice(FakeVoice):
+    muted = False
+
+    def play_live(self, turn, stop, reached):
+        self.played.append(time.monotonic())
+        n = 0
+        for block in turn.blocks(1200):
+            if stop.wait(len(block) / 24000):
+                return
+            n += len(block)
+            reached(n)
+
+
+class Live(Base):
+    """They speak over Live lines of their own, as FRIDAY does (core/debate_live.py)."""
+
+    def live(self, *sessions, **kw):
+        from core import debate_live, gemini
+        Session.opened = Session.busy = Session.most = 0
+        row, self.asked = list(sessions), []
+        self.addCleanup(lambda: self.assertTrue(until(lambda: Session.busy == 0), "a line was left open"))      # after the room was closed
+
+        def connect(_key, model, voice, system):
+            s = row.pop(0) if len(row) > 1 else row[0]
+            s = s() if callable(s) else s
+            self.asked.append((model, voice, s))
+            return s
+        voice = LiveVoice()
+        for patch in (mock.patch.object(gemini, "live_model", lambda: gemini.LIVE_MODELS[0]),):
+            patch.start()
+            self.addCleanup(patch.stop)
+        voice.lines = debate_live.Lines("k", debate.VOICES, {JARVIS: "j", ULTRON: "u"}, connect)
+        return self.room(voice=voice, **kw), voice
+
+    def test_they_talk_without_a_silence_and_the_words_come_with_the_voice(self):
+        room, voice = self.live(lambda: Session(first=0.15))
+        room.warm()
+        self.assertTrue(until(lambda: Session.busy == 2))
+        at = time.monotonic()
+        room.say("Ahşap mı beton mu?")
+        self.assertTrue(until(lambda: voice.played))
+        self.assertLess(voice.played[0] - at, 0.4)
+        self.idle(room)
+        self.assertEqual(self.who(room), [USER, JARVIS, ULTRON, JARVIS, ULTRON])
+        gaps = [b - a - 0.6 for a, b in zip(voice.played, voice.played[1:])]
+        self.assertLess(max(gaps), 0.25, "a silence between two speakers")
+        self.assertEqual((voice.made, self.j.prompts, self.u.prompts), ([], [], []))        # neither written nor voiced separately
+        self.assertEqual("".join(d["text"] for k, d in self.events if k == "words"), "Bence ahşap daha iyi." * 4)
+        self.assertEqual({(v) for _m, v, _s in self.asked}, {"Charon", "Algenib"})
+        self.assertLessEqual(Session.most, 2)
+        self.assertEqual(sum(k == "thinking" for k, _d in self.events), 1)                 # only the first one was waited for
+        room.close()
+        self.assertTrue(until(lambda: Session.busy == 0))
+        from core import gemini
+        self.assertEqual(gemini._LIVE_SLOTS._value, 3)
+
+    def test_what_was_not_heard_does_not_count(self):
+        room, voice = self.live(lambda: Session(sound=0.5))
+        room.say("Konu")
+        self.assertTrue(until(lambda: any(k == "words" and "ahşap" in d["text"] for k, d in self.events)))
+        room.stop()
+        self.idle(room)
+        self.assertEqual((room.lines[-1]["text"], room.lines[-1]["cut"]), ("Bence ahşap", True))
+
+    def test_without_a_line_the_old_way_goes_on(self):
+        room, voice = self.live(lambda: Session(broken=True))
+        room.say("Konu")
+        self.idle(room)
+        self.assertEqual(self.who(room), [USER, JARVIS, ULTRON, JARVIS, ULTRON])
+        self.assertEqual(len(voice.made), 4)
+        self.assertFalse(voice.lines.works())
+
+    def test_a_line_that_was_shut_while_it_waited_is_opened_again(self):
+        gone = Session()
+        gone.receive = mock.Mock(side_effect=ConnectionResetError("gone"))
+        room, voice = self.live(gone, gone, lambda: Session(), turns=1)
+        room.warm()
+        self.assertTrue(until(lambda: Session.busy == 2))
+        room.say("Konu")
+        self.idle(room)
+        self.assertEqual((room.lines[-1]["text"], voice.made, voice.lines._rest), ("Bence ahşap daha iyi.", [], {}))
+
+    def test_a_silent_model_is_passed_over(self):
+        from core import debate_live, gemini
+        with mock.patch.object(debate_live, "FIRST_SOUND_S", 0.2):
+            room, voice = self.live(Session(silent=True), lambda: Session(), turns=1)
+            room.say("Konu")
+            self.idle(room)
+        self.assertEqual(room.lines[-1]["text"], "Bence ahşap daha iyi.")
+        self.assertEqual([m for m, *_ in self.asked][:2], list(gemini.LIVE_MODELS[:2]))
+
+    def test_the_answer_is_begun_while_the_words_are_written_down(self):
+        room, voice = self.live(lambda: Session(first=0.3), turns=1)
+        room.expect("ahşap daha iyi")
+        time.sleep(0.4)
+        at = time.monotonic()
+        room.say("Ahşap daha iyi.")
+        self.idle(room)
+        self.assertLess(voice.played[0] - at, 0.15)
+        self.assertEqual(sum(bool(s.asked) for *_x, s in self.asked), 1)
+        room.expect("kapıyı kapat")
+        room.say("Yapıyı kapatma")                                                         # other words: what was begun is never heard
+        self.idle(room, 2)
+        self.assertIn("Yapıyı kapatma", [s.asked[0] for *_x, s in self.asked if s.asked][-1])
+        self.assertEqual(len(voice.played), 2)
+
+    def test_written_down_from_the_recording(self):
+        from core import debate_live
+        ear = debate_live.Sentence()
+        for i in range(20):
+            ear.feed(bytes([i, 0]) * 1024, False)
+        for i in range(250):                                                               # longer than Skydive keeps, and with pauses
+            ear.feed(b"\5\0" * 1024, True)
+        clip = ear.take()
+        self.assertEqual(((len(clip) - 44) // 2048, ear.take()), (258, b""))
+        asked = []
+
+        def stream(parts, **_kw):
+            asked.append(parts)
+            yield from answer
+        with mock.patch("core.gemini.stream", stream):
+            answer = ("Saklıkent'te ", "ahşap ev.\n")
+            self.assertEqual(debate_live.write_down(clip, "Ahşap", "JARVIS: Evet.", "sıklıkente ahşap"), "Saklıkent'te ahşap ev.")
+            self.assertEqual(asked[0][1].inline_data.mime_type, "audio/wav")
+            answer = ("[YOK]",)
+            self.assertEqual(debate_live.write_down(clip), "")
+            answer = ("uzun " * 400,)
+            self.assertEqual(debate_live.write_down(clip), "")
+
+    def test_the_real_speaker_plays_it_as_it_comes(self):
+        room, voice = self.live(lambda: Session(), turns=1)
+        out = mock.Mock(active=True, latency=0.0)
+        real = debate.Voice("k")
+        real.lines = voice.lines
+        room.voice = real
+        with mock.patch.object(real, "_speaker", lambda: out):
+            room.say("Konu")
+            self.idle(room)
+        self.assertEqual(sum(len(c.args[0]) for c in out.write.call_args_list), 2 * 3 * 4800)
+        self.assertFalse(debate.is_speaking())
+
+
 class Table(Base):
     """What the user puts on the table, what the web says, and the debates of earlier days (core/debate_table.py)."""
 
@@ -537,6 +708,16 @@ class Views(Base):
         v._on_event("line", {"who": "siz", "text": "Bence ahşap iyi."})
         self.assertEqual(self.words(v, USER).strip(), "Bence ahşap iyi.")
 
+    def test_live_words_grow_and_then_stand_once(self):
+        v = self.view()
+        v.show()
+        v._on_event("saying", {"who": "jarvis", "text": "", "seconds": 0.0})
+        for text in (" Bence", " ah", "şap", " iyi."):
+            v._on_event("words", {"who": "jarvis", "text": text})
+        self.assertEqual((self.words(v, JARVIS), v.columns[JARVIS].state.text()), ("Bence ahşap iyi.", "konuşuyor"))
+        v._on_event("line", {"who": "jarvis", "text": "Bence ahşap iyi.", "model": "3.1-flash-live"})
+        self.assertEqual(self.words(v, JARVIS), "Bence ahşap iyi.")
+
     def test_reading_back_is_left_alone(self):
         v = self.view()
         v.show()
@@ -706,6 +887,52 @@ class VoiceSession(unittest.TestCase):
     def test_friday_answers_when_she_is_named(self):
         _live, sent, played, _ran = self.talk(("Friday, sence kim haklı?", None, None, False), ("", b"1", None, False), ("", None, None, True))
         self.assertEqual((played, [s for s in sent if s[0] == "hear"]), ([b"1"], []))
+
+    def ear(self, rough, well, during=None):
+        """A sentence ends by its sound; `well` is what its recording says. Returns what the room is told."""
+        main = _main()
+        with mock.patch.object(main.FridayLive, "_resume_interrupted_work", lambda *_a: None):
+            live = main.FridayLive(mock.Mock(muted=False))
+        told, room = [], debate.DebateRoom(brains={})
+        live.ui.debate = lambda name, data=None: told.append((data or {}).get("text", ""))
+        debate.show(room)
+        self.addCleanup(debate.show, None)
+        live._awake, live._room_turn, live._last_user_text = True, True, rough
+        live._in_started = live._last_user_at = time.monotonic() if rough else 0.0
+
+        async def go():
+            live._room_sentence(debate, time.monotonic())
+            if during:
+                during(live)
+            turn = live._told_by_ear(debate, live._last_user_text)
+            await asyncio.sleep(0.2)
+            return turn
+        for _ in range(5):
+            debate.microphone(b"\5\0" * 1024, True)
+        with mock.patch("core.debate_live.write_down", side_effect=well if isinstance(well, Exception) else None, return_value=well):
+            by_ear = asyncio.run(go())
+        return live, told, by_ear
+
+    def test_the_room_is_told_what_the_recording_says(self):
+        live, told, by_ear = self.ear("bence ah şap iyi", "Bence ahşap iyi.")
+        self.assertEqual((told, by_ear), (["Bence ahşap iyi."], True))
+        self.assertTrue(live._told_by_ear(debate, "ah şap iyi"))                           # the same once more
+        self.assertTrue(live._late_words())                                                # does not stop the answer that has begun
+
+    def test_without_the_recording_the_rough_words_are_told_once(self):
+        _live, told, by_ear = self.ear("bence ahşap", RuntimeError("429"))
+        self.assertEqual((told, by_ear), (["bence ahşap"], True))
+
+    def test_an_old_sentence_is_never_told_again(self):
+        def old(live):
+            live._last_user_text = "eski cümle"
+        live, told, _ = self.ear("", "", old)
+        self.assertEqual(told, [])
+        self.assertFalse(live._room_ear)
+
+    def test_friday_is_found_in_the_recording(self):
+        self.assertEqual(self.ear("fra dey kim haklı", "Friday, kim haklı?")[1], ["Friday, kim haklı?"])
+        self.assertEqual(self.ear("Friday kim haklı", "Friday, kim haklı?")[1:], ([], False))
 
     def test_what_she_would_volunteer_waits(self):
         live, *_ = self.talk(("", None, None, True))

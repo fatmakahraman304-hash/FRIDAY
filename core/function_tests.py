@@ -716,6 +716,29 @@ def t_debate():
               f"Tartışma odasında JARVIS ({brain.label}) konuşuyor: “{str(reply).strip()[:40]}”")
 
 
+def t_debate_live():
+    """A real sentence over a real Live line, without playing it: how soon does it begin?"""
+    from core import debate, debate_live, gemini
+    key = gemini.api_key()
+    if not key:
+        return _r(WARN, "Gemini anahtarı yok; JARVIS ve ULTRON yalnız yazıyor", "Ayarlar → Zekâ'ya ücretsiz Gemini anahtarını ekle.")
+    lines = debate_live.Lines(key, debate.VOICES, {who: debate.PERSONA[who] for who in debate.SPEAKERS})
+    began, stop = time.monotonic(), threading.Event()
+    turn = debate._LiveTurn(debate.JARVIS, lines, [{"text": "Tek kısa cümleyle selam ver."}], None, stop, lambda _then, _stop: None)
+    try:
+        with turn._news:
+            while not turn.begun and not turn.done and time.monotonic() - began < 25:
+                turn._news.wait(0.1)
+        took = time.monotonic() - began
+        if not turn.begun:
+            return _r(WARN, f"Tartışma odasında canlı hat açılamadı ({turn.error or 'cevap gelmedi'}); eski, yavaş yolla konuşurlar",
+                      "Birkaç dakika sonra yeniden dene; sürerse bu satırı Claude'a gönder.")
+        return _r(OK if took < 4 else WARN, f"JARVIS canlı hattan ({turn.brain.label}) konuştu; bağlantı dahil {took:.1f} sn'de söze girdi")
+    finally:
+        stop.set()
+        lines.close()
+
+
 def t_voice_out():
     try:
         import sounddevice as sd
@@ -910,6 +933,7 @@ def tests():
         ("Rutinler", "Arka plan görevleri", t_routines),
         ("Uzun işler listesi", "Arka plan görevleri", simple("job_control", {"action": "list"}, "Uzun işler")),
         ("Tartışma odası: JARVIS konuşuyor", "Tartışma odası", t_debate),
+        ("Tartışma odası: canlı hat ve hızı", "Tartışma odası", t_debate_live),
         ("Gmail/Notion bağlantıları", "Uygulamalar (Composio)", t_apps),
         ("Projeksiyon/TV komutu", "Projeksiyon ve TV", t_projector),
         ("Akıllı ev", "Akıllı ev", t_smart_home),

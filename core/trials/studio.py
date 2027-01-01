@@ -879,6 +879,55 @@ def _debate(_tmp):
     return True, "JARVIS ve ULTRON sırayla konuştu, söz kesilince sustu ve dinledi, özet çıktı"
 
 
+@trial("debate_live", "sahte canlı hat")
+def _debate_live(_tmp):
+    """The two speak over Live lines, and the user's sentence is written down from its recording."""
+    import asyncio
+    from types import SimpleNamespace as S
+
+    from core import debate as d, debate_live, gemini
+    open_now, heard = [], []
+
+    class Line:
+        async def __aenter__(self):
+            open_now.append(self)
+            return self
+
+        async def __aexit__(self, *_a):
+            open_now.remove(self)
+
+        async def send_client_content(self, turns, turn_complete):
+            need(turn_complete and "Odadaki konuşma" in turns["parts"][0]["text"], "konuşma canlı hatta gitmedi")
+
+        async def receive(self):
+            for word in ("Bence ", "ahşap."):
+                yield S(data=b"\1\0" * 2400, server_content=S(output_transcription=S(text=word)))
+                await asyncio.sleep(0.01)
+
+    def play_live(turn, stop, reached):
+        heard.append(turn.who)
+        reached(sum(len(b) for b in turn.blocks(1200) if not stop.is_set()))
+    lines = debate_live.Lines("k", d.VOICES, {d.JARVIS: "j", d.ULTRON: "u"}, lambda *_a: Line())
+    voice = S(lines=lines, works=lambda: True, muted=False, play_live=play_live, release=lambda: None, failed=lambda _w: None, duck_until=0.0)
+    silent = d.Brain("yazı", lambda *_a: need(False, "canlı hat varken yazı modeline sordu"))
+    room = d.DebateRoom(brains={d.JARVIS: silent, d.ULTRON: silent}, consensus_fn=lambda *_a: 50)
+    room.voice = voice
+    end = time.monotonic() + 8
+    room.say("Ahşap mı beton mu?")
+    while (room.stats()["turns"] < d.TURNS or room.busy) and time.monotonic() < end:
+        time.sleep(0.02)
+    need(heard == [d.JARVIS, d.ULTRON] * (d.TURNS // 2) and room.lines[-1]["text"] == "Bence ahşap.", f"canlı konuşmadılar: {heard}")
+    room.close()
+    while open_now and time.monotonic() < end:
+        time.sleep(0.02)
+    need(not open_now, "oda kapanınca canlı hat açık kaldı")
+    ear = debate_live.Sentence()
+    ear.feed(b"\5\0" * 16000, True)
+    with patch.object(gemini, "stream", lambda *_a, **_k: iter(["Saklıkent'te ", "ahşap ev."])):
+        need(debate_live.write_down(ear.take(), "Ahşap", "", "sıklıkente ahşap") == "Saklıkent'te ahşap ev.", "kayıttan yazıya dökülmedi")
+    return True, "ikisi canlı hattan konuştu, oda kapanınca hatlar kapandı, söz kaydından yazıya döküldü"
+
+
 @trial("drawn_apart")
 def _drawn_apart(_tmp):
     """The core comes from the drawing process, looks like the one drawn here, and the process starts again when it ends."""

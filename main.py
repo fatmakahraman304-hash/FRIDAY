@@ -942,6 +942,59 @@ class FridayLive:
     _room_turn = False                           # what is being said began while the debate room was open
     _room_told = ""                              # and this much of it the room has been told
 
+    _room_over = 0.0                             # when his last sentence in the room ended, by its sound
+    _room_ear = False                            # that sentence is told from its recording; the line's turn need not tell it
+    _room_lately: tuple = ("", 0.0)              # the rough words of what the room was told that way, and when
+
+    def _room_rough(self, since: float) -> str:
+        """What the line has written down of the sentence that ended last; "" when none of it has come since `since`."""
+        if not self._room_turn or self._last_user_at <= since:
+            return ""
+        said, at = self._room_lately
+        text = self._last_user_text
+        return text.removeprefix(said).strip(" .,!?") if said and text != said and self._in_started < at else text
+
+    def _room_sentence(self, room, now: float) -> None:
+        """He has finished a sentence in the debate room. What the line wrote down of it is a rough guess: its recording is written down well
+        (core/debate_live.py), and that is what the two are told. Runs beside the listening."""
+        before, self._room_over = self._room_over, now
+        clip = room.sentence_over(self._room_rough(before))
+        if clip:
+            self._room_ear = True
+            self._keep_task(asyncio.create_task(self._tell_room_well(room, clip, before)))
+
+    async def _tell_room_well(self, room, clip: bytes, before: float) -> None:
+        try:
+            text = await asyncio.wait_for(asyncio.to_thread(room.write_down, clip, self._room_rough(before)), 2.5)
+        except Exception as exc:                     # noqa: BLE001 - late or refused: the rough words are still there
+            print(f"[Tartışma] kayıt yazıya dökülemedi: {type(exc).__name__}")
+            text = ""
+        rough = self._room_rough(before)             # more of it may have come meanwhile
+        text = my_words.fix(text) or rough
+        if not text:
+            self._room_ear = False                   # nothing yet: the turn's end tells it, as without a recording
+            return
+        if _debate_room() is not room or not self._awake or room.for_friday(rough):       # FRIDAY has heard her name and answers
+            return
+        if room.for_friday(text):                    # the rough words had lost her name, so she kept silent
+            self.ui.debate("hear", {"text": text})
+            return
+        self._room_lately = (self._last_user_text if rough else "", time.monotonic())
+        await self._give_room(text)
+
+    def _late_words(self) -> bool:
+        """What the line writes down now belongs to a sentence that is over: nobody is speaking."""
+        return not core_pace.mine().open and time.monotonic() - self._room_over < 3.0
+
+    def _told_by_ear(self, room, text: str) -> bool:
+        """This turn of the line is a sentence the room has been told, or is being told, from its recording."""
+        ear, self._room_ear = self._room_ear and time.monotonic() - self._room_over < 12.0, False
+        if room is None or room.for_friday(text):
+            return False
+        said, at = self._room_lately
+        late = at >= self._room_over and 0 <= self._in_started - self._room_over < 2.0 and self._late_words()
+        return ear or late or (time.monotonic() - at < 8.0 and len(text) > 2 and text in said)
+
     def _for_the_room(self) -> bool:
         """The debate room is open and what is said is not for FRIDAY: she neither answers nor acts (core/debate.py)."""
         room = _debate_room()
@@ -952,10 +1005,13 @@ class FridayLive:
         room = _debate_room()
         if room is None or not text or room.for_friday(text):
             return ""
+        self._room_told = await self._give_room(text)
+        return self._room_told
+
+    async def _give_room(self, text: str) -> str:
         if is_close_command(text) or is_sleep_command(text):
             self.ui.debate("close")
             return ""
-        self._room_told = text
         self.ui.write_log(f"You: {text}")
         if not await asyncio.to_thread(self._hear_hold, text):
             self.ui.debate("hear", {"text": text})
@@ -2089,6 +2145,8 @@ class FridayLive:
                 # The server hears neither speech nor silence then, and would go on waiting for more.
                 released = self._ptt_enabled and not self._ptt_held
                 if time.monotonic() - last >= (0.15 if released else core_pace.STOPPED_S) and pace.stopped():
+                    if (room := _debate_room()) and self._awake and not dictation.on() and not skydive.on():
+                        self._room_sentence(room, time.monotonic())
                     await self.session.send_realtime_input(audio_stream_end=True)
                 continue
             last = time.monotonic()
@@ -2103,6 +2161,10 @@ class FridayLive:
             if not msg.get("again"):
                 self._last_sound.sent(msg["data"], pace.open or before, last)
                 skydive.microphone(msg["data"], pace.open or before, last)
+                if (room := _debate_room()) and not dictation.on() and not skydive.on():
+                    room.microphone(msg["data"], pace.open or before)
+                    if over:
+                        self._room_sentence(room, last)
             if over and get_quick_reply_enabled() and not dictation.on():
                 await self.session.send_realtime_input(audio_stream_end=True)
 
@@ -2436,7 +2498,7 @@ class FridayLive:
                         self._last_sound.answered()
                         self._turn_open = 0.0 if sc and sc.turn_complete else time.monotonic()
 
-                    if (response.data or response.tool_call) and in_buf and self._room_turn and self._awake and not self._room_told and not dictation.on():
+                    if (response.data or response.tool_call) and in_buf and self._room_turn and self._awake and not self._room_told and not self._room_ear and not dictation.on():
                         await self._tell_room(my_words.fix(" ".join(in_buf).strip()))     # the sentence is over: they need not wait for the turn's end
 
                     if response.data:
@@ -2487,7 +2549,7 @@ class FridayLive:
                                 elif self._room_turn and self._awake and not self._room_told and not dictation.on() and (room := _debate_room()):
                                     if room.for_friday(self._last_user_text):
                                         room.hush()                  # it is FRIDAY who answers, as always
-                                    else:
+                                    elif not self._late_words():
                                         room.hearing(self._last_user_text)      # they stop and listen
 
                         if sc.turn_complete:
@@ -2530,9 +2592,13 @@ class FridayLive:
                                     self.request_reconnect(keep_context=True, reason="go_away")
                                 continue
                             told, self._room_told = self._room_told, ""
-                            if self._room_turn and self._awake and user_text and not told:
+                            if self._room_turn and self._awake and user_text and not told and self._told_by_ear(_debate_room(), user_text):
+                                told = user_text
+                            elif self._room_turn and self._awake and user_text and not told:
                                 told = await self._tell_room(user_text)
                                 self._room_told = ""
+                                if told and (room := _debate_room()):
+                                    room.heard_already()
                             elif told and len(rest := user_text.removeprefix(told).strip(" .,!?")) > 2 and rest != user_text:
                                 self.ui.debate("hear", {"text": rest})      # words that were written down late
                             if told:
