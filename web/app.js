@@ -1709,10 +1709,12 @@ S.name = "FRIDAY";
   setTimeout(warmRelay, 1500);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(warmRelay, 300); });
   function adoptReceiverLan() {
-    if (S.lanRemote) return;
+    // An Alıcı that was put on anew has a new key. What is kept here stays as long as one of the receivers still goes by it.
+    const mine = parseLanUrl(S.lanRemote);
+    if (mine && devices.some(d => d.kind === 'receiver' && parseLanUrl(d.lan) === mine && online(d))) return;
     const rx = receiver();
-    const link = rx && rx.lan ? parseLanUrl(rx.lan) : '';
-    if (link) { S.lanRemote = link; save(); toast('Projeksiyon kumandası bağlandı (GitHub gerekmez)'); warmRelay(); }
+    const link = rx && rx.lan && (!mine || online(rx)) ? parseLanUrl(rx.lan) : '';
+    if (link && link !== mine) { S.lanRemote = link; save(); toast('Projeksiyon kumandası bağlandı (GitHub gerekmez)'); warmRelay(); }
   }
   let lanPopup = null;
   window.addEventListener('message', e => {
@@ -1734,7 +1736,14 @@ S.name = "FRIDAY";
     // channel and preserves the exact existing FRIDAY UI and voice session.
     const result = $('rm-lan-result');
     if (result) { result.textContent = '📡 Komut şifreli HTTPS üzerinden gönderiliyor…'; result.hidden = false; }
-    const reply = await window.FridayRelay.send(link, kind, arg, { where: extra.where || 'youtube', key: extra.key || '', model: S.textModel || '' });
+    const go = to => window.FridayRelay.send(to, kind, arg, { where: extra.where || 'youtube', key: extra.key || '', model: S.textModel || '' });
+    let reply = await go(link);
+    if (/yanıt vermedi/.test(reply)) {                 // perhaps it goes by a new key by now: the device list knows
+      try { await syncNow(); adoptReceiverLan(); } catch {}
+      const now = parseLanUrl(S.lanRemote);
+      reply = now && now !== link ? await go(now)
+        : 'Projeksiyon yanıt vermedi. Alıcıyı yeniden kurduysan telefonu bir kez yeniden bağla: projeksiyonda FRIDAY Alıcı → "Wi-Fi kumanda bağlantısını göster".';
+    }
     if (result) { result.textContent = '📽️ ' + reply; result.hidden = false; }
     const failed = /(?:yanıt vermedi|başarısız|kurulamadı|desteklenmiyor|geçersiz)/i.test(reply);
     $('rm-lan-state').textContent = failed
