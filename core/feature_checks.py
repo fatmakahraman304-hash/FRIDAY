@@ -236,7 +236,7 @@ def run_check(area, stop_event, root=ROOT):
         raise ValueError('Unknown feature check')
     if getattr(sys, 'frozen', False):
         return {'status': 'unverified', 'detail': 'Bu paket ayrı Python denetim sürecini desteklemiyor.'}
-    with tempfile.TemporaryDirectory(prefix='friday-feature-check-') as directory:
+    with tempfile.TemporaryDirectory(prefix='friday-feature-check-', ignore_cleanup_errors=True) as directory:
         scratch = Path(directory).resolve()
         source = scratch / 'source'
         original = {}

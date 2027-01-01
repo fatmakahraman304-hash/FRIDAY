@@ -5,6 +5,7 @@ alone reads and writes files. view.py puts the pieces into its window.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -38,6 +39,10 @@ def _tell(signal, *args) -> None:
         print("[KodAjani] pencere kapandı, sonuç bırakıldı")
 
 
+def _print(data: bytes) -> bytes:
+    return hashlib.blake2b(data, digest_size=16).digest()
+
+
 # ── files, as the editor needs them ──────────────────────────────────────────
 class Desk:
     """Reads and writes the open files of one folder. Line ends and the mark at the beginning stay as they were; a file changed by somebody else is not written over."""
@@ -64,15 +69,15 @@ class Desk:
             text, sure = data.decode("utf-8-sig"), True
         except UnicodeDecodeError:
             text, sure = data.decode("cp1254", "replace"), False           # shown; saving it as UTF-8 would change every Turkish letter for other programs
-        self.known[rel] = (mark, "\r\n" in text, bom)
+        self.known[rel] = (mark, "\r\n" in text, bom, _print(data))
         return text.replace("\r\n", "\n"), sure
 
     def write(self, rel: str, text: str, force: bool = False) -> str:
         """'' when saved, "stale" when the file on the disk is no longer the one that was read, else the reason."""
         try:
             p = self.path(rel)
-            mark, crlf, bom = self.known.get(rel, (0, False, False))
-            if p.exists() and not force and p.stat().st_mtime_ns != mark:
+            _mark, crlf, bom, was = self.known.get(rel, (0, False, False, b""))
+            if p.exists() and not force and _print(p.read_bytes()) != was:      # by what is in it: two saves within one tick of the clock carry the same time
                 return "stale"
             data = (b"\xef\xbb\xbf" if bom else b"") + (text.replace("\n", "\r\n") if crlf else text).encode("utf-8")
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -85,7 +90,7 @@ class Desk:
                 os.replace(name, p)
             finally:
                 Path(name).unlink(missing_ok=True)
-            self.known[rel] = (p.stat().st_mtime_ns, crlf, bom)
+            self.known[rel] = (p.stat().st_mtime_ns, crlf, bom, _print(data))
             return ""
         except (OSError, UnicodeEncodeError) as exc:
             return str(exc)[:200] or type(exc).__name__
