@@ -73,8 +73,9 @@ def _write(text: str, by_clipboard: bool, interval: float) -> str:
 
 
 def _type(text: str, interval: float = 0.03) -> str:
+    """Where the cursor is, letter by letter."""
     _require_pyautogui()
-    time.sleep(0.3)
+    time.sleep(0.3)                              # the window that was just brought forward gets its keyboard
     return "Typed" + _write(str(text or ""), False, interval)
 
 
@@ -82,17 +83,16 @@ def _clear_field() -> str:
     _require_pyautogui()
     _with_ctrl("a")
     time.sleep(0.1)
-    pyautogui.press("delete")
+    _press("delete")
     return "Field cleared"
 
 
 def _smart_type(text: str, clear_first: bool = True) -> str:
     """The field emptied first, and more than a few words through the clipboard."""
     _require_pyautogui()
-    if clear_first:
-        _clear_field()
-        time.sleep(0.1)
     text = str(text or "")
+    if clear_first and _clear_field():
+        time.sleep(0.1)
     return "Smart-typed" + _write(text, len(text) > 20, 0.04)
 
 
@@ -107,9 +107,10 @@ def _hotkey(keys) -> str:
 
 
 def _press(key: str) -> str:
+    """One key, down and up."""
     _require_pyautogui()
     pyautogui.press(key)
-    return f"Pressed: {key}"
+    return "Pressed: " + str(key)
 
 
 # ── mouse ────────────────────────────────────────────────────────────────────
@@ -144,8 +145,9 @@ def _scroll(direction: str = "down", amount: int = 3) -> str:
 
 # ── clipboard and picture ────────────────────────────────────────────────────
 def _clipboard_get() -> str:
+    """What was copied last."""
     if _require_pyperclip():
-        return pyperclip.paste()
+        return str(pyperclip.paste() or "")
     _require_pyautogui()
     _with_ctrl("c")
     return "(copied; it cannot be read back without pyperclip)"

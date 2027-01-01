@@ -8,14 +8,14 @@ import threading
 from pathlib import Path
 
 from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainterPath, QPen
 from PyQt6.QtWidgets import (
     QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QTextEdit, QVBoxLayout, QWidget)
 
 from core import open_page
 from core.swallowed import note as _swallowed
 from core.turkish import upper
-from gui.style import at_least, blend, chamfer, hud_font, with_alpha
+from gui.style import at_least, blend, chamfer, hud_font, smooth, with_alpha
 from gui.theme import _OS, C
 
 BOLD, PLAIN = QFont.Weight.Bold, QFont.Weight.Normal
@@ -111,10 +111,8 @@ class HudFramed:
     CUT = 16.0
 
     def paintEvent(self, _):
-        p = QPainter(self)
-        if not p.isActive():
+        if (p := smooth(self)) is None:
             return
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
         path = _plate(r, self.CUT)
         glass = QLinearGradient(r.topLeft(), r.bottomLeft())
@@ -523,10 +521,8 @@ class ConfirmBanner(_HudOverlay):
         super().hideEvent(e)
 
     def paintEvent(self, _):
-        p = QPainter(self)
-        if not p.isActive():
+        if (p := smooth(self)) is None:
             return
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
         path = _plate(r, self.CUT)
         p.fillPath(path, blend(C.ACC, 0.06))
@@ -580,9 +576,9 @@ class AudioDeviceOverlay(HudFramed, _HudOverlay):
         line = _side_by_side(box, test, space=6)
         line.setStretch(0, 1)
         self._column.addLayout(line)
-        meter.setRange(0, 100)
-        meter.setTextVisible(False)
         meter.setFixedHeight(6)
+        meter.setTextVisible(False)
+        meter.setRange(0, 100)
         meter.setStyleSheet(f"QProgressBar {{ background: {C.DARK}; border: 1px solid {C.BORDER}; border-radius: 3px; }} QProgressBar::chunk {{ background: {C.PRI}; border-radius: 2px; }}")
         meter.hide()
         self._column.addWidget(meter)

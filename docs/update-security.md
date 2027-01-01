@@ -42,7 +42,7 @@ listesi sürümü geri gidemez. 7. Hiçbir dosya değişmez, sebep ekranda ve `u
 1–2. GitHub API'den commit kimliği, sonra imzalı yayın varlıkları (kök kuruluysa) ya da
 `codeload.github.com` ZIP'i (kurulu değilse, uyarılı). 3. A'daki zincir + `verified_files` (ZIP slip,
 `..`, mutlak yol, Windows aygıt adları, bağlantı, büyük/çift dosya, özel dosya, gizli anahtar deseni
-reddedilir). Kurulum yedekli ve kilit günlüklü (`.aether-update.lock`, `.aether-backups`), açılışta
+reddedilir). Kurulum yedekli ve kilit günlüklü (`.friday-update.lock`, `.friday-backups`), açılışta
 yarım işlem doğrulanarak kurtarılır. 5. Sürüm numarası yalnız artar; geri dönüş yalnız kökle imzalı
 kurtarma manifestiyle. 6–8. A ile aynı.
 
@@ -51,7 +51,7 @@ Yalnız FRIDAY'in kendi `.venv`'inden ve kendi `requirements.txt` satırlarında
 paket reddedilir; asıl kod A/B yoluyla gelir.
 
 ### D. Alıcı APK — dizüstünden ADB ile (`adb_control.install_receiver`)
-1. `friday-alici.apk` (yoksa eski adlı kopya). 2. `releases/download/alici/`. 3. Kök kuruluysa:
+1. `friday-alici.apk`. 2. `releases/download/alici/`. 3. Kök kuruluysa:
 anahtar listesi + `friday-alici.signed.json` (kanal `alici`, platform `android`) + boyut + SHA-256 +
 APK imza bloğundaki imzacı sertifikasının SHA-256'sı manifesttekiyle aynı. Android kurulumda imzayı
 kendisi doğrular. 5. Android `install -r` eski versionCode'u reddeder. 7. Kurulum yapılmaz.
@@ -60,7 +60,7 @@ kullanıcı istediğinde **ve** APK doğrulanmışsa olur; otomatik güncelleme 
 
 ### E. Alıcı'nın kendi kendini güncellemesi (Android, `MainActivity.downloadUpdate`)
 Android paket yöneticisi yalnız aynı sertifikayla imzalı güncellemeyi kabul eder (paket kimliği
-`com.aether.alici` değiştirilmedi). Ed25519 manifesti Java tarafında yok → KISMEN.
+`com.friday.alici`). Ed25519 manifesti Java tarafında yok → KISMEN.
 
 ### F. Python paketleri (`core/installer.py`, `plugins/install_package.py`)
 Yalnız FRIDAY'in kendi bağımlılık listesindeki paketler; PyPI'nin kendi HTTPS'i. Hash sabitleme yok → KISMEN.

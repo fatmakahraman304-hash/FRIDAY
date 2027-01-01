@@ -1,4 +1,4 @@
-package com.aether.alici;
+package com.friday.alici;
 
 import android.app.Activity;
 import android.app.DownloadManager;
@@ -341,7 +341,7 @@ public class MainActivity extends Activity {
 
     private void handle(Intent i) {
         Uri u = i == null ? null : i.getData();
-        if (u != null && "aetheralici".equals(u.getScheme())) setup(u.toString());
+        if (u != null && "fridayalici".equals(u.getScheme())) setup(u.toString());
         else ReceiverService.start(this);
     }
 

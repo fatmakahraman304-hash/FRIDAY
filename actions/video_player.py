@@ -72,10 +72,10 @@ def _names_a_file(text: str) -> bool:
 
 def _seconds(value) -> Optional[float]:
     """90, "1:30", "01:02:03", "2 dakika 10 saniye", "5. dakikaya git" in seconds."""
-    if value is None or isinstance(value, bool):
-        return None
     if isinstance(value, (int, float)):
-        return float(value)
+        return None if isinstance(value, bool) else float(value)
+    if value is None:
+        return None
     from core import turkish
     text = str(value).strip().lower()
     if re.fullmatch(r"\d+(:\d+(?:\.\d+)?)+", text):

@@ -89,7 +89,7 @@ class Diary(unittest.TestCase):
 class RecordsDoNotCrowdOutThePerson(unittest.TestCase):
     """A hundred site notes and rooms must not push who the user is out of the conversation."""
 
-    MANY = {"identity": {"name": {"value": "Murat", "updated": "2026-01-01T00:00:00Z"}}, "relationships": {"kardes": {"value": "Elif", "updated": "2026-01-02T00:00:00Z"}},
+    MANY = {"identity": {"name": {"value": "Deniz", "updated": "2026-01-01T00:00:00Z"}}, "relationships": {"kardes": {"value": "Elif", "updated": "2026-01-02T00:00:00Z"}},
             "notes": {f"{p}{i:03}": {"value": "iş | Villa | uzun bir şantiye notu", "updated": "2026-12-22T00:00:00Z"} for p in ("şantiye: ", "ölçü: Ev / ", "teslim: ") for i in range(60)}}
 
     def test_on_the_laptop(self):
@@ -106,7 +106,7 @@ class RecordsDoNotCrowdOutThePerson(unittest.TestCase):
         js = "let memory=JSON.parse(process.argv[1]);" + part + "console.log(memoryText())"
         r = subprocess.run([NODE, "-e", js, json.dumps(self.MANY)], capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("Murat", r.stdout)
+        self.assertIn("Deniz", r.stdout)
         self.assertIn("Elif", r.stdout)
         self.assertNotIn("şantiye notu", r.stdout)
 

@@ -384,14 +384,17 @@ def _share_with_devices(message: str, target_dt: datetime) -> str:
         return ""
 
 
+def _routines():
+    """The routines that run, None without the program around them."""
+    from core.routines import desktop
+    return desktop.engine()
+
+
 def on_shared_reminder(event: str, r: dict) -> None:
-    """A reminder set or cancelled on another device (phone, tablet …).
-    New: said aloud here at that time (only heard if this computer has the
-    voice — main.py's voice yielding). Cancelled: the spoken copy goes."""
+    """One that was set or taken back on the phone, the tablet or another device. A new one is said here too when its time comes, if it is this
+    computer that speaks then (main.py gives the voice away); one that was taken back is forgotten."""
     try:
-        from core.routines import desktop
-        eng = desktop.engine()
-        if eng is None:
+        if (eng := _routines()) is None:
             return
         source = f"shared:{r.get('id')}"
         if event == "cancelled":
@@ -417,18 +420,15 @@ def on_shared_reminder(event: str, r: dict) -> None:
 
 
 def _add_spoken_routine(message: str, target_dt: datetime, source: str = "reminder") -> str:
+    """The same once more as something FRIDAY says; what to add to the answer."""
+    once = {"type": "once", "at_ts": target_dt.timestamp()}
     try:
-        from core.routines import desktop
-        eng = desktop.engine()
-        if eng is None:
-            return ""
-        eng.add(name=message[:60] or "Reminder", kind="say", text=message,
-                trigger={"type": "time", "rule": {"type": "once", "at_ts": target_dt.timestamp()}},
-                source=source)
-        return " FRIDAY açıksa sesli de söyler."
-    except Exception as e:
-        print(f"[Hatırlatma] spoken copy not set: {e}")
-        return ""
+        if (eng := _routines()) is not None:
+            eng.add(message[:60] or "Reminder", "say", message, {"type": "time", "rule": once}, source=source)
+            return " FRIDAY açıksa sesli de söyler."
+    except Exception as exc:                                   # noqa: BLE001 - it still comes up on the screen
+        print(f"[Hatırlatma] spoken copy not set: {exc}")
+    return ""
 
 
 TOOL = {

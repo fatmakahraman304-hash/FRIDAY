@@ -1,4 +1,4 @@
-package com.aether.alici;
+package com.friday.alici;
 /** seal|open key name text — runs the receiver's real Vault on a desktop JVM. */
 public final class VaultCli {
     public static void main(String[] a) throws Exception {

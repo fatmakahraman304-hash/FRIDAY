@@ -34,7 +34,6 @@ memory/*.db-*
 /config/night_shift_report.*
 /reports/
 /uploads/
-/.aether_backup/
 /.friday_backup/
 
 # ── Python build noise ────────────────────────────────────────────────────────
@@ -68,9 +67,9 @@ downloads/
 screenshots/
 
 # Local updater transaction metadata and recovery copies
-.aether-update*
-.aether-backups/
-*.aether-new
+.friday-update*
+.friday-backups/
+*.friday-new
 /config/coding_cooldown.json
 /config/device_id
 /config/friday_kurulum_qr.png

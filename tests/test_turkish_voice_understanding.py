@@ -19,7 +19,7 @@ class InputTranscriptTests(unittest.TestCase):
             parts = merge_input_chunk(parts, new)
         self.assertEqual(combined_text(parts), "FRIDAY ışığı aç")
 
-    def test_short_aether_partial_then_full_phrase(self):
+    def test_short_name_partial_then_full_phrase(self):
         parts = merge_input_chunk(["FRIDAY"], "FRIDAY sesi biraz kıs")
         self.assertEqual(combined_text(parts), "FRIDAY sesi biraz kıs")
 

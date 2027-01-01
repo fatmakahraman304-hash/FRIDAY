@@ -24,6 +24,27 @@ class AliciInstall(unittest.TestCase):
         self.assertNotIn(["-s", "1.2.3.4:5555", "uninstall", A.ALICI_PKG], calls)
         self.assertIn("silip değiştirmiyorum", msg)
 
+    def test_the_app_before_this_one_is_not_put_on(self):
+        import io
+        import zipfile
+        from core import adb_control as A
+
+        def apk(package, way):
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, "w") as z:
+                z.writestr("AndroidManifest.xml", b"\x03\x00\x08\x00" + package.encode(way))
+                z.writestr("classes.dex", b"x" * 60_000)
+            return out.getvalue()
+        for package, way, fine in ((A.ALICI_PKG, "utf-16-le", True), (A.ALICI_PKG, "utf-8", True), ("com.onceki.alici", "utf-16-le", False)):
+            with mock.patch.object(A, "_download", return_value=apk(package, way)), mock.patch.object(A, "_verify_alici", return_value=(True, "")):
+                path, why, _verified = A._fetch_alici()
+            self.assertEqual(bool(path), fine, why)
+            if path:
+                pathlib.Path(path).unlink()
+            else:
+                self.assertIn("onay", why)
+        self.assertFalse(A._is_this_app(b"PK-not-a-zip"))
+
     def _install(self, verified):
         from core import adb_control as A
         calls = []
@@ -37,9 +58,12 @@ class AliciInstall(unittest.TestCase):
         with mock.patch.object(A, "_target", return_value=("1.2.3.4:5555", "")), \
              mock.patch.object(A, "_fetch_alici", return_value=(str(ROOT / "nonexistent.apk"), "", verified)), \
              mock.patch.object(A, "_run", side_effect=run), \
-             mock.patch.object(A, "shell", side_effect=lambda c, n="", timeout=20: (shells.append(c), (True, "null"))[1]):
+             mock.patch.object(A, "shell", side_effect=lambda c, n="", timeout=20: (shells.append(c), (
+                 True, f"package:{A.ALICI_PKG}\r\npackage:com.onceki.alici\r\npackage:com.other.alicilar" if c.startswith("pm list") else "null"))[1]):
             ok, msg = A.install_receiver()
         self.assertTrue(ok, msg)
+        gone = [c[3] for c in calls if c[2] == "uninstall" and c[3] != A.ALICI_PKG]
+        self.assertEqual(gone, ["com.onceki.alici"])                     # one Alıcı on a device
         self.assertIn(["-s", "1.2.3.4:5555", "uninstall", A.ALICI_PKG], calls)
         self.assertTrue(any(A.ALICI_A11Y in c for c in shells))
         self.assertTrue(any('WRITE_SECURE_SETTINGS' in c for c in shells))

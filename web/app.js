@@ -13,17 +13,6 @@
   const WS_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=';
   const GH = 'https://api.github.com';
 
-  // Everything saved under the assistant's old name (aether_…) moves to FRIDAY's (friday_…), once.
-  for (const st of [localStorage, sessionStorage]) {
-    try {
-      for (const k of Object.keys(st)) if (k.startsWith('aether_')) {
-        const n = 'friday_' + k.slice(7);
-        if (st.getItem(n) === null) st.setItem(n, st.getItem(k));
-        st.removeItem(k);
-      }
-    } catch (_) { /* restricted/private browser storage */ }
-  }
-
   // Migrate user memory/settings to the new identity without dropping stored data.
   // Only the assistant's known keys are eligible; other applications' storage stays intact.
   try {
@@ -192,7 +181,7 @@ S.name = "FRIDAY";
   }
   const KIND_NAMES = { phone: 'Telefon', tablet: 'Tablet', tv: 'Televizyon', projector: 'Projeksiyon', watch: 'Akıllı saat', pc: 'Bilgisayar', receiver: 'Alıcı (projeksiyonu kontrol eder)' };
   const ICON = { phone: '📱', tablet: '📱', tv: '📺', projector: '📽️', watch: '⌚', pc: '💻', receiver: '📡' };
-  const ALICI_APK = 'https://github.com/fatmakahraman304-hash/FRIDAY/releases/download/alici/aether-alici.apk';
+  const ALICI_APK = 'https://github.com/fatmakahraman304-hash/FRIDAY/releases/download/alici/friday-alici.apk';
   const ALICI_SHORT = location.host + location.pathname.replace(/[^/]*$/, '') + 'alici';      // the page's own address, whatever the repository is called
   let KIND = detectKind();
   function applyKind() {
@@ -613,8 +602,8 @@ S.name = "FRIDAY";
     topic: '', es: null, seen: {}, lastSend: 0,
     async init() {
       if (!Cloud.ok() || !crypto?.subtle || !window.EventSource) return;
-      const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`aether-presence:${S.gist}:${S.tok}`));
-      const topic = 'aether-p-' + [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 40);
+      const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`friday-presence:${S.gist}:${S.tok}`));
+      const topic = 'friday-p-' + [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 40);
       if (topic === this.topic && this.es && this.es.readyState !== 2) return;
       if (this.es) try { this.es.close(); } catch {}
       this.topic = topic;
@@ -2619,7 +2608,7 @@ S.name = "FRIDAY";
     const j = JSON.stringify({ g: '', t: S.tok || '', i: S.gist || '', n: S.name || '', d: devName(), ...(S.memKey ? { m: S.memKey } : {}) });
     const code = btoa(unescape(encodeURIComponent(j))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     if (!S.tok || !S.gist) { $('f-status').textContent = 'Önce ortak hafıza (GitHub anahtarı) kurulu olmalı.'; return; }
-    const link = 'aetheralici://setup?s=' + code;
+    const link = 'fridayalici://setup?s=' + code;
     // Only Android devices with FRIDAY Alıcı installed can open this scheme.
     // iOS Safari/PWA otherwise displays an unhelpful "invalid address" error.
     if (/iPhone|iPad|iPod/i.test(navigator.userAgent)) {

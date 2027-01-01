@@ -583,7 +583,7 @@ def _one_home(tmp):
     import os
     from core import identity, one_home as oh
     base = tmp / ("AppData/Local" if os.name == "nt" else ".local/share")
-    old = {base / identity.LEGACY_DATA_DIR / "hafiza.txt": "veri", tmp / "Documents/FRIDAY/Oyunlar/yilan.html": "oyun", tmp / "Pictures/FRIDAY/kedi.png": "resim", tmp / "FRIDAY-imza/anahtar.p12": "imza"}
+    old = {base / "FridayAssistant/hafiza.txt": "veri", tmp / "Documents/FRIDAY/Oyunlar/yilan.html": "oyun", tmp / "Pictures/FRIDAY/kedi.png": "resim", tmp / "FRIDAY-imza/anahtar.p12": "imza"}
     for file, text in old.items():
         file.parent.mkdir(parents=True)
         file.write_text(text, encoding="utf-8")

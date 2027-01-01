@@ -1,4 +1,4 @@
-package com.aether.alici;
+package com.friday.alici;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -253,10 +253,10 @@ public class ReceiverService extends Service {
         String tok = ReceiverTokenStore.getToken(this), gist = p.getString("gist", "");
         if (tok.isEmpty() || gist.isEmpty()) return;
         java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
-        byte[] h = md.digest(("aether-presence:" + gist + ":" + tok).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        byte[] h = md.digest(("friday-presence:" + gist + ":" + tok).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         StringBuilder hex = new StringBuilder();
         for (byte x : h) hex.append(String.format("%02x", x));
-        String topic = "aether-p-" + hex.substring(0, 40);
+        String topic = "friday-p-" + hex.substring(0, 40);
         JSONObject m = new JSONObject().put("v", 1).put("id", deviceId(this))
                 .put("name", p.getString("name", "Projeksiyon") + " (alıcı)").put("kind", "receiver")
                 .put("seen", now()).put("active", false).put("claim", "").put("bye", bye);
@@ -303,7 +303,7 @@ public class ReceiverService extends Service {
                 }
                 case "look": return look(c, files, writes);
                 case "wifi": return wifi(arg, c.optString("password", ""));
-                case "friday": case "aether": return openUrl(WEB);
+                case "friday": return openUrl(WEB);
                 case "apps": return "Uygulamalar: " + String.join(", ", appLabels().keySet());
                 case "do": ProjectorAgent.preferModel(c.optString("model")); return startAgent(arg, c.optString("key"), c.optString("reply_to"));
                 case "stop": {

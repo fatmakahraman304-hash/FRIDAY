@@ -52,12 +52,6 @@ def install(binary: str) -> Path:
     folder = startup_dir(binary)
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / "friday_live.py"
-    old = folder / "aether_live.py"                 # the same link under its name before the rename
-    if old.is_file():
-        try:
-            old.unlink()                            # two copies would both try to listen on the port
-        except OSError as _swallowed_exc:
-            _swallowed(_swallowed_exc)
     from plugins.blender_studio import ROOT as WORK
     code = (ADDON.read_text(encoding="utf8").replace("__FRIDAY_DIR__", str(ROOT).replace("\\", "\\\\"))
             .replace("__FRIDAY_WORK__", str(WORK).replace("\\", "\\\\")))

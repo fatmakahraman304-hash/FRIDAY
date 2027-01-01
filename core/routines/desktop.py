@@ -57,6 +57,7 @@ def attach(host, log=print):
 
 
 def engine():
+    """The one that runs, None before `attach`."""
     return _engine
 
 
@@ -68,8 +69,9 @@ def set_builtin_enabled(name: str, enabled: bool) -> None:
 
 
 def mirror_brief_switch(enabled: bool) -> None:
-    from memory.config_manager import save_brief_enabled
-    save_brief_enabled(bool(enabled))
+    """The routine was switched; the button in the window follows."""
+    from memory import config_manager
+    config_manager.save_brief_enabled(bool(enabled))
 
 
 class CallbackHost:

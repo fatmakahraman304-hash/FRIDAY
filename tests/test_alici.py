@@ -10,7 +10,7 @@ SRC = ROOT / "android-receiver" / "app" / "src" / "main"
 
 class AliciTest(unittest.TestCase):
     def java(self, name):
-        return (SRC / "java" / "com" / "aether" / "alici" / name).read_text(encoding="utf-8")
+        return (SRC / "java" / "com" / "friday" / "alici" / name).read_text(encoding="utf-8")
 
     def test_same_files_and_commands_as_the_web(self):
         svc = self.java("ReceiverService.java")
@@ -22,8 +22,8 @@ class AliciTest(unittest.TestCase):
         for op in ("key", "app", "url", "search", "type", "look", "wifi", "friday"):
             self.assertIn(op, ops)
         self.assertIn("sendToReceiver(rx, { op", js)
-        self.assertIn("aetheralici://setup?s=", js)
-        self.assertIn('android:scheme="aetheralici"', (SRC / "AndroidManifest.xml").read_text(encoding="utf-8"))
+        self.assertIn("fridayalici://setup?s=", js)
+        self.assertIn('android:scheme="fridayalici"', (SRC / "AndroidManifest.xml").read_text(encoding="utf-8"))
 
     def test_receivers_are_not_normal_targets(self):
         from core import sync_hub
@@ -43,7 +43,7 @@ class AliciTest(unittest.TestCase):
         self.assertNotIn('contents: write', build)
         self.assertIn('contents: write', sign)
         self.assertLess(sign.index('tools/android_signing.py'), sign.index('gh release upload alici'))
-        self.assertIn('aether-alici.apk', sign)
+        self.assertIn('friday-alici.apk', sign)
 
     def test_nothing_is_signed_before_the_owner_said_so(self):
         """The environment had no reviewer on it: on 26.12.2026 a receiver was signed and published with nobody asked."""

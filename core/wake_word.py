@@ -78,8 +78,9 @@ class WakeWordDetector:
         return True
 
     def stop(self) -> None:
-        self._model = None
+        """The thread ends, and the model is let go."""
         self.reset()
+        self._model = None
         try:
             self._queue.put_nowait(None)         # wakes the thread, which then ends
         except queue.Full as exc:                # it has enough to wake up to

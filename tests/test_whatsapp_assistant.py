@@ -31,7 +31,7 @@ function side() {
 function main(keep) {
   const box = document.querySelector('footer [contenteditable]'), was = keep && box ? box.innerText : '';
   document.getElementById('main').innerHTML = `<header><span dir="auto" title="${open}">${open}</span></header>` +
-    chats[open].map((m, i) => `<div data-id="${id(open, i)}"><div class="message-${m[0]}"><div class="copyable-text" data-pre-plain-text="[12:0${i % 10}, 23.12.2026] ${m[2] || (m[0] === 'in' ? open : 'Murat')}: ">
+    chats[open].map((m, i) => `<div data-id="${id(open, i)}"><div class="message-${m[0]}"><div class="copyable-text" data-pre-plain-text="[12:0${i % 10}, 23.12.2026] ${m[2] || (m[0] === 'in' ? open : 'Deniz')}: ">
       <span class="selectable-text copyable-text"><span>${m[1]}</span></span></div></div></div>`).join('') +
     `<footer><div contenteditable="true" style="width:300px;height:20px">${was}</div><button aria-label="Gönder"><span data-icon="send"></span></button></footer>`;
   document.querySelector('footer button').onclick = () => { const b = document.querySelector('footer [contenteditable]');
@@ -107,7 +107,7 @@ class InChromium(unittest.TestCase):
         p = patch.object(book, "FILE", Path(self.tmp.name) / "c.json")
         p.start()
         self.addCleanup(p.stop)
-        p = patch.object(wc, "_names", lambda messages=(): ("FRIDAY", "Murat"))
+        p = patch.object(wc, "_names", lambda messages=(): ("FRIDAY", "Deniz"))
         p.start()
         self.addCleanup(p.stop)
 
@@ -149,7 +149,7 @@ class InChromium(unittest.TestCase):
         self.assertEqual(len(self.chat("Ahmet Usta")), 2)
 
     def test_a_whole_conversation(self):
-        answers = iter([{"reply": "Merhaba, ben FRIDAY, Murat Bey'in yapay zekâ asistanıyım. Yarın kaçta uygunsunuz? 😊"},
+        answers = iter([{"reply": "Merhaba, ben FRIDAY, Deniz Bey'in yapay zekâ asistanıyım. Yarın kaçta uygunsunuz? 😊"},
                         {"reply": "Harika, 15:00 olarak not ettim.", "status": "done", "owner_note": "24.12.2026 15:00 randevu"},
                         {"reply": "Rica ederim, görüşmek üzere."}])
         seen = []
@@ -183,7 +183,7 @@ class InChromium(unittest.TestCase):
 
     def test_asked_again_it_goes_on_without_starting_over(self):
         """23.12.2026, the first real chat: every answer came as a new job — introduced again, asked again."""
-        firsts, texts = [], iter(["Merhaba, ben FRIDAY, Murat'ın yapay zekâ asistanıyım. Nasılsınız?", "Ne güzel.", "Ne güzel!", "Görüşürüz o zaman."])
+        firsts, texts = [], iter(["Merhaba, ben FRIDAY, Deniz'in yapay zekâ asistanıyım. Nasılsınız?", "Ne güzel.", "Ne güzel!", "Görüşürüz o zaman."])
 
         def think(job, messages, first):
             firsts.append(first)
@@ -244,14 +244,14 @@ class InChromium(unittest.TestCase):
                            for i, (who, text, side, extra) in enumerate(r))
         self.wa.open_chat("Ahmet Usta")
         put = "h => { document.querySelectorAll('#main [data-id]').forEach(e => e.remove()); document.querySelector('footer').insertAdjacentHTML('beforebegin', h); }"
-        self.page.evaluate(put, rows(("Murat", "param nerede", "end", ticks), ("Ahmet Usta", "bilmem", "start", ""),
-                                     ("Murat", "biliyorsun", "end", ""), ("Ahmet Usta", "yok", "start", "")))
+        self.page.evaluate(put, rows(("Deniz", "param nerede", "end", ticks), ("Ahmet Usta", "bilmem", "start", ""),
+                                     ("Deniz", "biliyorsun", "end", ""), ("Ahmet Usta", "yok", "start", "")))
         got = self.wa.read()
         self.assertEqual([m["out"] for m in got["messages"]], [True, False, True, False])
         self.assertFalse(got["group"])
-        self.page.evaluate(put, rows(("Usta push adı", "selam", "start", ""), ("Murat", "selam", "end", "")))
+        self.page.evaluate(put, rows(("Usta push adı", "selam", "start", ""), ("Deniz", "selam", "end", "")))
         self.assertFalse(self.wa.read()["group"])                                 # her profile name differs from the saved one
-        self.page.evaluate(put, rows(("Ali", "a", "start", ""), ("Veli", "b", "start", ""), ("Murat", "c", "end", ticks)))
+        self.page.evaluate(put, rows(("Ali", "a", "start", ""), ("Veli", "b", "start", ""), ("Deniz", "c", "end", ticks)))
         self.assertIn("2", self.wa.read()["group"])
 
     def test_a_paused_chat_goes_on_after_the_owner_wrote(self):
@@ -436,11 +436,11 @@ class Book(unittest.TestCase):
         file = self.dir / "chats.json"
         with patch("memory.config_manager.get_user_name", return_value=""), patch.object(wc, "FILE", file):
             me = wc.Assistant(object(), file=file)
-            me.owner = "Murat"
+            me.owner = "Deniz"
             me.save()
-            self.assertEqual(wc._names()[1], "Murat")                             # remembered for calls
+            self.assertEqual(wc._names()[1], "Deniz")                             # remembered for calls
             file.unlink()
-            self.assertEqual(wc._names([{"out": True, "author": "Murat", "text": ""}])[1], "Murat")
+            self.assertEqual(wc._names([{"out": True, "author": "Deniz", "text": ""}])[1], "Deniz")
             self.assertNotIn("patron", wc._names([])[1])
 
     def test_an_order_is_not_left_to_the_model(self):
